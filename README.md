@@ -1,3 +1,76 @@
 # Taktikaline kaardimäng
 
-Planeeri lahing päris Eesti kaardil ja mängi see läbi arvutivastase või teise mängija vastu.
+Planeeri lahing päris Eesti kaardil ja mängi see läbi kas mängusisese arvutivastase vastu või teisest arvutist teise mängija vastu.
+
+- **Planeerimine:** NATO tingmärgid (MIL-STD-2525C) relvaliikide kaupa, üksuse koosseis ametikohtadega, taktikalised joonised (piirjoon, faasijoon, rünnakunool, peamine suund, ala, eesmärk, miiniväli, tekst), kihid, tagasivõtmine, MGRS-koordinaadid, salvestamine faili, PNG eksport ja printimine.
+- **Kaart:** Maa- ja Ruumiameti aerofoto, põhikaart ja hübriidkiht, varuks OpenStreetMap.
+- **Mäng:** reaalajas, maastik mõjutab liikumist, varjet ja nähtavust, udu (näed ainult seda, mida su üksused näevad), tulereeglid (vaba tuli, enesekaitse, tuli keelatud), suits, kontaktiettekanded ja eesmärgid.
+- **Arvutivastane** on tavaline reeglitel põhinev kood mängumootoris. See ei kasuta ühtegi välist tehisintellekti teenust ja töötab ka ilma internetita.
+
+## Käivitamine
+
+Vaja on [Node.js](https://nodejs.org) versiooni 22 või uuemat.
+
+```bash
+npm install
+npm run dev
+```
+
+Ava brauseris http://localhost:5173.
+
+**Teisest arvutist samas võrgus:** käivita mäng ühes arvutis (`npm run dev`), siis ava teises arvutis `http://<esimese arvuti IP>:5173`. Server kirjutab käivitudes IP-aadressi välja. Esimene mängija vajutab paremal menüüs **Mäng → Loo mäng teisele arvutile**, teine sisestab saadud koodi ja vajutab **Liitu**.
+
+**Valmis versioon (ilma arendusserverita):**
+
+```bash
+npm run build
+npm start          # http://localhost:8787
+```
+
+## Kuidas kasutada
+
+1. **Vasakul** on tegevusmenüü: vali, lisa tingmärk, marsruut, kustuta, joonised, mänguala, tagasivõtmine ja failid.
+2. **Paremal** on omadused (valitud tingmärgi või joonise muutmine), kihid, seadistus ja mäng.
+3. Lisa tingmärgid. Iga mängus osaleva üksuse koosseisu saad paremal muuta: lisa ja eemalda mehi ning muuda nende ametikohta.
+4. Joonista eesmärgid (**Eesmärk**). Mängus annavad need punkte sellele poolele, kes neid hoiab.
+5. Vali kaardil ala ja vajuta **Mänguala**. Rakendus loeb OpenStreetMapist metsad, veekogud, asulad ja teed (kuni 12 x 12 km).
+6. **Mäng → Mängi arvutivastase vastu** või **Loo mäng teisele arvutile**.
+
+Klaviatuur: `Ctrl+Z` võta tagasi, `Ctrl+Y` tee uuesti, `Delete` kustuta valitud, `Enter` või topeltklõps lõpetab joonise, `Esc` katkestab, mängus `tühik` paneb pausile.
+
+### Tingmärkide suurus ja üksuse tasemed
+
+**Seadistus** vahelehel saad muuta tingmärkide suurust ja määrata, millisest suumist alates on üksus jagatud väiksemateks osadeks: üksikvõitleja, lahingpaar, meeskond, pooljagu ja grupp. Igal tasemel saad muuta meeste arvu märgi kohta ja suumi, millest alates see tase on näha, või taseme välja lülitada. Üksikvõitleja tasemel on igal mehel oma relvaliigi märk ja ametikoha lühend (näiteks AJ on autojuht ja SAN sanitar).
+
+## Ülesehitus
+
+```
+packages/engine   mängumootor: maastik, teeotsing (A*), nähtavus, lahing, arvutivastane, stsenaariumi fail
+apps/server       Node.js WebSocket server kahe arvuti mänguks (ainult server arvutab mängu)
+apps/web          veebiäpp: Vite, MapLibre GL, milsymbol
+```
+
+- **Mängumootor on deterministlik:** sama algseis ja samad käsud annavad alati sama tulemuse. Sama kood jookseb brauseris (arvutivastase vastu) ja serveris (võrgumäng).
+- **Udu ei saa petta:** server saadab igale mängijale ainult tema oma üksused ja vastase üksused, mida need näevad (`viewFor`).
+- **Andmemaht on väike:** mängija saadab ainult käske, server saadab nähtava seisu ümardatud numbritena umbes 3 korda sekundis.
+
+### Laiendamine
+
+- **Uus tingmärk:** lisa rida `apps/web/src/symbols.ts` massiivi `CATALOG`. Väli `game` seob selle mängu üksusetüübiga.
+- **Uus ametikoht:** lisa see `ROLES` objekti samas failis.
+- **Uus üksusetüüp mängus:** lisa see `packages/engine/src/units.ts` faili (kiirus maastiku kaupa, vaatlus- ja tuleulatus jne).
+- **Uus käsk:** lisa `Order` tüüp failis `packages/engine/src/types.ts`, selle täitmine `applyOrder` funktsiooni failis `sim.ts`, kontroll serveris (`sanitizeOrder` failis `apps/server/src/rooms.ts`) ja nupp vasakusse menüüsse (`renderLeft` failis `apps/web/src/main.ts`).
+- **Uus keel:** lisa sõnastik faili `apps/web/src/i18n.ts` ja kirje massiivi `LANGS`. Keelemenüü on üleval paremal.
+
+## Testid
+
+```bash
+npm test         # mängumootor ja server
+npm run typecheck
+```
+
+## Andmed ja litsentsid
+
+- Aerofoto, põhikaart ja hübriidkiht: © Maa- ja Ruumiamet.
+- Maastiku klassid ja OpenStreetMapi kaart: © OpenStreetMapi kaastöötajad (ODbL), vektorkaardid [OpenFreeMap](https://openfreemap.org).
+- Tingmärgid: [milsymbol](https://github.com/spatialillusions/milsymbol) (MIT).
