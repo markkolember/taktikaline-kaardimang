@@ -3,17 +3,15 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Feature } from 'geojson';
 import type { Settings } from './settings';
 import type { SymbolImage } from './symbols';
-
-const MAAAMET = (layer: string) =>
-  `https://tiles.maaamet.ee/tm/tms/1.0.0/${layer}@GMC/{z}/{x}/{y}.png&ASUTUS=MAAAMET&KESKKOND=LIVE&IS=TKM`;
-const ATTR_MA = '© <a href="https://maaruum.ee" target="_blank" rel="noopener">Maa- ja Ruumiamet</a>';
-const ATTR_OSM = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+import { BASEMAPS, OVERLAYS } from './maplayers';
+import { registerLest } from './lest';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
 export const SOURCES = ['area', 'graphics', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 export function createMap(container: HTMLElement, s: Settings): MLMap {
+  registerLest();
   const map = new maplibregl.Map({
     container,
     center: [24.05, 59.32],
@@ -26,18 +24,12 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
     style: {
       version: 8,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-      sources: {
-        foto: { type: 'raster', tiles: [MAAAMET('foto')], scheme: 'tms', tileSize: 256, maxzoom: 18, attribution: ATTR_MA },
-        kaart: { type: 'raster', tiles: [MAAAMET('kaart')], scheme: 'tms', tileSize: 256, maxzoom: 18, attribution: ATTR_MA },
-        hybriid: { type: 'raster', tiles: [MAAAMET('hybriid')], scheme: 'tms', tileSize: 256, maxzoom: 18, attribution: ATTR_MA },
-        osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: ATTR_OSM },
-      },
+      // ainult nähtava kihi ruudud laaditakse (peidetud kihid ei tee päringuid)
+      sources: Object.fromEntries([...BASEMAPS, ...OVERLAYS].map((l) => [l.id, l.source])),
       layers: [
         { id: 'bg', type: 'background', paint: { 'background-color': '#dfe6e2' } },
-        { id: 'foto', type: 'raster', source: 'foto', layout: { visibility: 'none' } },
-        { id: 'kaart', type: 'raster', source: 'kaart', layout: { visibility: 'none' } },
-        { id: 'osm', type: 'raster', source: 'osm', layout: { visibility: 'none' } },
-        { id: 'hybriid', type: 'raster', source: 'hybriid', layout: { visibility: 'none' } },
+        ...BASEMAPS.map((l) => ({ id: l.id, type: 'raster' as const, source: l.id, layout: { visibility: 'none' as const } })),
+        ...OVERLAYS.map((l) => ({ id: l.id, type: 'raster' as const, source: l.id, layout: { visibility: 'none' as const }, paint: { 'raster-opacity': l.opacity ?? 1, ...(l.paint ?? {}) } })),
       ],
     },
   });
@@ -51,9 +43,13 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
 }
 
 export function applyBasemap(map: MLMap, s: Settings) {
-  if (!map.getLayer('foto')) return;
-  for (const id of ['foto', 'kaart', 'osm']) map.setLayoutProperty(id, 'visibility', s.basemap === id ? 'visible' : 'none');
-  map.setLayoutProperty('hybriid', 'visibility', s.basemap === 'foto' && s.hybrid ? 'visible' : 'none');
+  if (!map.getLayer(BASEMAPS[0].id)) return;
+  const base = BASEMAPS.find((l) => l.id === s.basemap) ?? BASEMAPS[0];
+  for (const l of BASEMAPS) map.setLayoutProperty(l.id, 'visibility', l.id === base.id || l.id === base.under ? 'visible' : 'none');
+  for (const l of OVERLAYS) {
+    map.setLayoutProperty(l.id, 'visibility', s.overlays.includes(l.id) ? 'visible' : 'none');
+    map.setPaintProperty(l.id, 'raster-opacity', s.opacity?.[l.id] ?? l.opacity ?? 1);
+  }
 }
 
 const empty = { type: 'FeatureCollection' as const, features: [] as Feature[] };

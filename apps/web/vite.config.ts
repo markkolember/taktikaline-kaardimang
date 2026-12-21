@@ -8,7 +8,13 @@ const milsymbolDir = dirname(require.resolve('milsymbol/package.json'));
 
 // Arenduses suunab /ws ja /api päringud mänguserverisse (npm run dev käivitab mõlemad).
 export default defineConfig({
-  resolve: { alias: { 'milsymbol-lite': join(milsymbolDir, 'index.mjs') } },
+  resolve: {
+    alias: {
+      'milsymbol-lite': join(milsymbolDir, 'index.mjs'),
+      // APP-6D (numbrikoodiga) märgid laetakse eraldi tükina alles siis, kui neid vaja on
+      'milsymbol-app6d': join(milsymbolDir, 'src/numbersidc.js'),
+    },
+  },
   server: {
     port: 5173,
     proxy: { '/ws': { target: 'ws://localhost:8787', ws: true }, '/api': { target: 'http://localhost:8787' } },

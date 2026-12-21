@@ -1,5 +1,5 @@
 import type { Key } from './i18n';
-import { ROLES, roleSidc, sidcFor, type Aff, type RoleKey } from './symbols';
+import { ROLES, roleSidc, unitSidc, type Aff, type RoleKey } from './symbols';
 import type { LngLat } from './plan';
 
 /** Üks kuvatase: mitu meest ühe märgi kohta ja millisest suumist alates see tase on nähtav. */
@@ -17,8 +17,12 @@ export interface Level {
 
 export interface Settings {
   symbolSize: number;
-  basemap: 'foto' | 'kaart' | 'osm';
-  hybrid: boolean;
+  /** Aluskaardi id (maplayers.ts BASEMAPS). */
+  basemap: string;
+  /** Sisse lülitatud pealiskihid (maplayers.ts OVERLAYS). */
+  overlays: string[];
+  /** Pealiskihtide läbipaistmatus 0–1 kihi id järgi (puudub = kihi vaikeväärtus). */
+  opacity: Record<string, number>;
   showTerrain: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
@@ -26,8 +30,9 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
-  basemap: 'foto',
-  hybrid: true,
+  basemap: 'topo',
+  overlays: [],
+  opacity: {},
   showTerrain: false,
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
@@ -44,7 +49,12 @@ export function loadSettings(): Settings {
     if (s && Array.isArray(s.levels)) {
       // vanemates seadetes võib mõni väli puududa
       const levels = DEFAULT_SETTINGS.levels.map((d) => ({ ...d, ...(s.levels.find((l: Level) => l.key === d.key) ?? {}) }));
-      return { ...structuredClone(DEFAULT_SETTINGS), ...s, levels };
+      // vanemates seadetes oli üks linnuke "hybrid" pealiskihtide asemel
+      const overlays = Array.isArray(s.overlays) ? s.overlays.map(String) : s.hybrid && s.basemap === 'foto' ? ['hybriid'] : [];
+      // vanad seaded: vaikimisi aluskaart on nüüd topo
+      if (!Array.isArray(s.overlays)) s.basemap = DEFAULT_SETTINGS.basemap;
+      delete s.hybrid;
+      return { ...structuredClone(DEFAULT_SETTINGS), ...s, overlays, levels };
     }
   } catch { /* */ }
   return structuredClone(DEFAULT_SETTINGS);
@@ -66,10 +76,10 @@ export interface DisplaySymbol {
  * iga tükk on üks märk. Üksikvõitlejal on tema ametikoha märk ja lühend.
  */
 export function splitUnit(
-  u: { key: string; aff: Aff; echelon: string; hq: boolean; pos: LngLat; designation: string; roster: RoleKey[] },
+  u: { key: string; app6?: string; aff: Aff; echelon: string; hq: boolean; pos: LngLat; designation: string; roster: RoleKey[] },
   zoom: number, s: Settings, alive = u.roster.length,
 ): DisplaySymbol[] {
-  const whole: DisplaySymbol = { pos: u.pos, sidc: sidcFor(u.key, u.aff, u.echelon, u.hq), designation: u.designation, whole: true };
+  const whole: DisplaySymbol = { pos: u.pos, sidc: unitSidc(u), designation: u.designation, whole: true };
   const roster = u.roster.slice(0, Math.max(0, alive));
   if (roster.length < 2) return [whole];
   const level = s.levels.find((l) => l.enabled && zoom >= l.minZoom && l.size < roster.length);
@@ -88,6 +98,6 @@ export function splitUnit(
     const dy = row * spacing * 0.9;
     const pos: LngLat = [u.pos[0] + dx * mx, u.pos[1] - dy * my];
     if (c.length === 1) return { pos, sidc: roleSidc(c[0], u.aff), designation: ROLES[c[0]].abbr, whole: false };
-    return { pos, sidc: sidcFor(u.key, u.aff, level.echelon), designation: `${level.abbr}${i + 1}`, whole: false };
+    return { pos, sidc: unitSidc(u, level.echelon, false), designation: `${level.abbr}${i + 1}`, whole: false };
   });
 }
