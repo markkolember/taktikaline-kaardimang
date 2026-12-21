@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
-import { flatTerrain, serializeScenario, type Scenario } from '@tkm/engine';
+import { defaultOrg, flatTerrain, serializeScenario, type Scenario } from '@tkm/engine';
 import { Rooms } from '../src/rooms.js';
 import type { ServerMsg } from '../src/protocol.js';
 
@@ -10,18 +13,32 @@ const scenario: Scenario = {
   terrain: flatTerrain(5000, 3000, 25), durationMin: 30, seed: 1,
   objectives: [{ id: 'o', name: 'Küla', x: 2500, y: 1500, value: 10 }],
   units: [
-    { id: 'b1', side: 'b', type: 'inf', name: 'Sinine', x: 300, y: 300, route: [] },
+    { id: 'b1', side: 'b', type: 'inf', name: 'Sinine', x: 300, y: 300, route: [], org: 'b.1.1.1' },
+    { id: 'b2', side: 'b', type: 'inf', name: 'Sinine 2', x: 400, y: 300, route: [], org: 'b.1.1.2' },
     { id: 'r1', side: 'r', type: 'inf', name: 'Punane', x: 4700, y: 2700, route: [] },
   ],
 };
 
+const ORG = defaultOrg();
+const org = () => ORG;
+const ALICE = { id: 1, username: 'alice', admin: false };
+const BOB = { id: 2, username: 'bob', admin: false };
+const ADMIN = { id: 3, username: 'boss', admin: true };
+// testis tuvastatakse konto URL-i järgi (päris serveris küpsise järgi)
+const ACCOUNTS: Record<string, typeof ALICE> = { alice: ALICE, bob: BOB, boss: ADMIN };
+const who = (req: { url?: string }) => ACCOUNTS[new URL(req.url || '/', 'http://x').searchParams.get('u') || 'alice'];
+const blueSquad = { kind: 'side', side: 'b', node: 'b.1.1.1.1' }; // 1. jao jaoülem
+const blueRifle = { kind: 'side', side: 'b', node: 'b.1.1.1.5' }; // laskur
+const redBn = { kind: 'side', side: 'r', node: 'r' };
+
 let http: Server, rooms: Rooms, url = '';
 beforeAll(async () => {
   http = createServer();
-  rooms = new Rooms(20, 1);
+  rooms = new Rooms({ tickMs: 20, sendEvery: 1, org });
   const wss = new WebSocketServer({ server: http });
-  wss.on('connection', (ws) => {
-    ws.on('message', (d) => rooms.handle(ws, d.toString()));
+  wss.on('connection', (ws, req) => {
+    const acc = who(req);
+    ws.on('message', (d) => rooms.handle(ws, d.toString(), acc));
     ws.on('close', () => rooms.leave(ws));
   });
   await new Promise<void>((r) => http.listen(0, r));
@@ -29,8 +46,8 @@ beforeAll(async () => {
 });
 afterAll(() => { rooms.close(); http.close(); });
 
-function client() {
-  const ws = new WebSocket(url);
+function client(u = 'alice') {
+  const ws = new WebSocket(`${url}/?u=${u}`);
   const inbox: ServerMsg[] = [];
   ws.on('message', (d) => inbox.push(JSON.parse(d.toString())));
   const wait = async (pred: (m: ServerMsg) => boolean, ms = 3000) => {
@@ -47,24 +64,29 @@ function client() {
 }
 
 describe('kahe arvuti mäng', () => {
-  it('loob mängu, teine liitub, käsud liigutavad ainult oma üksust ja udu kehtib', async () => {
-    const a = client(), b = client();
+  it('loob mängu, teine liitub, käsuõigus on struktuuri järgi ja udu kehtib', async () => {
+    const a = client('alice'), b = client('bob');
     await Promise.all([a.open, b.open]);
-    a.send({ t: 'create', scenario: serializeScenario(scenario), side: 'b' });
+    a.send({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad });
     const created = (await a.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
-    b.send({ t: 'join', code: created.code.toLowerCase() });
+    // jaoülem juhib ainult oma jagu (b1), mitte naaberjagu (b2)
+    expect(created.cmd).toEqual(['b1']);
+    b.send({ t: 'join', code: created.code.toLowerCase(), role: redBn });
     const joined = (await b.wait((m) => m.t === 'joined')) as Extract<ServerMsg, { t: 'joined' }>;
-    expect(joined.side).toBe('r');
-    expect(joined.scenario.units).toHaveLength(2);
+    expect(joined.role).toEqual(redBn);
+    expect(joined.cmd).toEqual(['r1']);
+    expect(joined.scenario.units).toHaveLength(3);
 
     // punane ei tohi juhtida sinist üksust
     b.send({ t: 'order', order: { kind: 'move', unitId: 'b1', to: [0, 3000] } });
+    await b.wait((m) => m.t === 'error' && m.message === 'noCommand');
     // ainult looja juhib pausi ja kiirust
     b.send({ t: 'control', paused: false });
     await new Promise((r) => setTimeout(r, 100));
     const lastA = () => [...a.inbox].reverse().find((m) => m.t === 'state') as Extract<ServerMsg, { t: 'state' }>;
     expect(lastA().paused).toBe(true);
 
+    a.send({ t: 'order', order: { kind: 'move', unitId: 'b2', to: [400, 3000] } });
     a.send({ t: 'order', order: { kind: 'move', unitId: 'b1', to: [800, 300] } });
     a.send({ t: 'control', paused: false, speed: 32 });
     await new Promise((r) => setTimeout(r, 400));
@@ -73,20 +95,97 @@ describe('kahe arvuti mäng', () => {
     const me = st.view.units.find((u) => u.id === 'b1')!;
     expect(me.x).toBeGreaterThan(300);
     expect(me.y).toBeLessThan(400); // punase käsk (lõunasse) jäi täitmata
+    expect(st.view.units.find((u) => u.id === 'b2')!.y).toBeLessThan(400); // naaberjagu ei liikunud
     // vastane on 5 km kaugusel, seda ei tohi näha
     expect(st.view.units.some((u) => u.side === 'r')).toBe(false);
 
+    // laskur näeb oma poolt, aga ei käsuta kedagi
+    const c = client('bob');
+    await c.open;
+    c.send({ t: 'join', code: created.code, role: blueRifle });
+    const j2 = (await c.wait((m) => m.t === 'joined')) as Extract<ServerMsg, { t: 'joined' }>;
+    expect(j2.cmd).toEqual([]);
+
+    // admini rolli saab ainult admin-konto; admin näeb kõiki üksusi ja käsutab kõiki
+    c.send({ t: 'join', code: created.code, role: { kind: 'admin' } });
+    await c.wait((m) => m.t === 'error' && m.message === 'adminOnly');
+    const d = client('boss');
+    await d.open;
+    d.send({ t: 'join', code: created.code, role: { kind: 'admin' } });
+    const j3 = (await d.wait((m) => m.t === 'joined')) as Extract<ServerMsg, { t: 'joined' }>;
+    expect(j3.cmd.sort()).toEqual(['b1', 'b2', 'r1']);
+    expect(j3.host).toBe(true);
+    const sa = (await d.wait((m) => m.t === 'state')) as Extract<ServerMsg, { t: 'state' }>;
+    expect(sa.view.all).toBe(true);
+    expect(sa.view.units).toHaveLength(3);
+
+    c.ws.close(); d.ws.close();
     b.ws.close();
-    await a.wait((m) => m.t === 'peer' && !m.connected);
+    await a.wait((m) => m.t === 'peers' && m.peers.r === 0);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(lastA().paused).toBe(true); // punane pool tühi -> paus
     a.ws.close();
+  });
+
+  it('vale roll annab vea', async () => {
+    const c = client();
+    await c.open;
+    c.send({ t: 'create', scenario: serializeScenario(scenario), role: { kind: 'side', side: 'b', node: 'r.1' } });
+    await c.wait((m) => m.t === 'error' && m.message === 'chooseRole');
+    c.ws.close();
   });
 
   it('vale kood annab vea', async () => {
     const c = client();
     await c.open;
-    c.send({ t: 'join', code: 'ZZZZ' });
+    c.send({ t: 'join', code: 'ZZZZ', role: blueSquad });
     const e = await c.wait((m) => m.t === 'error');
-    expect((e as any).message).toMatch(/koodiga/);
+    expect((e as any).message).toBe('noGame');
     c.ws.close();
+  });
+});
+
+describe('mängu salvestamine', () => {
+  it('pooleli mäng jätkub pärast serveri taaskäivitust ja mängija saab oma poole tagasi', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tkm-'));
+    const h1 = createServer();
+    const r1 = new Rooms({ tickMs: 20, sendEvery: 1, dataDir: dir, saveMs: 60_000, org });
+    const w1 = new WebSocketServer({ server: h1 });
+    w1.on('connection', (ws, req) => { const acc = who(req); ws.on('message', (d) => r1.handle(ws, d.toString(), acc)); ws.on('close', () => r1.leave(ws)); });
+    await new Promise<void>((r) => h1.listen(0, r));
+    url = `ws://127.0.0.1:${(h1.address() as any).port}`;
+    const a = client('alice'), b = client('bob');
+    await Promise.all([a.open, b.open]);
+    a.send({ t: 'create', scenario: serializeScenario(scenario), role: redBn });
+    const { code } = (await a.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
+    b.send({ t: 'join', code, role: blueSquad });
+    await b.wait((m) => m.t === 'joined');
+    a.send({ t: 'order', order: { kind: 'move', unitId: 'r1', to: [4000, 2700] } });
+    a.send({ t: 'control', paused: false, speed: 32 });
+    await new Promise((r) => setTimeout(r, 300));
+    const before = [...a.inbox].reverse().find((m) => m.t === 'state') as Extract<ServerMsg, { t: 'state' }>;
+    r1.saveNow();
+    r1.close(); a.ws.close(); b.ws.close(); h1.close();
+
+    // "taaskäivitus": uus server samast kaustast
+    const r2 = new Rooms({ tickMs: 20, sendEvery: 1, dataDir: dir, org });
+    const h2 = createServer();
+    const w2 = new WebSocketServer({ server: h2 });
+    w2.on('connection', (ws, req) => { const acc = who(req); ws.on('message', (d) => r2.handle(ws, d.toString(), acc)); ws.on('close', () => r2.leave(ws)); });
+    await new Promise<void>((r) => h2.listen(0, r));
+    url = `ws://127.0.0.1:${(h2.address() as any).port}`;
+    expect(r2.size).toBe(1);
+    const c = client('alice');
+    await c.open;
+    c.send({ t: 'join', code, role: redBn });
+    const j = (await c.wait((m) => m.t === 'joined')) as Extract<ServerMsg, { t: 'joined' }>;
+    expect(j.role).toEqual(redBn);
+    expect(j.host).toBe(true);
+    const st = (await c.wait((m) => m.t === 'state')) as Extract<ServerMsg, { t: 'state' }>;
+    expect(st.paused).toBe(true);
+    expect(st.view.t).toBeGreaterThanOrEqual(before.view.t);
+    expect(st.view.units.find((u) => u.id === 'r1')!.x).toBeLessThan(4700);
+    c.ws.close(); r2.close(); h2.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 });

@@ -21,6 +21,8 @@ export interface SymbolFeature {
   /** Planeeritud marsruut, mida üksus mängu alguses järgib. */
   route: LngLat[];
   roe: Roe;
+  /** Struktuurisõlm, mille alla üksus mängus kuulub (määrab, kes seda käsutab). */
+  org?: string;
 }
 
 export type GraphicType = 'boundary' | 'phase' | 'attack' | 'axis' | 'area' | 'objective' | 'minefield' | 'text';
@@ -161,6 +163,7 @@ export function validatePlan(raw: any): Plan {
         roster: Array.isArray(f.roster) ? f.roster.slice(0, 60).map(String) : [],
         route: Array.isArray(f.route) ? f.route.filter(isLL).slice(0, 50) : [],
         roe: ['free', 'return', 'hold'].includes(f.roe) ? f.roe : 'free',
+        ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
       });
     } else if (f.kind === 'graphic' && Array.isArray(f.coords) && f.coords.every(isLL)) {
       features.push({

@@ -260,6 +260,8 @@ export interface SideView {
   shots: { from: string; to: string }[];
   events: { t: number; text: string }[];
   over: GameState['over'];
+  /** Admini vaade: kõik üksused on nähtavad täies detailis, udu pole. */
+  all?: boolean;
 }
 
 export function viewFor(g: GameState, side: Side, eventsFrom = 0): SideView {
@@ -282,5 +284,17 @@ export function viewFor(g: GameState, side: Side, eventsFrom = 0): SideView {
     // avalikud sündmused ja ainult oma poole ettekanded
     events: g.events.filter((e) => e.t >= eventsFrom && (!e.to || e.to === side)).slice(-40).map((e) => ({ t: e.t, text: e.text })),
     over: g.over,
+  };
+}
+
+/** Admini vaade: mõlema poole kõik üksused ja kõik sündmused. */
+export function viewAll(g: GameState): SideView {
+  const v = viewFor(g, 'b');
+  return {
+    ...v,
+    all: true,
+    units: g.units.map((u) => ({ id: u.id, side: u.side, type: u.type, name: u.name, x: u.x, y: u.y, hp: u.hp, roe: u.roe, path: u.path, route: u.route, smoke: u.smoke, firing: u.firing, strength: u.strength! })),
+    shots: g.shots.map((s) => ({ from: s.from, to: s.to })),
+    events: g.events.slice(-40).map((e) => ({ t: e.t, text: e.to ? `[${e.to === 'b' ? 'S' : 'P'}] ${e.text}` : e.text })),
   };
 }

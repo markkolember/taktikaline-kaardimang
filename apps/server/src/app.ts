@@ -1,0 +1,84 @@
+import { createServer, type Server } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { WebSocketServer } from 'ws';
+import { Rooms, type RoomsOptions } from './rooms.js';
+import { Db } from './db.js';
+import { Sessions, sameOrigin } from './auth.js';
+import { Api } from './api.js';
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
+};
+
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+};
+
+export interface AppOptions {
+  /** Andmete kaust (andmebaas, sisselogimise võti, mängude seis) või ':memory:' testideks. */
+  dataDir: string | ':memory:';
+  /** Kokku ehitatud veebiäpi kaust. */
+  webDir: string;
+  rooms?: Omit<RoomsOptions, 'dataDir' | 'org'>;
+}
+
+/**
+ * Mänguserver: veebiäpp, API (/api/...) ja mänguühendus (/ws).
+ * Veebiäpi failid on avalikud (need sisaldavad ainult programmi), kõik andmed ja mäng
+ * (API ja /ws) nõuavad sisselogimist.
+ */
+export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Rooms; close: () => void } {
+  const db = new Db(opts.dataDir);
+  const sessions = new Sessions(opts.dataDir, db);
+  const api = new Api(db, sessions);
+  const rooms = new Rooms({ ...opts.rooms, dataDir: opts.dataDir === ':memory:' ? undefined : opts.dataDir, org: () => db.org() });
+  api.onOrgChange = () => rooms.refreshCommands();
+  const WEB = opts.webDir;
+
+  const http = createServer(async (req, res) => {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+    // Vigane aadress (nt "//" või "/%zz") ei tohi serverit kukutada: vastame 400.
+    let path: string;
+    try { path = decodeURIComponent(new URL(req.url || '/', 'http://x').pathname); }
+    catch { res.writeHead(400).end(); return; }
+    if (path === '/health') { res.end('ok'); return; }
+    if (path.startsWith('/api/')) { await api.handle(req, res, path); return; }
+    let p = normalize(join(WEB, path));
+    if (!p.startsWith(WEB)) { res.writeHead(403).end(); return; }
+    try {
+      if ((await stat(p)).isDirectory()) p = join(p, 'index.html');
+      const body = await readFile(p);
+      res.writeHead(200, { 'content-type': MIME[extname(p)] || 'application/octet-stream' }).end(body);
+    } catch {
+      try {
+        res.writeHead(200, { 'content-type': MIME['.html'] }).end(await readFile(join(WEB, 'index.html')));
+      } catch {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Veebiäpp pole ehitatud. Käivita "npm run build" või kasuta "npm run dev".');
+      }
+    }
+  });
+
+  // Mänguühendus (/ws) ainult sisseloginud kasutajale ja ainult sama saidi lehelt.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
+  http.on('upgrade', (req, socket, head) => {
+    let path = '';
+    try { path = new URL(req.url || '/', 'http://x').pathname; } catch { /* */ }
+    const user = path === '/ws' && sameOrigin(req) ? sessions.user(req) : null;
+    if (!user) {
+      socket.end(`HTTP/1.1 ${path === '/ws' ? '401 Unauthorized' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const account = { id: user.id, username: user.username, admin: user.admin };
+      ws.on('message', (d) => rooms.handle(ws, d.toString(), account));
+      ws.on('close', () => rooms.leave(ws));
+    });
+  });
+
+  const close = () => { rooms.saveNow(); rooms.close(); wss.close(); http.close(); db.close(); };
+  return { http, db, rooms, close };
+}

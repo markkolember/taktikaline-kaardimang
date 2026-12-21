@@ -7,7 +7,8 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "build": "tsc -p . --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "admin": "tsx src/admin.ts"
   },
   "dependencies": {
     "@tkm/engine": "*",

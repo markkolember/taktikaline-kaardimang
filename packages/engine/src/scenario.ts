@@ -1,4 +1,4 @@
-import type { Scenario, Side, UnitType } from './types.js';
+import type { GameState, Scenario, Side, UnitType } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
 
@@ -49,11 +49,34 @@ export function parseScenario(raw: unknown): Scenario {
         x: u.x, y: u.y, route: (Array.isArray(u.route) ? u.route : []).slice(0, 50).map(pt),
         roe: u.roe === 'hold' || u.roe === 'return' ? u.roe : 'free',
         strength: isNum(u.strength) ? Math.max(1, Math.min(200, Math.round(u.strength!))) : UNITS[u.type as UnitType].strength,
+        ...(typeof u.org === 'string' && u.org ? { org: str(u.org, 64) } : {}),
       };
     }),
     objectives: f.objectives.map((o) => {
       if (!isNum(o.x) || !isNum(o.y)) throw new Error('Vigane eesmärk');
       return { id: str(o.id, 64), name: str(o.name, 60), x: o.x, y: o.y, value: isNum(o.value) ? Math.max(0, Math.min(100, o.value)) : 10 };
     }),
+  };
+}
+
+/** Pooleli mängu seis failina (serveri taaskäivituse üle elamiseks). */
+export type GameFile = Omit<GameState, 'scenario'> & { version: 1; scenario: ScenarioFile };
+
+export function serializeGame(g: GameState): GameFile {
+  return { ...g, version: 1, scenario: serializeScenario(g.scenario) };
+}
+
+/** Loeb serveri enda salvestatud mänguseisu. Stsenaarium kontrollitakse üle, ülejäänu on serveri enda andmed. */
+export function parseGame(raw: unknown): GameState {
+  const f = raw as GameFile;
+  if (!f || f.version !== 1 || !Array.isArray(f.units)) throw new Error('Vigane mänguseis');
+  const scenario = parseScenario(f.scenario);
+  const { version: _v, ...rest } = f;
+  return {
+    ...rest,
+    scenario,
+    smokes: Array.isArray(f.smokes) ? f.smokes : [],
+    spotted: f.spotted ?? { b: [], r: [] },
+    shots: [],
   };
 }

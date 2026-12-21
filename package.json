@@ -12,7 +12,8 @@
     "build": "npm run build -w @tkm/engine && npm run build -w @tkm/web && npm run build -w @tkm/server",
     "start": "npm run start -w @tkm/server",
     "test": "npm test -w @tkm/engine && npm test -w @tkm/server",
-    "typecheck": "tsc -p packages/engine && tsc -p apps/server --noEmit && tsc -p apps/web --noEmit"
+    "typecheck": "tsc -p packages/engine && tsc -p apps/server --noEmit && tsc -p apps/web --noEmit",
+    "admin": "npm run admin -w @tkm/server --"
   },
   "devDependencies": {
     "concurrently": "^9.2.5",

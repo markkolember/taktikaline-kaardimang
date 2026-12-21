@@ -22,6 +22,8 @@ export interface UnitPlan {
   roe?: Roe;
   /** Isikkoosseis (mehi). Kaardil jagatakse üksus suumi järgi võitlejateks, paarideks jne. */
   strength?: number;
+  /** Struktuurisõlm (vt org.ts), mille alla üksus kuulub. Määrab, kes võib üksust käsutada. */
+  org?: string;
 }
 
 export interface Objective {
