@@ -120,6 +120,33 @@ export async function startAccount(ready: () => void) {
   }
 }
 
+const EYE = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+const eyeSvg = (shown: boolean) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true">${EYE}${shown ? '<path d="M4 4l16 16"/>' : ''}</svg>`;
+
+/** Lisab igale parooliväljale lõppu silma: klõps näitab parooli, uus klõps peidab selle jälle. */
+function addEyes(root: HTMLElement) {
+  root.querySelectorAll<HTMLInputElement>('input[type=password]').forEach((inp) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'pw';
+    inp.replaceWith(wrap);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'eye';
+    const paint = () => {
+      const shown = inp.type === 'text';
+      btn.innerHTML = eyeSvg(shown);
+      btn.title = t(shown ? 'hidePassword' : 'showPassword');
+      btn.setAttribute('aria-label', btn.title);
+    };
+    btn.onclick = () => { inp.type = inp.type === 'password' ? 'text' : 'password'; paint(); inp.focus(); };
+    inp.autocapitalize = 'off';
+    inp.spellcheck = false;
+    paint();
+    wrap.append(inp, btn);
+  });
+}
+
 function showMessage(text: string) {
   openGate().innerHTML = `<div class="card"><h2>${esc(t('appTitle'))}</h2><p>${esc(text)}</p><button id="gRetry" class="on">↻</button></div>`;
   (document.getElementById('gRetry') as HTMLButtonElement).onclick = () => location.reload();
@@ -137,8 +164,8 @@ function showLogin(tab: 'login' | 'register' | 'forgot' = 'login', err = '', not
         ${cfg.registration ? `<button type="button" id="aReg" class="${reg ? 'on' : ''}">${esc(t('register'))}</button>` : ''}
       </div>
       ${forgot ? `<p class="small">${esc(t('forgotHelp'))}</p>` : ''}
-      <label for="aUser">${esc(t('username'))}</label>
-      <input id="aUser" name="username" autocomplete="username" required minlength="3" maxlength="64" autofocus>
+      <label for="aUser">${esc(t(forgot ? 'usernameOrEmail' : 'username'))}</label>
+      <input id="aUser" name="username" autocomplete="username" required minlength="3" maxlength="${forgot ? 254 : 64}" autofocus>
       ${forgot ? '' : `<label for="aPass">${esc(t('password'))}</label>
       <input id="aPass" name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required ${reg ? 'minlength="8"' : ''} maxlength="200">`}
       ${reg ? `
@@ -151,13 +178,14 @@ function showLogin(tab: 'login' | 'register' | 'forgot' = 'login', err = '', not
       <p class="err" role="alert">${esc(err)}</p>
       ${err === t('err_notVerified') ? `<button type="button" id="aResend">${esc(t('resendVerify'))}</button>` : ''}
       <button type="submit" class="on wide">${esc(reg ? t('createAccount') : forgot ? t('sendLink') : t('login'))}</button>
-      ${tab === 'login' && cfg.mail ? `<p class="small"><a href="#" id="aForgot">${esc(t('forgot'))}</a></p>` : ''}
+      ${tab === 'login' && cfg.mail ? `<button type="button" id="aForgot" class="link">${esc(t('forgot'))}</button>` : ''}
       ${cfg.registration ? '' : `<p class="small">${esc(t('regClosedHelp'))}</p>`}
     </form>`;
+  addEyes(el);
   const $ = (id: string) => document.getElementById(id);
   $('aLogin')!.onclick = () => showLogin('login');
   if ($('aReg')) $('aReg')!.onclick = () => showLogin('register');
-  if ($('aForgot')) $('aForgot')!.onclick = (e) => { e.preventDefault(); showLogin('forgot'); };
+  if ($('aForgot')) $('aForgot')!.onclick = () => showLogin('forgot');
   const v = (id: string) => ($(id) as HTMLInputElement | null)?.value ?? '';
   if ($('aResend')) $('aResend')!.onclick = async () => {
     await api('/api/resend', { username: v('aUser') }).catch(() => {});
@@ -198,6 +226,7 @@ function showPwDefault() {
       <button type="submit" class="on wide">${esc(t('changePassword'))}</button>
       <button type="button" id="dKeep" class="wide">${esc(t('keepPassword'))}</button>
     </form>`;
+  addEyes(el);
   const errEl = el.querySelector('.err')!;
   document.getElementById('dKeep')!.onclick = async () => {
     try { me = (await api<{ user: Me }>('/api/password/keep', {})).user; await afterLogin(false); } catch (ex) { errEl.textContent = errText(ex); }
@@ -228,6 +257,7 @@ function showSetup(token: string) {
       <p class="err" role="alert"></p>
       <button type="submit" class="on wide">${esc(t('setPassword'))}</button>
     </form>`;
+  addEyes(el);
   (document.getElementById('setupForm') as HTMLFormElement).onsubmit = async (e) => {
     e.preventDefault();
     const a = (document.getElementById('sPass') as HTMLInputElement).value, b = (document.getElementById('sPass2') as HTMLInputElement).value;
@@ -304,6 +334,7 @@ export function showLobby(err = '') {
         <button type="button" id="mPass" style="margin-top:6px">${esc(t('changePassword'))}</button>
       </details>
     </div>`;
+  addEyes(el);
   bindLobby(el);
   if (lobbySide === 'admin' && !adminData) loadAdmin();
 }

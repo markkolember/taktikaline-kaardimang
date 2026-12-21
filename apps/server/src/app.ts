@@ -25,7 +25,7 @@ export interface AppOptions {
   /** Kokku ehitatud veebiäpi kaust. */
   webDir: string;
   rooms?: Omit<RoomsOptions, 'dataDir' | 'org'>;
-  /** E-kirjade saatja (vaikimisi keskkonnamuutujatest SMTP_URL ja MAIL_FROM). */
+  /** E-kirjade saatja (vaikimisi keskkonnamuutujast MAIL_CMD, vt mail.ts). */
   mailer?: Mailer;
 }
 
