@@ -29,7 +29,7 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
       layers: [
         { id: 'bg', type: 'background', paint: { 'background-color': '#dfe6e2' } },
         ...BASEMAPS.map((l) => ({ id: l.id, type: 'raster' as const, source: l.id, layout: { visibility: 'none' as const } })),
-        ...OVERLAYS.map((l) => ({ id: l.id, type: 'raster' as const, source: l.id, layout: { visibility: 'none' as const }, paint: { 'raster-opacity': l.opacity ?? 1 } })),
+        ...OVERLAYS.map((l) => ({ id: l.id, type: 'raster' as const, source: l.id, layout: { visibility: 'none' as const }, paint: { 'raster-opacity': l.opacity ?? 1, ...(l.paint ?? {}) } })),
       ],
     },
   });

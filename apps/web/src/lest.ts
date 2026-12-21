@@ -83,7 +83,7 @@ async function empty(): Promise<ArrayBuffer> {
   return emptyPng;
 }
 
-async function renderTile(layer: string, z: number, x: number, y: number, min: number, max: number): Promise<ArrayBuffer> {
+async function renderTile(layer: string, z: number, x: number, y: number, min: number, max: number, signal?: AbortSignal): Promise<ArrayBuffer> {
   // 3857 plaadi nurgad meetrites
   const size = (2 * Math.PI * R_MERC) / 2 ** z;
   const left = -Math.PI * R_MERC + x * size, top = Math.PI * R_MERC - y * size;
@@ -110,12 +110,15 @@ async function renderTile(layer: string, z: number, x: number, y: number, min: n
   if (tx0 < 0 || ty0 < 0 || (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 16) return empty();
   const cols = tx1 - tx0 + 1, rows = ty1 - ty0 + 1;
   const imgs = await Promise.all(Array.from({ length: cols * rows }, (_, k) => tile(layer, lv, tx0 + (k % cols), ty0 + Math.floor(k / cols))));
+  // kaarti liigutati edasi: seda plaati pole enam vaja, joonistamine jääb ära (laaditud plaadid jäävad vahemällu)
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   if (imgs.every((b) => !b)) return empty();
   // lähtepiltide mosaiik: rida 0 on põhjapoolseim
   const mos = new OffscreenCanvas(cols * TILE, rows * TILE);
-  const mc = mos.getContext('2d')!;
+  const mc = mos.getContext('2d', { willReadFrequently: true })!;
   imgs.forEach((b, k) => { if (b) mc.drawImage(b, (k % cols) * TILE, (rows - 1 - Math.floor(k / cols)) * TILE); });
-  const src = mc.getImageData(0, 0, mos.width, mos.height).data;
+  const W = mos.width, H = mos.height;
+  const src = mc.getImageData(0, 0, W, H).data;
   const out = new ImageData(OUT, OUT);
   const o = out.data;
   const eLeft = X0 + tx0 * span, nTop = Y0 + (ty1 + 1) * span;
@@ -127,10 +130,15 @@ async function renderTile(layer: string, z: number, x: number, y: number, min: n
       const k00 = (gj * (GRID + 1) + gi) * 2, k10 = k00 + 2, k01 = k00 + (GRID + 1) * 2, k11 = k01 + 2;
       const e = (g[k00] * (1 - fx) + g[k10] * fx) * (1 - fy) + (g[k01] * (1 - fx) + g[k11] * fx) * fy;
       const n = (g[k00 + 1] * (1 - fx) + g[k10 + 1] * fx) * (1 - fy) + (g[k01 + 1] * (1 - fx) + g[k11 + 1] * fx) * fy;
-      const sx = Math.floor((e - eLeft) / r), sy = Math.floor((nTop - n) / r);
-      if (sx < 0 || sy < 0 || sx >= mos.width || sy >= mos.height) continue;
-      const si = (sy * mos.width + sx) * 4, oi = (py * OUT + px) * 4;
-      o[oi] = src[si]; o[oi + 1] = src[si + 1]; o[oi + 2] = src[si + 2]; o[oi + 3] = src[si + 3];
+      // bilineaarne proovivõtt, et tekst ja jooned oleksid sujuvad
+      const fxs = (e - eLeft) / r - 0.5, fys = (nTop - n) / r - 0.5;
+      const sx = Math.floor(fxs), sy = Math.floor(fys);
+      if (sx < 0 || sy < 0 || sx + 1 >= W || sy + 1 >= H) continue;
+      const ax = fxs - sx, ay = fys - sy;
+      const i00 = (sy * W + sx) * 4, i10 = i00 + 4, i01 = i00 + W * 4, i11 = i01 + 4;
+      const w00 = (1 - ax) * (1 - ay), w10 = ax * (1 - ay), w01 = (1 - ax) * ay, w11 = ax * ay;
+      const oi = (py * OUT + px) * 4;
+      for (let c = 0; c < 4; c++) o[oi + c] = src[i00 + c] * w00 + src[i10 + c] * w10 + src[i01 + c] * w01 + src[i11 + c] * w11;
     }
   }
   const oc = new OffscreenCanvas(OUT, OUT);
@@ -142,12 +150,12 @@ let registered = false;
 export function registerLest() {
   if (registered) return;
   registered = true;
-  maplibregl.addProtocol('lest', async (params) => {
+  maplibregl.addProtocol('lest', async (params, abort) => {
     // lest://kiht/z/x/y?min=..&max=..
     const m = /^lest:\/\/([\w-]+)\/(\d+)\/(\d+)\/(\d+)(?:\?(.*))?$/.exec(params.url);
     if (!m) throw new Error('vigane lest aadress');
     const q = new URLSearchParams(m[5] || '');
-    const data = await renderTile(m[1], +m[2], +m[3], +m[4], +(q.get('min') ?? 0), +(q.get('max') ?? 14));
+    const data = await renderTile(m[1], +m[2], +m[3], +m[4], +(q.get('min') ?? 0), +(q.get('max') ?? 14), abort.signal);
     return { data };
   });
 }

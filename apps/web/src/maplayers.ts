@@ -14,6 +14,8 @@ export interface MapLayerDef {
   source: RasterSourceSpecification;
   /** Pealiskihi läbipaistmatus 0–1. */
   opacity?: number;
+  /** Lisaseaded MapLibre rasterkihile (nt tumedamad jooned ortofoto peal). */
+  paint?: Record<string, number>;
   /** Aluskaart, mida näidatakse selle all (nt seal, kus see kiht puudub). */
   under?: string;
 }
@@ -36,15 +38,15 @@ export const BASEMAPS: MapLayerDef[] = [
   { id: 'foto', et: 'Ortofoto', en: 'Orthophoto', source: tms('foto') },
   { id: 'kaart', et: 'Eesti kaart', en: 'Estonia map', source: tms('kaart') },
   { id: 'hallkaart', et: 'Hall kaart', en: 'Grey map', source: tms('hallkaart') },
-  // põhikaart on olemas ainult L-EST97 ruudustikus ja alates umbes suumist 12; väiksemal suumil on all Eesti kaart
-  { id: 'topo', et: 'Topograafiline (põhikaart reljeefiga)', en: 'Topographic (basic map with relief)', source: lest('epk_vv', 9, 14), under: 'kaart' },
-  { id: 'topo_v', et: 'Põhikaart', en: 'Basic map', source: lest('epk_v', 9, 14), under: 'kaart' },
-  { id: 'topo_mv', et: 'Põhikaart mustvalge', en: 'Basic map, black and white', source: lest('epk_mv', 9, 14), under: 'hallkaart' },
+  // põhikaart on olemas ainult L-EST97 ruudustikus (tasemed 6–14, alates umbes suumist 10); väiksemal suumil on all Eesti kaart
+  { id: 'topo', et: 'Topograafiline (põhikaart reljeefiga)', en: 'Topographic (basic map with relief)', source: lest('epk_vv', 6, 14), under: 'kaart' },
+  { id: 'topo_v', et: 'Põhikaart', en: 'Basic map', source: lest('epk_v', 6, 14), under: 'kaart' },
+  { id: 'topo_mv', et: 'Põhikaart mustvalge', en: 'Basic map, black and white', source: lest('epk_mv', 6, 14), under: 'hallkaart' },
   { id: 'osm', et: 'OpenStreetMap', en: 'OpenStreetMap', source: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: ATTR_OSM } },
 ];
 
 export const OVERLAYS: MapLayerDef[] = [
   { id: 'hybriid', et: 'Teed ja nimed', en: 'Roads and names', source: tms('hybriid') },
   { id: 'reljeef', et: 'Reljeefivarjutus', en: 'Hillshade', source: lest('reljeef', 6, 14), opacity: 0.45 },
-  { id: 'korgus', et: 'Kõrgusjooned ja -punktid', en: 'Contour lines and spot heights', source: lest('topo', 10, 13) },
+  { id: 'korgus', et: 'Kõrgusjooned ja -punktid', en: 'Contour lines and spot heights', source: lest('topo', 10, 13), paint: { 'raster-brightness-max': 0.45, 'raster-contrast': 0.4 } },
 ];
