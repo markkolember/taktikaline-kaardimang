@@ -19,6 +19,8 @@ export interface User {
   pwDefault: boolean;
 }
 
+export interface PlanMeta { id: number; name: string; updated: number; size: number }
+
 export interface Alert { id: number; t: number; text: string; by: number | null }
 
 interface UserRow { id: number; username: string; email: string | null; pass: string; admin: number; tv: number; created: number; verified: number; pw_default: number }
@@ -28,7 +30,7 @@ const toUser = (r: UserRow | undefined): User | null => (r ? {
 } : null);
 
 /**
- * Andmebaas (SQLite, üks fail DATA_DIR/kaardimang.db): kontod, struktuuripuu ja seaded.
+ * Andmebaas (SQLite, üks fail DATA_DIR/kaardimang.db): kontod, struktuuripuu, plaanid ja seaded.
  * Kettale kirjutatakse ainult siis, kui midagi muutub (konto loomine, parooli vahetus, struktuuri muutmine),
  * mitte iga päringu või sisselogimise peale, sest serveri ketas on kulumas.
  */
@@ -85,6 +87,20 @@ export class Db {
         ALTER TABLE users ADD COLUMN verify_until INTEGER;
         CREATE TABLE alerts (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, text TEXT NOT NULL, by_user INTEGER);
         PRAGMA user_version = 2;
+        COMMIT;`);
+    }
+    if (v < 3) {
+      this.sql.exec(`
+        BEGIN;
+        CREATE TABLE plans (
+          id INTEGER PRIMARY KEY,
+          owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          data TEXT NOT NULL,
+          updated INTEGER NOT NULL
+        );
+        CREATE INDEX plans_owner ON plans(owner);
+        PRAGMA user_version = 3;
         COMMIT;`);
     }
   }
@@ -170,6 +186,43 @@ export class Db {
     if (!n.parent) throw new Error('rootDelete');
     this.sql.prepare('DELETE FROM org WHERE id = ?').run(id);
   }
+
+  /** Asendab kogu struktuuripuu (failist import). Sõlmed peavad olema kontrollitud (validateOrg). */
+  replaceOrg(nodes: OrgNode[]) {
+    const ins = this.sql.prepare('INSERT INTO org (id, side, parent, kind, name, lead, sort) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    // ülemad enne alluvaid (võõrvõti)
+    const done = new Set<string>(), ordered: OrgNode[] = [];
+    while (ordered.length < nodes.length) {
+      const before = ordered.length;
+      for (const n of nodes) if (!done.has(n.id) && (!n.parent || done.has(n.parent))) { ordered.push(n); done.add(n.id); }
+      if (ordered.length === before) throw new Error('badOrg');
+    }
+    this.sql.exec('BEGIN');
+    try {
+      this.sql.exec('DELETE FROM org');
+      for (const n of ordered) ins.run(n.id, n.side, n.parent, n.kind, n.name, n.lead ? 1 : 0, n.sort);
+      this.sql.exec('COMMIT');
+    } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
+  }
+
+  // ------------------------------------------------------------ plaanid (konto kaupa)
+  plans(owner: number): PlanMeta[] {
+    return this.sql.prepare('SELECT id, name, updated, LENGTH(data) AS size FROM plans WHERE owner = ? ORDER BY updated DESC').all(owner) as unknown as PlanMeta[];
+  }
+  plan(owner: number, id: number): (PlanMeta & { data: string }) | null {
+    return (this.sql.prepare('SELECT id, name, updated, LENGTH(data) AS size, data FROM plans WHERE owner = ? AND id = ?').get(owner, id) as any) ?? null;
+  }
+  planCount(owner: number) { return (this.sql.prepare('SELECT COUNT(*) AS n FROM plans WHERE owner = ?').get(owner) as { n: number }).n; }
+  /** Uus plaan (id puudub) või olemasoleva ülekirjutamine. Tagastab null, kui sellist plaani pole. */
+  savePlan(owner: number, id: number | null, name: string, data: string): PlanMeta | null {
+    const now = Date.now();
+    if (id == null) {
+      const r = this.sql.prepare('INSERT INTO plans (owner, name, data, updated) VALUES (?, ?, ?, ?)').run(owner, name, data, now);
+      id = Number(r.lastInsertRowid);
+    } else if (!this.sql.prepare('UPDATE plans SET name = ?, data = ?, updated = ? WHERE owner = ? AND id = ?').run(name, data, now, owner, id).changes) return null;
+    return { id, name, updated: now, size: data.length };
+  }
+  deletePlan(owner: number, id: number) { return this.sql.prepare('DELETE FROM plans WHERE owner = ? AND id = ?').run(owner, id).changes > 0; }
 
   // ------------------------------------------------------------ häired
   addAlert(text: string, by: number | null): Alert {

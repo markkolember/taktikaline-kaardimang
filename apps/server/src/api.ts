@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { ORG_KINDS, type OrgKind } from '@tkm/engine';
+import { ORG_KINDS, validateOrg, type OrgKind } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, hashPassword, isHttps, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
@@ -14,14 +14,17 @@ export const publicUser = (u: User) => ({ id: u.id, username: u.username, email:
 /** Häire tekst, mis läheb kõigile, kui keegi logib sisse tagurpidi parooliga. */
 export const ALERT_TEXT = 'ANDMEKANAL KOMPROMITEERITUD';
 
+/** Ühe plaani suurim maht (JSON) ja plaanide arv konto kohta. */
+const PLAN_MAX = 2 * 1024 * 1024, PLANS_PER_USER = 200;
+
 /** Veateated on koodid (brauser tõlgib need i18n sõnastiku järgi, võti err_<kood>). */
 class HttpError extends Error { constructor(public status: number, code: string) { super(code); } }
 
-async function body(req: IncomingMessage): Promise<any> {
+async function body(req: IncomingMessage, limit = 64 * 1024): Promise<any> {
   if (!String(req.headers['content-type'] || '').startsWith('application/json')) throw new HttpError(415, 'badRequest');
   const chunks: Buffer[] = [];
   let n = 0;
-  for await (const c of req) { n += c.length; if (n > 64 * 1024) throw new HttpError(413, 'tooBig'); chunks.push(c as Buffer); }
+  for await (const c of req) { n += c.length; if (n > limit) throw new HttpError(413, 'tooBig'); chunks.push(c as Buffer); }
   try { return JSON.parse(Buffer.concat(chunks).toString() || '{}'); } catch { throw new HttpError(400, 'badRequest'); }
 }
 
@@ -248,6 +251,43 @@ export class Api {
         } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message); }
         this.onOrgChange();
         return send(200, { nodes: this.db.org() });
+      }
+
+      // struktuuripuu failist (admin): asendab kogu puu
+      if (route === 'POST /api/org/import') {
+        needAdmin();
+        const b = await body(req, 1024 * 1024);
+        let nodes;
+        try { nodes = validateOrg(b.nodes); this.db.replaceOrg(nodes); } catch { throw new HttpError(400, 'badOrg'); }
+        this.onOrgChange();
+        return send(200, { nodes: this.db.org() });
+      }
+
+      // ------------------------------------------------ plaanid: iga kasutaja näeb ainult oma plaane
+      if (route === 'GET /api/plans') return send(200, { plans: this.db.plans(need().id) });
+      if (route === 'POST /api/plans/get') {
+        const b = await body(req);
+        const p = this.db.plan(need().id, Number(b.id));
+        if (!p) throw new HttpError(404, 'noPlan');
+        return send(200, { plan: { ...p, data: JSON.parse(p.data) } });
+      }
+      if (route === 'POST /api/plans/save') {
+        const u = need();
+        const b = await body(req, PLAN_MAX + 4096);
+        const name = String(b.name ?? '').trim().slice(0, 80) || 'Plaan';
+        if (!b.data || typeof b.data !== 'object' || b.data.version !== 1 || !Array.isArray(b.data.features)) throw new HttpError(400, 'badPlan');
+        const data = JSON.stringify(b.data);
+        if (data.length > PLAN_MAX) throw new HttpError(413, 'tooBig');
+        const id = b.id == null ? null : Number(b.id);
+        if (id == null && this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
+        const meta = this.db.savePlan(u.id, id, name, data);
+        if (!meta) throw new HttpError(404, 'noPlan');
+        return send(200, { plan: meta });
+      }
+      if (route === 'POST /api/plans/delete') {
+        const b = await body(req);
+        if (!this.db.deletePlan(need().id, Number(b.id))) throw new HttpError(404, 'noPlan');
+        return send(200, { ok: true });
       }
 
       // ------------------------------------------------ admin: kasutajad ja seaded
