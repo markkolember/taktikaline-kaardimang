@@ -43,6 +43,10 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 #flyout .gal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 #flyout .gal button { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; padding: 6px 3px; min-height: 70px; }
 #flyout .gal button.on { color: #1a1303; }
+#flyout .svc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 6px 0; }
+#flyout .svc button { font-size: 12px; padding: 6px 4px; }
+#flyout .svc button.aff-F.on { background: #80e0ff; color: #001; }
+#flyout .svc button.aff-H.on { background: #ff8080; color: #100; }
 
 /* parem serv: omadused, kihid, seadistus, mäng */
 #right { width: var(--right); flex: none; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; }

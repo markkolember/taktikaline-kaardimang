@@ -17,8 +17,10 @@ export interface Level {
 
 export interface Settings {
   symbolSize: number;
-  basemap: 'foto' | 'kaart' | 'osm';
-  hybrid: boolean;
+  /** Aluskaardi id (maplayers.ts BASEMAPS). */
+  basemap: string;
+  /** Sisse lülitatud pealiskihid (maplayers.ts OVERLAYS). */
+  overlays: string[];
   showTerrain: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
@@ -26,8 +28,8 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
-  basemap: 'foto',
-  hybrid: true,
+  basemap: 'topo',
+  overlays: [],
   showTerrain: false,
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
@@ -44,7 +46,12 @@ export function loadSettings(): Settings {
     if (s && Array.isArray(s.levels)) {
       // vanemates seadetes võib mõni väli puududa
       const levels = DEFAULT_SETTINGS.levels.map((d) => ({ ...d, ...(s.levels.find((l: Level) => l.key === d.key) ?? {}) }));
-      return { ...structuredClone(DEFAULT_SETTINGS), ...s, levels };
+      // vanemates seadetes oli üks linnuke "hybrid" pealiskihtide asemel
+      const overlays = Array.isArray(s.overlays) ? s.overlays.map(String) : s.hybrid && s.basemap === 'foto' ? ['hybriid'] : [];
+      // vanad seaded: vaikimisi aluskaart on nüüd topo
+      if (!Array.isArray(s.overlays)) s.basemap = DEFAULT_SETTINGS.basemap;
+      delete s.hybrid;
+      return { ...structuredClone(DEFAULT_SETTINGS), ...s, overlays, levels };
     }
   } catch { /* */ }
   return structuredClone(DEFAULT_SETTINGS);

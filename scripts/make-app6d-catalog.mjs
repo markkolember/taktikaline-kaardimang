@@ -15,7 +15,7 @@ for (const [code, s] of Object.entries(app6d)) {
   const items = [];
   for (const e of s.mainIcon) {
     if (code === '25' && String(e['Geometric Rendering'] || '').trim() !== 'Point') continue;
-    if (!/^\d{6}$/.test(e.Code)) continue;
+    if (!/^\d{6}$/.test(e.Code) || /reserved/i.test(label(e))) continue;
     const sidc = `1003${code}0000${e.Code}0000`;
     const sym = new ms.Symbol(sidc, { size: 20 });
     if (!sym.isValid()) continue;
