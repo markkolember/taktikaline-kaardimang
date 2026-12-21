@@ -4,12 +4,14 @@ import type { Feature } from 'geojson';
 import type { Settings } from './settings';
 import type { SymbolImage } from './symbols';
 import { BASEMAPS, OVERLAYS } from './maplayers';
+import { registerLest } from './lest';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
 export const SOURCES = ['area', 'graphics', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 export function createMap(container: HTMLElement, s: Settings): MLMap {
+  registerLest();
   const map = new maplibregl.Map({
     container,
     center: [24.05, 59.32],
@@ -42,8 +44,8 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
 
 export function applyBasemap(map: MLMap, s: Settings) {
   if (!map.getLayer(BASEMAPS[0].id)) return;
-  const base = BASEMAPS.some((l) => l.id === s.basemap) ? s.basemap : BASEMAPS[0].id;
-  for (const l of BASEMAPS) map.setLayoutProperty(l.id, 'visibility', l.id === base ? 'visible' : 'none');
+  const base = BASEMAPS.find((l) => l.id === s.basemap) ?? BASEMAPS[0];
+  for (const l of BASEMAPS) map.setLayoutProperty(l.id, 'visibility', l.id === base.id || l.id === base.under ? 'visible' : 'none');
   for (const l of OVERLAYS) map.setLayoutProperty(l.id, 'visibility', s.overlays.includes(l.id) ? 'visible' : 'none');
 }
 
