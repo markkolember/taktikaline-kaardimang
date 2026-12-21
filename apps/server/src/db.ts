@@ -13,13 +13,24 @@ export interface User {
   /** Sisselogimise versioon: parooli vahetamisel suureneb ja vanad sisselogimised kehtivad enam. */
   tv: number;
   created: number;
+  /** E-post kinnitatud (kui admin nõuab kinnitamist e-postiga). */
+  verified: boolean;
+  /** Parool on vaikimisi sama mis kasutajanimi: esimesel sisselogimisel pakutakse vahetamist. */
+  pwDefault: boolean;
 }
 
-interface UserRow { id: number; username: string; email: string | null; pass: string; admin: number; tv: number; created: number }
-const toUser = (r: UserRow | undefined): User | null => (r ? { ...r, admin: !!r.admin } : null);
+export interface PlanMeta { id: number; name: string; updated: number; size: number }
+
+export interface Alert { id: number; t: number; text: string; by: number | null }
+
+interface UserRow { id: number; username: string; email: string | null; pass: string; admin: number; tv: number; created: number; verified: number; pw_default: number }
+const toUser = (r: UserRow | undefined): User | null => (r ? {
+  id: r.id, username: r.username, email: r.email, pass: r.pass, admin: !!r.admin, tv: r.tv, created: r.created,
+  verified: !!r.verified, pwDefault: !!r.pw_default,
+} : null);
 
 /**
- * Andmebaas (SQLite, üks fail DATA_DIR/kaardimang.db): kontod, struktuuripuu ja seaded.
+ * Andmebaas (SQLite, üks fail DATA_DIR/kaardimang.db): kontod, struktuuripuu, plaanid ja seaded.
  * Kettale kirjutatakse ainult siis, kui midagi muutub (konto loomine, parooli vahetus, struktuuri muutmine),
  * mitte iga päringu või sisselogimise peale, sest serveri ketas on kulumas.
  */
@@ -67,6 +78,31 @@ export class Db {
       for (const n of defaultOrg()) ins.run(n.id, n.side, n.parent, n.kind, n.name, n.lead ? 1 : 0, n.sort);
       this.sql.exec('COMMIT');
     }
+    if (v < 2) {
+      this.sql.exec(`
+        BEGIN;
+        ALTER TABLE users ADD COLUMN verified INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE users ADD COLUMN pw_default INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE users ADD COLUMN verify_hash TEXT;
+        ALTER TABLE users ADD COLUMN verify_until INTEGER;
+        CREATE TABLE alerts (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, text TEXT NOT NULL, by_user INTEGER);
+        PRAGMA user_version = 2;
+        COMMIT;`);
+    }
+    if (v < 3) {
+      this.sql.exec(`
+        BEGIN;
+        CREATE TABLE plans (
+          id INTEGER PRIMARY KEY,
+          owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          data TEXT NOT NULL,
+          updated INTEGER NOT NULL
+        );
+        CREATE INDEX plans_owner ON plans(owner);
+        PRAGMA user_version = 3;
+        COMMIT;`);
+    }
   }
 
   close() { this.sql.close(); }
@@ -74,18 +110,40 @@ export class Db {
   // ------------------------------------------------------------ kontod
   userById(id: number) { return toUser(this.sql.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined); }
   userByName(username: string) { return toUser(this.sql.prepare('SELECT * FROM users WHERE username = ?').get(username) as UserRow | undefined); }
+  /** Selle e-posti aadressiga kontod (sama aadress võib olla mitmel kontol). */
+  usersByEmail(email: string): User[] {
+    return (this.sql.prepare('SELECT * FROM users WHERE email = ? ORDER BY id LIMIT 5').all(email) as unknown as UserRow[]).map((r) => toUser(r)!);
+  }
   users(): User[] { return (this.sql.prepare('SELECT * FROM users ORDER BY id').all() as unknown as UserRow[]).map((r) => toUser(r)!); }
   userCount() { return (this.sql.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n; }
 
-  createUser(username: string, pass: string, email: string | null, admin = false): User {
-    const r = this.sql.prepare('INSERT INTO users (username, email, pass, admin, created) VALUES (?, ?, ?, ?, ?)')
-      .run(username, email, pass, admin ? 1 : 0, Date.now());
+  createUser(username: string, pass: string, email: string | null, admin = false, opts: { verified?: boolean; pwDefault?: boolean } = {}): User {
+    const r = this.sql.prepare('INSERT INTO users (username, email, pass, admin, created, verified, pw_default) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(username, email, pass, admin ? 1 : 0, Date.now(), opts.verified === false ? 0 : 1, opts.pwDefault ? 1 : 0);
     return this.userById(Number(r.lastInsertRowid))!;
   }
 
   /** Uus parool; vanad sisselogimised ja seadistuslink kaotavad kehtivuse. */
   setPassword(id: number, pass: string) {
-    this.sql.prepare('UPDATE users SET pass = ?, tv = tv + 1, setup_hash = NULL, setup_until = NULL WHERE id = ?').run(pass, id);
+    this.sql.prepare('UPDATE users SET pass = ?, tv = tv + 1, pw_default = 0, setup_hash = NULL, setup_until = NULL WHERE id = ?').run(pass, id);
+  }
+  /** Vaikeparool (= kasutajanimi). Vanad sisselogimised kaotavad kehtivuse. */
+  setDefaultPassword(id: number, pass: string) {
+    this.sql.prepare('UPDATE users SET pass = ?, tv = tv + 1, pw_default = 1, setup_hash = NULL, setup_until = NULL WHERE id = ?').run(pass, id);
+  }
+  /** Kasutaja otsustas vaikeparooli alles jätta: enam ei küsita. */
+  keepPassword(id: number) { this.sql.prepare('UPDATE users SET pw_default = 0 WHERE id = ?').run(id); }
+
+  setVerifyToken(id: number, hash: string, until: number) {
+    this.sql.prepare('UPDATE users SET verify_hash = ?, verify_until = ? WHERE id = ?').run(hash, until, id);
+  }
+  verifyEmailById(id: number) { this.sql.prepare('UPDATE users SET verified = 1, verify_hash = NULL, verify_until = NULL WHERE id = ?').run(id); }
+  /** Kinnitab e-posti lingi järgi ja tagastab kasutaja. */
+  verifyEmail(hash: string): User | null {
+    const r = this.sql.prepare('SELECT * FROM users WHERE verify_hash = ? AND verify_until > ?').get(hash, Date.now()) as UserRow | undefined;
+    if (!r) return null;
+    this.sql.prepare('UPDATE users SET verified = 1, verify_hash = NULL, verify_until = NULL WHERE id = ?').run(r.id);
+    return this.userById(r.id);
   }
   setAdmin(id: number, admin: boolean) { this.sql.prepare('UPDATE users SET admin = ? WHERE id = ?').run(admin ? 1 : 0, id); }
   setEmail(id: number, email: string | null) { this.sql.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, id); }
@@ -131,6 +189,55 @@ export class Db {
     if (!n) throw new Error('noNode');
     if (!n.parent) throw new Error('rootDelete');
     this.sql.prepare('DELETE FROM org WHERE id = ?').run(id);
+  }
+
+  /** Asendab kogu struktuuripuu (failist import). Sõlmed peavad olema kontrollitud (validateOrg). */
+  replaceOrg(nodes: OrgNode[]) {
+    const ins = this.sql.prepare('INSERT INTO org (id, side, parent, kind, name, lead, sort) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    // ülemad enne alluvaid (võõrvõti)
+    const done = new Set<string>(), ordered: OrgNode[] = [];
+    while (ordered.length < nodes.length) {
+      const before = ordered.length;
+      for (const n of nodes) if (!done.has(n.id) && (!n.parent || done.has(n.parent))) { ordered.push(n); done.add(n.id); }
+      if (ordered.length === before) throw new Error('badOrg');
+    }
+    this.sql.exec('BEGIN');
+    try {
+      this.sql.exec('DELETE FROM org');
+      for (const n of ordered) ins.run(n.id, n.side, n.parent, n.kind, n.name, n.lead ? 1 : 0, n.sort);
+      this.sql.exec('COMMIT');
+    } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
+  }
+
+  // ------------------------------------------------------------ plaanid (konto kaupa)
+  plans(owner: number): PlanMeta[] {
+    return this.sql.prepare('SELECT id, name, updated, LENGTH(data) AS size FROM plans WHERE owner = ? ORDER BY updated DESC').all(owner) as unknown as PlanMeta[];
+  }
+  plan(owner: number, id: number): (PlanMeta & { data: string }) | null {
+    return (this.sql.prepare('SELECT id, name, updated, LENGTH(data) AS size, data FROM plans WHERE owner = ? AND id = ?').get(owner, id) as any) ?? null;
+  }
+  planCount(owner: number) { return (this.sql.prepare('SELECT COUNT(*) AS n FROM plans WHERE owner = ?').get(owner) as { n: number }).n; }
+  /** Uus plaan (id puudub) või olemasoleva ülekirjutamine. Tagastab null, kui sellist plaani pole. */
+  savePlan(owner: number, id: number | null, name: string, data: string): PlanMeta | null {
+    const now = Date.now();
+    if (id == null) {
+      const r = this.sql.prepare('INSERT INTO plans (owner, name, data, updated) VALUES (?, ?, ?, ?)').run(owner, name, data, now);
+      id = Number(r.lastInsertRowid);
+    } else if (!this.sql.prepare('UPDATE plans SET name = ?, data = ?, updated = ? WHERE owner = ? AND id = ?').run(name, data, now, owner, id).changes) return null;
+    return { id, name, updated: now, size: data.length };
+  }
+  deletePlan(owner: number, id: number) { return this.sql.prepare('DELETE FROM plans WHERE owner = ? AND id = ?').run(owner, id).changes > 0; }
+
+  // ------------------------------------------------------------ häired
+  addAlert(text: string, by: number | null): Alert {
+    const t = Date.now();
+    const r = this.sql.prepare('INSERT INTO alerts (t, text, by_user) VALUES (?, ?, ?)').run(t, text, by);
+    // alles hoitakse ainult viimased 100
+    this.sql.prepare('DELETE FROM alerts WHERE id <= ?').run(Number(r.lastInsertRowid) - 100);
+    return { id: Number(r.lastInsertRowid), t, text, by };
+  }
+  alerts(limit = 20): Alert[] {
+    return (this.sql.prepare('SELECT id, t, text, by_user AS by FROM alerts ORDER BY id DESC LIMIT ?').all(limit) as unknown as Alert[]).reverse();
   }
 
   // ------------------------------------------------------------ seaded

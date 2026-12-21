@@ -1,0 +1,72 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../src/app.js';
+import { hashPassword } from '../src/auth.js';
+
+const mailer = { enabled: false, send: async () => false };
+let dir = '', base = '', app: ReturnType<typeof createApp>;
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'tkm-plans-'));
+  app = createApp({ dataDir: dir, webDir: join(dir, 'web'), mailer });
+  await new Promise<void>((r) => app.http.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${(app.http.address() as any).port}`;
+});
+afterAll(() => { app.close(); rmSync(dir, { recursive: true, force: true }); });
+
+async function call(path: string, body?: unknown, cookie = '') {
+  const r = await fetch(base + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const set = r.headers.get('set-cookie');
+  return { status: r.status, data: await r.json() as any, cookie: set ? set.split(';')[0] : '' };
+}
+async function login(name: string, admin = false) {
+  // testikontod luuakse otse andmebaasi
+  app.db.createUser(name, await hashPassword('testparool1'), null, admin);
+  return (await call('/api/login', { username: name, password: 'testparool1' })).cookie;
+}
+const plan = (n: number) => ({ version: 1, name: `P${n}`, layers: [{ id: 'l', name: 'Plaan', visible: true }], activeLayer: 'l', features: [] });
+
+describe('plaanid serveris', () => {
+  it('salvestab, loetleb, avab ja kustutab ainult oma plaane', async () => {
+    const a = await login('mangija1'), b = await login('mangija2');
+    expect((await call('/api/plans')).status).toBe(401);
+    const s = await call('/api/plans/save', { name: 'Rünnak', data: plan(1) }, a);
+    expect(s.status).toBe(200);
+    const id = s.data.plan.id;
+    expect((await call('/api/plans', undefined, a)).data.plans).toMatchObject([{ id, name: 'Rünnak' }]);
+    expect((await call('/api/plans', undefined, b)).data.plans).toEqual([]);
+    expect((await call('/api/plans/get', { id }, b)).status).toBe(404);
+    expect((await call('/api/plans/save', { id, name: 'x', data: plan(2) }, b)).status).toBe(404);
+    expect((await call('/api/plans/save', { id, name: 'Rünnak 2', data: plan(2) }, a)).data.plan.name).toBe('Rünnak 2');
+    expect((await call('/api/plans/get', { id }, a)).data.plan.data.name).toBe('P2');
+    expect((await call('/api/plans/save', { name: 'x', data: { nope: 1 } }, a)).data.error).toBe('badPlan');
+    expect((await call('/api/plans/delete', { id }, b)).status).toBe(404);
+    expect((await call('/api/plans/delete', { id }, a)).status).toBe(200);
+    expect((await call('/api/plans', undefined, a)).data.plans).toEqual([]);
+  });
+
+  it('struktuuri import: ainult admin, vigane puu lükatakse tagasi ja vana jääb alles', async () => {
+    const admin = await login('ylem', true), user = await login('reamees');
+    const before = (await call('/api/org', undefined, admin)).data.nodes;
+    const nodes = [
+      { id: 'b', side: 'b', parent: null, kind: 'bn', name: 'Pataljon' },
+      { id: 'b.1', side: 'b', parent: 'b', kind: 'coy', name: 'A kompanii' },
+      { id: 'b.1.u', side: 'b', parent: 'b.1', kind: 'pos', name: 'Kompaniiülem', lead: true },
+      { id: 'r', side: 'r', parent: null, kind: 'bn', name: 'Vastane' },
+    ];
+    expect((await call('/api/org/import', { nodes }, user)).status).toBe(403);
+    // jagu otse pataljoni all ei ole lubatud
+    const bad = [...nodes, { id: 'b.x', side: 'b', parent: 'b', kind: 'sqd', name: 'Vale' }];
+    expect((await call('/api/org/import', { nodes: bad }, admin)).data.error).toBe('badOrg');
+    expect((await call('/api/org', undefined, admin)).data.nodes).toEqual(before);
+    const ok = await call('/api/org/import', { nodes }, admin);
+    expect(ok.status).toBe(200);
+    expect(ok.data.nodes.map((n: any) => n.id).sort()).toEqual(['b', 'b.1', 'b.1.u', 'r']);
+    expect(ok.data.nodes.find((n: any) => n.id === 'b.1.u').lead).toBe(true);
+  });
+});

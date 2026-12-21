@@ -77,6 +77,15 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 #gate h2 { margin: 0 0 10px; font-size: 20px; color: var(--acc); }
 #gate .wide { width: 100%; margin-top: 10px; }
 #gate .err { color: #ffb4a8; min-height: 1.2em; margin: 8px 0 0; font-size: 13px; }
+#gate .note { color: #9fe3b0; margin: 8px 0 0; font-size: 13px; }
+#gate .note:empty { display: none; }
+#gate .link { background: none; border: 0; padding: 0; margin-top: 8px; color: var(--acc); text-decoration: underline; }
+#gate .pw { position: relative; }
+#gate .pw input { padding-right: 44px; }
+#gate .pw input::-ms-reveal { display: none; }
+#gate .eye { position: absolute; top: 0; right: 0; height: 100%; min-height: 0; width: 40px; padding: 0; display: flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--dim); }
+#gate .eye:hover { color: var(--ink); }
+#gate .eye svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #gate .tabs2, #gate .sides { display: flex; gap: 6px; margin: 6px 0 8px; }
 #gate .tabs2 > *, #gate .sides > * { flex: 1; }
 #gate .sides .sb.on { background: var(--blue); border-color: var(--blue); color: #04121f; }
@@ -98,6 +107,15 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 #gate .mine summary { cursor: pointer; color: var(--dim); }
 #gate .users { width: 100%; font-size: 13px; border-collapse: collapse; }
 #gate .users td { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+#gate .note { color: #9fe3b0; min-height: 0; margin: 6px 0 0; font-size: 13px; }
+#gate .note:empty { display: none; }
+#gate a { color: var(--acc); }
+#gate .users button { min-height: 26px; padding: 1px 6px; font-size: 12px; }
+/* häire (näiteks andmekanal kompromiteeritud) kõige peal */
+.alert { position: fixed; inset: 0; z-index: 200; background: rgba(120, 0, 0, .82); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.alert > div { background: #2a0b09; border: 3px solid var(--red); border-radius: 12px; padding: 24px 28px; max-width: 520px; text-align: center; }
+.alert h2 { color: #ff8b80; font-size: 30px; margin: 0 0 10px; letter-spacing: 2px; }
+.alert p { font-size: 18px; font-weight: 700; }
 #top .role { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .role-now { margin: 2px 0 6px; font-weight: 600; }
 
@@ -106,3 +124,11 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
   #map { position: fixed; inset: 0; }
 }
 @media (max-width: 900px) { :root { --right: 260px; --left: 112px; } }
+
+dialog.plans { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; min-width: 340px; max-width: 92vw; max-height: 80vh; overflow: auto; padding: 16px; }
+dialog.plans::backdrop { background: rgba(0,0,0,.5); }
+dialog.plans h2 { margin: 0 0 8px; font-size: 16px; }
+dialog.plans table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+dialog.plans td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
+dialog.plans tr.cur td:first-child { color: var(--acc); font-weight: 600; }
+dialog.plans td:last-child { white-space: nowrap; text-align: right; }

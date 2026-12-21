@@ -1,21 +1,29 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { ORG_KINDS, type OrgKind } from '@tkm/engine';
-import type { Db, User } from './db.js';
+import { randomBytes } from 'node:crypto';
+import { ORG_KINDS, validateOrg, type OrgKind } from '@tkm/engine';
+import type { Alert, Db, User } from './db.js';
 import {
-  Limiter, Sessions, checkPassword, clientIp, hashPassword, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
+  Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
 } from './auth.js';
+import { createMailer, publicUrl, type Mailer } from './mail.js';
 
 /** Mida brauser kontost näeb (parooli räsi ei lähe kunagi välja). */
-export const publicUser = (u: User) => ({ id: u.id, username: u.username, email: u.email, admin: u.admin });
+export const publicUser = (u: User) => ({ id: u.id, username: u.username, email: u.email, admin: u.admin, pwDefault: u.pwDefault });
+
+/** Häire tekst, mis läheb kõigile, kui keegi logib sisse tagurpidi parooliga. */
+export const ALERT_TEXT = 'ANDMEKANAL KOMPROMITEERITUD';
+
+/** Ühe plaani suurim maht (JSON) ja plaanide arv konto kohta. */
+const PLAN_MAX = 2 * 1024 * 1024, PLANS_PER_USER = 200;
 
 /** Veateated on koodid (brauser tõlgib need i18n sõnastiku järgi, võti err_<kood>). */
 class HttpError extends Error { constructor(public status: number, code: string) { super(code); } }
 
-async function body(req: IncomingMessage): Promise<any> {
+async function body(req: IncomingMessage, limit = 64 * 1024): Promise<any> {
   if (!String(req.headers['content-type'] || '').startsWith('application/json')) throw new HttpError(415, 'badRequest');
   const chunks: Buffer[] = [];
   let n = 0;
-  for await (const c of req) { n += c.length; if (n > 64 * 1024) throw new HttpError(413, 'tooBig'); chunks.push(c as Buffer); }
+  for await (const c of req) { n += c.length; if (n > limit) throw new HttpError(413, 'tooBig'); chunks.push(c as Buffer); }
   try { return JSON.parse(Buffer.concat(chunks).toString() || '{}'); } catch { throw new HttpError(400, 'badRequest'); }
 }
 
@@ -26,12 +34,72 @@ async function body(req: IncomingMessage): Promise<any> {
 export class Api {
   private loginFail = new Limiter(10, 15 * 60_000);
   private regLimit = new Limiter(5, 60 * 60_000);
+  /** Parooli lingi küsimised: aadressi ja konto kaupa, lisaks kogu serveri päevane ülempiir. */
+  private mailIp = new Limiter(10, 60 * 60_000);
+  private mailUser = new Limiter(3, 60 * 60_000);
+  private mailAll = new Limiter(100, 24 * 60 * 60_000);
+  private alertLimit = new Limiter(1, 10 * 60_000);
+  /** Avatud sündmuste ühendused (häired jõuavad kohe kõigi ekraanile). */
+  private streams = new Set<{ res: ServerResponse; user: number }>();
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
   onOrgChange: () => void = () => {};
 
-  constructor(private db: Db, private sessions: Sessions) {}
+  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer()) {
+    // ühendus ei tohi vahendaja (Cloudflare) jaoks liiga kauaks vaikseks jääda
+    setInterval(() => { for (const s of this.streams) s.res.write(': ok\n\n'); }, 45_000).unref();
+  }
 
   registrationOpen() { return (process.env.REGISTRATION || this.db.setting('registration') || 'open') !== 'closed'; }
+  /** Kas e-kirju saab saata (saatmiskäsk ja mängu avalik aadress linkide jaoks on seadistatud). */
+  mailReady() { return this.mailer.enabled && !!publicUrl(); }
+  /** Kas uus konto tuleb e-postiga kinnitada (admin lülitab sisse; vajab e-posti saatmist). */
+  emailVerify() { return this.mailReady() && this.db.setting('emailVerify') === 'on'; }
+
+  private sendVerify(u: User) {
+    if (!u.email || this.mailUser.blocked(`u:${u.id}`) || this.mailAll.blocked('all')) return;
+    this.mailUser.hit(`u:${u.id}`); this.mailAll.hit('all');
+    const tok = randomBytes(24).toString('base64url');
+    this.db.setVerifyToken(u.id, sha256(tok), Date.now() + 48 * 3600_000);
+    void this.mailer.send(u.email, 'Kaardimäng: kinnita konto / confirm account',
+      `Tere, ${u.username}!\n\nKinnita oma konto selle lingiga (kehtib 48 tundi):\n${publicUrl()}/#verify=${tok}\n\nKui sa kontot ei loonud, ära tee midagi.\n\nOpen the link above to confirm your account.\n`);
+  }
+
+  /**
+   * Häire: kõigile teistele kasutajatele kohe ekraanile ja e-postiga (kui aadress on olemas).
+   * Häire andjale endale seda ei näidata, et sundija ei saaks aru.
+   */
+  private raiseAlert(by: User) {
+    if (this.alertLimit.blocked(`u:${by.id}`)) return;
+    this.alertLimit.hit(`u:${by.id}`);
+    const when = new Date().toLocaleString('et-EE', { timeZone: 'Europe/Tallinn' });
+    const a = this.db.addAlert(`${ALERT_TEXT} (${by.username}, ${when})`, by.id);
+    console.error(`HÄIRE: ${a.text}`);
+    this.pushAlert(a);
+    for (const u of this.db.users()) {
+      if (u.id !== by.id && u.email && u.verified) void this.mailer.send(u.email, ALERT_TEXT, `${a.text}\n\nData channel compromised.`);
+    }
+  }
+
+  private pushAlert(a: Alert) {
+    for (const s of this.streams) if (s.user !== a.by) s.res.write(`event: alert\ndata: ${JSON.stringify(a)}\n\n`);
+  }
+
+  private config() { return { registration: this.registrationOpen(), mail: this.mailReady(), emailVerify: this.emailVerify() }; }
+
+  /** Saadab konto registreeritud aadressile ühekordse lingi, millega saab panna uue parooli. */
+  private sendReset(u: User) {
+    if (!u.email || this.mailUser.blocked(`u:${u.id}`) || this.mailAll.blocked('all')) return;
+    this.mailUser.hit(`u:${u.id}`); this.mailAll.hit('all');
+    const tok = makeSetupToken(this.db, u.id, 2);
+    // vastust ei jäeta kirja taha ootama: nii ei reeda ka vastuse aeg, kas konto on olemas
+    void this.mailer.send(u.email, 'Kaardimäng: uus parool / new password', [
+      `Tere, ${u.username}!`, '',
+      'Uue parooli saad panna selle lingiga (kehtib 2 tundi, ühe korra):', `${publicUrl()}/#setup=${tok}`, '',
+      'Kui link ei avane, on mängu aadress vahepeal muutunud: küsi mängu lehel uus link.',
+      'Kui sa seda ei küsinud, ära tee midagi. Sinu parool jääb samaks.', '',
+      'Use the link above to set a new password (valid for 2 hours, once). If you did not ask for this, ignore this email.', '',
+    ].join('\n'));
+  }
 
   async handle(req: IncomingMessage, res: ServerResponse, path: string) {
     const send = (status: number, data: unknown, cookie?: string) => {
@@ -48,8 +116,8 @@ export class Api {
       const route = `${method} ${path}`;
       const ip = clientIp(req);
 
-      if (route === 'GET /api/config') return send(200, { registration: this.registrationOpen() });
-      if (route === 'GET /api/me') return send(200, { user: me ? publicUser(me) : null, registration: this.registrationOpen() });
+      if (route === 'GET /api/config') return send(200, this.config());
+      if (route === 'GET /api/me') return send(200, { user: me ? publicUser(me) : null, ...this.config() });
 
       if (route === 'POST /api/register') {
         if (!this.registrationOpen()) throw new HttpError(403, 'regClosed');
@@ -61,9 +129,13 @@ export class Api {
         if (pwErr) throw new HttpError(400, pwErr);
         const email = normEmail(b.email);
         if (email === undefined) throw new HttpError(400, 'badEmail');
+        const verify = this.emailVerify();
+        if (verify && !email) throw new HttpError(400, 'emailRequired');
         if (this.db.userByName(username)) throw new HttpError(409, 'userExists');
         this.regLimit.hit(ip);
-        const u = this.db.createUser(username, await hashPassword(String(b.password)), email);
+        const u = this.db.createUser(username, await hashPassword(String(b.password)), email, false, { verified: !verify });
+        // variant 1: konto hakkab tööle alles pärast e-posti kinnitamist
+        if (verify) { this.sendVerify(u); return send(200, { verify: true }); }
         return send(200, { user: publicUser(u) }, this.sessions.cookie(req, u));
       }
 
@@ -73,13 +145,53 @@ export class Api {
         const keys = [`ip:${ip}`, `u:${username}`];
         if (keys.some((k) => this.loginFail.blocked(k))) throw new HttpError(429, 'tooMany');
         const u = username ? this.db.userByName(username) : null;
-        const ok = await verifyPassword(String(b.password ?? ''), u?.pass);
+        const pw = String(b.password ?? '');
+        let ok = await verifyPassword(pw, u?.pass);
+        // Häireparool: parool tagurpidi. Sisselogimine näeb välja tavaline, aga kõik teised saavad häire.
+        const rev = [...pw].reverse().join('');
+        const duress = !ok && !!u && rev !== pw && await verifyPassword(rev, u.pass);
+        if (duress) ok = true;
         if (!u || !ok) { keys.forEach((k) => this.loginFail.hit(k)); throw new HttpError(401, 'badLogin'); }
         keys.forEach((k) => this.loginFail.reset(k));
+        if (!u.verified) throw new HttpError(403, 'notVerified');
+        if (duress) this.raiseAlert(u);
         return send(200, { user: publicUser(u) }, this.sessions.cookie(req, u));
       }
 
+      // e-posti kinnitamise link
+      if (route === 'POST /api/verify') {
+        if (this.loginFail.blocked(`ip:${ip}`)) throw new HttpError(429, 'tooMany');
+        const b = await body(req);
+        const u = typeof b.token === 'string' && b.token.length < 100 ? this.db.verifyEmail(sha256(b.token)) : null;
+        if (!u) { this.loginFail.hit(`ip:${ip}`); throw new HttpError(400, 'badLink'); }
+        return send(200, { user: publicUser(u) }, this.sessions.cookie(req, u));
+      }
+      // uus kinnituskiri. Vastus on alati sama, et ei saaks kontosid välja uurida.
+      if (route === 'POST /api/resend') {
+        const b = await body(req);
+        if (this.mailIp.blocked(ip)) throw new HttpError(429, 'tooMany');
+        this.mailIp.hit(ip);
+        const u = this.db.userByName(normUsername(b.username) ?? '');
+        if (this.mailReady() && u && !u.verified) this.sendVerify(u);
+        return send(200, { ok: true });
+      }
+
       if (route === 'POST /api/logout') return send(200, { ok: true }, this.sessions.cookie(req, null));
+
+      // unustatud parool: kasutajanimi või e-post. Vastus on alati sama, et kontosid ei saaks välja uurida.
+      if (route === 'POST /api/forgot') {
+        const b = await body(req);
+        if (!this.config().mail) throw new HttpError(400, 'noMail');
+        if (this.mailIp.blocked(ip)) throw new HttpError(429, 'tooMany');
+        this.mailIp.hit(ip);
+        const name = normUsername(b.username), email = normEmail(b.username);
+        const found = new Map<number, User>();
+        const byName = name ? this.db.userByName(name) : null;
+        if (byName) found.set(byName.id, byName);
+        if (email) for (const u of this.db.usersByEmail(email)) found.set(u.id, u);
+        for (const u of found.values()) if (u.verified) this.sendReset(u);
+        return send(200, { ok: true });
+      }
 
       // seadistuslink: konto omanik paneb ise parooli (link kehtib ühe korra)
       if (route === 'POST /api/setup') {
@@ -102,6 +214,24 @@ export class Api {
         if (pwErr) throw new HttpError(400, pwErr);
         this.db.setPassword(u.id, await hashPassword(String(b.password)));
         return send(200, { ok: true }, this.sessions.cookie(req, this.db.userById(u.id)));
+      }
+
+      // variant 2: vaikeparool (= kasutajanimi) jäetakse teadlikult alles
+      if (route === 'POST /api/password/keep') { this.db.keepPassword(need().id); return send(200, { user: publicUser(this.db.userById(me!.id)!) }); }
+
+      // häired: viimased (kui ekraan oli kinni) ja avatud ühendus uute jaoks
+      if (route === 'GET /api/alerts') {
+        const u = need();
+        return send(200, { alerts: this.db.alerts().filter((a) => a.by !== u.id) });
+      }
+      if (route === 'GET /api/events') {
+        const u = need();
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+        res.write(': ok\n\n');
+        const s = { res, user: u.id };
+        this.streams.add(s);
+        req.on('close', () => this.streams.delete(s));
+        return;
       }
 
       if (route === 'POST /api/email') {
@@ -141,10 +271,69 @@ export class Api {
         return send(200, { nodes: this.db.org() });
       }
 
+      // struktuuripuu failist (admin): asendab kogu puu
+      if (route === 'POST /api/org/import') {
+        needAdmin();
+        const b = await body(req, 1024 * 1024);
+        let nodes;
+        try { nodes = validateOrg(b.nodes); this.db.replaceOrg(nodes); } catch { throw new HttpError(400, 'badOrg'); }
+        this.onOrgChange();
+        return send(200, { nodes: this.db.org() });
+      }
+
+      // ------------------------------------------------ plaanid: iga kasutaja näeb ainult oma plaane
+      if (route === 'GET /api/plans') return send(200, { plans: this.db.plans(need().id) });
+      if (route === 'POST /api/plans/get') {
+        const b = await body(req);
+        const p = this.db.plan(need().id, Number(b.id));
+        if (!p) throw new HttpError(404, 'noPlan');
+        return send(200, { plan: { ...p, data: JSON.parse(p.data) } });
+      }
+      if (route === 'POST /api/plans/save') {
+        const u = need();
+        const b = await body(req, PLAN_MAX + 4096);
+        const name = String(b.name ?? '').trim().slice(0, 80) || 'Plaan';
+        if (!b.data || typeof b.data !== 'object' || b.data.version !== 1 || !Array.isArray(b.data.features)) throw new HttpError(400, 'badPlan');
+        const data = JSON.stringify(b.data);
+        if (data.length > PLAN_MAX) throw new HttpError(413, 'tooBig');
+        const id = b.id == null ? null : Number(b.id);
+        if (id == null && this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
+        const meta = this.db.savePlan(u.id, id, name, data);
+        if (!meta) throw new HttpError(404, 'noPlan');
+        return send(200, { plan: meta });
+      }
+      if (route === 'POST /api/plans/delete') {
+        const b = await body(req);
+        if (!this.db.deletePlan(need().id, Number(b.id))) throw new HttpError(404, 'noPlan');
+        return send(200, { ok: true });
+      }
+
       // ------------------------------------------------ admin: kasutajad ja seaded
       if (route === 'GET /api/admin') {
         needAdmin();
-        return send(200, { users: this.db.users().map(publicUser), registration: this.registrationOpen(), registrationLocked: !!process.env.REGISTRATION });
+        return send(200, {
+          users: this.db.users().map((u) => ({ ...publicUser(u), verified: u.verified })),
+          registration: this.registrationOpen(), registrationLocked: !!process.env.REGISTRATION,
+          mail: this.mailReady(), emailVerify: this.emailVerify(),
+        });
+      }
+      if (route === 'POST /api/admin/email-verify') {
+        needAdmin();
+        if (!this.mailReady()) throw new HttpError(400, 'noMail');
+        this.db.setSetting('emailVerify', (await body(req)).on ? 'on' : 'off');
+        return send(200, { emailVerify: this.emailVerify() });
+      }
+      // variant 2: admin loob konto, parool on sama mis kasutajanimi (esimesel sisselogimisel pakutakse vahetamist)
+      if (route === 'POST /api/admin/users') {
+        needAdmin();
+        const b = await body(req);
+        const username = normUsername(b.username);
+        if (!username) throw new HttpError(400, 'badUsername');
+        const email = normEmail(b.email);
+        if (email === undefined) throw new HttpError(400, 'badEmail');
+        if (this.db.userByName(username)) throw new HttpError(409, 'userExists');
+        this.db.createUser(username, await hashPassword(username), email ?? (normEmail(username) || null), false, { pwDefault: true });
+        return send(200, { users: this.db.users().map((u) => ({ ...publicUser(u), verified: u.verified })) });
       }
       if (route === 'POST /api/admin/registration') {
         needAdmin();
@@ -160,7 +349,10 @@ export class Api {
         const b = await body(req);
         if (b.admin !== undefined) this.db.setAdmin(id, !!b.admin);
         if (b.logout) this.db.bumpTokens(id);
-        return send(200, { users: this.db.users().map(publicUser) });
+        if (b.verified) this.db.verifyEmailById(id);
+        // parool tagasi vaikimisi väärtusele (= kasutajanimi)
+        if (b.resetPassword) this.db.setDefaultPassword(id, await hashPassword(this.db.userById(id)!.username));
+        return send(200, { users: this.db.users().map((u) => ({ ...publicUser(u), verified: u.verified })) });
       }
 
       throw new HttpError(404, 'notFound');
