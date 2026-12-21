@@ -102,3 +102,33 @@ export function parseRole(raw: unknown): Role | null {
   }
   return null;
 }
+
+/**
+ * Kontrollib failist imporditud struktuuri. Kummalgi poolel peab olema täpselt üks juur (pataljon, id = pool),
+ * iga sõlme ülem peab olemas olema ja lubatud tasemega. Tagastab puhastatud sõlmed või viskab vea koodiga.
+ */
+export function validateOrg(raw: unknown): OrgNode[] {
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > 5000) throw new Error('badOrg');
+  const nodes: OrgNode[] = raw.map((r: any, i: number) => {
+    const id = String(r?.id ?? '');
+    if (!/^[\w.-]{1,64}$/.test(id)) throw new Error('badOrg');
+    const side = r.side === 'r' ? 'r' : r.side === 'b' ? 'b' : null;
+    const kind = ORG_KINDS.includes(r.kind) ? (r.kind as OrgKind) : null;
+    const name = String(r.name ?? '').trim().slice(0, 60);
+    if (!side || !kind || !name) throw new Error('badOrg');
+    const parent = r.parent == null || r.parent === '' ? null : String(r.parent);
+    return { id, side, parent, kind, name, lead: kind === 'pos' && !!r.lead, sort: Number.isFinite(+r.sort) ? Math.round(+r.sort) : i };
+  });
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  if (byId.size !== nodes.length) throw new Error('badOrg');
+  for (const side of ['b', 'r'] as Side[]) {
+    const roots = nodes.filter((n) => n.side === side && !n.parent);
+    if (roots.length !== 1 || roots[0].id !== side || roots[0].kind !== 'bn') throw new Error('badOrg');
+  }
+  for (const n of nodes) {
+    if (!n.parent) continue;
+    const p = byId.get(n.parent);
+    if (!p || p.side !== n.side || !CHILD_KINDS[p.kind].includes(n.kind)) throw new Error('badOrg');
+  }
+  return nodes;
+}

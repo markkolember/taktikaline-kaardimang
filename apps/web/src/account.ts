@@ -372,6 +372,10 @@ function editHtml(n: OrgNode): string {
 function adminHtml(): string {
   if (!adminData) return `<p class="small">…</p>`;
   return `<p class="pickinfo">${esc(t('adminHelp'))}</p>
+    <h3>${esc(t('structure'))}</h3>
+    <div class="row"><button type="button" id="oExport">${esc(t('orgExport'))}</button><button type="button" id="oImport">${esc(t('orgImport'))}</button></div>
+    <input type="file" id="oFile" accept=".json,application/json" hidden>
+    <p class="small">${esc(t('orgImportHelp'))}</p>
     <h3>${esc(t('accounts'))}</h3>
     <label><input type="checkbox" id="aRegOpen" ${adminData.registration ? 'checked' : ''} ${adminData.registrationLocked ? 'disabled' : ''}> ${esc(t('registrationOpen'))}</label>
     <label><input type="checkbox" id="aVerify" ${adminData.emailVerify ? 'checked' : ''} ${adminData.mail ? '' : 'disabled'}> ${esc(t('emailVerifyOn'))}</label>
@@ -428,6 +432,24 @@ function bindLobby(el: HTMLElement) {
   };
   if ($('aVerify')) ($('aVerify') as HTMLInputElement).onchange = async (e) => {
     try { await api('/api/admin/email-verify', { on: (e.target as HTMLInputElement).checked }); adminData = null; loadAdmin(); } catch (ex) { showLobby(errText(ex)); }
+  };
+  if ($('oExport')) $('oExport')!.onclick = () => {
+    const blob = new Blob([JSON.stringify({ format: 'tkm-org', version: 1, nodes: org }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'struktuur.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+  if ($('oImport')) $('oImport')!.onclick = () => ($('oFile') as HTMLInputElement).click();
+  if ($('oFile')) ($('oFile') as HTMLInputElement).onchange = async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    try {
+      const raw = JSON.parse(await file.text());
+      org = (await api<{ nodes: OrgNode[] }>('/api/org/import', { nodes: Array.isArray(raw) ? raw : raw.nodes })).nodes;
+      pick = null;
+      showLobby(t('orgImported'));
+    } catch (ex) { showLobby(ex instanceof SyntaxError ? t('err_badOrg') : errText(ex)); }
   };
   if ($('nAdd')) $('nAdd')!.onclick = async () => {
     try {

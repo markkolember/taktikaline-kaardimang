@@ -124,3 +124,11 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
   #map { position: fixed; inset: 0; }
 }
 @media (max-width: 900px) { :root { --right: 260px; --left: 112px; } }
+
+dialog.plans { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; min-width: 340px; max-width: 92vw; max-height: 80vh; overflow: auto; padding: 16px; }
+dialog.plans::backdrop { background: rgba(0,0,0,.5); }
+dialog.plans h2 { margin: 0 0 8px; font-size: 16px; }
+dialog.plans table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+dialog.plans td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
+dialog.plans tr.cur td:first-child { color: var(--acc); font-weight: 600; }
+dialog.plans td:last-child { white-space: nowrap; text-align: right; }
