@@ -74,6 +74,10 @@ export class Db {
   // ------------------------------------------------------------ kontod
   userById(id: number) { return toUser(this.sql.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined); }
   userByName(username: string) { return toUser(this.sql.prepare('SELECT * FROM users WHERE username = ?').get(username) as UserRow | undefined); }
+  /** Selle e-posti aadressiga kontod (sama aadress võib olla mitmel kontol). */
+  usersByEmail(email: string): User[] {
+    return (this.sql.prepare('SELECT * FROM users WHERE email = ? ORDER BY id LIMIT 5').all(email) as unknown as UserRow[]).map((r) => toUser(r)!);
+  }
   users(): User[] { return (this.sql.prepare('SELECT * FROM users ORDER BY id').all() as unknown as UserRow[]).map((r) => toUser(r)!); }
   userCount() { return (this.sql.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n; }
 

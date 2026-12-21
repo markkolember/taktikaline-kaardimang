@@ -52,7 +52,7 @@ const et = {
   // kontod ja roll
   login: 'Logi sisse', register: 'Loo konto', createAccount: 'Loo konto', logout: 'Logi välja',
   username: 'Kasutajanimi', password: 'Parool', password2: 'Parool uuesti', passwordsDiffer: 'Paroolid ei ole samad.',
-  emailOptional: 'E-posti aadress (valikuline)', noEmailHelp: 'E-posti pole vaja. Kasutajanimi võib olla ka e-posti aadress.',
+  emailOptional: 'E-posti aadress (valikuline)', noEmailHelp: 'E-posti pole vaja, aga unustatud parooli saab taastada ainult siia lisatud aadressi kaudu.',
   regClosedHelp: 'Uute kontode loomine on suletud. Konto saad admini käest.',
   setPassword: 'Pane parool', setPasswordHelp: 'Pane oma kontole parool (vähemalt 8 märki). Link kehtib ainult ühe korra.',
   newPassword: 'Uus parool', oldPassword: 'Praegune parool', changePassword: 'Vaheta parool', passwordChanged: 'Parool on vahetatud.',
@@ -76,6 +76,10 @@ const et = {
   err_badChild: 'Seda taset ei saa siia lisada.', err_rootDelete: 'Pataljoni ei saa kustutada.', err_noServer: 'Serveriga ei saanud ühendust.',
   err_badMessage: 'Vigane sõnum.', err_notInGame: 'Sa ei ole mängus.', err_chooseRole: 'Vali roll uuesti (struktuur on muutunud).',
   err_noGame: 'Sellise koodiga mängu ei ole.', err_noCommand: 'Sa ei käsuta seda üksust.', err_badOrder: 'Vigane käsk.',
+  err_noMail: 'Serveris ei ole e-posti saatmist seadistatud.',
+  showPassword: 'Näita parooli', hidePassword: 'Peida parool', usernameOrEmail: 'Kasutajanimi või e-posti aadress',
+  forgot: 'Unustasid parooli?', forgotHelp: 'Saadame konto juurde registreeritud e-posti aadressile lingi uue parooli panemiseks.',
+  sendLink: 'Saada link', forgotSent: 'Kui kontol on e-posti aadress, saatsime sinna lingi. Vaata ka rämpsposti kausta.',
 };
 export type Key = keyof typeof et;
 
@@ -118,7 +122,7 @@ const en: Partial<Record<Key, string>> = {
   sideB: 'Blue', sideR: 'Red', hp: 'Strength',
   login: 'Log in', register: 'Create account', createAccount: 'Create account', logout: 'Log out',
   username: 'Username', password: 'Password', password2: 'Password again', passwordsDiffer: 'Passwords do not match.',
-  emailOptional: 'Email (optional)', noEmailHelp: 'No email needed. The username may also be an email address.',
+  emailOptional: 'Email (optional)', noEmailHelp: 'No email needed, but a forgotten password can only be recovered through an address added here.',
   regClosedHelp: 'Sign-up is closed. Ask an admin for an account.',
   setPassword: 'Set password', setPasswordHelp: 'Set a password for your account (at least 8 characters). The link works only once.',
   newPassword: 'New password', oldPassword: 'Current password', changePassword: 'Change password', passwordChanged: 'Password changed.',
@@ -142,6 +146,10 @@ const en: Partial<Record<Key, string>> = {
   err_badChild: 'That level cannot go here.', err_rootDelete: 'The battalion cannot be deleted.', err_noServer: 'Could not reach the server.',
   err_badMessage: 'Bad message.', err_notInGame: 'You are not in a game.', err_chooseRole: 'Choose your role again (the structure changed).',
   err_noGame: 'No game with that code.', err_noCommand: 'You do not command this unit.', err_badOrder: 'Invalid order.',
+  err_noMail: 'Email sending is not set up on the server.',
+  showPassword: 'Show password', hidePassword: 'Hide password', usernameOrEmail: 'Username or email',
+  forgot: 'Forgot password?', forgotHelp: 'We send a link for setting a new password to the email address registered on the account.',
+  sendLink: 'Send link', forgotSent: 'If the account has an email address, a link was sent. Check the spam folder too.',
 };
 
 export const LANGS = [

@@ -6,6 +6,7 @@ import { Rooms, type RoomsOptions } from './rooms.js';
 import { Db } from './db.js';
 import { Sessions, sameOrigin } from './auth.js';
 import { Api } from './api.js';
+import type { Mailer } from './mail.js';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -24,6 +25,8 @@ export interface AppOptions {
   /** Kokku ehitatud veebiäpi kaust. */
   webDir: string;
   rooms?: Omit<RoomsOptions, 'dataDir' | 'org'>;
+  /** E-kirjade saatja (vaikimisi keskkonnamuutujast MAIL_CMD, vt mail.ts). */
+  mailer?: Mailer;
 }
 
 /**
@@ -34,7 +37,7 @@ export interface AppOptions {
 export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Rooms; close: () => void } {
   const db = new Db(opts.dataDir);
   const sessions = new Sessions(opts.dataDir, db);
-  const api = new Api(db, sessions);
+  const api = new Api(db, sessions, opts.mailer);
   const rooms = new Rooms({ ...opts.rooms, dataDir: opts.dataDir === ':memory:' ? undefined : opts.dataDir, org: () => db.org() });
   api.onOrgChange = () => rooms.refreshCommands();
   const WEB = opts.webDir;

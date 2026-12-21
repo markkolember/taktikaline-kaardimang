@@ -1,15 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { createApp } from '../src/app.js';
 import { makeSetupToken } from '../src/auth.js';
+import { createMailer } from '../src/mail.js';
+
+// e-kirjad kogutakse siia, et testis saaks linke kasutada
+const mails: { to: string; subject: string; text: string }[] = [];
+const mailer = { enabled: true, send: async (to: string, subject: string, text: string) => { mails.push({ to, subject, text }); return true; } };
 
 let dir = '', base = '', app: ReturnType<typeof createApp>;
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'tkm-auth-'));
-  app = createApp({ dataDir: dir, webDir: join(dir, 'web') });
+  app = createApp({ dataDir: dir, webDir: join(dir, 'web'), mailer });
   await new Promise<void>((r) => app.http.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(app.http.address() as any).port}`;
 });
@@ -116,10 +121,50 @@ describe('kontod', () => {
   it('sisselogimine jääb kehtima pärast serveri taaskäivitust', async () => {
     const { cookie } = await call('/api/login', { username: 'laskur1', password: 'salajane123' });
     app.close();
-    app = createApp({ dataDir: dir, webDir: join(dir, 'web') });
+    app = createApp({ dataDir: dir, webDir: join(dir, 'web'), mailer });
     await new Promise<void>((r) => app.http.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${(app.http.address() as any).port}`;
     expect((await call('/api/me', undefined, cookie)).data.user.username).toBe('laskur1');
+  });
+
+  it('unustatud parool: link läheb ainult registreeritud aadressile, kehtib ühe korra', async () => {
+    // ilma avaliku aadressita on taastamine välja lülitatud
+    expect((await call('/api/me')).data.mail).toBe(false);
+    expect((await call('/api/forgot', { username: 'meil' })).data.error).toBe('noMail');
+    process.env.PUBLIC_URL = 'https://mang.example/';
+    try {
+      expect((await call('/api/me')).data.mail).toBe(true);
+      const old = (await call('/api/login', { username: 'meil', password: 'salajane123' })).cookie;
+      // olematu konto ja aadressita konto: sama vastus, kirja ei lähe
+      for (const username of ['olematu', 'laskur1', 'keegi@naide.ee']) expect((await call('/api/forgot', { username })).data).toEqual({ ok: true });
+      expect(mails).toHaveLength(0);
+      // kasutajanime ja e-posti järgi
+      expect((await call('/api/forgot', { username: 'MEIL' })).data).toEqual({ ok: true });
+      expect((await call('/api/forgot', { username: 'Meil@Naide.ee' })).data).toEqual({ ok: true });
+      expect(mails.map((m) => m.to)).toEqual(['meil@naide.ee', 'meil@naide.ee']);
+      const [t1, t2] = mails.map((m) => m.text.match(/https:\/\/mang\.example\/#setup=([\w-]+)/)![1]);
+      expect((await call('/api/setup', { token: t1, password: 'uusparool99' })).data.error).toBe('badLink'); // uuem link asendas selle
+      expect((await call('/api/setup', { token: t2, password: 'uusparool99' })).status).toBe(200);
+      expect((await call('/api/setup', { token: t2, password: 'veelkord999' })).data.error).toBe('badLink');
+      expect((await call('/api/me', undefined, old)).data.user).toBeNull();
+      expect((await call('/api/login', { username: 'meil', password: 'uusparool99' })).status).toBe(200);
+      // ühele kontole kuni 3 kirja tunnis
+      for (let i = 0; i < 3; i++) await call('/api/forgot', { username: 'meil' });
+      expect(mails).toHaveLength(3);
+    } finally { delete process.env.PUBLIC_URL; }
+  });
+
+  it('kirja saatmise käsk saab saaja argumendina ja vigase aadressi korral ei käivitu', async () => {
+    const out = join(dir, 'kiri.txt'), sh = join(dir, 'saada.sh');
+    writeFileSync(sh, `#!/bin/sh\nprintf '%s\\n' "$@" > "${out}"\ncat >> "${out}"\n`, { mode: 0o755 });
+    const m = createMailer(`${sh} -x`);
+    expect(await m.send('a@b.ee', 'Pealkiri', 'Tere õhtust')).toBe(true);
+    const got = readFileSync(out, 'utf8');
+    expect(got.startsWith('-x\n--\na@b.ee\n')).toBe(true);
+    expect(Buffer.from(got.split('\n\n')[1], 'base64').toString()).toBe('Tere õhtust');
+    expect(await m.send('-oQ@b.ee', 'x', 'x')).toBe(false);
+    expect(await m.send('a,b@c.ee', 'x', 'x')).toBe(false);
+    expect(createMailer('').enabled).toBe(false);
   });
 
   it('liiga palju valesid paroole -> ootamine', async () => {

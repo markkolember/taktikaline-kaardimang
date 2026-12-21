@@ -2,8 +2,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ORG_KINDS, type OrgKind } from '@tkm/engine';
 import type { Db, User } from './db.js';
 import {
-  Limiter, Sessions, checkPassword, clientIp, hashPassword, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
+  Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
 } from './auth.js';
+import { createMailer, publicUrl, type Mailer } from './mail.js';
 
 /** Mida brauser kontost näeb (parooli räsi ei lähe kunagi välja). */
 export const publicUser = (u: User) => ({ id: u.id, username: u.username, email: u.email, admin: u.admin });
@@ -26,12 +27,33 @@ async function body(req: IncomingMessage): Promise<any> {
 export class Api {
   private loginFail = new Limiter(10, 15 * 60_000);
   private regLimit = new Limiter(5, 60 * 60_000);
+  /** Parooli lingi küsimised: aadressi ja konto kaupa, lisaks kogu serveri päevane ülempiir. */
+  private mailIp = new Limiter(10, 60 * 60_000);
+  private mailUser = new Limiter(3, 60 * 60_000);
+  private mailAll = new Limiter(100, 24 * 60 * 60_000);
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
   onOrgChange: () => void = () => {};
 
-  constructor(private db: Db, private sessions: Sessions) {}
+  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer()) {}
 
   registrationOpen() { return (process.env.REGISTRATION || this.db.setting('registration') || 'open') !== 'closed'; }
+
+  private config() { return { registration: this.registrationOpen(), mail: this.mailer.enabled && !!publicUrl() }; }
+
+  /** Saadab konto registreeritud aadressile ühekordse lingi, millega saab panna uue parooli. */
+  private sendReset(u: User) {
+    if (!u.email || this.mailUser.blocked(`u:${u.id}`) || this.mailAll.blocked('all')) return;
+    this.mailUser.hit(`u:${u.id}`); this.mailAll.hit('all');
+    const tok = makeSetupToken(this.db, u.id, 2);
+    // vastust ei jäeta kirja taha ootama: nii ei reeda ka vastuse aeg, kas konto on olemas
+    void this.mailer.send(u.email, 'Kaardimäng: uus parool / new password', [
+      `Tere, ${u.username}!`, '',
+      'Uue parooli saad panna selle lingiga (kehtib 2 tundi, ühe korra):', `${publicUrl()}/#setup=${tok}`, '',
+      'Kui link ei avane, on mängu aadress vahepeal muutunud: küsi mängu lehel uus link.',
+      'Kui sa seda ei küsinud, ära tee midagi. Sinu parool jääb samaks.', '',
+      'Use the link above to set a new password (valid for 2 hours, once). If you did not ask for this, ignore this email.', '',
+    ].join('\n'));
+  }
 
   async handle(req: IncomingMessage, res: ServerResponse, path: string) {
     const send = (status: number, data: unknown, cookie?: string) => {
@@ -48,8 +70,8 @@ export class Api {
       const route = `${method} ${path}`;
       const ip = clientIp(req);
 
-      if (route === 'GET /api/config') return send(200, { registration: this.registrationOpen() });
-      if (route === 'GET /api/me') return send(200, { user: me ? publicUser(me) : null, registration: this.registrationOpen() });
+      if (route === 'GET /api/config') return send(200, this.config());
+      if (route === 'GET /api/me') return send(200, { user: me ? publicUser(me) : null, ...this.config() });
 
       if (route === 'POST /api/register') {
         if (!this.registrationOpen()) throw new HttpError(403, 'regClosed');
@@ -80,6 +102,21 @@ export class Api {
       }
 
       if (route === 'POST /api/logout') return send(200, { ok: true }, this.sessions.cookie(req, null));
+
+      // unustatud parool: kasutajanimi või e-post. Vastus on alati sama, et kontosid ei saaks välja uurida.
+      if (route === 'POST /api/forgot') {
+        const b = await body(req);
+        if (!this.config().mail) throw new HttpError(400, 'noMail');
+        if (this.mailIp.blocked(ip)) throw new HttpError(429, 'tooMany');
+        this.mailIp.hit(ip);
+        const name = normUsername(b.username), email = normEmail(b.username);
+        const found = new Map<number, User>();
+        const byName = name ? this.db.userByName(name) : null;
+        if (byName) found.set(byName.id, byName);
+        if (email) for (const u of this.db.usersByEmail(email)) found.set(u.id, u);
+        for (const u of found.values()) this.sendReset(u);
+        return send(200, { ok: true });
+      }
 
       // seadistuslink: konto omanik paneb ise parooli (link kehtib ühe korra)
       if (route === 'POST /api/setup') {

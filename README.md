@@ -43,6 +43,7 @@ Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisselog
   ```
 
   Käsk annab ühekordse lingi (kehtib 24 tundi), mille kaudu konto omanik paneb parooli ise. Parooli ei anta käsureal, et see ei jääks logidesse. `--out fail` kirjutab lingi faili ekraanile näitamise asemel. `npm run admin -- reset <kasutajanimi>` annab unustatud parooli jaoks uue lingi, `npm run admin -- list` näitab kontosid.
+- **Unustatud parool:** sisselogimise ekraanil **Unustasid parooli?** saadab konto juurde registreeritud e-posti aadressile ühekordse lingi (kehtib 2 tundi). Ilma aadressita kontole annab lingi admin (`reset`). Saatmiseks pane serveris `MAIL_CMD` (sendmaili moodi käsk, näiteks `/usr/bin/msmtp`) ja `PUBLIC_URL` või `PUBLIC_URL_FILE` (fail mängu praeguse aadressiga). Kui need puuduvad, on nupp peidus.
 - **Admin** saab rolli valiku ekraanil muuta struktuuripuud (nimed, ülemad, uued ja kustutatud üksused), anda teistele adminiõiguse ja sulgeda uute kontode loomise (või keskkonnamuutuja `REGISTRATION=closed`).
 
 **Andmed:** kontod, struktuur ja seaded on SQLite andmebaasis `DATA_DIR/kaardimang.db` (Node.js 22.13 või uuem, eraldi paigaldust pole vaja). Paroolid on ainult räsina (scrypt). Sisselogimine on allkirjastatud küpsis (võti `DATA_DIR/session.key`), nii et see jääb kehtima ka pärast serveri taaskäivitust ja sisselogimine ei kirjuta kettale. Kettale kirjutatakse ainult kontot või struktuuri muutes.
