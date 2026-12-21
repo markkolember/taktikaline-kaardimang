@@ -84,6 +84,54 @@ export interface TerrainGrid {
 /** Mänguala geograafiline piir: [lääs, lõuna, ida, põhi] kraadides. */
 export type BBox = [number, number, number, number];
 
+/** Ilm. Tuule suund on see, kust tuul puhub (kraadides põhjast). */
+export interface Weather {
+  precip: 'none' | 'rain' | 'snow';
+  /** Saju tugevus 0–3. */
+  intensity: number;
+  /** Nähtavus meetrites (udu). */
+  visibility: number;
+  /** Tuule kiirus m/s. */
+  wind: number;
+  windDir: number;
+  temp: number;
+  /** Lume paksus sentimeetrites. */
+  snow: number;
+  /** Vaatlusjaam, kui andmed on päris vaatlusest. */
+  station?: string;
+}
+/** Kust ilm tuleb: määratud plaanis, juhuslik või päris vaatlusandmed. */
+export type WeatherMode = 'fixed' | 'random' | 'real';
+
+/** Millal tuletoetuse ülesanne algab: mängu minutil, kui vastast nähakse sihtkohas, või käsu peale. */
+export type FireTrigger = { kind: 'time'; at: number } | { kind: 'enemy'; r: number } | { kind: 'manual' };
+/** Tuletoetuse ülesanne: päästik, kes, kuhu, millega, mida, miks ja lõppeesmärk. */
+export interface FireTask {
+  id: string;
+  name: string;
+  unit: string;
+  to: Pt;
+  shell: Shell;
+  rounds: number;
+  trigger: FireTrigger;
+  what: string;
+  why: string;
+  end: string;
+}
+/** Ajagraafiku tegevus. Aeg on minutites alguspäeva keskööst. `indirect` on kaudne tegevus (näiteks naabri oma). */
+export interface TimelineItem { id: string; start: number; end: number; text: string; who: string; indirect: boolean }
+/** Üksuse ülesanne käsus: mida, millega, miks ja lõppeesmärk. */
+export interface UnitTask { unit: string; what: string; with: string; why: string; end: string }
+/** Viie punkti käsk. */
+export interface Brief {
+  text: Partial<Record<'terrain' | 'enemy' | 'own' | 'mission' | 'intent' | 'concept' | 'coord' | 'support' | 'signal', string>>;
+  tasks: UnitTask[];
+  fires: FireTask[];
+  timeline: TimelineItem[];
+}
+/** Käsu kiht: admini antud siniste (ab) ja punaste (ar) käsk ning poolte enda plaan (b, r). */
+export type BriefTier = 'ab' | 'ar' | 'b' | 'r';
+
 export interface Scenario {
   id: string;
   name: string;
@@ -105,6 +153,9 @@ export interface Scenario {
   friendlyAi?: boolean;
   /** Käitumine, millega mängijate üksused alustavad. */
   defaultMode?: Mode;
+  weatherMode?: WeatherMode;
+  weather?: Weather;
+  briefs?: Partial<Record<BriefTier, Brief>>;
 }
 
 export interface Unit extends UnitPlan {
@@ -171,6 +222,7 @@ export interface Contact {
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
 export type EventCode =
   | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
+  | 'firePlan' | 'firePlanFail'
   | 'smoke' | 'fireMission' | 'fireDone' | 'lost' | 'killed' | 'captured' | 'mines' | 'over';
 
 export interface GameEvent {
@@ -199,6 +251,10 @@ export interface Shot {
 
 export interface GameState {
   scenario: Scenario;
+  /** Mängus kehtiv ilm. */
+  weather: Weather;
+  /** Käivitunud tuletoetuse ülesanded. */
+  fired: string[];
   t: number;
   units: Unit[];
   control: Record<string, Side | null>;
@@ -237,4 +293,6 @@ export type Order =
   /** Suits üksuse enda asukohta. */
   | { kind: 'smoke'; unitId: string }
   /** Kaudtuli kaardil valitud punkti. */
-  | { kind: 'fire'; unitId: string; to: Pt; shell: Shell };
+  | { kind: 'fire'; unitId: string; to: Pt; shell: Shell; rounds?: number }
+  /** Käivitab tuletoetuse plaani ülesande kohe. */
+  | { kind: 'fireTask'; unitId: string; task: string };

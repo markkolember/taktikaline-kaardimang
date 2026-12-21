@@ -1,9 +1,11 @@
-import type { GameState, Scenario, Side, Unit, UnitLook, UnitType } from './types.js';
+import type { GameState, Graphic, Scenario, Side, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
 import { MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
 import { DEFAULT_MONTH, DEFAULT_START_MIN } from './light.js';
 import { UNIT_DEFAULTS } from './sim.js';
+import { WEATHER_MODES, parseWeather, startWeather } from './weather.js';
+import { parseBrief, parseBriefs, type SidePart } from './brief.js';
 
 /** Stsenaarium failina (JSON), maastik kokku pakitud. */
 export type ScenarioFile = Omit<Scenario, 'terrain'> & {
@@ -26,6 +28,39 @@ function parseLook(l: UnitLook): UnitLook {
 const SIDES: Side[] = ['b', 'r'];
 const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 
+// --- Üksuste ja jooniste kontroll (ühine kogu stsenaariumi ja poole plaani jaoks) ---
+
+const str = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+const pt = (p: unknown): [number, number] => {
+  if (!Array.isArray(p) || !isNum(p[0]) || !isNum(p[1])) throw new Error('Vigane punkt');
+  return [p[0], p[1]];
+};
+
+function parseUnit(u: UnitPlan): UnitPlan {
+  if (!u || !SIDES.includes(u.side) || !(u.type in UNITS) || !isNum(u.x) || !isNum(u.y)) throw new Error('Vigane üksus');
+  return {
+    id: str(u.id, 64), side: u.side as Side, type: u.type as UnitType, name: str(u.name, 60),
+    x: u.x, y: u.y, route: (Array.isArray(u.route) ? u.route : []).slice(0, 50).map(pt),
+    roe: u.roe === 'hold' || u.roe === 'return' ? u.roe : 'free',
+    strength: isNum(u.strength) ? Math.max(1, Math.min(200, Math.round(u.strength!))) : UNITS[u.type as UnitType].strength,
+    ...(typeof u.org === 'string' && u.org ? { org: str(u.org, 64) } : {}),
+    ...(u.look && typeof u.look === 'object' ? { look: parseLook(u.look) } : {}),
+    ...(Array.isArray(u.roster) ? { roster: u.roster.slice(0, 60).map((r) => str(r, 16)) } : {}),
+  };
+}
+
+const parseGraphics = (raw: unknown): Graphic[] => (Array.isArray(raw) ? raw : []).slice(0, 300).map((w) => ({
+  id: str(w?.id, 64), gtype: str(w?.gtype, 24), color: w?.color === 'b' || w?.color === 'r' ? w.color : 'k', label: str(w?.label, 60),
+  pts: (Array.isArray(w?.pts) ? w.pts : []).slice(0, 500).map(pt),
+}));
+
+/** Poole plaani osa brauserist (vt brief.ts mergeSide). */
+export function parseSidePart(raw: unknown): SidePart {
+  const p = raw as SidePart;
+  if (!p || !Array.isArray(p.units) || p.units.length > 200) throw new Error('Vigane plaani osa');
+  return { units: p.units.map(parseUnit), graphics: parseGraphics(p.graphics), brief: parseBrief(p.brief) };
+}
+
 /**
  * Loeb stsenaariumi faili ja kontrollib selle üle. Kasutatakse nii brauseris kui ka serveris,
  * sest server ei tohi usaldada mängija saadetud andmeid.
@@ -39,11 +74,6 @@ export function parseScenario(raw: unknown): Scenario {
   if (!t || !isNum(t.w) || !isNum(t.h) || !isNum(t.cell) || t.w * t.h > 1_000_000 || typeof t.rle !== 'string') throw new Error('Vigane maastik');
   if (!Array.isArray(f.units) || f.units.length > 200) throw new Error('Vigased üksused');
   if (!Array.isArray(f.objectives) || f.objectives.length > 50) throw new Error('Vigased eesmärgid');
-  const str = (v: unknown, n: number) => String(v ?? '').slice(0, n);
-  const pt = (p: unknown): [number, number] => {
-    if (!Array.isArray(p) || !isNum(p[0]) || !isNum(p[1])) throw new Error('Vigane punkt');
-    return [p[0], p[1]];
-  };
   return {
     id: str(f.id, 64),
     name: str(f.name, 100),
@@ -51,29 +81,18 @@ export function parseScenario(raw: unknown): Scenario {
     width: f.width,
     height: f.height,
     terrain: decodeTerrain(t),
-    durationMin: isNum(f.durationMin) ? Math.max(1, Math.min(240, f.durationMin)) : 30,
+    durationMin: isNum(f.durationMin) ? Math.max(1, Math.min(1440, f.durationMin)) : 30,
     seed: isNum(f.seed) ? f.seed >>> 0 : 1,
     startMin: isNum(f.startMin) ? Math.max(0, Math.min(1439, Math.round(f.startMin!))) : DEFAULT_START_MIN,
     month: isNum(f.month) ? Math.max(1, Math.min(12, Math.round(f.month!))) : DEFAULT_MONTH,
     aiLevel: f.aiLevel === 'easy' || f.aiLevel === 'hard' ? f.aiLevel : 'normal',
     friendlyAi: f.friendlyAi === true,
     defaultMode: MODES.includes(f.defaultMode!) ? f.defaultMode : 'manual',
-    graphics: (Array.isArray(f.graphics) ? f.graphics : []).slice(0, 300).map((w) => ({
-      id: str(w.id, 64), gtype: str(w.gtype, 24), color: w.color === 'b' || w.color === 'r' ? w.color : 'k', label: str(w.label, 60),
-      pts: (Array.isArray(w.pts) ? w.pts : []).slice(0, 500).map(pt),
-    })),
-    units: f.units.map((u) => {
-      if (!SIDES.includes(u.side) || !(u.type in UNITS) || !isNum(u.x) || !isNum(u.y)) throw new Error('Vigane üksus');
-      return {
-        id: str(u.id, 64), side: u.side as Side, type: u.type as UnitType, name: str(u.name, 60),
-        x: u.x, y: u.y, route: (Array.isArray(u.route) ? u.route : []).slice(0, 50).map(pt),
-        roe: u.roe === 'hold' || u.roe === 'return' ? u.roe : 'free',
-        strength: isNum(u.strength) ? Math.max(1, Math.min(200, Math.round(u.strength!))) : UNITS[u.type as UnitType].strength,
-        ...(typeof u.org === 'string' && u.org ? { org: str(u.org, 64) } : {}),
-        ...(u.look && typeof u.look === 'object' ? { look: parseLook(u.look) } : {}),
-        ...(Array.isArray(u.roster) ? { roster: u.roster.slice(0, 60).map((r) => str(r, 16)) } : {}),
-      };
-    }),
+    weatherMode: WEATHER_MODES.includes(f.weatherMode!) ? f.weatherMode : 'fixed',
+    weather: parseWeather(f.weather),
+    briefs: parseBriefs(f.briefs),
+    graphics: parseGraphics(f.graphics),
+    units: f.units.map(parseUnit),
     objectives: f.objectives.map((o) => {
       if (!isNum(o.x) || !isNum(o.y)) throw new Error('Vigane eesmärk');
       return { id: str(o.id, 64), name: str(o.name, 60), x: o.x, y: o.y, value: isNum(o.value) ? Math.max(0, Math.min(100, o.value)) : 10 };
@@ -98,6 +117,8 @@ export function parseGame(raw: unknown): GameState {
   return {
     ...rest,
     scenario,
+    weather: f.weather ? parseWeather(f.weather) : startWeather(scenario),
+    fired: Array.isArray(f.fired) ? f.fired.map(String) : [],
     units: f.units.map((u): Unit => ({ ...UNIT_DEFAULTS, ...u, said: u.said ?? {} })),
     smokes: Array.isArray(f.smokes) ? f.smokes : [],
     events: (Array.isArray(f.events) ? f.events : []).filter((e) => e.code),

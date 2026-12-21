@@ -1,9 +1,12 @@
-import type { Contact, EventCode, GameEvent, GameState, Graphic, Mode, Order, Pt, Scenario, Side, Unit } from './types.js';
+import type { Contact, EventCode, FireTask, GameEvent, GameState, Graphic, Mode, Order, Pt, Scenario, Side, Unit, Weather } from './types.js';
 import { otherSide } from './types.js';
-import { CONCEAL, COVER, terrainAt } from './terrain.js';
+import { CONCEAL, COVER, Terrain, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
 import { findPath } from './path.js';
-import { lightAt, visionFactor } from './light.js';
+import { lightAt } from './light.js';
+import { visionFactor } from './light.js';
+import { seeRange, smokeDrift, smokeFactor, startWeather, weatherMove, windSpread } from './weather.js';
+import { firesOf } from './brief.js';
 import { lineOfSight } from './sight.js';
 import { discover, isWork, knows, obstacleAt, onMines, shelterAt } from './works.js';
 import { runAI, thinkInterval } from './ai.js';
@@ -58,6 +61,8 @@ function throughSmoke(g: GameState, ax: number, ay: number, bx: number, by: numb
 export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
   return {
     scenario,
+    weather: startWeather(scenario),
+    fired: [],
     t: 0,
     units: scenario.units.map((u) => ({
       ...UNIT_DEFAULTS,
@@ -138,16 +143,20 @@ export function applyOrder(g: GameState, side: Side, o: Order, byAi = false): bo
     case 'smoke':
       if (u.smoke <= 0) return false;
       u.smoke--;
-      g.smokes.push({ x: u.x, y: u.y, r: SMOKE_RADIUS, until: g.t + SMOKE_TIME });
+      g.smokes.push({ x: u.x, y: u.y, r: SMOKE_RADIUS, until: g.t + SMOKE_TIME * smokeFactor(g.weather) });
       say(g, u, 'smoke');
       return true;
     case 'fire': {
       const d = dist(u, { x: o.to[0], y: o.to[1] }), spec = UNITS[u.type];
       if (!spec.indirect || d > spec.range || d < spec.minRange || u.ammo <= 0) return false;
       u.route = []; u.path = [];
-      u.fire = { x: o.to[0], y: o.to[1], shell: o.shell, rounds: FIRE_ROUNDS, next: g.t + 10 };
+      u.fire = { x: o.to[0], y: o.to[1], shell: o.shell, rounds: Math.max(1, Math.min(20, o.rounds ?? FIRE_ROUNDS)), next: g.t + 10 };
       say(g, u, 'fireMission', 0, { shell: o.shell, dist: Math.round(d / 10) * 10 });
       return true;
+    }
+    case 'fireTask': {
+      const f = firesOf(g.scenario, side).find((x) => x.id === o.task && x.unit === u.id);
+      return !!f && !g.fired.includes(f.id) && startFireTask(g, side, f);
     }
     case 'move': {
       const to: Pt = [clamp(o.to[0], 0, g.scenario.width), clamp(o.to[1], 0, g.scenario.height)];
@@ -157,6 +166,30 @@ export function applyOrder(g: GameState, side: Side, o: Order, byAi = false): bo
       const ok = setPath(g, u, to);
       if (!ok && !byAi) say(g, u, 'noRoute');
       return ok;
+    }
+  }
+}
+
+// --- Tuletoetuse plaan: ülesanne käivitub kellaaja, sihtkohas nähtud vastase või mängija käsu peale ---
+
+/** Annab miinipildujale plaanitud tuleülesande. Kui see pole võimalik (kaugus, laskemoon), kantakse sellest ette. */
+function startFireTask(g: GameState, side: Side, f: FireTask): boolean {
+  g.fired.push(f.id);
+  const u = g.units.find((x) => x.id === f.unit);
+  const ok = applyOrder(g, side, { kind: 'fire', unitId: f.unit, to: f.to, shell: f.shell, rounds: f.rounds }, true);
+  report(g, ok ? 'firePlan' : 'firePlanFail', { name: f.name, unit: u?.name ?? '' }, side, { x: f.to[0], y: f.to[1] });
+  return ok;
+}
+
+function firePlans(g: GameState, vis: Record<Side, Set<string>>) {
+  for (const side of ['b', 'r'] as Side[]) {
+    for (const f of firesOf(g.scenario, side)) {
+      const { trigger } = f;
+      if (trigger.kind === 'manual' || g.fired.includes(f.id)) continue;
+      const due = trigger.kind === 'time' ? g.t >= trigger.at * 60
+        : g.units.some((e) => vis[side].has(e.id) && Math.hypot(e.x - f.to[0], e.y - f.to[1]) <= trigger.r);
+      // pooleli tuleülesannet ei katkestata
+      if (due && !g.units.some((u) => u.id === f.unit && u.fire && !u.fire.auto)) startFireTask(g, side, f);
     }
   }
 }
@@ -172,17 +205,17 @@ function setPath(g: GameState, u: Unit, to: Pt): boolean {
 export function visibleTo(g: GameState, side: Side): Set<string> {
   const seen = new Set<string>();
   const ter = g.scenario.terrain;
-  const vf = visionFactor(lightAt(g.scenario, g.t));
+  const light = lightAt(g.scenario, g.t), vf = visionFactor(light);
   const mine = g.units.filter((u) => u.side === side);
   for (const e of g.units) {
     if (e.side === side) continue;
-    let k = (CONCEAL[terrainAt(ter, e.x, e.y)] ?? 1) * vf;
+    let k = CONCEAL[terrainAt(ter, e.x, e.y)] ?? 1;
     // suuliek ja laskmise heli paljastavad ka pimedas
-    if (e.firing) k = Math.max(k, 0.9 * Math.max(vf, 0.6)) * 1.6;
+    if (e.firing) k = Math.max(k, 0.9 * Math.max(1, 0.6 / vf)) * 1.6;
     else if (e.path.length) k *= PACE[e.pace].conceal;
     else k *= 1 - 0.3 * e.dug;
     for (const u of mine) {
-      if (dist(u, e) > UNITS[u.type].vision * k) continue;
+      if (dist(u, e) > Math.min(seeRange(UNITS[u.type].vision, light, g.weather) * k, g.weather.visibility)) continue;
       if (g.smokes.length && throughSmoke(g, u.x, u.y, e.x, e.y)) continue;
       if (!lineOfSight(ter, u.x, u.y, e.x, e.y)) continue;
       seen.add(e.id);
@@ -197,9 +230,13 @@ export function step(g: GameState, dt = TICK) {
   if (g.over) return;
   g.t += dt;
   move(g, dt);
+  // tuul viib suitsu edasi
+  const [sx, sy] = smokeDrift(g.weather);
   g.smokes = g.smokes.filter((s) => s.until > g.t);
+  for (const s of g.smokes) { s.x += sx * dt; s.y += sy * dt; }
   const vis = { b: visibleTo(g, 'b'), r: visibleTo(g, 'r') };
   updateContacts(g, vis);
+  firePlans(g, vis);
   for (const s of ['b', 'r'] as Side[]) discover(g, s);
   const dmg = new Map<string, number>();
   minefields(g, dt, dmg);
@@ -224,6 +261,29 @@ export function step(g: GameState, dt = TICK) {
   checkOver(g);
 }
 
+// --- Ajakiirus ja ajahüpe ---
+
+/** Mängu kiirused: 1 on reaalaeg. */
+export const SPEEDS = [1, 1.5, 2, 3, 5, 10, 30];
+export const JUMP_MINUTES = [15, 60, 120, 180];
+/** Ettekanded, mille peale ajahüpe peatub, et mängija saaks reageerida. */
+const STOP_JUMP: EventCode[] = ['contact', 'underFire', 'losses', 'lost', 'captured', 'mines', 'firePlan', 'firePlanFail', 'noRoute', 'over'];
+
+/**
+ * Arvutab mängu edasi ajani `until`, kõige rohkem `budgetMs` millisekundit korraga, et server jõuaks ka teisi mänge teenindada.
+ * Peatub olulise sündmuse peale, mida mõni antud pooltest näeb. Tagastab true, kui hüpe on lõppenud.
+ */
+export function jump(g: GameState, until: number, sides: Side[], budgetMs = 50): boolean {
+  const end = Date.now() + budgetMs;
+  do {
+    if (g.over || g.t >= until) return true;
+    const n = g.eventN;
+    step(g);
+    if (g.eventN > n && g.events.some((e) => e.n > n && STOP_JUMP.includes(e.code) && (!e.to || sides.includes(e.to)))) return true;
+  } while (Date.now() < end);
+  return false;
+}
+
 function move(g: GameState, dt: number) {
   const ter = g.scenario.terrain;
   for (const u of g.units) {
@@ -236,7 +296,8 @@ function move(g: GameState, dt: number) {
     if (u.supp >= PINNED) continue;
     u.dug = 0;
     const spec = UNITS[u.type];
-    let left = spec.speed * dt * PACE[u.pace].speed * (u.hp < 40 ? 0.7 : 1) * (1 - 0.7 * (u.supp / 100)) * obstacleAt(g, u);
+    let left = spec.speed * dt * PACE[u.pace].speed * (u.hp < 40 ? 0.7 : 1) * (1 - 0.7 * (u.supp / 100)) * obstacleAt(g, u)
+      * (u.type === 'boat' ? 1 : weatherMove(g.weather, terrainAt(ter, u.x, u.y) === Terrain.road));
     while (left > 0 && u.path.length) {
       const [tx, ty] = u.path[0];
       const here = terrainAt(ter, u.x, u.y);
@@ -355,9 +416,9 @@ function indirectFire(g: GameState, vis: Record<Side, Set<string>>, dmg: Map<str
     u.firing = true;
     // kui keegi omadest näeb sihtkohta, on tuli korrigeeritud ja täpsem
     const spotted = g.units.some((x) => x.side === u.side && x.id !== u.id
-      && Math.hypot(x.x - f.x, x.y - f.y) < UNITS[x.type].vision * visionFactor(lightAt(g.scenario, g.t))
+      && Math.hypot(x.x - f.x, x.y - f.y) < seeRange(UNITS[x.type].vision, lightAt(g.scenario, g.t), g.weather)
       && lineOfSight(ter, x.x, x.y, f.x, f.y));
-    const spread = spotted ? 35 : 80;
+    const spread = (spotted ? 35 : 80) * windSpread(g.weather);
     const a = random(g) * Math.PI * 2, r = spread * Math.sqrt(random(g)) * 1.4;
     g.rounds.push({ x: f.x + Math.cos(a) * r, y: f.y + Math.sin(a) * r, at: g.t + FLIGHT_TIME, side: u.side, from: u.id, shell: f.shell });
     useAmmo(g, u, FIRE_INTERVAL);
@@ -367,7 +428,7 @@ function indirectFire(g: GameState, vis: Record<Side, Set<string>>, dmg: Map<str
   }
   for (const s of g.rounds) {
     if (s.at > g.t || s.at <= g.t - TICK) continue;
-    if (s.shell === 'smoke') { g.smokes.push({ x: s.x, y: s.y, r: SMOKE_RADIUS, until: g.t + SMOKE_TIME }); continue; }
+    if (s.shell === 'smoke') { g.smokes.push({ x: s.x, y: s.y, r: SMOKE_RADIUS, until: g.t + SMOKE_TIME * smokeFactor(g.weather) }); continue; }
     for (const u of g.units) {
       const d = dist(u, s);
       if (d > BLAST_RADIUS * 1.5) continue;
@@ -486,6 +547,9 @@ export interface SideView {
   t: number;
   duration: number;
   side: Side;
+  weather: Weather;
+  /** Juba käivitunud oma tuletoetuse ülesanded. */
+  fired: string[];
   units: UnitView[];
   /** Vastase üksused, mida praegu ei näe, viimati nähtud kohas. */
   contacts: Contact[];
@@ -538,6 +602,8 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean): Sid
     t: g.t,
     duration: g.scenario.durationMin * 60,
     side,
+    weather: g.weather,
+    fired: all ? g.fired : g.fired.filter((id) => firesOf(g.scenario, side).some((f) => f.id === id)),
     units,
     contacts: all ? [] : g.contacts[side].filter((c) => !ids.has(c.id)),
     works: (g.scenario.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || g.reveal || knows(g, side, w))),

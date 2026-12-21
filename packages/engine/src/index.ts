@@ -4,6 +4,8 @@ export * from './units.js';
 export * from './path.js';
 export * from './light.js';
 export * from './sight.js';
+export * from './weather.js';
+export * from './brief.js';
 export * from './works.js';
 export * from './sim.js';
 export * from './ai.js';

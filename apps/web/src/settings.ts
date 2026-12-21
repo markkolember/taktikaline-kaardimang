@@ -37,7 +37,14 @@ export interface Settings {
   showTerrain: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
+  /** Menüüde olek: avatud ja kinnitatud osad, parema serva valitud lehed, ajagraafik. */
+  ui: { open: string[]; pins: string[]; top: TopTab | ''; bottom: BottomTab | ''; timeline: boolean };
 }
+/** Parema serva ülemised (vähemtähtsad) ja alumised (seadistus) lehed. */
+export const TOP_TABS = ['org', 'layers', 'file'] as const;
+export const BOTTOM_TABS = ['config', 'game'] as const;
+export type TopTab = (typeof TOP_TABS)[number];
+export type BottomTab = (typeof BOTTOM_TABS)[number];
 
 export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
@@ -47,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overlays: [],
   opacity: {},
   showTerrain: false,
+  ui: { open: ['props', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
     { key: 'pair', abbr: 'LP', label: 'l_pair', size: 2, minZoom: 17.3, enabled: true, echelon: '-' },
@@ -57,8 +65,12 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export function loadSettings(): Settings {
+  try { return parseSettings(JSON.parse(localStorage.getItem('tkm-settings') || 'null')); } catch { return structuredClone(DEFAULT_SETTINGS); }
+}
+
+/** Kontrollib brauserist või kasutaja kontolt loetud seadeid. */
+export function parseSettings(s: any): Settings {
   try {
-    const s = JSON.parse(localStorage.getItem('tkm-settings') || 'null');
     if (s && Array.isArray(s.levels)) {
       // vanemates seadetes võib mõni väli puududa
       const levels = DEFAULT_SETTINGS.levels.map((d) => ({ ...d, ...(s.levels.find((l: Level) => l.key === d.key) ?? {}) }));
@@ -71,14 +83,23 @@ export function loadSettings(): Settings {
       const rel = { ...d.rel }, show = { ...d.show };
       for (const k of REL_KEYS) if (Number.isFinite(s.rel?.[k])) rel[k] = s.rel[k];
       for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
-      return { ...d, ...s, overlays, levels, rel, show };
+      const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).slice(0, 40) : def), u = s.ui ?? {};
+      const ui: Settings['ui'] = {
+        open: strs(u.open, d.ui.open), pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false,
+        top: TOP_TABS.includes(u.top) ? u.top : '', bottom: BOTTOM_TABS.includes(u.bottom) ? u.bottom : u.bottom === '' ? '' : d.ui.bottom,
+      };
+      return { ...d, ...s, overlays, levels, rel, show, ui };
     }
   } catch { /* */ }
   return structuredClone(DEFAULT_SETTINGS);
 }
 export function saveSettings(s: Settings) {
   try { localStorage.setItem('tkm-settings', JSON.stringify(s)); } catch { /* */ }
+  onSave?.(s);
 }
+/** Seaded salvestatakse ka kasutaja kontole serveris (main.ts paneb siia saatja). */
+let onSave: ((s: Settings) => void) | null = null;
+export function onSettingsSave(fn: (s: Settings) => void) { onSave = fn; }
 
 /** Tingmärgi suurus pikslites antud liigi jaoks. */
 export const sizeFor = (s: Settings, k: RelKey | UnitTier) => Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX * 2, s.symbolSize * s.rel[k])));

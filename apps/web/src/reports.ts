@@ -4,7 +4,7 @@ import { t, type Key } from './i18n';
 /** Ettekande tähtsus: värvib rea ja otsustab, kas seda kaardil raadiosõnumina näidata. */
 const LEVEL: Record<GameEvent['code'], 'info' | 'warn' | 'bad' | 'good'> = {
   contact: 'warn', arrived: 'info', underFire: 'warn', pinned: 'bad', losses: 'bad', ammoLow: 'warn', ammoOut: 'bad', resupplied: 'good',
-  noRoute: 'warn', smoke: 'info', fireMission: 'info', fireDone: 'info', lost: 'bad', killed: 'good', captured: 'good', mines: 'bad', over: 'info',
+  noRoute: 'warn', smoke: 'info', fireMission: 'info', fireDone: 'info', firePlan: 'good', firePlanFail: 'bad', lost: 'bad', killed: 'good', captured: 'good', mines: 'bad', over: 'info',
 };
 export const reportLevel = (e: GameEvent) => LEVEL[e.code] ?? 'info';
 

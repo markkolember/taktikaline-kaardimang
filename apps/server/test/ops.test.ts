@@ -1,0 +1,137 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { WebSocket } from 'ws';
+import { flatTerrain, serializeScenario, type Scenario } from '@tkm/engine';
+import { createApp } from '../src/app.js';
+import { hashPassword } from '../src/auth.js';
+import { WeatherSource, parseObservations, weatherAt } from '../src/weather.js';
+
+// --- Testiserver ajutises kaustas, ilm tuleb näidisfailist ---
+const XML = `<?xml version="1.0"?><observations timestamp="1">
+<station><name>Tallinn-Harku</name><wmocode>26038</wmocode><longitude>24.602891666624284</longitude><latitude>59.398122222355134</latitude><phenomenon>Moderate snowfall</phenomenon><visibility>2.5</visibility><precipitations>0.4</precipitations><airtemperature>-3.2</airtemperature><winddirection>270</winddirection><windspeed>6.1</windspeed></station>
+<station><name>Sadam &amp; co</name><longitude>24.7</longitude><latitude>59.45</latitude><phenomenon></phenomenon><visibility></visibility><airtemperature></airtemperature><winddirection></winddirection><windspeed></windspeed></station>
+<station><name>Võru</name><longitude>27.02</longitude><latitude>57.85</latitude><phenomenon>Clear</phenomenon><visibility>20</visibility><airtemperature>1</airtemperature><winddirection>10</winddirection><windspeed>1</windspeed></station>
+</observations>`;
+let dir = '', base = '', app: ReturnType<typeof createApp>, loads = 0;
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'tkm-ops-'));
+  app = createApp({ dataDir: dir, webDir: join(dir, 'web'), mailer: { enabled: false, send: async () => false }, rooms: { tickMs: 10, sendEvery: 1 }, weather: new WeatherSource(async () => { loads++; return XML; }) });
+  await new Promise<void>((r) => app.http.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${(app.http.address() as any).port}`;
+});
+afterAll(() => { app.close(); rmSync(dir, { recursive: true, force: true }); });
+
+async function call(path: string, body?: unknown, cookie = '') {
+  const r = await fetch(base + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const set = r.headers.get('set-cookie');
+  return { status: r.status, data: await r.json() as any, cookie: set ? set.split(';')[0] : '' };
+}
+async function login(name: string, admin = false) {
+  app.db.createUser(name, await hashPassword('testparool1'), null, admin);
+  return (await call('/api/login', { username: name, password: 'testparool1' })).cookie;
+}
+
+// --- Admini plaan: üks sinine, üks punane üksus ja kummalegi oma käsk ---
+const blue = { kind: 'side', side: 'b', node: 'b' }, red = { kind: 'side', side: 'r', node: 'r' }, rifle = { kind: 'side', side: 'b', node: 'b.1.1.1.5' };
+const data = {
+  version: 1, name: 'Op', layers: [{ id: 'l', name: 'Alg', visible: true }, { id: 'lr', name: 'Punase salajane', visible: true }], activeLayer: 'l',
+  features: [{ id: 'b1', kind: 'symbol', layer: 'l', aff: 'F' }, { id: 'r1', kind: 'symbol', layer: 'lr', aff: 'H' }, { id: 'g', kind: 'graphic', layer: 'lr', color: 'r' }],
+  briefs: { ab: { text: { mission: 'sinise käsk' } }, ar: { text: { mission: 'punase käsk' } } },
+};
+const scenario: Scenario = {
+  id: 's', name: 'Op', bbox: [24, 59, 24.09, 59.027], width: 5000, height: 3000, terrain: flatTerrain(5000, 3000, 25), durationMin: 1, seed: 1, objectives: [],
+  units: [{ id: 'b1', side: 'b', type: 'inf', name: 'Sinine', x: 300, y: 300, route: [] }, { id: 'r1', side: 'r', type: 'inf', name: 'Punane', x: 4700, y: 2700, route: [] }],
+  briefs: data.briefs as any,
+};
+const part = (x: number) => ({ units: [{ ...scenario.units[0], x }], graphics: [{ id: 'k', gtype: 'trench', color: 'b', pts: [[1, 1], [9, 9]] }], brief: { text: { concept: 'oma mõte' } } });
+const sideData = { layers: [], features: [], brief: { text: { concept: 'oma mõte' } } };
+
+describe('operatsioonid, tulemused ja seaded', () => {
+  it('kaks plaanikihti: õigused, vastase osa peitmine, versioonid ja mäng', async () => {
+    const boss = await login('boss', true), ann = await login('ann'), rob = await login('rob');
+    expect((await call('/api/ops')).status).toBe(401);
+    expect((await call('/api/ops/publish', { name: 'Op', data, scenario: serializeScenario(scenario) }, ann)).status).toBe(403);
+    const op = (await call('/api/ops/publish', { name: 'Op', data, scenario: serializeScenario(scenario) }, boss)).data.op;
+    expect((await call('/api/ops', undefined, ann)).data.ops).toMatchObject([{ id: op.id, name: 'Op' }]);
+
+    const seen = await call('/api/ops/get', { id: op.id, role: blue }, ann);
+    expect(seen.data.data.features.map((f: any) => f.id)).toEqual(['b1']);
+    expect(JSON.stringify(seen.data)).not.toMatch(/punase/i);
+    // admini vaadet ei saa ilma admini õiguseta
+    expect((await call('/api/ops/get', { id: op.id, role: { kind: 'admin' } }, ann)).status).toBe(400);
+
+    expect((await call('/api/ops/side', { id: op.id, role: rifle, data: sideData, part: part(700), rev: null }, ann)).status).toBe(403);
+    const s1 = await call('/api/ops/side', { id: op.id, role: blue, data: sideData, part: part(700), rev: null }, ann);
+    expect(s1.status).toBe(200);
+    expect((await call('/api/ops/side', { id: op.id, role: blue, data: sideData, part: part(900), rev: null }, ann)).data.error).toBe('opChanged');
+    expect((await call('/api/ops/side', { id: op.id, role: blue, data: sideData, part: part(900), rev: s1.data.rev }, ann)).status).toBe(200);
+    expect((await call('/api/ops/get', { id: op.id, role: red }, rob)).data.sides).toEqual({ r: null });
+    expect(Object.keys((await call('/api/ops/get', { id: op.id, role: { kind: 'admin' } }, boss)).data.sides)).toEqual(['b', 'r']);
+
+    // mäng operatsioonist: punane arvuti, looja näeb ainult oma poolt
+    const ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: ann } });
+    const inbox: any[] = [];
+    ws.on('message', (d) => inbox.push(JSON.parse(d.toString())));
+    await new Promise((r) => ws.on('open', r));
+    ws.send(JSON.stringify({ t: 'create', op: op.id, role: blue, ai: 'r', keepH: 5 }));
+    const until = async (f: (m: any) => boolean) => { for (let i = 0; i < 400; i++) { const m = inbox.find(f); if (m) return m; await new Promise((r) => setTimeout(r, 10)); } throw new Error('ei tulnud'); };
+    const j = await until((m) => m.t === 'joined');
+    expect(j.host).toBe(true);
+    expect(j.scenario.units).toMatchObject([{ id: 'b1', x: 900 }]);
+    expect(j.scenario.graphics.map((g: any) => g.id)).toEqual(['k']);
+    expect(Object.keys(j.scenario.briefs).sort()).toEqual(['ab', 'b']);
+    ws.send(JSON.stringify({ t: 'control', paused: false, speed: 30 }));
+    await until((m) => m.t === 'state' && m.view.over);
+    ws.close();
+    const res = (await call('/api/results', undefined, rob)).data.results;
+    expect(res).toHaveLength(1);
+    expect(res[0]).toMatchObject({ name: 'Op', minutes: 1, ai: ['r'], players: [{ name: 'ann', side: 'b' }] });
+
+    // aegumine: mäng suletakse, 7 päeva hiljem küsitakse adminilt ja alles siis kustutatakse koos tulemusega
+    const room = [...(app.rooms as any).rooms.values()][0];
+    expect(Math.round((room.expires - Date.now()) / 3600_000)).toBe(5);
+    room.expires = Date.now() - 1;
+    for (let i = 0; i < 100 && app.rooms.size; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(app.db.game(room.code)).not.toBeNull();
+    expect((await call('/api/admin/expired', undefined, boss)).data.games).toEqual([]);
+    app.db.extendGame(room.code, Date.now() - 7.01 * 24 * 3600_000);
+    expect((await call('/api/admin/expired', undefined, ann)).status).toBe(403);
+    expect((await call('/api/admin/expired', undefined, boss)).data.games).toMatchObject([{ code: room.code, name: 'Op' }]);
+    expect((await call('/api/admin/expired', { code: room.code }, boss)).data.games).toEqual([]);
+    expect(app.db.game(room.code)!.expires).toBeGreaterThan(Date.now() + 29 * 24 * 3600_000);
+    // kehtivat mängu kustutada ei saa
+    expect((await call('/api/admin/expired', { code: room.code, delete: true }, boss)).status).toBe(404);
+    app.db.extendGame(room.code, 1);
+    expect((await call('/api/admin/expired', { code: room.code, delete: true }, boss)).status).toBe(200);
+    expect(app.db.game(room.code)).toBeNull();
+    expect(app.db.results()).toEqual([]);
+
+    expect((await call('/api/ops/delete', { id: op.id }, ann)).status).toBe(403);
+    expect((await call('/api/ops/delete', { id: op.id }, boss)).status).toBe(200);
+    expect(app.db.opSide(op.id, 'b')).toBeNull();
+  });
+
+  it('vaate seaded on kasutaja kaupa', async () => {
+    const a = await login('seade1'), b = await login('seade2');
+    expect((await call('/api/prefs', { prefs: { symbolSize: 40 } }, a)).status).toBe(200);
+    expect((await call('/api/prefs', undefined, a)).data.prefs).toEqual({ symbolSize: 40 });
+    expect((await call('/api/prefs', undefined, b)).data.prefs).toBeNull();
+    expect((await call('/api/prefs', { prefs: 'x' }, a)).status).toBe(400);
+  });
+
+  it('päris ilm lähimast jaamast, vahemäluga', async () => {
+    const a = await login('ilm1');
+    const w = (await call('/api/weather', { lon: 24.7, lat: 59.44 }, a)).data.weather;
+    expect(w).toMatchObject({ station: 'Tallinn-Harku', precip: 'snow', intensity: 2, visibility: 2500, temp: -3.2, windDir: 270 });
+    await call('/api/weather', { lon: 27, lat: 57.8 }, a);
+    expect(loads).toBe(1);
+    expect(weatherAt(parseObservations(XML), 27, 57.8)).toMatchObject({ station: 'Võru', precip: 'none' });
+    expect((await call('/api/weather', { lon: 0, lat: 0 }, a)).data.error).toBe('noWeather');
+  });
+});

@@ -1,0 +1,92 @@
+import type { Brief, BriefTier, FireTask, Graphic, Pt, Scenario, Side, TimelineItem, UnitPlan } from './types.js';
+
+// --- Kaks plaanikihti: admini algplaan kummalegi poolele (ab, ar) ja poole enda plaan (b, r) ---
+
+export const BRIEF_TIERS: BriefTier[] = ['ab', 'ar', 'b', 'r'];
+/** Käsud, mida antud pool näeb: admini oma ja enda oma. */
+export const tiersOf = (s: Side): BriefTier[] => (s === 'b' ? ['ab', 'b'] : ['ar', 'r']);
+export const tierSide = (k: BriefTier): Side => (k === 'ab' || k === 'b' ? 'b' : 'r');
+
+/** Käsu tekstiväljad viie punkti järjekorras. */
+export const BRIEF_TEXTS = ['terrain', 'enemy', 'own', 'mission', 'intent', 'concept', 'coord', 'support', 'signal'] as const;
+export type BriefText = (typeof BRIEF_TEXTS)[number];
+
+export const emptyBrief = (): Brief => ({ text: {}, tasks: [], fires: [], timeline: [] });
+export const briefEmpty = (b: Brief | undefined) => !b || (!Object.values(b.text).some(Boolean) && !b.tasks.length && !b.fires.length && !b.timeline.length);
+
+// --- Kontroll: käsk tuleb brauserist või failist, seega piiratakse kõigi väljade pikkust ja arvu ---
+
+const str = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
+const list = (v: unknown, n: number): any[] => (Array.isArray(v) ? v.slice(0, n).filter((x) => x && typeof x === 'object') : []);
+
+export function parseBrief(raw: unknown): Brief {
+  const b = (raw && typeof raw === 'object' ? raw : {}) as any;
+  const text: Brief['text'] = {};
+  for (const k of BRIEF_TEXTS) if (typeof b.text?.[k] === 'string' && b.text[k]) text[k] = b.text[k].slice(0, 4000);
+  return {
+    text,
+    tasks: list(b.tasks, 200).map((x) => ({ unit: str(x.unit, 64), what: str(x.what, 500), why: str(x.why, 500), end: str(x.end, 500), with: str(x.with, 300) })),
+    fires: list(b.fires, 60).filter((x) => Array.isArray(x.to) && Number.isFinite(x.to[0]) && Number.isFinite(x.to[1])).map((x): FireTask => ({
+      id: str(x.id, 64), name: str(x.name, 40), unit: str(x.unit, 64), to: [x.to[0], x.to[1]], shell: x.shell === 'smoke' ? 'smoke' : 'he',
+      rounds: Math.round(num(x.rounds, 1, 20, 6)), what: str(x.what, 300), why: str(x.why, 300), end: str(x.end, 300),
+      trigger: x.trigger?.kind === 'time' ? { kind: 'time', at: Math.round(num(x.trigger.at, 0, 1440, 0)) }
+        : x.trigger?.kind === 'enemy' ? { kind: 'enemy', r: Math.round(num(x.trigger.r, 25, 2000, 150)) } : { kind: 'manual' },
+    })),
+    timeline: list(b.timeline, 200).map((x): TimelineItem => {
+      const start = Math.round(num(x.start, 0, 2880, 0));
+      return { id: str(x.id, 64), start, end: Math.round(num(x.end, start, 4320, start)), text: str(x.text, 200), who: str(x.who, 80), indirect: !!x.indirect };
+    }),
+  };
+}
+
+export function parseBriefs(raw: unknown): Scenario['briefs'] {
+  const out: NonNullable<Scenario['briefs']> = {};
+  for (const k of BRIEF_TIERS) {
+    const v = (raw as any)?.[k];
+    if (v && typeof v === 'object') { const b = parseBrief(v); if (!briefEmpty(b)) out[k] = b; }
+  }
+  return out;
+}
+
+/** Poole tuletoetuse plaan: admini ja poole enda ülesanded koos. */
+export const firesOf = (sc: Pick<Scenario, 'briefs'>, s: Side): FireTask[] => tiersOf(s).flatMap((k) => sc.briefs?.[k]?.fires ?? []);
+
+// --- Mida pool tohib näha: vastase üksused, joonised ja käsk jäetakse välja ---
+
+export function scenarioForSide(sc: Scenario, side: Side): Scenario {
+  const mine = tiersOf(side);
+  return {
+    ...sc, units: sc.units.filter((u) => u.side === side), graphics: sc.graphics?.filter((w) => w.color === side || w.color === 'k'),
+    briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).filter(([k]) => mine.includes(k as BriefTier))),
+  };
+}
+
+/** Osa, mille pool oma plaanist mängu annab: üksuste asukohad ja marsruudid, joonised ning käsk. */
+export interface SidePart { units: UnitPlan[]; graphics: Graphic[]; brief: Brief }
+
+/**
+ * Paneb poole plaani admini plaani peale. Üksuste koosseisu määrab admin: pool saab muuta ainult nende
+ * asukohta, marsruuti ja tulereegleid. Kui admin poolele üksusi ei andnud, tulevad kõik poole plaanist.
+ */
+export function mergeSide(sc: Scenario, side: Side, part: SidePart): Scenario {
+  const given = sc.units.filter((u) => u.side === side);
+  const by = new Map(part.units.filter((u) => u.side === side).map((u) => [u.id, u]));
+  const inside = (p: Pt): Pt => [Math.max(0, Math.min(sc.width, p[0])), Math.max(0, Math.min(sc.height, p[1]))];
+  const own = given.length
+    ? given.map((u) => {
+      const p = by.get(u.id);
+      if (!p) return u;
+      const [x, y] = inside([p.x, p.y]);
+      return { ...u, x, y, route: p.route.map(inside), roe: p.roe };
+    })
+    : [...by.values()];
+  const others = sc.units.filter((u) => u.side !== side), taken = new Set(others.map((u) => u.id));
+  const ids = new Set((sc.graphics ?? []).map((g) => g.id));
+  return {
+    ...sc,
+    units: [...others, ...own.filter((u) => !taken.has(u.id))],
+    graphics: [...(sc.graphics ?? []), ...part.graphics.filter((g) => !ids.has(g.id) && g.color === side)],
+    briefs: { ...sc.briefs, [side]: part.brief },
+  };
+}

@@ -1,4 +1,7 @@
-import { MODES, UNITS, type AiLevel, type BBox, type Mode, type Roe, type UnitType } from '@tkm/engine';
+import {
+  CLEAR, MODES, UNITS, WEATHER_MODES, parseBriefs, parseWeather,
+  type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type UnitType, type Weather, type WeatherMode,
+} from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
 import type { Aff, RoleKey } from './symbols';
 
@@ -62,7 +65,14 @@ export interface Layer {
   id: string;
   name: string;
   visible: boolean;
+  /** Kelle kiht ühises operatsioonis: admin (a) või poole enda plaan (b, r). */
+  owner?: 'a' | Side;
+  /** Admini kiht, mida näevad mõlemad pooled (näiteks teadaolev vastane). */
+  shared?: boolean;
 }
+
+/** Ühise operatsiooni andmed serverist. `rev` on oma poole plaani versioon, mille pealt muudetakse. */
+export interface OpLink { id: number; name: string; as: 'a' | Side; rev: number | null }
 
 export interface GameArea {
   bbox: BBox;
@@ -85,6 +95,11 @@ export interface Plan {
   friendlyAi: boolean;
   /** Millise käitumisega mängijate üksused alustavad. */
   defaultMode: Mode;
+  weatherMode: WeatherMode;
+  weather: Weather;
+  /** Viie punkti käsk kihtide kaupa (tuleülesannete koht on siin kraadides). */
+  briefs: Partial<Record<BriefTier, Brief>>;
+  op?: OpLink;
 }
 
 const GAME_DEFAULTS = { startMin: 600, month: 6, aiLevel: 'normal' as AiLevel, friendlyAi: true, defaultMode: 'manual' as Mode };
@@ -93,7 +108,7 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function emptyPlan(): Plan {
   const l = { id: uid(), name: 'Plaan', visible: true };
-  return { version: 1, name: 'Uus plaan', layers: [l], activeLayer: l.id, features: [], area: null, durationMin: 30, ...GAME_DEFAULTS };
+  return { version: 1, name: 'Uus plaan', layers: [l], activeLayer: l.id, features: [], area: null, durationMin: 30, ...GAME_DEFAULTS, weatherMode: 'fixed', weather: { ...CLEAR }, briefs: {} };
 }
 
 /** Plaani hoidja: muudatused, tagasivõtmine ja automaatne salvestus brauserisse. */
@@ -125,23 +140,30 @@ export class PlanStore {
     this.redoStack = [];
   }
 
+  /** Operatsiooni seos (salvestatud versioon) ei kuulu tagasivõtmise alla. */
+  private restore(s: string) {
+    const op = this.plan.op;
+    this.plan = JSON.parse(s);
+    if (op) this.plan.op = op; else delete this.plan.op;
+    this.emit();
+  }
+
   undo() {
     const s = this.undoStack.pop();
     if (!s) return;
     this.redoStack.push(JSON.stringify(this.plan));
-    this.plan = JSON.parse(s);
-    this.emit();
+    this.restore(s);
   }
   redo() {
     const s = this.redoStack.pop();
     if (!s) return;
     this.undoStack.push(JSON.stringify(this.plan));
-    this.plan = JSON.parse(s);
-    this.emit();
+    this.restore(s);
   }
 
-  replace(p: Plan) {
-    this.undoStack.push(JSON.stringify(this.plan));
+  /** Uus plaan: eelmise plaani samme tagasi võtta ei saa, et ühe poole plaan ei satuks teise operatsiooni. */
+  reset(p: Plan) {
+    this.undoStack = []; this.redoStack = [];
     this.plan = p;
     this.emit();
   }
@@ -170,7 +192,8 @@ const isLL = (p: unknown): p is LngLat => Array.isArray(p) && Number.isFinite(p[
 /** Kontrollib failist loetud plaani üle. */
 export function validatePlan(raw: any): Plan {
   if (!raw || raw.version !== 1 || !Array.isArray(raw.layers) || !Array.isArray(raw.features)) throw new Error('Vigane plaanifail');
-  const layers: Layer[] = raw.layers.map((l: any) => ({ id: String(l.id), name: String(l.name ?? '').slice(0, 60), visible: l.visible !== false }));
+  const layers: Layer[] = raw.layers.map((l: any) => ({ id: String(l.id), name: String(l.name ?? '').slice(0, 60), visible: l.visible !== false,
+    ...(['a', 'b', 'r'].includes(l.owner) ? { owner: l.owner } : {}), ...(l.shared === true ? { shared: true } : {}) }));
   if (!layers.length) layers.push({ id: uid(), name: 'Plaan', visible: true });
   const ids = new Set(layers.map((l) => l.id));
   const features: PlanFeature[] = [];
@@ -205,5 +228,8 @@ export function validatePlan(raw: any): Plan {
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,
     friendlyAi: raw.friendlyAi !== false,
     defaultMode: MODES.includes(raw.defaultMode) ? raw.defaultMode : GAME_DEFAULTS.defaultMode,
+    weatherMode: WEATHER_MODES.includes(raw.weatherMode) ? raw.weatherMode : 'fixed', weather: parseWeather(raw.weather), briefs: parseBriefs(raw.briefs)!,
+    ...(raw.op && Number.isInteger(raw.op.id) && ['a', 'b', 'r'].includes(raw.op.as)
+      ? { op: { id: raw.op.id, name: String(raw.op.name ?? '').slice(0, 80), as: raw.op.as, rev: Number.isFinite(raw.op.rev) ? raw.op.rev : null } } : {}),
   };
 }

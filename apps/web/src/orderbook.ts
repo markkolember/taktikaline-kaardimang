@@ -1,0 +1,226 @@
+import {
+  BRIEF_TEXTS, Terrain, UNITS, clockMin, decodeTerrain, emptyBrief, lightAt,
+  type Brief, type BriefText, type BriefTier, type FireTask, type Side, type TimelineItem, type Weather, type WeatherMode,
+} from '@tkm/engine';
+import { lang, t, type Key } from './i18n';
+import { gameUnits } from './session';
+import { uid, type LngLat, type Plan } from './plan';
+
+/**
+ * Lahinguplaan viie punkti käsu järjekorras: olukord, ülesanne, tegevused, koordineerimine, tuletoetus.
+ * Siin on ainult vormide sisu ja muutmine, kaardi ja menüü ühendab main.ts.
+ */
+export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(Math.floor(min % 60)).padStart(2, '0')}`;
+
+/** Kelle käsku muudetakse (`edit`) ja kelle oma näidatakse selle kohal lugemiseks (`read`). */
+export interface Tiers { edit: BriefTier; read: BriefTier; canEdit: boolean; canWeather: boolean }
+
+// --- Ilm: lühike kirjeldus ja vorm ---
+
+const DIRS = 8;
+export function weatherText(w: Weather): string {
+  const sky = w.precip === 'none' ? (w.visibility <= 1000 ? t('wFog') : t('wDry')) : `${t(w.precip === 'rain' ? 'wRain' : 'wSnow')} ${t(`wInt${w.intensity}` as Key)}`;
+  const vis = w.visibility >= 1000 ? `${(w.visibility / 1000).toLocaleString(lang() === 'en' ? 'en' : 'et', { maximumFractionDigits: 1 })} km` : `${w.visibility} m`;
+  const dir = t(`dir_${Math.round(w.windDir / 45) % DIRS}` as Key);
+  return `${sky} · ${t('wVis')} ${vis} · ${t('wWind')} ${Math.round(w.wind)} m/s (${dir}) · ${Math.round(w.temp)} °C${w.snow ? ` · ${t('wCover')} ${w.snow} cm` : ''}`;
+}
+
+const opt = (v: string, label: string, cur: unknown) => `<option value="${esc(v)}" ${v === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
+function weatherForm(p: Plan, can: boolean) {
+  const dis = can ? '' : 'disabled', w = p.weather;
+  const num = (k: keyof Weather, label: Key, min: number, max: number, step = 1) =>
+    `<label class="f">${esc(t(label))}<input type="number" data-w="${k}" min="${min}" max="${max}" step="${step}" value="${w[k]}" ${dis}></label>`;
+  return `<h4>${esc(t('weather'))}</h4>
+    <select data-w="mode" aria-label="${esc(t('weather'))}" ${dis}>${(['fixed', 'random', 'real'] as WeatherMode[]).map((m) => opt(m, t(`wMode_${m}`), p.weatherMode)).join('')}</select>
+    ${p.weatherMode === 'random' ? `<p class="small">${esc(t('wRandomHelp'))}</p>` : `<p class="small">${esc(weatherText(w))}</p>`}
+    ${p.weatherMode === 'fixed' ? `<div class="two">
+      <label class="f">${esc(t('wPrecip'))}<select data-w="precip" ${dis}>${opt('none', t('wDry'), w.precip)}${opt('rain', t('wRain'), w.precip)}${opt('snow', t('wSnow'), w.precip)}</select></label>
+      <label class="f">${esc(t('wIntensity'))}<select data-w="intensity" ${dis || (w.precip === 'none' ? 'disabled' : '')}>${[1, 2, 3].map((i) => opt(String(i), t(`wInt${i}` as Key), w.intensity)).join('')}</select></label>
+      ${num('visibility', 'wVisM', 50, 50000, 50)}${num('temp', 'wTemp', -40, 40)}${num('wind', 'wWindS', 0, 40)}${num('windDir', 'wWindD', 0, 359, 5)}${num('snow', 'wSnowCm', 0, 150)}</div>` : ''}
+    ${p.weatherMode === 'real' ? `<button data-b="weather" ${dis}>${esc(t('wFetch'))}</button>
+      <p class="small">${w.station ? `${esc(t('wStation'))}: ${esc(w.station)}. ` : ''}${esc(t('wSource'))} <a href="https://www.ilmateenistus.ee" target="_blank" rel="noopener">ilmateenistus.ee</a></p>` : ''}`;
+}
+
+// --- Keskkond kaardilt: maastiku osakaalud ja valge aeg arvutatakse, neid ei pea sisestama ---
+
+let terKey = '', terText = '';
+function terrainText(p: Plan): string {
+  if (!p.area) return t('needArea');
+  const key = p.area.terrain.rle.length + p.area.terrain.rle.slice(0, 60) + lang();
+  if (key !== terKey) {
+    const d = decodeTerrain(p.area.terrain).data, n = [0, 0, 0, 0, 0, 0];
+    for (const c of d) n[c]++;
+    const names: [number, Key][] = [[Terrain.open, 'tr_open'], [Terrain.forest, 'tr_forest'], [Terrain.swamp, 'tr_swamp'], [Terrain.water, 'tr_water'], [Terrain.town, 'tr_town']];
+    // teed loetakse lageda maa hulka
+    n[Terrain.open] += n[Terrain.road];
+    terText = names.filter(([c]) => n[c] / d.length >= 0.005).map(([c, k]) => `${t(k)} ${Math.round((100 * n[c]) / d.length)}%`).join(' · ');
+    terKey = key;
+  }
+  return terText;
+}
+export type LightInput = Parameters<typeof lightAt>[0];
+export function daylightText(sc: LightInput): string {
+  const at0 = { ...sc, startMin: 0 };
+  let rise = -1, set = -1;
+  for (let m = 1; m < 1440; m++) {
+    const a = lightAt(at0, (m - 1) * 60), b = lightAt(at0, m * 60);
+    if (a < 0.5 && b >= 0.5) rise = m;
+    if (a >= 0.5 && b < 0.5) set = m;
+  }
+  return rise < 0 || set < 0 ? t(lightAt(at0, 43200) > 0.5 ? 'allDay' : 'allNight') : `${t('daylight')} ${hhmm(rise)}–${hhmm(set)}`;
+}
+export const planLight = (p: Plan): LightInput => ({ startMin: p.startMin, month: p.month, bbox: p.area?.bbox ?? [25, 58.5, 25.5, 59] });
+
+// --- Tekstiväljad: ülemuse kihi tekst on välja kohal lugemiseks ---
+
+function field(p: Plan, k: BriefText, tr: Tiers, rows = 3) {
+  const up = p.briefs[tr.read]?.text[k];
+  return `<label class="f">${esc(t(`bt_${k}`))}</label>
+    ${up ? `<blockquote><b>${esc(t(`tier_${tr.read}`))}</b>${esc(up)}</blockquote>` : ''}
+    <textarea data-bt="${k}" rows="${rows}" aria-label="${esc(t(`bt_${k}`))}" ${tr.canEdit ? '' : 'disabled'}>${esc(p.briefs[tr.edit]?.text[k] ?? '')}</textarea>`;
+}
+
+export const situationHtml = (p: Plan, tr: Tiers) => `
+  <h4>${esc(t('environment'))}</h4><p class="small">${esc(terrainText(p))}</p><p class="small">${esc(t('startTime'))} ${hhmm(p.startMin)} · ${esc(daylightText(planLight(p)))}</p>
+  ${weatherForm(p, tr.canWeather)}
+  ${field(p, 'terrain', tr, 2)}${field(p, 'enemy', tr)}${field(p, 'own', tr)}`;
+export const missionHtml = (p: Plan, tr: Tiers) => field(p, 'mission', tr, 4);
+
+// --- Tegevused üksuste kaupa ---
+
+export interface UnitName { id: string; name: string; type?: string; pos: LngLat }
+export const sideUnits = (p: Plan, side: Side): UnitName[] => gameUnits(p).filter(({ f }) => (f.aff === 'F') === (side === 'b'))
+  .map(({ f, type }) => ({ id: f.id, name: [f.designation, t(`ut_${type}`)].filter(Boolean).join(' '), type, pos: f.pos }));
+
+export function executionHtml(p: Plan, tr: Tiers, units: UnitName[]) {
+  const dis = tr.canEdit ? '' : 'disabled', mine = p.briefs[tr.edit]?.tasks ?? [], up = p.briefs[tr.read]?.tasks ?? [];
+  const line = (u: UnitName) => {
+    const x = mine.find((k) => k.unit === u.id), a = up.find((k) => k.unit === u.id);
+    const inp = (k: 'what' | 'with' | 'why' | 'end') => `<label class="f">${esc(t(`task_${k}`))}<input data-ut="${esc(u.id)}" data-k="${k}" value="${esc(x?.[k] ?? '')}" ${dis}></label>`;
+    return `<details class="ut"><summary><b>${esc(u.name)}</b> <span>${esc(x?.what || a?.what || '–')}</span></summary>
+      ${a ? `<blockquote><b>${esc(t(`tier_${tr.read}`))}</b>${esc(taskLine(a))}</blockquote>` : ''}${inp('what')}${inp('with')}${inp('why')}${inp('end')}</details>`;
+  };
+  return `${field(p, 'intent', tr, 2)}${field(p, 'concept', tr)}<h4>${esc(t('unitTasks'))}</h4>
+    ${units.length ? units.map(line).join('') : `<p class="small">${esc(t('noOwnUnits'))}</p>`}`;
+}
+const taskLine = (x: { what: string; with: string; why: string; end: string }) =>
+  [x.what, x.with && `${t('task_with')}: ${x.with}`, x.why && `${t('task_why')}: ${x.why}`, x.end && `${t('task_end')}: ${x.end}`].filter(Boolean).join('. ');
+
+// --- Koordineerimine ja ajagraafiku tegevused ---
+
+export function coordinationHtml(p: Plan, tr: Tiers) {
+  const dis = tr.canEdit ? '' : 'disabled', items = [...(p.briefs[tr.edit]?.timeline ?? [])].sort((a, b) => a.start - b.start), up = p.briefs[tr.read]?.timeline ?? [];
+  return `${field(p, 'coord', tr)}<h4>${esc(t('timeline'))}</h4>
+    ${up.length ? `<blockquote><b>${esc(t(`tier_${tr.read}`))}</b>${up.map((x) => `<div>${hhmm(x.start)}–${hhmm(x.end)} ${esc(x.text)}</div>`).join('')}</blockquote>` : ''}
+    ${items.map((x) => `<div class="card"><div class="row"><input type="time" data-tl="${esc(x.id)}" data-k="start" value="${hhmm(x.start)}" aria-label="${esc(t('tlStart'))}" ${dis}>
+      <input type="time" data-tl="${esc(x.id)}" data-k="end" value="${hhmm(x.end)}" aria-label="${esc(t('tlEnd'))}" ${dis}><button data-b="tlDel" data-id="${esc(x.id)}" aria-label="${esc(t('del'))}" ${dis}>✕</button></div>
+      <input data-tl="${esc(x.id)}" data-k="text" value="${esc(x.text)}" placeholder="${esc(t('tlText'))}" ${dis}>
+      <input data-tl="${esc(x.id)}" data-k="who" value="${esc(x.who)}" placeholder="${esc(t('tlWho'))}" ${dis}>
+      <label class="chk"><input type="checkbox" data-tl="${esc(x.id)}" data-k="indirect" ${x.indirect ? 'checked' : ''} ${dis}> ${esc(t('tlIndirect'))}</label></div>`).join('')}
+    <button data-b="tlAdd" ${dis}>+ ${esc(t('tlAdd'))}</button>
+    ${field(p, 'support', tr, 2)}${field(p, 'signal', tr, 2)}`;
+}
+
+// --- Tuletoetus: päästik, kes, kus, millega, mida, miks ja lõppeesmärk ---
+
+export const triggerText = (f: FireTask, startMin: number) => (f.trigger.kind === 'time' ? `${t('trig_time')} ${hhmm(startMin + f.trigger.at)}`
+  : f.trigger.kind === 'enemy' ? t('trigEnemy').replace('{r}', String(f.trigger.r)) : t('trig_manual'));
+
+const metres = (a: LngLat, b: LngLat) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 110540);
+
+export function firesHtml(p: Plan, tr: Tiers, units: UnitName[], placing: string | null) {
+  const dis = tr.canEdit ? '' : 'disabled', list = p.briefs[tr.edit]?.fires ?? [], up = p.briefs[tr.read]?.fires ?? [];
+  const mortars = units.filter((u) => u.type && UNITS[u.type as 'mor'].indirect);
+  const card = (f: FireTask) => {
+    const id = esc(f.id), g = f.trigger, u = units.find((x) => x.id === f.unit), spec = u?.type ? UNITS[u.type as 'mor'] : null;
+    const d = u ? metres(u.pos, f.to) : 0, bad = !u ? t('fireNoUnit') : spec && (d > spec.range || d < spec.minRange) ? t('fireRange').replace('{d}', String(Math.round(d / 10) * 10)).replace('{a}', String(spec.minRange)).replace('{b}', String(spec.range)) : '';
+    const text = (k: 'what' | 'why' | 'end', label: Key) => `<label class="f">${esc(t(label))}<input data-ft="${id}" data-k="${k}" value="${esc(f[k])}" ${dis}></label>`;
+    return `<div class="card"><div class="row"><input data-ft="${id}" data-k="name" value="${esc(f.name)}" aria-label="${esc(t('label'))}" ${dis}><button data-b="ftDel" data-id="${id}" aria-label="${esc(t('del'))}" ${dis}>✕</button></div>
+      <label class="f">${esc(t('fTrigger'))}<select data-ft="${id}" data-k="kind" ${dis}>${(['time', 'enemy', 'manual'] as const).map((k) => opt(k, t(`trig_${k}`), g.kind)).join('')}</select></label>
+      ${g.kind === 'time' ? `<label class="f">${esc(t('fAt'))}<input type="time" data-ft="${id}" data-k="at" value="${hhmm(p.startMin + g.at)}" ${dis}></label>` : ''}
+      ${g.kind === 'enemy' ? `<label class="f">${esc(t('fRadius'))}<input type="number" min="25" max="2000" step="25" data-ft="${id}" data-k="r" value="${g.r}" ${dis}></label>` : ''}
+      <label class="f">${esc(t('fWho'))}<select data-ft="${id}" data-k="unit" ${dis}><option value="">–</option>${mortars.map((m) => opt(m.id, m.name, f.unit)).join('')}</select></label>
+      <button data-b="ftPlace" data-id="${id}" class="${placing === f.id ? 'on' : ''}" ${dis}>${esc(t(placing === f.id ? 'fPlaceNow' : 'fPlace'))}</button>
+      <div class="two"><label class="f">${esc(t('fWith'))}<select data-ft="${id}" data-k="shell" ${dis}>${opt('he', t('shellHe'), f.shell)}${opt('smoke', t('smoke'), f.shell)}</select></label>
+      <label class="f">${esc(t('fRounds'))}<input type="number" min="1" max="20" data-ft="${id}" data-k="rounds" value="${f.rounds}" ${dis}></label></div>
+      ${text('what', 'fWhat')}${text('why', 'fWhy')}${text('end', 'fEnd')}${bad ? `<p class="warnp">${esc(bad)}</p>` : ''}</div>`;
+  };
+  return `<p class="small">${esc(t('firesHelp'))}</p>
+    ${up.length ? `<blockquote><b>${esc(t(`tier_${tr.read}`))}</b>${up.map((f) => `<div>${esc(f.name)}: ${esc(triggerText(f, p.startMin))}, ${esc(f.what)}</div>`).join('')}</blockquote>` : ''}
+    ${mortars.length ? '' : `<p class="warnp">${esc(t('noMortar'))}</p>`}${list.map(card).join('')}
+    <button data-b="ftAdd" class="${placing === 'new' ? 'on' : ''}" ${dis || (mortars.length ? '' : 'disabled')}>+ ${esc(t(placing === 'new' ? 'fPlaceNow' : 'ftAdd'))}</button>`;
+}
+
+export const newFire = (p: Plan, tier: BriefTier, unit: string, to: LngLat): FireTask => ({
+  id: uid(), name: `T${1 + Math.max(0, ...Object.values(p.briefs).flatMap((b) => b.fires).map((f) => +(/^T(\d+)$/.exec(f.name)?.[1] ?? 0)))}`,
+  unit, to, shell: 'he', rounds: 6, trigger: { kind: 'manual' }, what: '', why: '', end: '',
+});
+
+// --- Vormi muudatused plaani: tagastab, kas väli kuulus käsule ---
+
+const minutes = (v: string) => { const [h, m] = v.split(':').map(Number); return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null; };
+/** Kellaaeg enne mängu algust tähendab järgmist päeva. */
+const dayMin = (p: Plan, m: number) => (m < p.startMin ? m + 1440 : m);
+export const briefOf = (p: Plan, k: BriefTier): Brief => (p.briefs[k] ??= emptyBrief());
+
+export function applyField(el: HTMLInputElement, tier: BriefTier, change: (fn: (p: Plan) => void) => void): boolean {
+  const d = el.dataset, v = el.value;
+  if (d.bt && (BRIEF_TEXTS as readonly string[]).includes(d.bt)) change((p) => { briefOf(p, tier).text[d.bt as BriefText] = v.slice(0, 4000); });
+  else if (d.w === 'mode') change((p) => { p.weatherMode = v as WeatherMode; });
+  else if (d.w) change((p) => {
+    if (d.w === 'precip') p.weather = { ...p.weather, precip: v as Weather['precip'], intensity: v === 'none' ? 0 : p.weather.intensity || 1 };
+    else if (Number.isFinite(+v)) p.weather = { ...p.weather, [d.w!]: Math.max(+(el.min || 1), Math.min(+(el.max || 3), +v)) };
+    delete p.weather.station;
+  });
+  else if (d.ut) change((p) => {
+    const b = briefOf(p, tier);
+    let x = b.tasks.find((k) => k.unit === d.ut);
+    if (!x) b.tasks.push(x = { unit: d.ut!, what: '', with: '', why: '', end: '' });
+    x[d.k as 'what'] = v.slice(0, 500);
+    b.tasks = b.tasks.filter((k) => k.what || k.with || k.why || k.end);
+  });
+  else if (d.tl) change((p) => {
+    const x = briefOf(p, tier).timeline.find((k) => k.id === d.tl) as TimelineItem | undefined;
+    if (!x) return;
+    if (d.k === 'indirect') x.indirect = el.checked;
+    else if (d.k === 'text' || d.k === 'who') x[d.k] = v.slice(0, 200);
+    else {
+      const m = minutes(v);
+      if (m === null) return;
+      const len = x.end - x.start;
+      if (d.k === 'start') { x.start = dayMin(p, m); x.end = x.start + len; } else { x.end = m; while (x.end < x.start) x.end += 1440; }
+    }
+  });
+  else if (d.ft) change((p) => {
+    const f = briefOf(p, tier).fires.find((k) => k.id === d.ft);
+    if (!f) return;
+    if (d.k === 'kind') f.trigger = v === 'time' ? { kind: 'time', at: 5 } : v === 'enemy' ? { kind: 'enemy', r: 150 } : { kind: 'manual' };
+    else if (d.k === 'at') { const m = minutes(v); if (m !== null) f.trigger = { kind: 'time', at: Math.min(1440, dayMin(p, m) - p.startMin) }; }
+    else if (d.k === 'r') f.trigger = { kind: 'enemy', r: Math.max(25, Math.min(2000, +v || 150)) };
+    else if (d.k === 'rounds') f.rounds = Math.max(1, Math.min(20, Math.round(+v || 6)));
+    else if (d.k === 'shell') f.shell = v === 'smoke' ? 'smoke' : 'he';
+    else f[d.k as 'name'] = v.slice(0, 300);
+  });
+  else return false;
+  return true;
+}
+
+/** Nupud, mis lisavad või kustutavad käsu osi. */
+export function applyButton(b: string, id: string, tier: BriefTier, change: (fn: (p: Plan) => void) => void) {
+  if (b === 'tlAdd') change((p) => { const l = briefOf(p, tier).timeline, s = l.length ? Math.max(...l.map((x) => x.end)) : p.startMin; l.push({ id: uid(), start: s, end: s + 15, text: '', who: '', indirect: false }); });
+  if (b === 'tlDel') change((p) => { const x = briefOf(p, tier); x.timeline = x.timeline.filter((k) => k.id !== id); });
+  if (b === 'ftDel') change((p) => { const x = briefOf(p, tier); x.fires = x.fires.filter((k) => k.id !== id); });
+}
+
+// --- Mängu ajal: käsk lugemiseks ---
+
+export function briefReadHtml(briefs: [BriefTier, Brief | undefined][], name: (id: string) => string): string {
+  const out = briefs.filter(([, b]) => b).map(([k, b]) => {
+    const text = BRIEF_TEXTS.filter((x) => b!.text[x]).map((x) => `<p><b>${esc(t(`bt_${x}`))}</b><br>${esc(b!.text[x]).replace(/\n/g, '<br>')}</p>`).join('');
+    const tasks = b!.tasks.map((x) => `<p><b>${esc(name(x.unit))}</b><br>${esc(taskLine(x))}</p>`).join('');
+    return text || tasks ? `<h4>${esc(t(`tier_${k}`))}</h4>${text}${tasks}` : '';
+  }).join('');
+  return out || `<p class="small">${esc(t('noBrief'))}</p>`;
+}
+export const clockOf = (sc: { startMin?: number }, sec: number) => hhmm(clockMin(sc, sec));

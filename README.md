@@ -36,7 +36,7 @@ Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisselog
 
 - **Konto loomine:** kasutajanimi ja parool, e-posti aadress on valikuline (selle saab hiljem lisada: rolli valiku all **Minu konto**). Kasutajanimi võib olla ka e-posti aadressi kujul.
 - **Rolli valik:** pärast sisselogimist vali pool (sinine või punane) ja struktuuripuust, kes sa oled: pataljon, kompanii, rühm, jagu või ametikoht (jaoülem, laskur jne). Ülem (★) juhib mängus kõiki oma üksuse all olevaid üksusi, teised ametikohad näevad oma poole olukorda, aga ei käsuta. Admin näeb mängus mõlemat poolt, käsutab kõiki üksusi ning juhib pausi ja kiirust.
-- **Kes mida käsutab:** planeerimisel saab iga mänguüksuse (paremal **Omadused → Allub**) panna struktuuri sõlme alla, näiteks 1. jagu. Kui seda pole määratud, käsutab üksust pataljoniülem.
+- **Kes mida käsutab:** planeerimisel saab iga mänguüksuse (vasakul **Valitud → Allub**) panna struktuuri sõlme alla, näiteks 1. jagu. Kui seda pole määratud, käsutab üksust pataljoniülem.
 - **Esimene admin** luuakse serveris käsuga (veebis registreerudes ei saa keegi adminiks, sest aadress on avalik):
 
   ```bash
@@ -56,14 +56,24 @@ Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisselog
 
 ## Kuidas kasutada
 
-1. **Vasakul** on tegevusmenüü: vali, lisa tingmärk, marsruut, kustuta, joonised, mänguala, tagasivõtmine ja failid.
-2. **Paremal** on omadused (valitud tingmärgi või joonise muutmine), kihid, seadistus ja mäng.
-3. Lisa tingmärgid. Iga mängus osaleva üksuse koosseisu saad paremal muuta: lisa ja eemalda mehi ning muuda nende ametikohta.
+1. **Vasakul** on kõik, mida on vaja planeerimiseks ja mängimiseks: tööriistad, valitud märgi omadused ja viie punkti käsk (olukord, ülesanne, tegevused üksuste kaupa, koordineerimine, tuletoetus). Mängus on seal aeg, käsud, üksused, tuletoetus ja ettekanded.
+2. **Paremal all** on seadistused (kaart, kihid ekraanil, mäng), **paremal üleval** vähemtähtis: struktuur, plaani kihid, failid, operatsioonid ja tulemused. Iga osa saab nööpnõelaga kinnitada, siis jääb see nähtavale ka suletud menüüga. Menüüde ja kaardi seaded on kasutaja kontol.
+3. Lisa tingmärgid. Iga mängus osaleva üksuse koosseisu saad vasakul muuta: lisa ja eemalda mehi ning muuda nende ametikohta.
 4. Joonista eesmärgid (**Eesmärk**). Mängus annavad need punkte sellele poolele, kes neid hoiab.
 5. Vali kaardil ala ja vajuta **Mänguala**. Rakendus loeb OpenStreetMapist metsad, veekogud, asulad ja teed (kuni 12 x 12 km).
 6. **Mäng → Mängi arvutivastase vastu** (käib serveris, nii et mäng jätkub ka pärast restarti ja teised saavad koodiga sinu poolele liituda) või **Loo mäng teisele arvutile**.
 
 Klaviatuur: `Ctrl+Z` võta tagasi, `Ctrl+Y` tee uuesti, `Delete` kustuta valitud, `Enter` või topeltklõps lõpetab joonise, `Esc` katkestab, mängus `tühik` paneb pausile.
+
+### Ühine operatsioon: kaks plaanikihti
+
+Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**). Sinine ja punane avavad selle, kirjutavad oma käsu, joonistavad oma kihtidele ja paigutavad oma üksused. Server saadab poolele ainult tema osa; vastase märke näeb siis, kui admin on nende kihi märkinud mõlemale nähtavaks. Mängu stsenaariumi paneb kokku server.
+
+- **Ilm** määratakse käsitsi, valitakse juhuslikult kuu järgi või loetakse Keskkonnaagentuuri vaatlustest ([ilmateenistus.ee](https://www.ilmateenistus.ee), aadressi saab muuta muutujaga `WEATHER_URL`). Udu piirab nähtavust, vihm ja lumi aeglustavad liikumist, tuul viib suitsu ja hajutab kaudtuld.
+- **Tuletoetus:** ülesande päästik on kellaaeg, vastane sihtkohas või käsk. Kellaaja ja vastase peale avab miinipilduja tule ise.
+- **Ajagraafik** kaardi all näitab valget ja pimedat aega, määratud, enda ja kaudseid tegevusi ning mängu ajal praegust hetke.
+- **Aeg mängus:** kiirus 1× kuni 30× ja ajahüpe 15 minutist 3 tunnini. Hüpe peatub olulise sündmuse peale. Aega juhivad mängu looja ja admin.
+- **Aegumine:** mängu loomisel valitakse, millal see aegub. Aegunud mängu avada ei saa, aga andmed jäävad alles. 7 päeva pärast aegumist küsitakse adminilt, kas mäng kustutada või pikendada. Server ise midagi ei kustuta.
 
 ### Mängu reeglid lühidalt
 
@@ -103,6 +113,7 @@ apps/web          veebiäpp: Vite, MapLibre GL, milsymbol
 - **Uus ametikoht:** lisa see `ROLES` objekti samas failis.
 - **Uus üksusetüüp mängus:** lisa see `packages/engine/src/units.ts` faili (kiirus maastiku kaupa, vaatlus- ja tuleulatus jne).
 - **Uus käsk:** lisa `Order` tüüp failis `packages/engine/src/types.ts`, selle täitmine `applyOrder` funktsiooni failis `sim.ts`, kontroll serveris (`sanitizeOrder` failis `apps/server/src/rooms.ts`) ja kirje massiivi `ORDERS` failis `apps/web/src/orders.ts` (nupp, kiirklahv ja üksuse menüü tekivad sellest ise).
+- **Uus menüü osa:** lisa kirje funktsiooni `planSections` või `playSections` failis `apps/web/src/main.ts`. Käsu väljad on failis `orderbook.ts`, nende kontroll failis `packages/engine/src/brief.ts`.
 - **Uus tegevuse tingmärk:** lisa kirje massiivi `TASKS` failis `apps/web/src/tasks.ts` (kuju kahe punkti järgi, nimi ja täht).
 - **Uus kaitserajatis:** mõju mängus failis `packages/engine/src/works.ts`, joonis failis `apps/web/src/geometry.ts`.
 - **Uus ettekanne:** lisa kood tüüpi `EventCode` ja tekst sõnastikku võtmega `ev_<kood>`.
@@ -119,4 +130,5 @@ npm run typecheck
 
 - Aerofoto, põhikaart ja hübriidkiht: © Maa- ja Ruumiamet.
 - Maastiku klassid ja OpenStreetMapi kaart: © OpenStreetMapi kaastöötajad (ODbL), vektorkaardid [OpenFreeMap](https://openfreemap.org).
+- Ilmavaatlused: Keskkonnaagentuur, [ilmateenistus.ee](https://www.ilmateenistus.ee).
 - Tingmärgid: [milsymbol](https://github.com/spatialillusions/milsymbol) (MIT).
