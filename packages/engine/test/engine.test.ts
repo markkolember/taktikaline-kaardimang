@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   Terrain, applyOrder, createGame, findPath, flatTerrain, parseScenario, serializeScenario, step,
-  PINNED, lightAt, lineOfSight, parseGame, serializeGame, viewFor, visibleTo, type Scenario, type TerrainGrid,
+  PINNED, lightAt, lineOfSight, mergeSide, parseBriefs, parseGame, parseSidePart, parseWeather, randomWeather, scenarioForSide, serializeGame, startWeather,
+  viewFor, visibleTo, type GameState, type Scenario, type TerrainGrid,
 } from '../src/index.js';
 
 /** 5 x 3 km ala: keskel põhja-lõuna suunaline jõgi, lõunaosas sild, idaosas mets. */
@@ -314,5 +315,75 @@ describe('stsenaariumi fail', () => {
     const f = serializeScenario(scenario()) as any;
     f.units[0].type = 'tank';
     expect(() => parseScenario(f)).toThrow();
+  });
+});
+
+// --- Ilm, tuletoetuse plaan ja kaks plaanikihti ---
+describe('ilm ja käsk', () => {
+  const base = (over: Partial<Scenario> = {}): Scenario => ({
+    id: 'w', name: 'w', bbox: [25, 59, 25.05, 59.03], width: 3000, height: 3000, terrain: flatTerrain(3000, 3000), objectives: [], durationMin: 30, seed: 7,
+    units: [
+      { id: 'b1', side: 'b', type: 'inf', name: 'B1', x: 500, y: 1500, route: [] },
+      { id: 'bm', side: 'b', type: 'mor', name: 'BM', x: 200, y: 1500, route: [] },
+      { id: 'r1', side: 'r', type: 'inf', name: 'R1', x: 1100, y: 1500, route: [], roe: 'hold' },
+    ], ...over,
+  });
+
+  it('udu piirab nähtavust', () => {
+    expect(visibleTo(createGame(base()), 'b').has('r1')).toBe(true);
+    expect(visibleTo(createGame(base({ weather: parseWeather({ visibility: 300 }) })), 'b').has('r1')).toBe(false);
+  });
+
+  it('lumi aeglustab liikumist', () => {
+    const run = (snow: number) => {
+      const g = createGame(base({ units: base().units.filter((u) => u.id !== 'bm').map((u) => (u.id === 'r1' ? { ...u, x: 2900, y: 100 } : u)), weather: parseWeather({ snow }) }));
+      applyOrder(g, 'b', { kind: 'move', unitId: 'b1', to: [500, 200] });
+      for (let i = 0; i < 400; i++) step(g);
+      return 1500 - g.units.find((u) => u.id === 'b1')!.y;
+    };
+    expect(run(60)).toBeLessThan(run(0) * 0.7);
+  });
+
+  it('juhuslik ilm on sama seemnega sama ja igal kuul usutav', () => {
+    expect(startWeather(base({ weatherMode: 'random' }))).toEqual(startWeather(base({ weatherMode: 'random' })));
+    for (let s = 1; s < 200; s++) {
+      expect(randomWeather(s, 7).precip).not.toBe('snow');
+      expect(randomWeather(s, 7).snow).toBe(0);
+    }
+  });
+
+  it('tuletoetus käivitub ajal, vastase nägemisel ja käsu peale, üks kord', () => {
+    const fire = (id: string, trigger: object) => ({ id, name: id, unit: 'bm', to: [1100, 1500], shell: 'he', rounds: 2, trigger });
+    const game = (trigger: object) => createGame(base({ briefs: parseBriefs({ ab: { fires: [fire('f1', trigger)] } }) }));
+    const until = (g: GameState, sec: number) => { while (g.t < sec) step(g); };
+    const time = game({ kind: 'time', at: 1 });
+    until(time, 50); expect(time.fired).toEqual([]);
+    until(time, 62); expect(time.fired).toEqual(['f1']);
+    expect(time.events.some((e) => e.code === 'firePlan' && e.to === 'b')).toBe(true);
+    const enemy = game({ kind: 'enemy', r: 200 });
+    until(enemy, 1); expect(enemy.fired).toEqual(['f1']);
+    const manual = game({ kind: 'manual' });
+    until(manual, 5); expect(manual.fired).toEqual([]);
+    expect(applyOrder(manual, 'r', { kind: 'fireTask', unitId: 'bm', task: 'f1' })).toBe(false);
+    expect(applyOrder(manual, 'b', { kind: 'fireTask', unitId: 'bm', task: 'f1' })).toBe(true);
+    expect(applyOrder(manual, 'b', { kind: 'fireTask', unitId: 'bm', task: 'f1' })).toBe(false);
+  });
+
+  it('pool näeb ainult oma käsku ja saab muuta ainult oma üksuste paigutust', () => {
+    const sc = base({ briefs: parseBriefs({ ab: { text: { mission: 'sinine' } }, ar: { text: { mission: 'punane' } } }) });
+    const mine = scenarioForSide(sc, 'b');
+    expect(mine.units.map((u) => u.side)).toEqual(['b', 'b']);
+    expect(JSON.stringify(mine)).not.toContain('punane');
+    const m = mergeSide(sc, 'b', parseSidePart({
+      units: [{ ...sc.units[0], x: -50, y: 900, strength: 200 }, { ...sc.units[0], id: 'uus' }, { ...sc.units[2], x: 1 }],
+      graphics: [{ id: 'g', gtype: 'trench', color: 'b', pts: [[1, 1], [2, 2]] }, { id: 'h', gtype: 'trench', color: 'r', pts: [[1, 1]] }],
+      brief: { text: { concept: 'oma' } },
+    }));
+    expect(m.units.map((u) => u.id).sort()).toEqual(['b1', 'bm', 'r1']);
+    expect(m.units.find((u) => u.id === 'b1')).toMatchObject({ x: 0, y: 900 });
+    expect(m.units.find((u) => u.id === 'b1')!.strength).toBeUndefined();
+    expect(m.units.find((u) => u.id === 'r1')!.x).toBe(1100);
+    expect(m.graphics!.map((g) => g.id)).toEqual(['g']);
+    expect(m.briefs!.b!.text.concept).toBe('oma');
   });
 });

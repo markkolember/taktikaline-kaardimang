@@ -3,12 +3,14 @@ import type { ScenarioFile } from '@tkm/engine';
 
 /** Brauser -> server. Roll valitakse pärast sisselogimist (pool + struktuuri sõlm või admin). */
 export type ClientMsg =
-  /** `ai` on pool, mida juhib serveris arvuti (puudub = mõlemal poolel on mängijad). */
-  | { t: 'create'; scenario: ScenarioFile; role: Role; ai?: Side }
+  /** `keepH` on aegumistähtaeg tundides: selle möödudes kustutatakse mäng ja tulemus. `ai` on pool, mida juhib serveris arvuti (puudub = mõlemal poolel on mängijad). */
+  | { t: 'create'; scenario: ScenarioFile; role: Role; ai?: Side; keepH?: number }
+  /** Mäng ühisest operatsioonist: stsenaariumi paneb kokku server, vastuseks tuleb 'joined'. */
+  | { t: 'create'; op: number; role: Role; ai?: Side; keepH?: number }
   | { t: 'join'; code: string; role: Role }
   | { t: 'order'; order: Order }
   /** `reveal` (vastast näeb kõike või ainult nähtavuse järgi) tohib muuta ainult admin-konto. */
-  | { t: 'control'; paused?: boolean; speed?: number; reveal?: boolean };
+  | { t: 'control'; paused?: boolean; speed?: number; reveal?: boolean; /** Ajahüpe minutites. */ jump?: number };
 
 /** Mitu mängijat on kummalgi poolel ja mitu admini jälgib. */
 export interface Peers { b: number; r: number; a: number; ai?: Side }
@@ -22,5 +24,5 @@ export type ServerMsg =
   | { t: 'joined'; code: string; role: Role; host: boolean; scenario: ScenarioFile; cmd: string[] }
   | { t: 'peers'; peers: Peers }
   | { t: 'cmd'; cmd: string[] }
-  | { t: 'state'; view: SideView; paused: boolean; speed: number }
+  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean }
   | { t: 'error'; message: string };

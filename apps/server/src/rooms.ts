@@ -2,8 +2,8 @@ import { WebSocket } from 'ws';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  MODES, TICK, applyOrder, commandable, createGame, parseGame, parseRole, parseScenario, serializeGame, serializeScenario, step, viewAll, viewFor,
-  type GameState, type Order, type OrgNode, type Role, type Side,
+  JUMP_MINUTES, MODES, SPEEDS, TICK, applyOrder, commandable, createGame, jump, parseGame, parseRole, parseScenario, scenarioForSide, serializeGame, serializeScenario, step, viewAll, viewFor,
+  type GameState, type Order, type OrgNode, type Role, type Scenario, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
 
@@ -21,7 +21,6 @@ interface Player {
   last: string;
 }
 
-const SPEEDS = [1, 2, 4, 8, 16, 32];
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 interface Room {
@@ -38,10 +37,26 @@ interface Room {
   dirty: boolean;
   /** Millal arvutada ümber, milliseid üksusi juhib arvuti (mängija lahkumise järel väikese viitega). */
   autoAt: number | null;
+  /** Ajahüppe siht mänguajas, kui hüpe on pooleli. */
+  jumpTo: number | null;
+  /** Kas lõppenud mängu tulemus on juba andmebaasis. */
+  recorded: boolean;
+  /** Aegumistähtaeg, mille mängu looja määras: siis mäng suletakse. Kustutamise otsustab hiljem admin. */
+  expires: number;
 }
 
 /** Nii kaua ootab arvuti katkenud ühendusega mängijat, enne kui tema üksused üle võtab. */
 const TAKEOVER_MS = 60_000;
+/** Mängu säilitamise aeg tundides: vaikimisi ööpäev, kõige rohkem 90 päeva. */
+const DEFAULT_KEEP_H = 24, MAX_KEEP_H = 90 * 24;
+
+/** Mängud, mida parajasti ei mängita: need ei ole mälus ega korduvalt kirjutatavas failis. */
+export interface GameStore {
+  put(code: string, name: string, expires: number, data: string): void;
+  /** Mäng koodi järgi. `take` eemaldab selle hoidlast (mäng läheb tagasi mällu). */
+  get(code: string): { expires: number; data: string } | null;
+  take(code: string): void;
+}
 
 export interface RoomsOptions {
   tickMs?: number;
@@ -52,6 +67,12 @@ export interface RoomsOptions {
   saveMs?: number;
   /** Struktuuripuu (käsuõiguste arvutamiseks). */
   org?: () => OrgNode[];
+  /** Operatsiooni stsenaarium andmebaasist. */
+  loadOp?: (id: number) => Scenario;
+  /** Mäng lõppes: tulemus andmebaasi. */
+  onOver?: (name: string, data: object, code: string) => void;
+  /** Seisvate ja aegunud mängude hoidla andmebaasis. */
+  store?: GameStore;
 }
 
 /**
@@ -71,7 +92,7 @@ export class Rooms {
   /** Kas mõni tuba kustutati pärast viimast salvestust. */
   private removed = false;
 
-  constructor(opts: RoomsOptions = {}) {
+  constructor(private opts: RoomsOptions = {}) {
     this.tickMs = opts.tickMs ?? 100;
     this.sendEvery = opts.sendEvery ?? 3;
     this.org = opts.org ?? (() => []);
@@ -101,7 +122,7 @@ export class Rooms {
     if (!this.file) return;
     const rooms = [...this.rooms.values()];
     if (!force && !this.removed && !rooms.some((r) => r.dirty)) return;
-    const data = rooms.map((r) => ({ code: r.code, host: r.host, speed: r.speed, game: serializeGame(r.game) }));
+    const data = rooms.map((r) => this.dump(r));
     try {
       writeFileSync(this.file + '.tmp', JSON.stringify(data));
       renameSync(this.file + '.tmp', this.file);
@@ -112,26 +133,56 @@ export class Rooms {
     }
   }
 
+  // --- Hoidla: mäng läheb mälust andmebaasi ja tuleb koodi peale tagasi ---
+
+  private park(room: Room) {
+    for (const p of room.players) { this.send(p.ws, { t: 'error', message: 'gameExpired' }); this.where.delete(p.ws); }
+    try {
+      this.opts.store?.put(room.code, room.game.scenario.name, room.expires, JSON.stringify(this.dump(room)));
+    } catch (e) { return console.error('Mängu hoidlasse panek ebaõnnestus:', (e as Error).message); }
+    this.rooms.delete(room.code); this.removed = true;
+  }
+
+  private find(code: string): Room | undefined {
+    const live = this.rooms.get(code);
+    if (live) return live;
+    const kept = this.opts.store?.get(code);
+    if (!kept) return undefined;
+    if (kept.expires <= Date.now()) throw new Error('gameExpired');
+    const room = this.revive({ ...JSON.parse(kept.data), expires: kept.expires });
+    if (!room) return undefined;
+    this.opts.store!.take(code);
+    this.rooms.set(code, room);
+    room.dirty = true;
+    return room;
+  }
+
+  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, expires: r.expires, game: serializeGame(r.game) }; }
+
   private load() {
     if (!this.file) return;
     let raw: unknown;
     try { raw = JSON.parse(readFileSync(this.file, 'utf8')); } catch { return; }
     if (!Array.isArray(raw)) return;
-    for (const r of raw) {
-      try {
-        const code = String(r.code).toUpperCase();
-        if (!/^[A-Z0-9]{4,6}$/.test(code)) continue;
-        this.rooms.set(code, {
-          // vanemates salvestustes oli looja pool ('b'/'r'), siis juhib pausi ainult admin
-          code, game: parseGame(r.game), host: typeof r.host === 'number' ? r.host : null, players: new Set(),
-          paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
-          acc: 0, emptySince: Date.now(), dirty: false, autoAt: null,
-        });
-      } catch (e) {
-        console.error('Mängu taastamine ebaõnnestus:', (e as Error).message);
-      }
-    }
+    for (const r of raw) { const room = this.revive(r); if (room) this.rooms.set(room.code, room); }
     if (this.rooms.size) console.log(`Taastasin ${this.rooms.size} pooleli mängu.`);
+  }
+
+  /** Salvestatud mäng tagasi toaks (pausil, ilma mängijateta). */
+  private revive(r: any): Room | null {
+    try {
+      const code = String(r.code).toUpperCase();
+      if (!/^[A-Z0-9]{4,6}$/.test(code)) return null;
+      return {
+        // vanemates salvestustes oli looja pool ('b'/'r'), siis juhib pausi ainult admin
+        code, game: parseGame(r.game), host: typeof r.host === 'number' ? r.host : null, players: new Set(),
+        paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
+        acc: 0, emptySince: Date.now(), dirty: false, autoAt: null, jumpTo: null, recorded: r.recorded === true, expires: typeof r.expires === 'number' ? r.expires : Date.now() + DEFAULT_KEEP_H * 3600_000,
+      };
+    } catch (e) {
+      console.error('Mängu taastamine ebaõnnestus:', (e as Error).message);
+      return null;
+    }
   }
 
   get size() { return this.rooms.size; }
@@ -140,7 +191,7 @@ export class Rooms {
     let m: ClientMsg;
     try { m = JSON.parse(raw); } catch { return this.send(ws, { t: 'error', message: 'badMessage' }); }
     try {
-      if (m.t === 'create') return this.create(ws, account, m.scenario, this.checkRole(m.role, account), m.ai);
+      if (m.t === 'create') return this.create(ws, account, m, this.checkRole(m.role, account), m.ai, m.keepH);
       if (m.t === 'join') return this.join(ws, account, String(m.code || '').toUpperCase(), this.checkRole(m.role, account));
       const at = this.where.get(ws);
       if (!at) return this.send(ws, { t: 'error', message: 'notInGame' });
@@ -155,8 +206,9 @@ export class Rooms {
       if (m.t === 'control') {
         if (typeof m.reveal === 'boolean' && account.admin) { room.game.reveal = m.reveal; room.dirty = true; this.broadcast(room); }
         if (!this.isHost(room, player)) return;
-        if (typeof m.paused === 'boolean') room.paused = m.paused;
+        if (typeof m.paused === 'boolean') { room.paused = m.paused; room.jumpTo = null; }
         if (typeof m.speed === 'number' && SPEEDS.includes(m.speed)) room.speed = m.speed;
+        if (JUMP_MINUTES.includes(m.jump!) && this.ready(room) && !room.game.over) room.jumpTo = room.game.t + m.jump! * 60;
         room.dirty = true;
         this.broadcast(room);
       }
@@ -237,35 +289,53 @@ export class Rooms {
     return p;
   }
 
-  private create(ws: WebSocket, account: Account, file: unknown, role: Role, ai?: Side) {
-    const scenario = parseScenario(file);
+  private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number }, role: Role, ai?: Side, keepH?: number) {
+    const fromOp = 'op' in from;
+    if (fromOp && !this.opts.loadOp) throw new Error('noOp');
+    const scenario = fromOp ? this.opts.loadOp!(Number(from.op)) : parseScenario(from.scenario);
     if (ai !== undefined && ((ai !== 'b' && ai !== 'r') || (role.kind === 'side' && role.side === ai))) throw new Error('badMessage');
     let code = '';
     do code = Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
-    while (this.rooms.has(code));
+    while (this.rooms.has(code) || this.opts.store?.get(code));
     const room: Room = {
       code, game: createGame(scenario, ai ? [ai] : []), host: account.id, players: new Set(),
-      paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null,
+      paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, recorded: false,
+      expires: Date.now() + Math.max(1, Math.min(MAX_KEEP_H, Number.isFinite(keepH) ? Number(keepH) : DEFAULT_KEEP_H)) * 3600_000,
     };
     this.rooms.set(code, room);
     const p = this.addPlayer(ws, account, room, role);
-    this.send(ws, { t: 'created', code, role, cmd: [...p.cmd] });
+    // operatsiooni puhul ei tohi looja vastase plaani näha, seega saab ta ainult oma poole osa
+    if (fromOp) this.sendJoined(room, p); else this.send(ws, { t: 'created', code, role, cmd: [...p.cmd] });
     this.sendPeers(room);
     this.broadcast(room);
   }
 
   /** Liitumine koodiga valitud rollis. Sama rolli saab võtta ka pärast ühenduse katkemist. */
   private join(ws: WebSocket, account: Account, code: string, role: Role) {
-    const room = this.rooms.get(code);
+    const room = this.find(code);
     if (!room) throw new Error('noGame');
     const p = this.addPlayer(ws, account, room, role);
-    // vastase plaani (algpaigutust ja marsruute) liitujale ei saadeta, muidu paljastaks see udu
-    const all = room.game.scenario;
-    const scenario = role.kind === 'admin' ? all : { ...all, units: all.units.filter((u) => u.side === role.side),
-      graphics: all.graphics?.filter((w) => w.color === role.side || w.color === 'k') };
-    this.send(ws, { t: 'joined', code, role, host: this.isHost(room, p), scenario: serializeScenario(scenario), cmd: [...p.cmd] });
+    this.sendJoined(room, p);
     this.sendPeers(room);
     this.broadcast(room);
+  }
+
+  /** Mängu andmed liitujale. Vastase plaani (algpaigutust, marsruute, käsku) ei saadeta, muidu paljastaks see udu. */
+  private sendJoined(room: Room, p: Player) {
+    const all = room.game.scenario;
+    const scenario = p.role.kind === 'admin' ? all : scenarioForSide(all, p.role.side);
+    this.send(p.ws, { t: 'joined', code: room.code, role: p.role, host: this.isHost(room, p), scenario: serializeScenario(scenario), cmd: [...p.cmd] });
+  }
+
+  /** Lõppenud mängu tulemus läheb andmebaasi üks kord, ka siis, kui server vahepeal taaskäivitub. */
+  private record(room: Room) {
+    const g = room.game;
+    if (!g.over || room.recorded) return;
+    room.recorded = true; room.dirty = true;
+    const players = [...room.players].map((p) => ({ name: p.account.username, side: p.role.kind === 'admin' ? 'a' : p.role.side }));
+    try {
+      this.opts.onOver?.(g.scenario.name, { winner: g.over.winner, reason: g.over.reason, minutes: Math.round(g.t / 60), ai: g.ai, players, summary: viewAll(g, g.eventN).summary }, room.code);
+    } catch (e) { console.error('Tulemuse salvestamine ebaõnnestus:', (e as Error).message); }
   }
 
   private sendPeers(room: Room) {
@@ -277,13 +347,19 @@ export class Rooms {
     const now = Date.now();
     this.sendTick = (this.sendTick + 1) % this.sendEvery;
     for (const room of this.rooms.values()) {
-      // tühi tuba kustutatakse 2 tunni pärast (serveri restartideks jääb aega tagasi tulla)
-      if (room.emptySince && now - room.emptySince > 2 * 60 * 60_000) { this.rooms.delete(room.code); this.removed = true; continue; }
+      // aegunud mäng suletakse, 2 tundi tühjana seisnud mäng pannakse hoidlasse (sealt saab sama koodiga jätkata)
+      if (now >= room.expires || (room.emptySince && now - room.emptySince > 2 * 60 * 60_000)) { this.park(room); continue; }
       if (room.autoAt !== null && now >= room.autoAt) this.updateAuto(room);
-      if (!room.paused && this.ready(room) && !room.game.over) {
+      if (room.jumpTo !== null) {
+        // hüpe arvutatakse jupiti; peatub sihtajal, olulise sündmuse peale või kui mängijad lahkuvad, ja jääb pausile
+        const human = (['b', 'r'] as Side[]).filter((s) => !room.game.ai.includes(s));
+        if (!this.ready(room) || jump(room.game, room.jumpTo, human)) { room.jumpTo = null; room.paused = true; room.acc = 0; this.record(room); }
+        room.dirty = true;
+      } else if (!room.paused && this.ready(room) && !room.game.over) {
         room.acc += (this.tickMs / 1000) * room.speed;
         let n = 0;
         while (room.acc >= TICK && n++ < 200) { step(room.game, TICK); room.acc -= TICK; room.dirty = true; }
+        this.record(room);
       }
       if (this.sendTick === 0) this.broadcast(room);
     }
@@ -302,7 +378,7 @@ export class Rooms {
       let msg = views.get(k);
       if (!msg) {
         const view = p.role.kind === 'admin' ? viewAll(room.game, p.seen) : viewFor(room.game, p.role.side, p.seen);
-        msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed });
+        msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(room.jumpTo !== null ? { jumping: true } : {}) });
         views.set(k, msg);
       }
       p.seen = room.game.eventN;
@@ -321,7 +397,7 @@ export class Rooms {
 }
 
 function encode(m: ServerMsg) {
-  return m.t === 'state' ? JSON.stringify(m, (_k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v) : v)) : JSON.stringify(m);
+  return m.t === 'state' ? JSON.stringify(m, (k, v) => (k !== 'speed' && typeof v === 'number' && !Number.isInteger(v) ? Math.round(v) : v)) : JSON.stringify(m);
 }
 
 function sanitizeOrder(o: Order): Order {
@@ -343,6 +419,7 @@ function sanitizeOrder(o: Order): Order {
   if (o?.kind === 'fire' && Array.isArray(o.to) && Number.isFinite(o.to[0]) && Number.isFinite(o.to[1])) {
     return { kind: 'fire', unitId: id, to: [o.to[0], o.to[1]], shell: o.shell === 'smoke' ? 'smoke' : 'he' };
   }
+  if (o?.kind === 'fireTask') return { kind: 'fireTask', unitId: id, task: String(o.task ?? '').slice(0, 64) };
   if (o?.kind === 'move' && Array.isArray(o.to) && Number.isFinite(o.to[0]) && Number.isFinite(o.to[1])) {
     return { kind: 'move', unitId: id, to: [o.to[0], o.to[1]], append: !!o.append };
   }

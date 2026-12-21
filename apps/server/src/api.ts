@@ -5,6 +5,8 @@ import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
 } from './auth.js';
+import { Ops } from './ops.js';
+import { WeatherSource } from './weather.js';
 import { createMailer, publicUrl, type Mailer } from './mail.js';
 
 /** Mida brauser kontost näeb (parooli räsi ei lähe kunagi välja). */
@@ -15,6 +17,9 @@ export const ALERT_TEXT = 'ANDMEKANAL KOMPROMITEERITUD';
 
 /** Ühe plaani suurim maht (JSON) ja plaanide arv konto kohta. */
 const PLAN_MAX = 2 * 1024 * 1024, PLANS_PER_USER = 200;
+
+/** Nii kaua pärast mängu aegumist küsitakse adminilt kustutamise kohta, ja nii palju antakse mängule vajadusel aega juurde. */
+const ASK_AFTER = 7 * 24 * 3600_000, EXTEND = 30 * 24 * 3600_000;
 
 /** Veateated on koodid (brauser tõlgib need i18n sõnastiku järgi, võti err_<kood>). */
 class HttpError extends Error { constructor(public status: number, code: string) { super(code); } }
@@ -41,10 +46,12 @@ export class Api {
   private alertLimit = new Limiter(1, 10 * 60_000);
   /** Avatud sündmuste ühendused (häired jõuavad kohe kõigi ekraanile). */
   private streams = new Set<{ res: ServerResponse; user: number }>();
+  readonly ops: Ops;
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
   onOrgChange: () => void = () => {};
 
-  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer()) {
+  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource()) {
+    this.ops = new Ops(db, () => db.org());
     // ühendus ei tohi vahendaja (Cloudflare) jaoks liiga kauaks vaikseks jääda
     setInterval(() => { for (const s of this.streams) s.res.write(': ok\n\n'); }, 45_000).unref();
   }
@@ -308,6 +315,48 @@ export class Api {
         return send(200, { ok: true });
       }
 
+      // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
+      if (route === 'GET /api/ops') { need(); return send(200, { ops: this.ops.list() }); }
+      if (path.startsWith('/api/ops/') && method === 'POST') {
+        const u = need();
+        const b = await body(req, 2 * PLAN_MAX);
+        const act = path.slice('/api/ops/'.length);
+        if (act === 'publish' || act === 'delete') needAdmin();
+        const name = String(b.name ?? '').trim().slice(0, 80) || 'Operatsioon';
+        try {
+          if (act === 'get') return send(200, this.ops.get(Number(b.id), u.admin, b.role));
+          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario) });
+          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u.username));
+          if (act === 'delete') return this.db.deleteOp(Number(b.id)) ? send(200, { ok: true }) : send(404, { error: 'noOp' });
+        } catch (e) {
+          const code = (e as Error).message;
+          const status = ({ noOp: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400 } as Record<string, number>)[code];
+          if (status) throw new HttpError(status, code);
+          throw e;
+        }
+      }
+
+      // ------------------------------------------------ päris ilm mänguala keskpunktis
+      if (route === 'POST /api/weather') {
+        need();
+        const b = await body(req);
+        if (!Number.isFinite(b.lon) || !Number.isFinite(b.lat)) throw new HttpError(400, 'badRequest');
+        let w = null;
+        try { w = await this.weather.at(b.lon, b.lat); } catch (e) { console.error('Ilmaandmeid ei saanud:', (e as Error).message); }
+        if (!w) throw new HttpError(502, 'noWeather');
+        return send(200, { weather: w });
+      }
+
+      // ------------------------------------------------ mängude tulemused ja kasutaja vaate seaded
+      if (route === 'GET /api/results') { need(); return send(200, { results: this.db.results() }); }
+      if (route === 'GET /api/prefs') { const p = this.db.prefs(need().id); return send(200, { prefs: p ? JSON.parse(p) : null }); }
+      if (route === 'POST /api/prefs') {
+        const u = need(), b = await body(req, 32 * 1024);
+        if (!b.prefs || typeof b.prefs !== 'object' || Array.isArray(b.prefs)) throw new HttpError(400, 'badRequest');
+        this.db.setPrefs(u.id, JSON.stringify(b.prefs));
+        return send(200, { ok: true });
+      }
+
       // ------------------------------------------------ admin: kasutajad ja seaded
       if (route === 'GET /api/admin') {
         needAdmin();
@@ -339,6 +388,15 @@ export class Api {
         needAdmin();
         this.db.setSetting('registration', (await body(req)).open ? 'open' : 'closed');
         return send(200, { registration: this.registrationOpen() });
+      }
+      // aegunud mängud: 7 päeva pärast tähtaega küsitakse adminilt, kas kustutada; ise server midagi ei kustuta
+      if (route === 'GET /api/admin/expired') { needAdmin(); return send(200, { games: this.db.expiredGames(Date.now() - ASK_AFTER) }); }
+      if (route === 'POST /api/admin/expired') {
+        needAdmin();
+        const b = await body(req), code = String(b.code ?? '');
+        const ok = b.delete === true ? this.db.deleteGame(code) : this.db.extendGame(code, Date.now() + EXTEND);
+        if (!ok) throw new HttpError(404, 'noGame');
+        return send(200, { games: this.db.expiredGames(Date.now() - ASK_AFTER) });
       }
       const userM = path.match(/^\/api\/admin\/users\/(\d+)$/);
       if (userM && method === 'PATCH') {

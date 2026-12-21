@@ -1,6 +1,7 @@
 /**
  * Uuendab elemendi sisu nii, et muutumata nupud ja väljad jäävad samaks elemendiks. Mängu ajal tuleb uus seis mitu
  * korda sekundis: täielik uuesti joonistamine katkestaks klõpsu, kerimise ja klaviatuuri fookuse.
+ * Elemendi `data-keep` sisu täidab keegi teine, seda siin ei muudeta.
  */
 export function morph(el: Element, html: string) {
   const tpl = document.createElement('template');
@@ -16,9 +17,19 @@ function sync(cur: Node, next: Node) {
     if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName || (o as Element).id !== (n as Element).id) { cur.replaceChild(n, o); return; }
     if (o.nodeType !== Node.ELEMENT_NODE) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
     const oe = o as Element, ne = n as Element;
-    for (const { name } of [...oe.attributes]) if (!ne.hasAttribute(name)) oe.removeAttribute(name);
+    // kasutaja avatud <details> jääb avatuks
+    for (const { name } of [...oe.attributes]) if (!ne.hasAttribute(name) && !(name === 'open' && oe.nodeName === 'DETAILS')) oe.removeAttribute(name);
     for (const { name, value } of [...ne.attributes]) if (oe.getAttribute(name) !== value) oe.setAttribute(name, value);
+    if (ne.hasAttribute('data-keep')) return;
     sync(oe, ne);
+    syncValue(oe, ne);
   });
   for (const o of a.slice(b.length)) o.remove();
+}
+
+/** Välja väärtus ei järgi atribuuti pärast seda, kui kasutaja on seda muutnud. Poolelioleva välja teksti ei puututa. */
+function syncValue(o: Element, n: Element) {
+  if (o === document.activeElement) return;
+  if (o instanceof HTMLInputElement && (o.type === 'checkbox' || o.type === 'radio')) o.checked = (n as HTMLInputElement).checked;
+  else if ((o instanceof HTMLInputElement || o instanceof HTMLTextAreaElement || o instanceof HTMLSelectElement) && o.value !== (n as HTMLInputElement).value) o.value = (n as HTMLInputElement).value;
 }

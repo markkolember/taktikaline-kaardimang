@@ -1,11 +1,11 @@
 import {
-  TICK, UNITS, applyOrder, bboxSize, commandable, createGame, decodeTerrain, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
+  TICK, UNITS, applyOrder, bboxSize, commandable, createGame, decodeTerrain, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
   type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType,
 } from '@tkm/engine';
 import type { GraphicFeature, Plan, SymbolFeature } from './plan';
 import { entry } from './symbols';
 
-export interface StateMsg { view: SideView; paused: boolean; speed: number }
+export interface StateMsg { view: SideView; paused: boolean; speed: number; jumping?: boolean }
 
 /** Ühine liides: mäng arvutivastase vastu (brauseris) ja võrgumäng (serveris) näevad välja ühtemoodi. */
 /** `ai` on pool, mida juhib arvuti. */
@@ -22,7 +22,7 @@ export interface Session {
   onState: (m: StateMsg) => void;
   onInfo: (kind: 'peers' | 'error' | 'reconnecting' | 'reconnected', text?: string, peers?: Peers) => void;
   order(o: Order): void;
-  control(c: { paused?: boolean; speed?: number; reveal?: boolean }): void;
+  control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }): void;
   close(): void;
 }
 
@@ -56,8 +56,8 @@ export function gameUnits(plan: Plan): { f: SymbolFeature; type: UnitType }[] {
   return out;
 }
 
-/** Ehitab plaanist mängu stsenaariumi. */
-export function scenarioFromPlan(plan: Plan): Scenario {
+/** Ehitab plaanist mängu stsenaariumi. `partial` lubab, et ühel poolel üksusi veel pole (ühine operatsioon). */
+export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
   if (!plan.area) throw new Error('needArea');
   const bbox = plan.area.bbox;
   const { width, height } = bboxSize(bbox);
@@ -72,7 +72,7 @@ export function scenarioFromPlan(plan: Plan): Scenario {
       look: { key: f.key, app6: f.app6, echelon: f.echelon, designation: f.designation },
     };
   });
-  if (!units.some((u) => u.side === 'b') || !units.some((u) => u.side === 'r')) throw new Error('needUnits');
+  if (!partial && (!units.some((u) => u.side === 'b') || !units.some((u) => u.side === 'r'))) throw new Error('needUnits');
   const objectives = plan.features
     .filter((f) => f.kind === 'graphic' && f.gtype === 'objective' && f.coords.length >= 3)
     .map((f) => {
@@ -88,12 +88,11 @@ export function scenarioFromPlan(plan: Plan): Scenario {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: decodeTerrain(plan.area.terrain), units, objectives, graphics, durationMin: plan.durationMin,
     startMin: plan.startMin, month: plan.month, aiLevel: plan.aiLevel, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
+    weatherMode: plan.weatherMode, weather: plan.weather,
+    briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),
     seed: Math.floor(Math.random() * 2 ** 31),
   };
 }
-
-const SPEEDS = [1, 2, 4, 8, 16, 32];
-export const nextSpeed = (s: number) => SPEEDS[(SPEEDS.indexOf(s) + 1) % SPEEDS.length];
 
 /**
  * Mäng arvuti vastu ainult selles brauseris. Kasutatakse siis, kui serveriga ühendust ei saa;
@@ -112,6 +111,7 @@ export class LocalSession implements Session {
   private last = performance.now();
   private n = 0;
   private seen = 0;
+  private jumpTo: number | null = null;
 
   /** `side` on pool, mida mängija mängib; teist poolt juhib arvuti. Admin käsutab kogu oma poolt. */
   constructor(public scenario: Scenario, public side: Side, public role: Role, org: OrgNode[]) {
@@ -125,7 +125,9 @@ export class LocalSession implements Session {
     const now = performance.now();
     const dt = Math.min(0.5, (now - this.last) / 1000);
     this.last = now;
-    if (!this.paused && !this.g.over) {
+    if (this.jumpTo !== null) {
+      if (jump(this.g, this.jumpTo, [this.side])) { this.jumpTo = null; this.paused = true; }
+    } else if (!this.paused && !this.g.over) {
       this.acc += dt * this.speed;
       let k = 0;
       while (this.acc >= TICK && k++ < 200) { step(this.g, TICK); this.acc -= TICK; }
@@ -136,15 +138,16 @@ export class LocalSession implements Session {
   private emit() {
     const view = viewFor(this.g, this.side, this.seen);
     this.seen = this.g.eventN;
-    this.onState({ view, paused: this.paused, speed: this.speed });
+    this.onState({ view, paused: this.paused, speed: this.speed, jumping: this.jumpTo !== null });
   }
 
   order(o: Order) {
     if (!this.cmd.has(o.unitId)) return this.onInfo('error', 'noCommand');
     applyOrder(this.g, this.side, o); this.emit();
   }
-  control(c: { paused?: boolean; speed?: number; reveal?: boolean }) {
-    if (c.paused !== undefined) this.paused = c.paused;
+  control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }) {
+    if (c.paused !== undefined) { this.paused = c.paused; this.jumpTo = null; }
+    if (c.jump) this.jumpTo = this.g.t + c.jump * 60;
     if (c.speed !== undefined) this.speed = c.speed;
     if (c.reveal !== undefined) this.g.reveal = c.reveal;
     this.emit();
@@ -173,10 +176,17 @@ export class NetSession implements Session {
   }
 
   /** Loob uue mängu ja tagastab koodi, mille teine mängija sisestab. `ai` on pool, mida juhib arvuti. */
-  static host(scenario: Scenario, role: Role, ai?: Side): Promise<NetSession> {
+  static host(scenario: Scenario, role: Role, ai?: Side, keepH?: number): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
     s.isHost = true; s.scenario = scenario; s.setRole(role);
-    return s.open({ t: 'create', scenario: serializeScenario(scenario), role, ai }, 'created');
+    return s.open({ t: 'create', scenario: serializeScenario(scenario), role, ai, keepH }, 'created');
+  }
+
+  /** Mäng ühisest operatsioonist: stsenaariumi paneb kokku server ja saadab ainult selle poole osa. */
+  static hostOp(op: number, role: Role, ai?: Side, keepH?: number): Promise<NetSession> {
+    const s = new NetSession(NetSession.url());
+    s.setRole(role);
+    return s.open({ t: 'create', op, role, ai, keepH }, 'joined');
   }
 
   static join(code: string, role: Role): Promise<NetSession> {
@@ -247,14 +257,14 @@ export class NetSession implements Session {
   private handle(raw: string) {
     let m: any;
     try { m = JSON.parse(raw); } catch { return; }
-    if (m.t === 'state') this.onState({ view: m.view, paused: m.paused, speed: m.speed });
+    if (m.t === 'state') this.onState({ view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping });
     else if (m.t === 'peers') this.onInfo('peers', undefined, m.peers);
     else if (m.t === 'cmd') this.cmd = new Set(m.cmd);
     else if (m.t === 'error') this.onInfo('error', String(m.message));
   }
 
   order(o: Order) { this.send({ t: 'order', order: o }); }
-  control(c: { paused?: boolean; speed?: number; reveal?: boolean }) { this.send({ t: 'control', ...c }); }
+  control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }) { this.send({ t: 'control', ...c }); }
   close() {
     this.closed = true;
     if (this.retry !== null) clearInterval(this.retry);

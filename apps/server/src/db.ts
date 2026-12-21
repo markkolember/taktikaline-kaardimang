@@ -19,6 +19,7 @@ export interface User {
   pwDefault: boolean;
 }
 
+export interface OpMeta { id: number; name: string; updated: number }
 export interface PlanMeta { id: number; name: string; updated: number; size: number }
 
 export interface Alert { id: number; t: number; text: string; by: number | null }
@@ -101,6 +102,26 @@ export class Db {
         );
         CREATE INDEX plans_owner ON plans(owner);
         PRAGMA user_version = 3;
+        COMMIT;`);
+    }
+    // ühised operatsioonid (admini plaan ja poolte plaanid), mängude tulemused ja kasutaja vaate seaded
+    if (v < 4) {
+      this.sql.exec(`
+        BEGIN;
+        CREATE TABLE ops (id INTEGER PRIMARY KEY, name TEXT NOT NULL, data TEXT NOT NULL, scenario TEXT NOT NULL, updated INTEGER NOT NULL);
+        CREATE TABLE op_sides (
+          op INTEGER NOT NULL REFERENCES ops(id) ON DELETE CASCADE,
+          side TEXT NOT NULL CHECK (side IN ('b','r')),
+          data TEXT NOT NULL,
+          part TEXT NOT NULL,
+          updated INTEGER NOT NULL,
+          by_user TEXT NOT NULL,
+          PRIMARY KEY (op, side)
+        );
+        CREATE TABLE results (id INTEGER PRIMARY KEY, ended INTEGER NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL, game TEXT NOT NULL);
+        CREATE TABLE games (code TEXT PRIMARY KEY, name TEXT NOT NULL, expires INTEGER NOT NULL, data TEXT NOT NULL);
+        CREATE TABLE prefs (user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL);
+        PRAGMA user_version = 4;
         COMMIT;`);
     }
   }
@@ -227,6 +248,63 @@ export class Db {
     return { id, name, updated: now, size: data.length };
   }
   deletePlan(owner: number, id: number) { return this.sql.prepare('DELETE FROM plans WHERE owner = ? AND id = ?').run(owner, id).changes > 0; }
+
+  // ------------------------------------------------------------ operatsioonid (admini plaan ja poolte plaanid)
+  ops(): OpMeta[] { return this.sql.prepare('SELECT id, name, updated FROM ops ORDER BY updated DESC').all() as unknown as OpMeta[]; }
+  op(id: number): (OpMeta & { data: string; scenario: string }) | null {
+    return (this.sql.prepare('SELECT * FROM ops WHERE id = ?').get(id) as any) ?? null;
+  }
+  saveOp(id: number | null, name: string, data: string, scenario: string): OpMeta | null {
+    const updated = Date.now();
+    if (id == null) id = Number(this.sql.prepare('INSERT INTO ops (name, data, scenario, updated) VALUES (?, ?, ?, ?)').run(name, data, scenario, updated).lastInsertRowid);
+    else if (!this.sql.prepare('UPDATE ops SET name = ?, data = ?, scenario = ?, updated = ? WHERE id = ?').run(name, data, scenario, updated, id).changes) return null;
+    return { id, name, updated };
+  }
+  deleteOp(id: number) { return this.sql.prepare('DELETE FROM ops WHERE id = ?').run(id).changes > 0; }
+  opSide(op: number, side: string): { data: string; part: string; updated: number; by: string } | null {
+    return (this.sql.prepare('SELECT data, part, updated, by_user AS by FROM op_sides WHERE op = ? AND side = ?').get(op, side) as any) ?? null;
+  }
+  saveOpSide(op: number, side: string, data: string, part: string, by: string) {
+    // versiooninumber peab alati kasvama, ka siis, kui salvestatakse kaks korda samal millisekundil
+    const updated = Math.max(Date.now(), (this.opSide(op, side)?.updated ?? 0) + 1);
+    this.sql.prepare(`INSERT INTO op_sides (op, side, data, part, updated, by_user) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(op, side) DO UPDATE SET data = excluded.data, part = excluded.part, updated = excluded.updated, by_user = excluded.by_user`).run(op, side, data, part, updated, by);
+    return { rev: updated, by };
+  }
+
+  // ------------------------------------------------------------ mängude tulemused (kustutatakse koos mänguga, alles hoitakse kuni 500)
+  addResult(name: string, data: object, game: string) {
+    const id = Number(this.sql.prepare('INSERT INTO results (ended, name, data, game) VALUES (?, ?, ?, ?)').run(Date.now(), name, JSON.stringify(data), game).lastInsertRowid);
+    this.sql.prepare('DELETE FROM results WHERE id <= ?').run(id - 500);
+  }
+  results(limit = 50): object[] {
+    return (this.sql.prepare('SELECT id, ended, name, data FROM results ORDER BY id DESC LIMIT ?').all(limit) as any[]).map((r) => ({ ...JSON.parse(r.data), id: r.id, ended: r.ended, name: r.name }));
+  }
+
+  // ------------------------------------------------------------ mängude hoidla: seisvad ja aegunud mängud
+  putGame(code: string, name: string, expires: number, data: string) {
+    this.sql.prepare(`INSERT INTO games (code, name, expires, data) VALUES (?, ?, ?, ?)
+      ON CONFLICT(code) DO UPDATE SET name = excluded.name, expires = excluded.expires, data = excluded.data`).run(code, name, expires, data);
+  }
+  game(code: string): { expires: number; data: string } | null { return (this.sql.prepare('SELECT expires, data FROM games WHERE code = ?').get(code) as any) ?? null; }
+  takeGame(code: string) { this.sql.prepare('DELETE FROM games WHERE code = ?').run(code); }
+  /** Mängud, mis aegusid enne antud hetke. */
+  expiredGames(before: number): { code: string; name: string; expires: number }[] {
+    return this.sql.prepare('SELECT code, name, expires FROM games WHERE expires <= ? ORDER BY expires').all(before) as any;
+  }
+  extendGame(code: string, expires: number) { return this.sql.prepare('UPDATE games SET expires = ? WHERE code = ?').run(expires, code).changes > 0; }
+  /** Kustutab aegunud mängu koos tulemusega. */
+  deleteGame(code: string) {
+    const ok = this.sql.prepare('DELETE FROM games WHERE code = ? AND expires <= ?').run(code, Date.now()).changes > 0;
+    if (ok) this.sql.prepare('DELETE FROM results WHERE game = ?').run(code);
+    return ok;
+  }
+
+  // ------------------------------------------------------------ kasutaja vaate seaded (menüüd, kihid, märkide suurus)
+  prefs(user: number): string | null { return (this.sql.prepare('SELECT data FROM prefs WHERE user = ?').get(user) as { data: string } | undefined)?.data ?? null; }
+  setPrefs(user: number, data: string) {
+    if (this.prefs(user) !== data) this.sql.prepare('INSERT INTO prefs (user, data) VALUES (?, ?) ON CONFLICT(user) DO UPDATE SET data = excluded.data').run(user, data);
+  }
 
   // ------------------------------------------------------------ häired
   addAlert(text: string, by: number | null): Alert {

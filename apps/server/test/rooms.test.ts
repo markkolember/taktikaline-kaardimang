@@ -91,7 +91,7 @@ describe('kahe arvuti mäng', () => {
 
     a.send({ t: 'order', order: { kind: 'move', unitId: 'b2', to: [400, 3000] } });
     a.send({ t: 'order', order: { kind: 'move', unitId: 'b1', to: [800, 300] } });
-    a.send({ t: 'control', paused: false, speed: 32 });
+    a.send({ t: 'control', paused: false, speed: 30 });
     await new Promise((r) => setTimeout(r, 400));
     const st = lastA();
     expect(st.paused).toBe(false);
@@ -156,7 +156,7 @@ describe('mäng arvuti vastu serveris', () => {
     await a.wait((m) => m.t === 'error' && m.message === 'badMessage'); // enda poolt arvutile anda ei saa
     a.send({ t: 'create', scenario: serializeScenario({ ...scenario, friendlyAi: true }), role: blueSquad, ai: 'r' });
     const { code } = (await a.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
-    a.send({ t: 'control', paused: false, speed: 32 });
+    a.send({ t: 'control', paused: false, speed: 30 });
     await new Promise((r) => setTimeout(r, 500));
     const states = a.inbox.filter((m) => m.t === 'state') as Extract<ServerMsg, { t: 'state' }>[];
     const st = states.at(-1)!;
@@ -210,6 +210,31 @@ describe('mäng arvuti vastu serveris', () => {
   });
 });
 
+// --- Aeg: murdarvuline kiirus ja hüpe, mis peatub olulise sündmuse peale ---
+describe('ajakiirus ja ajahüpe', () => {
+  it('kiirus 1,5 jõuab mängijani, hüpe jõuab sihtajani või peatub kontaktil, ja ainult looja saab hüpata', async () => {
+    const a = client(), b = client('bob');
+    await a.open; await b.open;
+    const far = { ...scenario, durationMin: 200, terrain: flatTerrain(5000, 3000, 25) };
+    a.send({ t: 'create', scenario: serializeScenario(far), role: { kind: 'side', side: 'b', node: 'b' } });
+    const code = (await a.wait((m) => m.t === 'created') as any).code;
+    b.send({ t: 'join', code, role: redBn });
+    await b.wait((m) => m.t === 'joined');
+    a.send({ t: 'control', speed: 1.5 });
+    await a.wait((m) => m.t === 'state' && m.speed === 1.5);
+    b.send({ t: 'control', jump: 60 });
+    a.send({ t: 'control', jump: 60 });
+    const done = await a.wait((m) => m.t === 'state' && !m.jumping && m.view.t >= 3600, 5000) as any;
+    expect(done.paused).toBe(true);
+    expect(done.view.t).toBe(3600);
+    b.send({ t: 'order', order: { kind: 'move', unitId: 'r1', to: [900, 300] } });
+    a.send({ t: 'control', jump: 120 });
+    const hit = await a.wait((m) => m.t === 'state' && !m.jumping && m.view.t > 3600, 8000) as any;
+    expect(hit.view.t).toBeLessThan(3600 + 7200);
+    a.ws.close(); b.ws.close();
+  }, 15_000);
+});
+
 describe('mängu salvestamine', () => {
   it('pooleli mäng jätkub pärast serveri taaskäivitust ja mängija saab oma poole tagasi', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tkm-'));
@@ -226,7 +251,7 @@ describe('mängu salvestamine', () => {
     b.send({ t: 'join', code, role: blueSquad });
     await b.wait((m) => m.t === 'joined');
     a.send({ t: 'order', order: { kind: 'move', unitId: 'r1', to: [4000, 2700] } });
-    a.send({ t: 'control', paused: false, speed: 32 });
+    a.send({ t: 'control', paused: false, speed: 30 });
     await new Promise((r) => setTimeout(r, 300));
     const before = [...a.inbox].reverse().find((m) => m.t === 'state') as Extract<ServerMsg, { t: 'state' }>;
     r1.saveNow();
@@ -252,5 +277,32 @@ describe('mängu salvestamine', () => {
     expect(st.view.units.find((u) => u.id === 'r1')!.x).toBeLessThan(4700);
     c.ws.close(); r2.close(); h2.close();
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+// --- Hoidla: seisev mäng tuleb koodiga tagasi, aegunud mängu ei saa avada ---
+describe('aegumistähtaeg', () => {
+  it('aegunud mäng suletakse ja jääb hoidlasse, kehtiv mäng jätkub', async () => {
+    const kept = new Map<string, { expires: number; data: string }>();
+    const r = new Rooms({ tickMs: 10, org, store: { put: (c, _n, expires, data) => { kept.set(c, { expires, data }); }, get: (c) => kept.get(c) ?? null, take: (c) => { kept.delete(c); } } });
+    const out: any[] = [];
+    const ws = { readyState: WebSocket.OPEN, send: (d: string) => out.push(JSON.parse(d)) } as unknown as WebSocket;
+    const until = async (f: () => boolean) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((x) => setTimeout(x, 10)); };
+    r.handle(ws, JSON.stringify({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad, keepH: 1 }), ALICE);
+    const code = out.find((m) => m.t === 'created').code, live = (r as any).rooms;
+    r.leave(ws);
+    live.get(code).emptySince = Date.now() - 3 * 3600_000;
+    await until(() => !r.size);
+    expect(kept.has(code)).toBe(true);
+    r.handle(ws, JSON.stringify({ t: 'join', code, role: blueSquad }), ALICE);
+    expect(out.at(-1).t).toBe('state');
+    expect(kept.has(code)).toBe(false);
+    live.get(code).expires = Date.now();
+    await until(() => !r.size);
+    expect(out.at(-1)).toEqual({ t: 'error', message: 'gameExpired' });
+    r.handle(ws, JSON.stringify({ t: 'join', code, role: blueSquad }), ALICE);
+    expect(out.at(-1).message).toBe('gameExpired');
+    expect(kept.has(code)).toBe(true);
+    r.close();
   });
 });
