@@ -135,9 +135,16 @@ export function unitSidc(u: { key: string; app6?: string; aff: Aff; echelon: str
 }
 
 let app6Loading: Promise<void> | null = null;
+let app6Ready = false;
+/** Kuni APP-6D märgid pole laaditud, joonistatakse nende asemel tundmatu maaüksuse märk (sama poole värviga). */
+function drawable(sidc: string): { sidc: string; final: boolean } {
+  if (sidc.length !== 20 || app6Ready) return { sidc, final: true };
+  const aff = ({ '3': 'F', '6': 'H', '4': 'N' } as Record<string, string>)[sidc[3]] ?? 'U';
+  return { sidc: `S${aff}GP-----------`, final: false };
+}
 /** Laeb APP-6D märgid ja kataloogi (umbes 20 KB). Pärast laadimist tuleb kaart uuesti joonistada. */
 export function loadApp6(): Promise<void> {
-  app6Loading ??= import('./app6').then((m) => { m.register(); cache.clear(); });
+  app6Loading ??= import('./app6').then((m) => { m.register(); app6Ready = true; cache.clear(); });
   return app6Loading;
 }
 
@@ -181,7 +188,8 @@ export function symbolImage(sidc: string, size: number, text: SymbolText = {}, r
   if (text.designation) opts.uniqueDesignation = text.designation;
   if (text.higher) opts.higherFormation = text.higher;
   if (text.info) opts.additionalInformation = text.info;
-  const s = new (ms as any).Symbol(sidc, opts);
+  const d = drawable(sidc);
+  const s = new (ms as any).Symbol(d.sidc, opts);
   const canvas: HTMLCanvasElement = s.asCanvas();
   const ctx = canvas.getContext('2d')!;
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -190,11 +198,11 @@ export function symbolImage(sidc: string, size: number, text: SymbolText = {}, r
     id, width: canvas.width, height: canvas.height, data: img.data,
     offset: [(canvas.width / 2 - a.x) / ratio, (canvas.height / 2 - a.y) / ratio],
   };
-  if (s.isValid()) cache.set(id, out);
+  if (d.final && s.isValid()) cache.set(id, out);
   return out;
 }
 
 /** SVG eelvaade galerii ja menüüde jaoks. */
 export function symbolSvg(sidc: string, size = 26): string {
-  return new (ms as any).Symbol(sidc, { size }).asSVG();
+  return new (ms as any).Symbol(drawable(sidc).sidc, { size }).asSVG();
 }

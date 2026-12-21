@@ -14,7 +14,7 @@ export interface MapLayerDef {
   source: RasterSourceSpecification;
   /** Pealiskihi läbipaistmatus 0–1. */
   opacity?: number;
-  /** Lisaseaded MapLibre rasterkihile (nt tumedamad jooned ortofoto peal). */
+  /** Lisaseaded MapLibre rasterkihile (nt heledamad jooned, et need paistaksid ka tumedal metsal). */
   paint?: Record<string, number>;
   /** Aluskaart, mida näidatakse selle all (nt seal, kus see kiht puudub). */
   under?: string;
@@ -48,5 +48,5 @@ export const BASEMAPS: MapLayerDef[] = [
 export const OVERLAYS: MapLayerDef[] = [
   { id: 'hybriid', et: 'Teed ja nimed', en: 'Roads and names', source: tms('hybriid') },
   { id: 'reljeef', et: 'Reljeefivarjutus', en: 'Hillshade', source: lest('reljeef', 6, 14), opacity: 0.45 },
-  { id: 'korgus', et: 'Kõrgusjooned ja -punktid', en: 'Contour lines and spot heights', source: lest('topo', 10, 13), paint: { 'raster-brightness-max': 0.45, 'raster-contrast': 0.4 } },
+  { id: 'korgus', et: 'Kõrgusjooned ja -punktid', en: 'Contour lines and spot heights', source: lest('topo', 10, 13), paint: { 'raster-brightness-min': 0.75, 'raster-saturation': 0.5, 'raster-contrast': 0.3 } },
 ];
