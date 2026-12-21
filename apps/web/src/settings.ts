@@ -1,6 +1,7 @@
 import type { Key } from './i18n';
 import { ROLES, roleSidc, unitSidc, type Aff, type RoleKey } from './symbols';
 import type { LngLat } from './plan';
+import { SHOW_KEYS, type ShowKey, type UnitTier } from './aggregate';
 
 /** Üks kuvatase: mitu meest ühe märgi kohta ja millisest suumist alates see tase on nähtav. */
 export interface Level {
@@ -15,8 +16,18 @@ export interface Level {
   abbr: string;
 }
 
+/** Tingmärkide liigid, mille suurust saab üldise suuruse suhtes eraldi muuta. 'part' on jao osad (võitleja, paar, meeskond). */
+export const REL_KEYS = ['part', 'sqd', 'plt', 'coy'] as const;
+export type RelKey = (typeof REL_KEYS)[number];
+export const SIZE_MIN = 10, SIZE_MAX = 72;
+
 export interface Settings {
+  /** Üldine tingmärgi suurus pikslites. */
   symbolSize: number;
+  /** Suhteline suurus liigi kaupa (1 = üldine suurus). */
+  rel: Record<RelKey, number>;
+  /** Milliseid kihte kaardil näidatakse. */
+  show: Record<ShowKey, boolean>;
   /** Aluskaardi id (maplayers.ts BASEMAPS). */
   basemap: string;
   /** Sisse lülitatud pealiskihid (maplayers.ts OVERLAYS). */
@@ -30,6 +41,8 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
+  rel: { part: 1, sqd: 1, plt: 1.15, coy: 1.3 },
+  show: { sqd: true, plt: true, coy: true, works: true, tasks: true, graphics: true, objectives: true },
   basemap: 'topo',
   overlays: [],
   opacity: {},
@@ -54,7 +67,11 @@ export function loadSettings(): Settings {
       // vanad seaded: vaikimisi aluskaart on nüüd topo
       if (!Array.isArray(s.overlays)) s.basemap = DEFAULT_SETTINGS.basemap;
       delete s.hybrid;
-      return { ...structuredClone(DEFAULT_SETTINGS), ...s, overlays, levels };
+      const d = structuredClone(DEFAULT_SETTINGS);
+      const rel = { ...d.rel }, show = { ...d.show };
+      for (const k of REL_KEYS) if (Number.isFinite(s.rel?.[k])) rel[k] = s.rel[k];
+      for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
+      return { ...d, ...s, overlays, levels, rel, show };
     }
   } catch { /* */ }
   return structuredClone(DEFAULT_SETTINGS);
@@ -62,6 +79,9 @@ export function loadSettings(): Settings {
 export function saveSettings(s: Settings) {
   try { localStorage.setItem('tkm-settings', JSON.stringify(s)); } catch { /* */ }
 }
+
+/** Tingmärgi suurus pikslites antud liigi jaoks. */
+export const sizeFor = (s: Settings, k: RelKey | UnitTier) => Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX * 2, s.symbolSize * s.rel[k])));
 
 export interface DisplaySymbol {
   pos: LngLat;
@@ -88,7 +108,7 @@ export function splitUnit(
   for (let i = 0; i < roster.length; i += level.size) chunks.push(roster.slice(i, i + level.size));
   // paigutus: märgid on üksteisest umbes kahe märgi laiuse kaugusel ekraanil, et need ei kattuks
   const mPerPx = (156543.03 * Math.cos((u.pos[1] * Math.PI) / 180)) / 2 ** zoom;
-  const spacing = s.symbolSize * 2.4 * mPerPx;
+  const spacing = sizeFor(s, 'part') * 2.4 * mPerPx;
   const cols = Math.ceil(Math.sqrt(chunks.length * 2));
   const lat = u.pos[1];
   const mx = 1 / (111320 * Math.cos((lat * Math.PI) / 180)), my = 1 / 111320;

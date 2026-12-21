@@ -1,6 +1,7 @@
 import type { Feature, Geometry } from 'geojson';
 import type { GraphicFeature, LngLat } from './plan';
-import { IS_AREA } from './plan';
+import { isArea } from './plan';
+import { task } from './tasks';
 
 export const COLORS = { b: '#1d6fe0', r: '#e0261d', k: '#111111' } as const;
 
@@ -36,6 +37,33 @@ function centroid(c: LngLat[]): LngLat {
 
 const f = (geometry: Geometry, props: Record<string, unknown>): Feature => ({ type: 'Feature', geometry, properties: props });
 
+/** Punktid iga `gap` meetri järel koos joone suunaga. */
+function along(m: M[], gap: number): { p: M; d: M }[] {
+  const out: { p: M; d: M }[] = [];
+  const step = Math.max(gap, polyLen(m) / 150); // väga pikal joonel hõredamalt
+  let left = step / 2;
+  for (let i = 1; i < m.length; i++) {
+    const L = len(m[i - 1], m[i]), d = norm(m[i - 1], m[i]);
+    for (; left <= L; left += step) out.push({ p: [m[i - 1][0] + d[0] * left, m[i - 1][1] + d[1] * left], d });
+    left -= L;
+  }
+  return out;
+}
+/** Hambad joone ühel küljel (kaevik, tankitõrjekraav, tugipunkt). */
+function teeth(c: LngLat[], size: number, base: Record<string, unknown>): Feature[] {
+  const P = proj(c[0]);
+  const lines = along(c.map(P.to), size * 2.2).map(({ p, d }) => [p, [p[0] - d[1] * size, p[1] + d[0] * size] as M].map(P.from));
+  return lines.length ? [f({ type: 'MultiLineString', coordinates: lines }, { ...base, role: 'line', width: 2.5, dash: 0 })] : [];
+}
+/** Ristid joonel (traattõke). */
+function crosses(c: LngLat[], base: Record<string, unknown>): Feature[] {
+  const P = proj(c[0]), s = 6;
+  const lines = along(c.map(P.to), 24).flatMap(({ p }) => [
+    [[p[0] - s, p[1] - s], [p[0] + s, p[1] + s]], [[p[0] - s, p[1] + s], [p[0] + s, p[1] - s]],
+  ].map((l) => (l as M[]).map(P.from)));
+  return lines.length ? [f({ type: 'MultiLineString', coordinates: lines }, { ...base, role: 'line', width: 2, dash: 0 })] : [];
+}
+
 /** Teeb taktikalisest joonisest kaardi jaoks GeoJSON-objektid: jooned, pinnad ja sildid. */
 export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[] {
   const color = COLORS[g.color];
@@ -43,11 +71,32 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
   const c = g.coords;
   if (!c.length) return [];
   if (g.gtype === 'text') return [f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'label', text: g.label || 'Tekst', size: 15 })];
+  if (g.gtype === 'bunker') {
+    const B = proj(c[0]), r = 22;
+    const ring = ([[-r, -r], [r, -r], [r, r], [-r, r], [-r, -r]] as M[]).map(B.from);
+    return [
+      f({ type: 'Polygon', coordinates: [ring] }, { ...base, role: 'fill', opacity: 0.55 }),
+      f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 3, dash: 0 }),
+      ...(g.label ? [f({ type: 'Point', coordinates: B.from([0, -r * 2]) }, { ...base, role: 'label', text: g.label, size: 12 })] : []),
+    ];
+  }
   if (c.length < 2) return [f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'vertex' })];
 
-  if (IS_AREA[g.gtype]) {
+  const tk = task(g.gtype);
+  if (tk) {
+    const T = proj(c[0]), b = T.to(c[1]);
+    // kohalik telg A-B suunas, y sellest vasakule
+    const at = ([u, v]: [number, number]) => T.from([b[0] * u - b[1] * v, b[1] * u + b[0] * v]);
+    return [
+      ...tk.shape.lines.map((l) => f({ type: 'LineString', coordinates: l.map(at) }, { ...base, role: 'line', width: 2.5, dash: tk.shape.dash ? 1 : 0 })),
+      f({ type: 'Point', coordinates: at(tk.shape.letterAt) }, { ...base, role: 'label', text: g.label ? `${tk.letter}\n${g.label}` : tk.letter, size: 16 }),
+    ];
+  }
+
+  if (isArea(g.gtype)) {
     const ring = [...c, c[0]];
     const out = [
+      ...(g.gtype === 'strongpoint' ? teeth([...ring], 14, base) : []),
       f({ type: 'Polygon', coordinates: [ring] }, { ...base, role: 'fill', opacity: g.gtype === 'minefield' ? 0.18 : 0.08 }),
       f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 2.5, dash: g.gtype === 'area' ? 1 : 0 }),
     ];
@@ -65,6 +114,13 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
       out.push(f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'label', text, size: 13 }));
       out.push(f({ type: 'Point', coordinates: c[c.length - 1] }, { ...base, role: 'label', text, size: 13 }));
     }
+    return out;
+  }
+
+  if (g.gtype === 'trench' || g.gtype === 'atditch' || g.gtype === 'wire') {
+    const out = [f({ type: 'LineString', coordinates: c }, { ...base, role: 'line', width: g.gtype === 'wire' ? 1.5 : 3.5, dash: 0 })];
+    if (g.gtype === 'wire') out.push(...crosses(c, base)); else out.push(...teeth(c, g.gtype === 'trench' ? 9 : 16, base));
+    if (g.label) out.push(f({ type: 'Point', coordinates: c[Math.floor(c.length / 2)] }, { ...base, role: 'label', text: g.label, size: 12 }));
     return out;
   }
 

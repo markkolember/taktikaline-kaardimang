@@ -4,7 +4,8 @@ Planeeri lahing päris Eesti kaardil ja mängi see läbi kas mängusisese arvuti
 
 - **Planeerimine:** NATO tingmärgid (MIL-STD-2525C) relvaliikide kaupa, üksuse koosseis ametikohtadega, taktikalised joonised (piirjoon, faasijoon, rünnakunool, peamine suund, ala, eesmärk, miiniväli, tekst), kihid, tagasivõtmine, MGRS-koordinaadid, salvestamine faili, PNG eksport ja printimine.
 - **Kaart:** Maa- ja Ruumiameti aerofoto, põhikaart ja hübriidkiht, varuks OpenStreetMap.
-- **Mäng:** reaalajas, maastik mõjutab liikumist, varjet ja nähtavust, udu (näed ainult seda, mida su üksused näevad), tulereeglid (vaba tuli, enesekaitse, tuli keelatud), suits, kontaktiettekanded ja eesmärgid.
+- **Mäng:** reaalajas, maastik mõjutab liikumist, varjet ja nähtavust, udu (näed ainult seda, mida su üksused näevad), öö ja päev, tulereeglid, liikumisviisid, käitumine (enesekaitse, rünnak, luure), mahasurumine, laskemoon, kaudtuli, suits, ettekanded ja eesmärgid.
+- **Tegevuste tingmärgid ja kaitserajatised:** screen, guard, block, seize jt ning kaevik, punker, tugipunkt, traattõke, tankitõrjekraav ja miiniväli. Kaitserajatised mõjutavad ka mängu.
 - **Arvutivastane** on tavaline reeglitel põhinev kood mängumootoris. See ei kasuta ühtegi välist tehisintellekti teenust ja töötab ka ilma internetita.
 
 ## Käivitamine
@@ -60,9 +61,25 @@ Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisselog
 3. Lisa tingmärgid. Iga mängus osaleva üksuse koosseisu saad paremal muuta: lisa ja eemalda mehi ning muuda nende ametikohta.
 4. Joonista eesmärgid (**Eesmärk**). Mängus annavad need punkte sellele poolele, kes neid hoiab.
 5. Vali kaardil ala ja vajuta **Mänguala**. Rakendus loeb OpenStreetMapist metsad, veekogud, asulad ja teed (kuni 12 x 12 km).
-6. **Mäng → Mängi arvutivastase vastu** või **Loo mäng teisele arvutile**.
+6. **Mäng → Mängi arvutivastase vastu** (käib serveris, nii et mäng jätkub ka pärast restarti ja teised saavad koodiga sinu poolele liituda) või **Loo mäng teisele arvutile**.
 
 Klaviatuur: `Ctrl+Z` võta tagasi, `Ctrl+Y` tee uuesti, `Delete` kustuta valitud, `Enter` või topeltklõps lõpetab joonise, `Esc` katkestab, mängus `tühik` paneb pausile.
+
+### Mängu reeglid lühidalt
+
+- **Valgus** sõltub algusajast, kuust ja mänguala asukohast. Pimedas näeb umbes kolmandiku päevasest kaugusest ja tuli on ebatäpsem, aga tulistaja paistab kaugemale.
+- **Nähtavus:** üle 100 m metsa või asulat vaatejoonel sulgeb nähtavuse. Silmist kadunud vastane jääb kaardile poolläbipaistvalt viimati nähtud kohta (kuni 15 minutit).
+- **Liikumine:** jalavägi liigub metsas ja soos aeglasemalt, sõidukid sinna ei pääse (ainult teed mööda läbi). Kiire liikumine on nähtavam, varjatud liikumine poole aeglasem.
+- **Tuli** surub üksuse maha: see tulistab ja liigub kehvemini ning 80% juures ei liigu üldse. Laskemoon kulub ja täieneb rahulikult algkohas seistes. Paigal olles üksus kaevub.
+- **Kaudtuli:** miinipilduja laseb valitud punkti kildmürsu või suitsu. Mürsk lendab 20 s, on täpsem, kui keegi omadest sihtkohta näeb, ja teeb kahju ka omadele.
+- **Käitumine** määratakse üksuse kaupa või kõigile korraga (**Vali kõik**): ainult käsud, enesekaitse (hoiab kohta, taandub suurte kaotustega), rünnak või luure. Mängija käsk täidetakse enne.
+- **Käsud otse üksusel:** paremklõps või pikk vajutus tingmärgil avab sama käsumenüü.
+- **Arvuti** juhib vastast ja soovi korral ka oma poole üksusi, mida ükski mängija ei juhi. Lahkunud mängija üksused võtab arvuti üle minuti pärast.
+- **Udu** saab mängu ajal välja lülitada admin-konto (**Mäng** vaheleht). Pärast mängu lõppu näevad kõik kogu kaarti ja kokkuvõtet.
+
+### Kihid ja väike ekraan
+
+**Seadistus** vahelehel saab valida, kas näidata jagusid, rühmasid, kompaniisid, kaitserajatisi, tegevusi, jooniseid ja eesmärke. Peidetud jaod koondatakse struktuuri järgi rühma märgiks ja peidetud rühmad kompanii märgiks; koondmärgil klõps valib kõik selle üksused. Nupud **A−** ja **A+** kaardil muudavad kõigi märkide suurust, suhtelist suurust (jao osad, jagu, rühm, kompanii) saab muuta eraldi. Kitsal ekraanil avanevad külgmenüüd nuppudest ☰ ja ⚙.
 
 ### Tingmärkide suurus ja üksuse tasemed
 
@@ -78,14 +95,17 @@ apps/web          veebiäpp: Vite, MapLibre GL, milsymbol
 
 - **Mängumootor on deterministlik:** sama algseis ja samad käsud annavad alati sama tulemuse. Sama kood jookseb brauseris (arvutivastase vastu) ja serveris (võrgumäng).
 - **Udu ei saa petta:** server saadab igale mängijale ainult tema oma üksused ja vastase üksused, mida need näevad (`viewFor`).
-- **Andmemaht on väike:** mängija saadab ainult käske, server saadab nähtava seisu ümardatud numbritena umbes 3 korda sekundis.
+- **Andmemaht on väike:** mängija saadab ainult käske, server saadab nähtava seisu ümardatud numbritena ja pakitult umbes 3 korda sekundis. Iga ettekanne saadetakse üks kord ja pausi ajal muutumatut seisu ei korrata.
 
 ### Laiendamine
 
 - **Uus tingmärk:** lisa rida `apps/web/src/symbols.ts` massiivi `CATALOG`. Väli `game` seob selle mängu üksusetüübiga.
 - **Uus ametikoht:** lisa see `ROLES` objekti samas failis.
 - **Uus üksusetüüp mängus:** lisa see `packages/engine/src/units.ts` faili (kiirus maastiku kaupa, vaatlus- ja tuleulatus jne).
-- **Uus käsk:** lisa `Order` tüüp failis `packages/engine/src/types.ts`, selle täitmine `applyOrder` funktsiooni failis `sim.ts`, kontroll serveris (`sanitizeOrder` failis `apps/server/src/rooms.ts`) ja nupp vasakusse menüüsse (`renderLeft` failis `apps/web/src/main.ts`).
+- **Uus käsk:** lisa `Order` tüüp failis `packages/engine/src/types.ts`, selle täitmine `applyOrder` funktsiooni failis `sim.ts`, kontroll serveris (`sanitizeOrder` failis `apps/server/src/rooms.ts`) ja kirje massiivi `ORDERS` failis `apps/web/src/orders.ts` (nupp, kiirklahv ja üksuse menüü tekivad sellest ise).
+- **Uus tegevuse tingmärk:** lisa kirje massiivi `TASKS` failis `apps/web/src/tasks.ts` (kuju kahe punkti järgi, nimi ja täht).
+- **Uus kaitserajatis:** mõju mängus failis `packages/engine/src/works.ts`, joonis failis `apps/web/src/geometry.ts`.
+- **Uus ettekanne:** lisa kood tüüpi `EventCode` ja tekst sõnastikku võtmega `ev_<kood>`.
 - **Uus keel:** lisa sõnastik faili `apps/web/src/i18n.ts` ja kirje massiivi `LANGS`. Keelemenüü on üleval paremal.
 
 ## Testid

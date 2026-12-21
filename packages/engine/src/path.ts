@@ -17,6 +17,9 @@ export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNo
     if (goal < 0) return null;
   }
   if (start === goal) return [to];
+  // läbimatule maastikule (näiteks metsa) paigutatud sõiduk tohib seda mööda ainult välja sõita
+  const stuck = ok(start) ? -1 : g.data[start];
+  const speedAt = (i: number) => Math.max(0.05, spd[g.data[i]]);
 
   const N = g.w * g.h;
   const cost = new Float32Array(N).fill(Infinity);
@@ -40,10 +43,10 @@ export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNo
       const nx = x + dx, ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= g.w || ny >= g.h) continue;
       const j = ny * g.w + nx;
-      if (closed[j] || !ok(j)) continue;
+      if (closed[j] || (!ok(j) && (ok(i) || g.data[j] !== stuck))) continue;
       // diagonaalis ei lõika nurki läbi takistuse
-      if (dx && dy && (!ok(y * g.w + nx) || !ok(ny * g.w + x))) continue;
-      const step = (dx && dy ? Math.SQRT2 : 1) * 2 / (spd[g.data[i]] + spd[g.data[j]]);
+      if (dx && dy && ok(i) && (!ok(y * g.w + nx) || !ok(ny * g.w + x))) continue;
+      const step = (dx && dy ? Math.SQRT2 : 1) * 2 / (speedAt(i) + speedAt(j));
       const c = cost[i] + step;
       if (c < cost[j]) {
         cost[j] = c;

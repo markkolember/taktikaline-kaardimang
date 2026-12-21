@@ -1,6 +1,9 @@
-import type { GameState, Scenario, Side, UnitType } from './types.js';
+import type { GameState, Scenario, Side, Unit, UnitLook, UnitType } from './types.js';
+import { MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
+import { DEFAULT_MONTH, DEFAULT_START_MIN } from './light.js';
+import { UNIT_DEFAULTS } from './sim.js';
 
 /** Stsenaarium failina (JSON), maastik kokku pakitud. */
 export type ScenarioFile = Omit<Scenario, 'terrain'> & {
@@ -10,6 +13,14 @@ export type ScenarioFile = Omit<Scenario, 'terrain'> & {
 
 export function serializeScenario(s: Scenario): ScenarioFile {
   return { ...s, version: 1, terrain: encodeTerrain(s.terrain) };
+}
+
+function parseLook(l: UnitLook): UnitLook {
+  const app6 = typeof l.app6 === 'string' && /^\d{12}$/.test(l.app6) ? l.app6 : undefined;
+  return {
+    key: String(l.key ?? '').slice(0, 32), echelon: /^[A-Z]$/.test(l.echelon) ? l.echelon : '-',
+    designation: String(l.designation ?? '').slice(0, 30), ...(app6 ? { app6 } : {}),
+  };
 }
 
 const SIDES: Side[] = ['b', 'r'];
@@ -42,6 +53,15 @@ export function parseScenario(raw: unknown): Scenario {
     terrain: decodeTerrain(t),
     durationMin: isNum(f.durationMin) ? Math.max(1, Math.min(240, f.durationMin)) : 30,
     seed: isNum(f.seed) ? f.seed >>> 0 : 1,
+    startMin: isNum(f.startMin) ? Math.max(0, Math.min(1439, Math.round(f.startMin!))) : DEFAULT_START_MIN,
+    month: isNum(f.month) ? Math.max(1, Math.min(12, Math.round(f.month!))) : DEFAULT_MONTH,
+    aiLevel: f.aiLevel === 'easy' || f.aiLevel === 'hard' ? f.aiLevel : 'normal',
+    friendlyAi: f.friendlyAi === true,
+    defaultMode: MODES.includes(f.defaultMode!) ? f.defaultMode : 'manual',
+    graphics: (Array.isArray(f.graphics) ? f.graphics : []).slice(0, 300).map((w) => ({
+      id: str(w.id, 64), gtype: str(w.gtype, 24), color: w.color === 'b' || w.color === 'r' ? w.color : 'k', label: str(w.label, 60),
+      pts: (Array.isArray(w.pts) ? w.pts : []).slice(0, 500).map(pt),
+    })),
     units: f.units.map((u) => {
       if (!SIDES.includes(u.side) || !(u.type in UNITS) || !isNum(u.x) || !isNum(u.y)) throw new Error('Vigane üksus');
       return {
@@ -50,6 +70,8 @@ export function parseScenario(raw: unknown): Scenario {
         roe: u.roe === 'hold' || u.roe === 'return' ? u.roe : 'free',
         strength: isNum(u.strength) ? Math.max(1, Math.min(200, Math.round(u.strength!))) : UNITS[u.type as UnitType].strength,
         ...(typeof u.org === 'string' && u.org ? { org: str(u.org, 64) } : {}),
+        ...(u.look && typeof u.look === 'object' ? { look: parseLook(u.look) } : {}),
+        ...(Array.isArray(u.roster) ? { roster: u.roster.slice(0, 60).map((r) => str(r, 16)) } : {}),
       };
     }),
     objectives: f.objectives.map((o) => {
@@ -72,11 +94,19 @@ export function parseGame(raw: unknown): GameState {
   if (!f || f.version !== 1 || !Array.isArray(f.units)) throw new Error('Vigane mänguseis');
   const scenario = parseScenario(f.scenario);
   const { version: _v, ...rest } = f;
+  // vanemates salvestustes puuduvad uuemad väljad ja sündmused olid valmis tekstid
   return {
     ...rest,
     scenario,
+    units: f.units.map((u): Unit => ({ ...UNIT_DEFAULTS, ...u, said: u.said ?? {} })),
     smokes: Array.isArray(f.smokes) ? f.smokes : [],
-    spotted: f.spotted ?? { b: [], r: [] },
+    events: (Array.isArray(f.events) ? f.events : []).filter((e) => e.code),
+    eventN: f.eventN ?? 0,
+    contacts: f.contacts ?? { b: [], r: [] },
+    rounds: Array.isArray(f.rounds) ? f.rounds : [],
+    found: f.found ?? { b: [], r: [] },
+    auto: Array.isArray(f.auto) ? f.auto : [],
+    dead: Array.isArray(f.dead) ? f.dead : [],
     shots: [],
   };
 }

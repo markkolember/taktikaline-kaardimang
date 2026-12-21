@@ -7,8 +7,31 @@ export type UnitType = 'inf' | 'mech' | 'rec' | 'mor' | 'boat';
 /** Tulereeglid. */
 export type Roe = 'free' | 'return' | 'hold';
 
+/** Liikumisviis: kiire (rohkem nähtav), tavaline või varjatud (aeglane, raskem märgata). */
+export type Pace = 'fast' | 'normal' | 'stealth';
+/**
+ * Käitumine, mida üksus ise järgib, kui mängija talle parajasti käsku ei anna:
+ * ainult käsud, enesekaitse (hoiab kohta, taandub suurte kaotuste korral), rünnak (võtab eesmärke) või luure (vaatleb ja väldib lahingut).
+ */
+export type Mode = 'manual' | 'defend' | 'attack' | 'recon';
+export const MODES: Mode[] = ['manual', 'defend', 'attack', 'recon'];
+/** Arvutivastase tase. See muudab ainult otsuseid, mitte üksuste tugevust ega nähtavust. */
+export type AiLevel = 'easy' | 'normal' | 'hard';
+/** Kaudtule laskemoon: kildmürsk või suits. */
+export type Shell = 'he' | 'smoke';
+
 /** Punkt mänguala kohalikus koordinaadistikus meetrites: x itta, y lõunasse, alguspunkt ala loodenurgas. */
 export type Pt = [number, number];
+
+/** Kuidas üksus kaardil välja näeb (plaani tingmärk). Mängu arvutust see ei mõjuta. */
+export interface UnitLook {
+  /** Veebiäpi tingmärgi kataloogi võti. */
+  key: string;
+  /** NATO APP-6D kood (12 numbrit), kui märk on valitud NATO kataloogist. */
+  app6?: string;
+  echelon: string;
+  designation: string;
+}
 
 export interface UnitPlan {
   id: string;
@@ -24,6 +47,9 @@ export interface UnitPlan {
   strength?: number;
   /** Struktuurisõlm (vt org.ts), mille alla üksus kuulub. Määrab, kes võib üksust käsutada. */
   org?: string;
+  look?: UnitLook;
+  /** Koosseis ametikohtade kaupa (kaardil võitlejateks jagamiseks). */
+  roster?: string[];
 }
 
 export interface Objective {
@@ -33,6 +59,16 @@ export interface Objective {
   y: number;
   /** Punkte minutis, kui eesmärk on ühe poole käes. */
   value: number;
+}
+
+/** Plaani joonis mängus: tegevuse tingmärk, piirjoon, kaitserajatis jne. Kaitserajatised mõjutavad mängu (works.ts). */
+export interface Graphic {
+  id: string;
+  gtype: string;
+  /** Sinise või punase oma, must on mõlemale teada. */
+  color: Side | 'k';
+  label: string;
+  pts: Pt[];
 }
 
 /** Maastikuruudustik. Rakud loetakse rida-realt loodenurgast. */
@@ -60,6 +96,15 @@ export interface Scenario {
   objectives: Objective[];
   durationMin: number;
   seed: number;
+  graphics?: Graphic[];
+  /** Mängu algusaeg minutites keskööst (kohalik aeg) ja kuu 1–12. Neist sõltub valgus. */
+  startMin?: number;
+  month?: number;
+  aiLevel?: AiLevel;
+  /** Kas oma poole üksusi, mida ükski mängija ei juhi, juhib arvuti. */
+  friendlyAi?: boolean;
+  /** Käitumine, millega mängijate üksused alustavad. */
+  defaultMode?: Mode;
 }
 
 export interface Unit extends UnitPlan {
@@ -74,13 +119,70 @@ export interface Unit extends UnitPlan {
   home: Pt;
   /** Allesjäänud suitsugranaadid. */
   smoke: number;
+  pace: Pace;
+  mode: Mode;
+  /** Mahasurumine 0–100: vähendab tuld ja kiirust, alates PINNED ei saa üksus liikuda. */
+  supp: number;
+  /** Laskemoon protsentides. */
+  ammo: number;
+  /** Kaevumine 0–1: kasvab paigal olles ja vähendab kahju. */
+  dug: number;
+  /** Mänguaeg, millal üksus viimati tule all oli. */
+  hitAt: number;
+  /** Käimasolev kaudtule ülesanne (ainult miinipilduja). */
+  fire: null | FireMission;
+  /** Kuni selle ajani järgib arvuti juhitav üksus mängija antud käsku. */
+  manualUntil: number;
+  /** Millal viimati mingi ettekanne tehti, et sama teadet ei korrataks. */
+  said: Record<string, number>;
 }
 
-export interface GameEvent {
+export interface FireMission {
+  x: number;
+  y: number;
+  shell: Shell;
+  rounds: number;
+  /** Järgmise lasu aeg. */
+  next: number;
+  /** Üksus avas tule ise (vaba tuli), mitte käsu peale. */
+  auto?: boolean;
+}
+
+/** Lennus olev mürsk või äsjane plahvatus. */
+export interface Round {
+  x: number;
+  y: number;
+  /** Maandumise aeg. */
+  at: number;
+  side: Side;
+  from: string;
+  shell: Shell;
+}
+
+/** Vastase üksus, kus teda viimati nähti. */
+export interface Contact {
+  id: string;
+  type: UnitType;
+  x: number;
+  y: number;
   t: number;
-  text: string;
+}
+
+/** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
+export type EventCode =
+  | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
+  | 'smoke' | 'fireMission' | 'fireDone' | 'lost' | 'killed' | 'captured' | 'mines' | 'over';
+
+export interface GameEvent {
+  /** Järjekorranumber, et server saadaks igale mängijale ainult uued ettekanded. */
+  n: number;
+  t: number;
+  code: EventCode;
+  p: Record<string, string | number>;
   /** Kui määratud, näeb sündmust ainult see pool (näiteks luure ettekanne). */
   to?: Side;
+  /** Koht kaardil, kuhu ettekanne viitab. */
+  at?: Pt;
 }
 
 export interface Smoke {
@@ -104,18 +206,35 @@ export interface GameState {
   kills: Record<Side, number>;
   shots: Shot[];
   events: GameEvent[];
-  over: null | { winner: Side | null; reason: string };
+  over: null | { winner: Side | null; reason: 'destroyed' | 'time' };
   rng: number;
   /** Pool(ed), mida juhib mängusisene arvutivastane. */
   ai: Side[];
+  /** Admini valik: mängijad näevad kõiki vastase üksusi ka siis, kui oma üksused neid ei näe. */
+  reveal?: boolean;
   aiTimer: number;
   smokes: Smoke[];
-  /** Vastase üksused, mida kumbki pool juba nägi (kontaktiettekannete jaoks). */
-  spotted: Record<Side, string[]>;
+  /** Vastase üksused, mida kumbki pool on näinud, koos viimase teadaoleva asukohaga. */
+  contacts: Record<Side, Contact[]>;
+  /** Lennus olevad mürsud ja viimaste sekundite plahvatused. */
+  rounds: Round[];
+  /** Vastase kaitserajatised, mille kumbki pool on leidnud. */
+  found: Record<Side, string[]>;
+  /** Sündmuste loendur. */
+  eventN: number;
+  /** Üksused, mida juhib arvuti, kuigi nende poolel on mängijaid (keegi neid ei juhi). */
+  auto: string[];
+  /** Hävitatud üksused lõpukokkuvõtte jaoks. */
+  dead: { side: Side; type: UnitType; name: string; t: number; strength: number }[];
 }
 
 export type Order =
   | { kind: 'move'; unitId: string; to: Pt; append?: boolean }
   | { kind: 'stop'; unitId: string }
   | { kind: 'roe'; unitId: string; roe: Roe }
-  | { kind: 'smoke'; unitId: string };
+  | { kind: 'pace'; unitId: string; pace: Pace }
+  | { kind: 'mode'; unitId: string; mode: Mode }
+  /** Suits üksuse enda asukohta. */
+  | { kind: 'smoke'; unitId: string }
+  /** Kaudtuli kaardil valitud punkti. */
+  | { kind: 'fire'; unitId: string; to: Pt; shell: Shell };

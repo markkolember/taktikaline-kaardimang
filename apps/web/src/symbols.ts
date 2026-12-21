@@ -173,7 +173,9 @@ export interface SymbolText {
 
 /** Joonistab tingmärgi pildiks. `size` on raami kõrgus pikslites. */
 export function symbolImage(sidc: string, size: number, text: SymbolText = {}, ratio = 2): SymbolImage {
-  const id = `ms|${sidc}|${size}|${text.designation ?? ''}|${text.higher ?? ''}|${text.info ?? ''}|${ratio}`;
+  // ajutisel asendusmärgil on oma id, muidu jääks see kaardile ka pärast õigete märkide laadimist
+  const d = drawable(sidc);
+  const id = `ms${d.final ? '' : '-tmp'}|${sidc}|${size}|${text.designation ?? ''}|${text.higher ?? ''}|${text.info ?? ''}|${ratio}`;
   const hit = cache.get(id);
   if (hit) return hit;
   // NB: milsymbol ei talu võtmeid väärtusega undefined, nii et tekstiväljad lisatakse ainult siis, kui need on olemas
@@ -188,7 +190,6 @@ export function symbolImage(sidc: string, size: number, text: SymbolText = {}, r
   if (text.designation) opts.uniqueDesignation = text.designation;
   if (text.higher) opts.higherFormation = text.higher;
   if (text.info) opts.additionalInformation = text.info;
-  const d = drawable(sidc);
   const s = new (ms as any).Symbol(d.sidc, opts);
   const canvas: HTMLCanvasElement = s.asCanvas();
   const ctx = canvas.getContext('2d')!;

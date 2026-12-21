@@ -1,4 +1,5 @@
-import type { BBox, Roe } from '@tkm/engine';
+import { MODES, UNITS, type AiLevel, type BBox, type Mode, type Roe, type UnitType } from '@tkm/engine';
+import { TASKS, isTask } from './tasks';
 import type { Aff, RoleKey } from './symbols';
 
 export type LngLat = [number, number];
@@ -25,17 +26,25 @@ export interface SymbolFeature {
   roe: Roe;
   /** Struktuurisõlm, mille alla üksus mängus kuulub (määrab, kes seda käsutab). */
   org?: string;
+  /** Millise üksusena märk mängus osaleb ('none' = ainult kaardil). Puudub = kataloogi vaikeväärtus. */
+  game?: UnitType | 'none';
 }
 
-export type GraphicType = 'boundary' | 'phase' | 'attack' | 'axis' | 'area' | 'objective' | 'minefield' | 'text';
-export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'area', 'objective', 'minefield', 'text'];
-export const IS_AREA: Record<GraphicType, boolean> = {
-  boundary: false, phase: false, attack: false, axis: false, area: true, objective: true, minefield: true, text: false,
-};
+type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'area' | 'objective' | 'text';
+/** Kaitserajatised: mõjutavad mängus varjet ja liikumist (mängumootori works.ts). */
+export type WorkGraphic = 'trench' | 'bunker' | 'strongpoint' | 'wire' | 'atditch' | 'minefield';
+/** Tegevuse tingmärgi võti failist tasks.ts (algab "t_"). */
+export type GraphicType = BaseGraphic | WorkGraphic | `t_${string}`;
+export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'area', 'objective', 'text'];
+export const WORK_GRAPHICS: WorkGraphic[] = ['trench', 'bunker', 'strongpoint', 'wire', 'atditch', 'minefield'];
+const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield'];
+export const isArea = (g: GraphicType) => AREAS.includes(g);
 /** Mitu punkti on vaja vähemalt. */
-export const MIN_POINTS: Record<GraphicType, number> = {
-  boundary: 2, phase: 2, attack: 2, axis: 2, area: 3, objective: 3, minefield: 3, text: 1,
-};
+export const minPoints = (g: GraphicType) => (g === 'text' || g === 'bunker' ? 1 : isArea(g) ? 3 : 2);
+/** Joonis on valmis kohe, kui nii palju punkte on pandud (muidu lõpetab topeltklõps või Enter). */
+export const maxPoints = (g: GraphicType) => (g === 'text' || g === 'bunker' ? 1 : isTask(g) ? 2 : Infinity);
+/** Mis nimega liiki näidatakse: joonised i18n võtmega g_<liik>, tegevused failist tasks.ts. */
+export const GRAPHIC_KEYS = new Set<string>([...GRAPHIC_TYPES, ...WORK_GRAPHICS, ...TASKS.map((x) => x.key)]);
 
 export interface GraphicFeature {
   id: string;
@@ -68,13 +77,23 @@ export interface Plan {
   features: PlanFeature[];
   area: GameArea | null;
   durationMin: number;
+  /** Mängu algus: kellaaeg minutites keskööst ja kuu 1–12 (määrab valguse). */
+  startMin: number;
+  month: number;
+  aiLevel: AiLevel;
+  /** Oma poole juhita üksusi juhib arvuti. */
+  friendlyAi: boolean;
+  /** Millise käitumisega mängijate üksused alustavad. */
+  defaultMode: Mode;
 }
+
+const GAME_DEFAULTS = { startMin: 600, month: 6, aiLevel: 'normal' as AiLevel, friendlyAi: true, defaultMode: 'manual' as Mode };
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function emptyPlan(): Plan {
   const l = { id: uid(), name: 'Plaan', visible: true };
-  return { version: 1, name: 'Uus plaan', layers: [l], activeLayer: l.id, features: [], area: null, durationMin: 30 };
+  return { version: 1, name: 'Uus plaan', layers: [l], activeLayer: l.id, features: [], area: null, durationMin: 30, ...GAME_DEFAULTS };
 }
 
 /** Plaani hoidja: muudatused, tagasivõtmine ja automaatne salvestus brauserisse. */
@@ -167,8 +186,9 @@ export function validatePlan(raw: any): Plan {
         roe: ['free', 'return', 'hold'].includes(f.roe) ? f.roe : 'free',
         ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
         ...(typeof f.app6 === 'string' && /^\d{12}$/.test(f.app6) ? { app6: f.app6 } : {}),
+        ...(f.game === 'none' || (typeof f.game === 'string' && f.game in UNITS) ? { game: f.game } : {}),
       });
-    } else if (f.kind === 'graphic' && Array.isArray(f.coords) && f.coords.every(isLL)) {
+    } else if (f.kind === 'graphic' && Array.isArray(f.coords) && f.coords.every(isLL) && GRAPHIC_KEYS.has(f.gtype)) {
       features.push({
         id: String(f.id), kind: 'graphic', layer, gtype: f.gtype, color: ['b', 'r', 'k'].includes(f.color) ? f.color : 'k',
         label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
@@ -180,5 +200,10 @@ export function validatePlan(raw: any): Plan {
     activeLayer: ids.has(raw.activeLayer) ? raw.activeLayer : layers[0].id, features,
     area: raw.area && Array.isArray(raw.area.bbox) && raw.area.terrain ? raw.area : null,
     durationMin: Number.isFinite(raw.durationMin) ? raw.durationMin : 30,
+    startMin: Number.isFinite(raw.startMin) ? raw.startMin : GAME_DEFAULTS.startMin,
+    month: Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
+    aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,
+    friendlyAi: raw.friendlyAi !== false,
+    defaultMode: MODES.includes(raw.defaultMode) ? raw.defaultMode : GAME_DEFAULTS.defaultMode,
   };
 }
