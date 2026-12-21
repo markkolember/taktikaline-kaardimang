@@ -11,6 +11,7 @@ import type { ServerMsg } from '../src/protocol.js';
 const scenario: Scenario = {
   id: 's', name: 'Test', bbox: [24, 59, 24.09, 59.027], width: 5000, height: 3000,
   terrain: flatTerrain(5000, 3000, 25), durationMin: 30, seed: 1,
+  graphics: [{ id: 'gb', gtype: 't_screen', color: 'b', label: '', pts: [[1, 1], [500, 1]] }],
   objectives: [{ id: 'o', name: 'Küla', x: 2500, y: 1500, value: 10 }],
   units: [
     { id: 'b1', side: 'b', type: 'inf', name: 'Sinine', x: 300, y: 300, route: [], org: 'b.1.1.1' },
@@ -75,7 +76,9 @@ describe('kahe arvuti mäng', () => {
     const joined = (await b.wait((m) => m.t === 'joined')) as Extract<ServerMsg, { t: 'joined' }>;
     expect(joined.role).toEqual(redBn);
     expect(joined.cmd).toEqual(['r1']);
-    expect(joined.scenario.units).toHaveLength(3);
+    expect(joined.scenario.graphics).toEqual([]);
+    // vastase algpaigutust liitujale ei saadeta
+    expect(joined.scenario.units.map((u) => u.id)).toEqual(['r1']);
 
     // punane ei tohi juhtida sinist üksust
     b.send({ t: 'order', order: { kind: 'move', unitId: 'b1', to: [0, 3000] } });
@@ -142,6 +145,68 @@ describe('kahe arvuti mäng', () => {
     const e = await c.wait((m) => m.t === 'error');
     expect((e as any).message).toBe('noGame');
     c.ws.close();
+  });
+});
+
+describe('mäng arvuti vastu serveris', () => {
+  it('üks mängija mängib oma rollis, ülejäänud oma poole üksusi ja vastast juhib arvuti', async () => {
+    const a = client('alice'), b = client('bob');
+    await Promise.all([a.open, b.open]);
+    a.send({ t: 'create', scenario: serializeScenario({ ...scenario, friendlyAi: true }), role: blueSquad, ai: 'b' });
+    await a.wait((m) => m.t === 'error' && m.message === 'badMessage'); // enda poolt arvutile anda ei saa
+    a.send({ t: 'create', scenario: serializeScenario({ ...scenario, friendlyAi: true }), role: blueSquad, ai: 'r' });
+    const { code } = (await a.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
+    a.send({ t: 'control', paused: false, speed: 32 });
+    await new Promise((r) => setTimeout(r, 500));
+    const states = a.inbox.filter((m) => m.t === 'state') as Extract<ServerMsg, { t: 'state' }>[];
+    const st = states.at(-1)!;
+    expect(st.paused).toBe(false);
+    const u = (id: string) => st.view.units.find((x) => x.id === id)!;
+    expect(u('b1').x).toBe(300); // mängija üksus ootab käsku
+    expect(u('b1').auto).toBe(false);
+    expect(u('b2').auto).toBe(true);
+    expect(u('b2').x).toBeGreaterThan(400); // arvuti viib naaberjao eesmärgile
+
+    // iga ettekanne saadetakse üks kord
+    const ns = states.flatMap((m) => m.view.events.map((e) => e.n));
+    expect(new Set(ns).size).toBe(ns.length);
+
+    b.send({ t: 'join', code, role: redBn });
+    await b.wait((m) => m.t === 'error' && m.message === 'aiSide');
+    // teine mängija võtab naaberjao arvutilt üle
+    b.send({ t: 'join', code, role: { kind: 'side', side: 'b', node: 'b.1.1.2.1' } });
+    const j = (await b.wait((m) => m.t === 'joined')) as Extract<ServerMsg, { t: 'joined' }>;
+    expect(j.cmd).toEqual(['b2']);
+    const sb = (await b.wait((m) => m.t === 'state')) as Extract<ServerMsg, { t: 'state' }>;
+    expect(sb.view.units.find((x) => x.id === 'b2')!.auto).toBe(false);
+    a.ws.close(); b.ws.close();
+  });
+
+  it('udu saab välja lülitada ainult admin-konto', async () => {
+    const a = client('alice'), d = client('boss');
+    await Promise.all([a.open, d.open]);
+    a.send({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad, ai: 'r' });
+    const { code } = (await a.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
+    const enemy = () => { const m = a.inbox.filter((x) => x.t === 'state').at(-1) as Extract<ServerMsg, { t: 'state' }>; return m.view.units.find((u) => u.side === 'r'); };
+    a.send({ t: 'control', reveal: true });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(enemy()).toBeUndefined();
+    d.send({ t: 'join', code, role: { kind: 'admin' } });
+    d.send({ t: 'control', reveal: true });
+    await a.wait((m) => m.t === 'state' && !!m.view.noFog);
+    expect(enemy()).toMatchObject({ id: 'r1' });
+    expect(enemy()!.path).toBeUndefined(); // vastase käske ei näidata
+    a.ws.close(); d.ws.close();
+  });
+
+  it('pausi ajal samasugust seisu uuesti ei saadeta', async () => {
+    const a = client('alice');
+    await a.open;
+    a.send({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad, ai: 'r' });
+    await a.wait((m) => m.t === 'state');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(a.inbox.filter((m) => m.t === 'state').length).toBeLessThanOrEqual(2);
+    a.ws.close();
   });
 });
 

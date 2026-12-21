@@ -7,7 +7,7 @@ import { BASEMAPS, OVERLAYS } from './maplayers';
 import { registerLest } from './lest';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
-export const SOURCES = ['area', 'graphics', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings'] as const;
+export const SOURCES = ['area', 'graphics', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 export function createMap(container: HTMLElement, s: Settings): MLMap {
@@ -58,6 +58,9 @@ const FONT = ['Noto Sans Bold'];
 function addOverlayLayers(map: MLMap) {
   for (const id of SOURCES) map.addSource(id, { type: 'geojson', data: empty });
 
+  // öö: tumendab aluskaarti, aga mitte tingmärke
+  map.addLayer({ id: 'night', type: 'background', paint: { 'background-color': '#040a1c', 'background-opacity': 0 } });
+
   // mänguala piir
   map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#f2b631', 'line-width': 2, 'line-dasharray': [4, 3] } });
 
@@ -81,6 +84,15 @@ function addOverlayLayers(map: MLMap) {
   map.addLayer({ id: 'rings', type: 'line', source: 'rings', paint: { 'line-color': ['get', 'color'], 'line-width': 1.5, 'line-dasharray': [2, 2] } });
   map.addLayer({ id: 'shots', type: 'line', source: 'shots', paint: { 'line-color': ['get', 'color'], 'line-width': 1.5, 'line-opacity': 0.8, 'line-dasharray': [1, 2] } });
 
+  // kaudtuli: plahvatus on täis ring, lendav mürsk tühi
+  map.addLayer({
+    id: 'blasts', type: 'circle', source: 'blasts',
+    paint: {
+      'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 12, 4, 18, 60], 'circle-color': '#ff9d2e',
+      'circle-opacity': ['case', ['==', ['get', 'eta'], 0], 0.65, 0], 'circle-stroke-color': '#ff9d2e', 'circle-stroke-width': 2,
+    },
+  });
+
   // tingmärgid
   map.addLayer({
     id: 'sym-sel', type: 'circle', source: 'symbols', filter: ['==', ['get', 'sel'], 1],
@@ -92,10 +104,11 @@ function addOverlayLayers(map: MLMap) {
       'icon-image': ['get', 'icon'], 'icon-offset': ['get', 'off'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
       'symbol-sort-key': ['get', 'z'],
     },
+    paint: { 'icon-opacity': ['coalesce', ['get', 'op'], 1] },
   });
   map.addLayer({
     id: 'sym-hp', type: 'symbol', source: 'symbols', filter: ['has', 'hp'],
-    layout: { 'text-field': ['get', 'hp'], 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.9], 'text-allow-overlap': true },
+    layout: { 'text-field': ['get', 'hp'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': ['get', 'hpo'], 'text-allow-overlap': true },
     paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
 
@@ -108,6 +121,15 @@ function addOverlayLayers(map: MLMap) {
 export function setData(map: MLMap, id: SourceId, features: Feature[]) {
   const src = map.getSource(id) as GeoJSONSource | undefined;
   src?.setData({ type: 'FeatureCollection', features });
+}
+
+/** Valgus 0–1 mängus; planeerimisel 1. */
+let shownLight = 1;
+export function setLight(map: MLMap, light: number) {
+  const l = Math.round(light * 20) / 20;
+  if (l === shownLight || !map.getLayer('night')) return;
+  shownLight = l;
+  map.setPaintProperty('night', 'background-opacity', (1 - l) * 0.55);
 }
 
 /** Lisab tingmärgi pildi kaardile, kui seda veel pole. */

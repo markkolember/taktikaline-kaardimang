@@ -2,7 +2,7 @@ import { WebSocket } from 'ws';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  TICK, applyOrder, commandable, createGame, parseGame, parseRole, parseScenario, serializeGame, serializeScenario, step, viewAll, viewFor,
+  MODES, TICK, applyOrder, commandable, createGame, parseGame, parseRole, parseScenario, serializeGame, serializeScenario, step, viewAll, viewFor,
   type GameState, type Order, type OrgNode, type Role, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
@@ -16,6 +16,9 @@ interface Player {
   role: Role;
   /** Üksused, mida see mängija võib käsutada. */
   cmd: Set<string>;
+  /** Viimase saadetud ettekande number ja viimati saadetud seis (sama seisu uuesti ei saadeta). */
+  seen: number;
+  last: string;
 }
 
 const SPEEDS = [1, 2, 4, 8, 16, 32];
@@ -33,7 +36,12 @@ interface Room {
   emptySince: number | null;
   /** Kas seis on pärast viimast salvestust muutunud. */
   dirty: boolean;
+  /** Millal arvutada ümber, milliseid üksusi juhib arvuti (mängija lahkumise järel väikese viitega). */
+  autoAt: number | null;
 }
+
+/** Nii kaua ootab arvuti katkenud ühendusega mängijat, enne kui tema üksused üle võtab. */
+const TAKEOVER_MS = 60_000;
 
 export interface RoomsOptions {
   tickMs?: number;
@@ -117,7 +125,7 @@ export class Rooms {
           // vanemates salvestustes oli looja pool ('b'/'r'), siis juhib pausi ainult admin
           code, game: parseGame(r.game), host: typeof r.host === 'number' ? r.host : null, players: new Set(),
           paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
-          acc: 0, emptySince: Date.now(), dirty: false,
+          acc: 0, emptySince: Date.now(), dirty: false, autoAt: null,
         });
       } catch (e) {
         console.error('Mängu taastamine ebaõnnestus:', (e as Error).message);
@@ -132,7 +140,7 @@ export class Rooms {
     let m: ClientMsg;
     try { m = JSON.parse(raw); } catch { return this.send(ws, { t: 'error', message: 'badMessage' }); }
     try {
-      if (m.t === 'create') return this.create(ws, account, m.scenario, this.checkRole(m.role, account));
+      if (m.t === 'create') return this.create(ws, account, m.scenario, this.checkRole(m.role, account), m.ai);
       if (m.t === 'join') return this.join(ws, account, String(m.code || '').toUpperCase(), this.checkRole(m.role, account));
       const at = this.where.get(ws);
       if (!at) return this.send(ws, { t: 'error', message: 'notInGame' });
@@ -145,6 +153,7 @@ export class Rooms {
         return;
       }
       if (m.t === 'control') {
+        if (typeof m.reveal === 'boolean' && account.admin) { room.game.reveal = m.reveal; room.dirty = true; this.broadcast(room); }
         if (!this.isHost(room, player)) return;
         if (typeof m.paused === 'boolean') room.paused = m.paused;
         if (typeof m.speed === 'number' && SPEEDS.includes(m.speed)) room.speed = m.speed;
@@ -170,7 +179,27 @@ export class Rooms {
   private peers(room: Room): Peers {
     const c: Peers = { b: 0, r: 0, a: 0 };
     for (const p of room.players) c[p.role.kind === 'admin' ? 'a' : p.role.side]++;
+    if (room.game.ai.length) c.ai = room.game.ai[0];
     return c;
+  }
+
+  /** Kas mäng saab käia: mõlemal poolel on keegi (mängija või arvuti) või admin jälgib. */
+  private ready(room: Room) {
+    const c = this.peers(room);
+    return c.a > 0 || (['b', 'r'] as Side[]).every((s) => c[s] > 0 || room.game.ai.includes(s)) && c.b + c.r > 0;
+  }
+
+  /**
+   * Oma poole üksusi, mida ükski ühendatud mängija ei juhi, juhib arvuti (kui see on mängus lubatud).
+   * Admini juhtimine ei loe: tema käsk peatab arvuti juhtimise selle üksuse üle ajutiselt.
+   */
+  private updateAuto(room: Room) {
+    room.autoAt = null;
+    const g = room.game;
+    const led = new Set<string>();
+    for (const p of room.players) if (p.role.kind !== 'admin') for (const id of p.cmd) led.add(id);
+    g.auto = g.scenario.friendlyAi ? g.units.filter((u) => !g.ai.includes(u.side) && !led.has(u.id)).map((u) => u.id) : [];
+    room.dirty = true;
   }
 
   /** Struktuur muutus: arvuta kõigi mängijate käsuõigused ümber. */
@@ -179,6 +208,7 @@ export class Rooms {
       p.cmd = new Set(commandable(this.org(), p.role, room.game.units));
       this.send(p.ws, { t: 'cmd', cmd: [...p.cmd] });
     }
+    for (const room of this.rooms.values()) if (room.players.size) this.updateAuto(room);
   }
 
   leave(ws: WebSocket) {
@@ -187,9 +217,9 @@ export class Rooms {
     const { room, player } = at;
     this.where.delete(ws);
     room.players.delete(player);
-    const c = this.peers(room);
     // kui ühel poolel ei ole enam kedagi (ja admin ei jälgi), läheb mäng pausile
-    if (!c.a && (!c.b || !c.r)) room.paused = true;
+    if (!this.ready(room)) room.paused = true;
+    room.autoAt = Date.now() + TAKEOVER_MS;
     if (!room.players.size) room.emptySince = Date.now();
     this.sendPeers(room);
     this.broadcast(room);
@@ -197,21 +227,25 @@ export class Rooms {
 
   private addPlayer(ws: WebSocket, account: Account, room: Room, role: Role): Player {
     this.leave(ws);
-    const p: Player = { ws, account, role, cmd: new Set(commandable(this.org(), role, room.game.units)) };
+    // arvuti juhitavale poolele mängijad ei tule
+    if (role.kind === 'side' && room.game.ai.includes(role.side)) throw new Error('aiSide');
+    const p: Player = { ws, account, role, cmd: new Set(commandable(this.org(), role, room.game.units)), seen: 0, last: '' };
     room.players.add(p);
+    this.updateAuto(room);
     room.emptySince = null;
     this.where.set(ws, { room, player: p });
     return p;
   }
 
-  private create(ws: WebSocket, account: Account, file: unknown, role: Role) {
+  private create(ws: WebSocket, account: Account, file: unknown, role: Role, ai?: Side) {
     const scenario = parseScenario(file);
+    if (ai !== undefined && ((ai !== 'b' && ai !== 'r') || (role.kind === 'side' && role.side === ai))) throw new Error('badMessage');
     let code = '';
     do code = Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
     while (this.rooms.has(code));
     const room: Room = {
-      code, game: createGame(scenario), host: account.id, players: new Set(),
-      paused: true, speed: 1, acc: 0, emptySince: null, dirty: true,
+      code, game: createGame(scenario, ai ? [ai] : []), host: account.id, players: new Set(),
+      paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null,
     };
     this.rooms.set(code, room);
     const p = this.addPlayer(ws, account, room, role);
@@ -225,7 +259,11 @@ export class Rooms {
     const room = this.rooms.get(code);
     if (!room) throw new Error('noGame');
     const p = this.addPlayer(ws, account, room, role);
-    this.send(ws, { t: 'joined', code, role, host: this.isHost(room, p), scenario: serializeScenario(room.game.scenario), cmd: [...p.cmd] });
+    // vastase plaani (algpaigutust ja marsruute) liitujale ei saadeta, muidu paljastaks see udu
+    const all = room.game.scenario;
+    const scenario = role.kind === 'admin' ? all : { ...all, units: all.units.filter((u) => u.side === role.side),
+      graphics: all.graphics?.filter((w) => w.color === role.side || w.color === 'k') };
+    this.send(ws, { t: 'joined', code, role, host: this.isHost(room, p), scenario: serializeScenario(scenario), cmd: [...p.cmd] });
     this.sendPeers(room);
     this.broadcast(room);
   }
@@ -241,8 +279,8 @@ export class Rooms {
     for (const room of this.rooms.values()) {
       // tühi tuba kustutatakse 2 tunni pärast (serveri restartideks jääb aega tagasi tulla)
       if (room.emptySince && now - room.emptySince > 2 * 60 * 60_000) { this.rooms.delete(room.code); this.removed = true; continue; }
-      const c = this.peers(room);
-      if (!room.paused && (c.a || (c.b && c.r)) && !room.game.over) {
+      if (room.autoAt !== null && now >= room.autoAt) this.updateAuto(room);
+      if (!room.paused && this.ready(room) && !room.game.over) {
         room.acc += (this.tickMs / 1000) * room.speed;
         let n = 0;
         while (room.acc >= TICK && n++ < 200) { step(room.game, TICK); room.acc -= TICK; room.dirty = true; }
@@ -251,19 +289,26 @@ export class Rooms {
     }
   }
 
-  /** Iga pool saab oma vaate (udu), admin näeb kõike. Vaade arvutatakse poole kohta üks kord. */
+  /**
+   * Iga pool saab oma vaate (udu), admin näeb kõike. Samas seisus mängijatele arvutatakse vaade üks kord.
+   * Ettekandeid saadetakse iga mängijale üks kord ja muutumatut seisu (näiteks pausi ajal) uuesti ei saadeta.
+   */
   private broadcast(room: Room) {
     if (!room.players.size) return;
     const views = new Map<string, string>();
     for (const p of room.players) {
-      const k = p.role.kind === 'admin' ? 'a' : p.role.side;
+      if (p.ws.readyState !== WebSocket.OPEN) continue;
+      const k = (p.role.kind === 'admin' ? 'a' : p.role.side) + p.seen;
       let msg = views.get(k);
       if (!msg) {
-        const view = k === 'a' ? viewAll(room.game) : viewFor(room.game, k as Side);
+        const view = p.role.kind === 'admin' ? viewAll(room.game, p.seen) : viewFor(room.game, p.role.side, p.seen);
         msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed });
         views.set(k, msg);
       }
-      if (p.ws.readyState === WebSocket.OPEN) p.ws.send(msg);
+      p.seen = room.game.eventN;
+      if (msg === p.last) continue;
+      p.last = msg;
+      p.ws.send(msg);
     }
   }
 
@@ -286,6 +331,17 @@ function sanitizeOrder(o: Order): Order {
   if (o?.kind === 'roe') {
     if (o.roe !== 'free' && o.roe !== 'return' && o.roe !== 'hold') throw new Error('badOrder');
     return { kind: 'roe', unitId: id, roe: o.roe };
+  }
+  if (o?.kind === 'pace') {
+    if (o.pace !== 'fast' && o.pace !== 'normal' && o.pace !== 'stealth') throw new Error('badOrder');
+    return { kind: 'pace', unitId: id, pace: o.pace };
+  }
+  if (o?.kind === 'mode') {
+    if (!MODES.includes(o.mode)) throw new Error('badOrder');
+    return { kind: 'mode', unitId: id, mode: o.mode };
+  }
+  if (o?.kind === 'fire' && Array.isArray(o.to) && Number.isFinite(o.to[0]) && Number.isFinite(o.to[1])) {
+    return { kind: 'fire', unitId: id, to: [o.to[0], o.to[1]], shell: o.shell === 'smoke' ? 'smoke' : 'he' };
   }
   if (o?.kind === 'move' && Array.isArray(o.to) && Number.isFinite(o.to[0]) && Number.isFinite(o.to[1])) {
     return { kind: 'move', unitId: id, to: [o.to[0], o.to[1]], append: !!o.append };

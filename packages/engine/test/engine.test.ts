@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   Terrain, applyOrder, createGame, findPath, flatTerrain, parseScenario, serializeScenario, step,
-  viewFor, visibleTo, type Scenario, type TerrainGrid,
+  PINNED, lightAt, lineOfSight, parseGame, serializeGame, viewFor, visibleTo, type Scenario, type TerrainGrid,
 } from '../src/index.js';
 
 /** 5 x 3 km ala: keskel põhja-lõuna suunaline jõgi, lõunaosas sild, idaosas mets. */
@@ -91,8 +91,8 @@ describe('simulatsioon', () => {
     });
     const g = createGame(s);
     step(g);
-    expect(g.events.some((e) => e.to === 'b' && e.text.startsWith('Kontakt'))).toBe(true);
-    expect(viewFor(g, 'r').events.every((e) => !e.text.includes('(a)'))).toBe(true);
+    expect(g.events.some((e) => e.to === 'b' && e.code === 'contact')).toBe(true);
+    expect(viewFor(g, 'r').events.every((e) => e.p.unit !== 'a')).toBe(true);
     expect(applyOrder(g, 'r', { kind: 'smoke', unitId: 'r1' })).toBe(true);
     expect(visibleTo(g, 'b').has('r1')).toBe(false);
   });
@@ -121,6 +121,183 @@ describe('simulatsioon', () => {
     for (let i = 0; i < 4000; i++) step(g);
     const u = g.units.find((x) => x.id === 'b1')!;
     expect(Math.hypot(u.x - 1000, u.y - 1500)).toBeLessThan(5);
+  });
+});
+
+describe('lahingu reeglid', () => {
+  const duel = (extra: Partial<Scenario> = {}, d = 300) => scenario({
+    units: [
+      { id: 'b1', side: 'b', type: 'inf', name: 'a', x: 500, y: 2000, route: [] },
+      { id: 'r1', side: 'r', type: 'inf', name: 'b', x: 500 + d, y: 2000, route: [] },
+    ],
+    ...extra,
+  });
+  const run = (g: ReturnType<typeof createGame>, sec: number) => { for (let i = 0; i < sec * 2; i++) step(g); };
+
+  it('öösel on pime ja vastast näeb ainult lähedalt', () => {
+    const day = duel({ startMin: 12 * 60, month: 12 }, 500), night = duel({ startMin: 0, month: 12 }, 500);
+    expect(lightAt(day, 0)).toBe(1);
+    expect(lightAt(night, 0)).toBe(0);
+    expect(visibleTo(createGame(day), 'b').has('r1')).toBe(true);
+    expect(visibleTo(createGame(night), 'b').has('r1')).toBe(false);
+    // juunis on Eestis südaööl hämar
+    expect(lightAt({ ...day, month: 6 }, 12 * 3600)).toBeGreaterThan(0);
+  });
+
+  it('mets vaatejoonel sulgeb nähtavuse', () => {
+    const g = flatTerrain(2000, 1000, 25);
+    for (let y = 0; y < g.h; y++) for (let x = 20; x < 28; x++) g.data[y * g.w + x] = Terrain.forest;
+    expect(lineOfSight(g, 100, 500, 1000, 500)).toBe(false);
+    expect(lineOfSight(g, 100, 500, 450, 500)).toBe(true);
+  });
+
+  it('tuli surub üksuse maha ja kulutab laskemoona; tuli keelatud ei tulista', () => {
+    const g = createGame(duel());
+    applyOrder(g, 'r', { kind: 'roe', unitId: 'r1', roe: 'hold' });
+    run(g, 60);
+    const b = g.units.find((u) => u.id === 'b1')!, r = g.units.find((u) => u.id === 'r1')!;
+    expect(b.ammo).toBeLessThan(100);
+    expect(b.hp).toBe(100);
+    expect(r.ammo).toBe(100);
+    expect(r.supp).toBeGreaterThanOrEqual(PINNED);
+    applyOrder(g, 'r', { kind: 'move', unitId: 'r1', to: [4000, 2000] });
+    const x = r.x;
+    run(g, 5);
+    expect(r.x).toBe(x); // maas, ei liigu
+    expect(g.events.some((e) => e.code === 'pinned' && e.to === 'r')).toBe(true);
+  });
+
+  it('miinipilduja tuli tabab punkti ja teeb kahju ka omadele', () => {
+    const s = scenario({
+      objectives: [],
+      units: [
+        { id: 'b1', side: 'b', type: 'mor', name: 'mp', x: 500, y: 2000, route: [] },
+        { id: 'b2', side: 'b', type: 'inf', name: 'oma', x: 1510, y: 2000, route: [], roe: 'hold' },
+        { id: 'r1', side: 'r', type: 'inf', name: 'v', x: 1490, y: 2000, route: [], roe: 'hold' },
+      ],
+    });
+    const g = createGame(s);
+    expect(applyOrder(g, 'b', { kind: 'fire', unitId: 'b2', to: [1500, 2000], shell: 'he' })).toBe(false); // jalavägi ei saa
+    expect(applyOrder(g, 'b', { kind: 'fire', unitId: 'b1', to: [600, 2000], shell: 'he' })).toBe(false); // liiga lähedal
+    expect(applyOrder(g, 'b', { kind: 'fire', unitId: 'b1', to: [1500, 2000], shell: 'he' })).toBe(true);
+    run(g, 25);
+    expect(g.units.every((u) => u.hp === 100)).toBe(true); // mürsud alles lendavad
+    run(g, 60);
+    expect(g.units.find((u) => u.id === 'r1')!.hp).toBeLessThan(100);
+    expect(g.units.find((u) => u.id === 'b2')!.hp).toBeLessThan(100);
+  });
+
+  it('kaitserajatised: kaevik kaitseb, traat aeglustab, miinid teevad kahju ainult võõrastele ja on enne leidmist peidus', () => {
+    const w = (gtype: string, color: 'b' | 'r' | 'k', pts: [number, number][]) => ({ id: gtype, gtype, color, label: '', pts });
+    const loss = (graphics: Scenario['graphics']) => {
+      const g = createGame(duel({ graphics }));
+      applyOrder(g, 'r', { kind: 'roe', unitId: 'r1', roe: 'hold' });
+      run(g, 30);
+      return 100 - g.units.find((u) => u.id === 'r1')!.hp;
+    };
+    expect(loss([w('trench', 'r', [[780, 1950], [780, 2050]])])).toBeLessThan(loss([]) * 0.7);
+
+    const walk = (graphics: Scenario['graphics'], side: 'b' | 'r' = 'b') => {
+      const g = createGame(scenario({ graphics, units: [
+        { id: 'u', side, type: 'inf', name: 'u', x: 500, y: 2000, route: [[1200, 2000]] },
+        { id: 'z', side: side === 'b' ? 'r' : 'b', type: 'inf', name: 'z', x: 4900, y: 100, route: [], roe: 'hold' },
+      ] }));
+      expect(viewFor(g, 'b').works).toHaveLength(0);
+      run(g, 300);
+      return { g, u: g.units.find((x) => x.id === 'u') };
+    };
+    expect(walk([w('wire', 'k', [[600, 1900], [600, 2100]])]).u!.x).toBeLessThan(walk([]).u!.x);
+    const field: [number, number][] = [[550, 1900], [900, 1900], [900, 2100], [550, 2100]];
+    const hit = walk([w('minefield', 'r', field)]);
+    expect(hit.u?.hp ?? 0).toBeLessThan(100);
+    expect(viewFor(hit.g, 'b').works).toHaveLength(1);
+    expect(walk([w('minefield', 'b', field)]).u!.hp).toBe(100);
+  });
+
+  it('kadunud vastane jääb viimati nähtud kohta ega lähe enne lõppu täpsemaks', () => {
+    const g = createGame(duel());
+    for (const u of g.units) u.roe = 'hold';
+    step(g);
+    const r = g.units.find((u) => u.id === 'r1')!;
+    r.x = 4000; // eemale, enam ei näe
+    step(g);
+    const v = viewFor(g, 'b');
+    expect(v.units.some((u) => u.id === 'r1')).toBe(false);
+    expect(v.contacts).toMatchObject([{ id: 'r1', x: 800, y: 2000 }]);
+  });
+
+  it('arvuti juhib ainult neid oma üksusi, mida mängija ei juhi, ja kuuletub mängija käsule', () => {
+    const g = createGame(scenario());
+    g.auto = ['b2'];
+    run(g, 60);
+    const at = (id: string) => g.units.find((u) => u.id === id)!;
+    expect(at('b1').x).toBe(500);
+    expect(at('b2').x === 600 && at('b2').y === 700).toBe(false);
+    applyOrder(g, 'b', { kind: 'stop', unitId: 'b2' });
+    const x = at('b2').x;
+    run(g, 60);
+    expect(at('b2').x).toBe(x);
+  });
+
+  it('soomuk metsa ei sõida, jalavägi liigub metsas aeglasemalt', () => {
+    const wall = flatTerrain(2000, 1000, 25);
+    for (let y = 0; y < wall.h; y++) for (let x = 30; x < 40; x++) if (y !== 36) wall.data[y * wall.w + x] = Terrain.forest;
+    const p = findPath(wall, 'mech', [200, 200], [1500, 200])!;
+    expect(Math.max(...p.map((q) => q[1]))).toBeGreaterThan(880); // ainus läbipääs metsast on lõunas
+    const inf = (cls: number) => {
+      const g = createGame(scenario({ terrain: flatTerrain(5000, 3000, 25, cls) }));
+      applyOrder(g, 'b', { kind: 'move', unitId: 'b1', to: [1500, 500] });
+      run(g, 120);
+      return g.units[0].x - 500;
+    };
+    expect(inf(Terrain.forest)).toBeLessThan(inf(Terrain.open) * 0.75);
+    // metsa paigutatud soomuk saab sealt välja
+    const s = scenario({ terrain: wall, width: 2000, height: 1000, objectives: [] });
+    s.units = [{ id: 'm', side: 'b', type: 'mech', name: 'm', x: 800, y: 500, route: [[300, 500]] }, { id: 'r', side: 'r', type: 'inf', name: 'r', x: 1900, y: 900, route: [], roe: 'hold' }];
+    const g = createGame(s);
+    run(g, 900);
+    expect(g.units[0].x).toBeLessThan(700);
+  });
+
+  it('käitumine: enesekaitse hoiab kohta, rünnak läheb ise eesmärgile, peatumiskäsk lõpetab', () => {
+    const g = createGame(scenario({ defaultMode: 'defend' }));
+    applyOrder(g, 'b', { kind: 'mode', unitId: 'b1', mode: 'attack' });
+    run(g, 60);
+    const at = (id: string) => g.units.find((u) => u.id === id)!;
+    expect(at('b2').x).toBe(600);
+    expect(at('b1').path.length).toBeGreaterThan(0);
+    applyOrder(g, 'b', { kind: 'stop', unitId: 'b1' });
+    const { x, y } = at('b1');
+    run(g, 60);
+    expect(at('b1')).toMatchObject({ x, y, mode: 'manual' });
+  });
+
+  it('kõik arvuti tasemed mängivad mängu lõpuni ja lõpus on kokkuvõte', () => {
+    for (const aiLevel of ['easy', 'normal', 'hard'] as const) {
+      const g = createGame(scenario({ aiLevel }), ['b', 'r']);
+      run(g, 30 * 60 + 5);
+      expect(g.over).not.toBeNull();
+      const v = viewFor(g, 'b');
+      expect(v.all).toBe(true);
+      expect(v.summary!.b.units).toBe(2);
+      expect(v.summary!.b.menLost).toBeLessThanOrEqual(v.summary!.b.men);
+    }
+  });
+
+  it('pooleli mäng jätkub salvestusest täpselt samamoodi; vana salvestus loetakse ka', () => {
+    const g = createGame(scenario(), ['b', 'r']);
+    run(g, 300);
+    const h = parseGame(JSON.parse(JSON.stringify(serializeGame(g))));
+    run(g, 300); run(h, 300);
+    expect(h.units).toEqual(g.units);
+    const old = JSON.parse(JSON.stringify(serializeGame(createGame(scenario()))));
+    for (const k of ['contacts', 'rounds', 'auto', 'dead', 'found', 'eventN']) delete old[k];
+    old.events = [{ t: 1, text: 'vana' }];
+    for (const u of old.units) for (const k of ['pace', 'mode', 'supp', 'ammo', 'dug', 'hitAt', 'fire', 'manualUntil', 'said']) delete u[k];
+    const o = parseGame(old);
+    run(o, 10);
+    expect(o.units[0].ammo).toBe(100);
+    expect(viewFor(o, 'b').events).toEqual([]);
   });
 });
 

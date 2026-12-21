@@ -66,7 +66,10 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
   });
 
   // Mänguühendus (/ws) ainult sisseloginud kasutajale ja ainult sama saidi lehelt.
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024,
+    // järjestikused seisud on väga sarnased, pakkimine vähendab andmemahtu mitu korda
+    perMessageDeflate: { threshold: 256, zlibDeflateOptions: { level: 4, memLevel: 7 } },
+  });
   http.on('upgrade', (req, socket, head) => {
     let path = '';
     try { path = new URL(req.url || '/', 'http://x').pathname; } catch { /* */ }
