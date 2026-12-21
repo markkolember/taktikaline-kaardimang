@@ -77,6 +77,15 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 #gate h2 { margin: 0 0 10px; font-size: 20px; color: var(--acc); }
 #gate .wide { width: 100%; margin-top: 10px; }
 #gate .err { color: #ffb4a8; min-height: 1.2em; margin: 8px 0 0; font-size: 13px; }
+#gate .note { color: #9fe3b0; margin: 8px 0 0; font-size: 13px; }
+#gate .note:empty { display: none; }
+#gate .link { background: none; border: 0; padding: 0; margin-top: 8px; color: var(--acc); text-decoration: underline; }
+#gate .pw { position: relative; }
+#gate .pw input { padding-right: 44px; }
+#gate .pw input::-ms-reveal { display: none; }
+#gate .eye { position: absolute; top: 0; right: 0; height: 100%; min-height: 0; width: 40px; padding: 0; display: flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--dim); }
+#gate .eye:hover { color: var(--ink); }
+#gate .eye svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #gate .tabs2, #gate .sides { display: flex; gap: 6px; margin: 6px 0 8px; }
 #gate .tabs2 > *, #gate .sides > * { flex: 1; }
 #gate .sides .sb.on { background: var(--blue); border-color: var(--blue); color: #04121f; }

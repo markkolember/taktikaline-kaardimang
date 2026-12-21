@@ -725,13 +725,36 @@ async function joinGame(code: string) {
 }
 const netError = (e: unknown) => ((e as Error).message === 'noServer' ? t('noServer') : errText(e));
 
+/**
+ * Mängu ajal tuleb uus seis mitu korda sekundis. Paneeli uuesti joonistamine vahetab nupud välja, seega
+ * ei tohi seda teha siis, kui nuppu parajasti all hoitakse: brauser ei annaks siis klõpsu edasi.
+ */
+let pressing = false, panelsStale = false;
+for (const id of ['left', 'right']) $(id).addEventListener('pointerdown', () => { pressing = true; });
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => {
+  if (!pressing) return;
+  // klõps tuleb pärast nupu lahti laskmist
+  setTimeout(() => { pressing = false; if (panelsStale) refreshPanels(); }, 50);
+});
+function refreshPanels() {
+  if (pressing) { panelsStale = true; return; }
+  panelsStale = false;
+  if (mode !== 'play') return;
+  const focus = document.activeElement?.id;
+  const scrolls = ['left', 'right', 'rbody', 'events'].map((id) => [id, document.getElementById(id)?.scrollTop ?? 0] as const);
+  renderLeft();
+  if (rightTab === 'game' || rightTab === 'props') renderRight();
+  for (const [id, top] of scrolls) { const el = document.getElementById(id); if (el && top) el.scrollTop = top; }
+  if (focus && document.activeElement?.id !== focus) document.getElementById(focus)?.focus({ preventScroll: true });
+}
+
 function enterPlay() {
   if (!session) return;
   mode = 'play'; gameSel = null; state = null; selected = null; tool = 'select'; draft = [];
   session.onState = (m) => {
     const wasOver = state?.view.over;
     state = m;
-    renderGame(); renderLeft(); if (rightTab === 'game' || rightTab === 'props') renderRight();
+    renderGame(); refreshPanels();
     if (m.view.over && !wasOver) showOver();
   };
   peers = { b: 0, r: 0, a: 0 };

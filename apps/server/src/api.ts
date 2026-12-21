@@ -1,12 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { ORG_KINDS, validateOrg, type OrgKind } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
-  Limiter, Sessions, checkPassword, clientIp, hashPassword, isHttps, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
+  Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
 } from './auth.js';
-import { createMailer, type Mailer } from './mail.js';
+import { createMailer, publicUrl, type Mailer } from './mail.js';
 
 /** Mida brauser kontost näeb (parooli räsi ei lähe kunagi välja). */
 export const publicUser = (u: User) => ({ id: u.id, username: u.username, email: u.email, admin: u.admin, pwDefault: u.pwDefault });
@@ -35,7 +34,10 @@ async function body(req: IncomingMessage, limit = 64 * 1024): Promise<any> {
 export class Api {
   private loginFail = new Limiter(10, 15 * 60_000);
   private regLimit = new Limiter(5, 60 * 60_000);
-  private mailLimit = new Limiter(5, 60 * 60_000);
+  /** Parooli lingi küsimised: aadressi ja konto kaupa, lisaks kogu serveri päevane ülempiir. */
+  private mailIp = new Limiter(10, 60 * 60_000);
+  private mailUser = new Limiter(3, 60 * 60_000);
+  private mailAll = new Limiter(100, 24 * 60 * 60_000);
   private alertLimit = new Limiter(1, 10 * 60_000);
   /** Avatud sündmuste ühendused (häired jõuavad kohe kõigi ekraanile). */
   private streams = new Set<{ res: ServerResponse; user: number }>();
@@ -48,28 +50,18 @@ export class Api {
   }
 
   registrationOpen() { return (process.env.REGISTRATION || this.db.setting('registration') || 'open') !== 'closed'; }
+  /** Kas e-kirju saab saata (saatmiskäsk ja mängu avalik aadress linkide jaoks on seadistatud). */
+  mailReady() { return this.mailer.enabled && !!publicUrl(); }
   /** Kas uus konto tuleb e-postiga kinnitada (admin lülitab sisse; vajab e-posti saatmist). */
-  emailVerify() { return this.mailer.enabled && this.db.setting('emailVerify') === 'on'; }
+  emailVerify() { return this.mailReady() && this.db.setting('emailVerify') === 'on'; }
 
-  private config() { return { registration: this.registrationOpen(), mail: this.mailer.enabled, emailVerify: this.emailVerify() }; }
-
-  /**
-   * Mängu aadress e-kirjade linkide jaoks. Eelistatakse serveri seadistust (PUBLIC_URL või fail PUBLIC_URL_FILE,
-   * kuhu tunnel kirjutab oma aadressi), et keegi ei saaks päringu päisega linki võõrale saidile suunata.
-   */
-  private base(req: IncomingMessage): string {
-    let url = process.env.PUBLIC_URL || '';
-    if (!url && process.env.PUBLIC_URL_FILE) { try { url = readFileSync(process.env.PUBLIC_URL_FILE, 'utf8').trim(); } catch { /* */ } }
-    if (url) return url.replace(/\/+$/, '');
-    return `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`;
-  }
-
-  private async sendVerify(req: IncomingMessage, u: User) {
-    if (!u.email) return;
+  private sendVerify(u: User) {
+    if (!u.email || this.mailUser.blocked(`u:${u.id}`) || this.mailAll.blocked('all')) return;
+    this.mailUser.hit(`u:${u.id}`); this.mailAll.hit('all');
     const tok = randomBytes(24).toString('base64url');
     this.db.setVerifyToken(u.id, sha256(tok), Date.now() + 48 * 3600_000);
-    await this.mailer.send(u.email, 'Kinnita konto / Confirm account',
-      `Tere, ${u.username}!\n\nKinnita oma konto selle lingiga (kehtib 48 tundi):\n${this.base(req)}/#verify=${tok}\n\nKui sa kontot ei loonud, ära tee midagi.`);
+    void this.mailer.send(u.email, 'Kaardimäng: kinnita konto / confirm account',
+      `Tere, ${u.username}!\n\nKinnita oma konto selle lingiga (kehtib 48 tundi):\n${publicUrl()}/#verify=${tok}\n\nKui sa kontot ei loonud, ära tee midagi.\n\nOpen the link above to confirm your account.\n`);
   }
 
   /**
@@ -90,6 +82,23 @@ export class Api {
 
   private pushAlert(a: Alert) {
     for (const s of this.streams) if (s.user !== a.by) s.res.write(`event: alert\ndata: ${JSON.stringify(a)}\n\n`);
+  }
+
+  private config() { return { registration: this.registrationOpen(), mail: this.mailReady(), emailVerify: this.emailVerify() }; }
+
+  /** Saadab konto registreeritud aadressile ühekordse lingi, millega saab panna uue parooli. */
+  private sendReset(u: User) {
+    if (!u.email || this.mailUser.blocked(`u:${u.id}`) || this.mailAll.blocked('all')) return;
+    this.mailUser.hit(`u:${u.id}`); this.mailAll.hit('all');
+    const tok = makeSetupToken(this.db, u.id, 2);
+    // vastust ei jäeta kirja taha ootama: nii ei reeda ka vastuse aeg, kas konto on olemas
+    void this.mailer.send(u.email, 'Kaardimäng: uus parool / new password', [
+      `Tere, ${u.username}!`, '',
+      'Uue parooli saad panna selle lingiga (kehtib 2 tundi, ühe korra):', `${publicUrl()}/#setup=${tok}`, '',
+      'Kui link ei avane, on mängu aadress vahepeal muutunud: küsi mängu lehel uus link.',
+      'Kui sa seda ei küsinud, ära tee midagi. Sinu parool jääb samaks.', '',
+      'Use the link above to set a new password (valid for 2 hours, once). If you did not ask for this, ignore this email.', '',
+    ].join('\n'));
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, path: string) {
@@ -126,7 +135,7 @@ export class Api {
         this.regLimit.hit(ip);
         const u = this.db.createUser(username, await hashPassword(String(b.password)), email, false, { verified: !verify });
         // variant 1: konto hakkab tööle alles pärast e-posti kinnitamist
-        if (verify) { await this.sendVerify(req, u); return send(200, { verify: true }); }
+        if (verify) { this.sendVerify(u); return send(200, { verify: true }); }
         return send(200, { user: publicUser(u) }, this.sessions.cookie(req, u));
       }
 
@@ -157,23 +166,32 @@ export class Api {
         if (!u) { this.loginFail.hit(`ip:${ip}`); throw new HttpError(400, 'badLink'); }
         return send(200, { user: publicUser(u) }, this.sessions.cookie(req, u));
       }
-      // uus kinnituskiri või unustatud parooli link. Vastus on alati sama, et ei saaks kontosid välja uurida.
-      if (route === 'POST /api/resend' || route === 'POST /api/forgot') {
+      // uus kinnituskiri. Vastus on alati sama, et ei saaks kontosid välja uurida.
+      if (route === 'POST /api/resend') {
         const b = await body(req);
+        if (this.mailIp.blocked(ip)) throw new HttpError(429, 'tooMany');
+        this.mailIp.hit(ip);
         const u = this.db.userByName(normUsername(b.username) ?? '');
-        if (this.mailer.enabled && u?.email && !this.mailLimit.blocked(`ip:${ip}`) && !this.mailLimit.blocked(`u:${u.id}`)) {
-          this.mailLimit.hit(`ip:${ip}`); this.mailLimit.hit(`u:${u.id}`);
-          if (route === 'POST /api/resend' && !u.verified) await this.sendVerify(req, u);
-          if (route === 'POST /api/forgot' && u.verified) {
-            const tok = makeSetupToken(this.db, u.id, 2);
-            await this.mailer.send(u.email, 'Uus parool / New password',
-              `Tere, ${u.username}!\n\nUue parooli saad panna selle lingiga (kehtib 2 tundi, ühe korra):\n${this.base(req)}/#setup=${tok}\n\nKui sa seda ei küsinud, ära tee midagi.`);
-          }
-        }
+        if (this.mailReady() && u && !u.verified) this.sendVerify(u);
         return send(200, { ok: true });
       }
 
       if (route === 'POST /api/logout') return send(200, { ok: true }, this.sessions.cookie(req, null));
+
+      // unustatud parool: kasutajanimi või e-post. Vastus on alati sama, et kontosid ei saaks välja uurida.
+      if (route === 'POST /api/forgot') {
+        const b = await body(req);
+        if (!this.config().mail) throw new HttpError(400, 'noMail');
+        if (this.mailIp.blocked(ip)) throw new HttpError(429, 'tooMany');
+        this.mailIp.hit(ip);
+        const name = normUsername(b.username), email = normEmail(b.username);
+        const found = new Map<number, User>();
+        const byName = name ? this.db.userByName(name) : null;
+        if (byName) found.set(byName.id, byName);
+        if (email) for (const u of this.db.usersByEmail(email)) found.set(u.id, u);
+        for (const u of found.values()) if (u.verified) this.sendReset(u);
+        return send(200, { ok: true });
+      }
 
       // seadistuslink: konto omanik paneb ise parooli (link kehtib ühe korra)
       if (route === 'POST /api/setup') {
@@ -296,12 +314,12 @@ export class Api {
         return send(200, {
           users: this.db.users().map((u) => ({ ...publicUser(u), verified: u.verified })),
           registration: this.registrationOpen(), registrationLocked: !!process.env.REGISTRATION,
-          mail: this.mailer.enabled, emailVerify: this.emailVerify(),
+          mail: this.mailReady(), emailVerify: this.emailVerify(),
         });
       }
       if (route === 'POST /api/admin/email-verify') {
         needAdmin();
-        if (!this.mailer.enabled) throw new HttpError(400, 'noMail');
+        if (!this.mailReady()) throw new HttpError(400, 'noMail');
         this.db.setSetting('emailVerify', (await body(req)).on ? 'on' : 'off');
         return send(200, { emailVerify: this.emailVerify() });
       }
