@@ -27,6 +27,8 @@ npm run build
 npm start          # http://localhost:8787
 ```
 
+**Taaskäivituse järel jätkamine:** server salvestab pooleli mängud umbes iga 10 sekundi järel faili `data/rooms.json` (kausta saab muuta keskkonnamuutujaga `DATA_DIR`). Faili kirjutatakse ainult siis, kui seis on muutunud. Pärast serveri restarti on mängud alles ja peatatud; brauser ühendub ise uuesti ja mängija saab oma poole tagasi. Tühjad mängud kustutatakse 2 tunni pärast.
+
 ## Kuidas kasutada
 
 1. **Vasakul** on tegevusmenüü: vali, lisa tingmärk, marsruut, kustuta, joonised, mänguala, tagasivõtmine ja failid.

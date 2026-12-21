@@ -17,7 +17,9 @@ const MIME: Record<string, string> = {
 const http = createServer(async (req, res) => {
   const url = new URL(req.url || '/', 'http://x');
   if (url.pathname === '/health') { res.end('ok'); return; }
-  let p = normalize(join(WEB, decodeURIComponent(url.pathname)));
+  let path: string;
+  try { path = decodeURIComponent(url.pathname); } catch { res.writeHead(400).end(); return; }
+  let p = normalize(join(WEB, path));
   if (!p.startsWith(WEB)) { res.writeHead(403).end(); return; }
   try {
     if ((await stat(p)).isDirectory()) p = join(p, 'index.html');
@@ -32,7 +34,12 @@ const http = createServer(async (req, res) => {
   }
 });
 
-const rooms = new Rooms();
+// Mängude seis salvestatakse siia, et pooleli mäng jätkuks pärast serveri taaskäivitust.
+const DATA_DIR = process.env.DATA_DIR || resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../data');
+const rooms = new Rooms({ dataDir: DATA_DIR });
+const shutdown = () => { rooms.saveNow(); process.exit(0); };
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 2 * 1024 * 1024 });
 wss.on('connection', (ws) => {
   ws.on('message', (d) => rooms.handle(ws, d.toString()));

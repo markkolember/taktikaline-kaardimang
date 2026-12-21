@@ -13,7 +13,7 @@ export interface Session {
   isHost: boolean;
   scenario: Scenario;
   onState: (m: StateMsg) => void;
-  onInfo: (kind: 'peer-joined' | 'peer-left' | 'error', text?: string) => void;
+  onInfo: (kind: 'peer-joined' | 'peer-left' | 'error' | 'reconnecting' | 'reconnected', text?: string) => void;
   order(o: Order): void;
   control(c: { paused?: boolean; speed?: number }): void;
   close(): void;
@@ -124,6 +124,8 @@ export class NetSession implements Session {
   scenario!: Scenario;
   code = '';
   private ws: WebSocket;
+  private closed = false;
+  private retry: number | null = null;
 
   private constructor(url: string) { this.ws = new WebSocket(url); }
 
@@ -144,23 +146,59 @@ export class NetSession implements Session {
 
   private open(first: object, expect: 'created' | 'joined'): Promise<NetSession> {
     return new Promise((res, rej) => {
-      const fail = (m: string) => { rej(new Error(m)); this.ws.close(); };
+      const fail = (m: string) => { rej(new Error(m)); this.closed = true; this.ws.close(); };
       const to = setTimeout(() => fail('noServer'), 8000);
       this.ws.onopen = () => this.ws.send(JSON.stringify(first));
       this.ws.onerror = () => { clearTimeout(to); fail('noServer'); };
       this.ws.onmessage = (ev) => {
         let m: any;
         try { m = JSON.parse(ev.data); } catch { return; }
-        if (m.t === 'error' && expect) { clearTimeout(to); return fail(String(m.message)); }
+        if (m.t === 'error') { clearTimeout(to); return fail(String(m.message)); }
         if (m.t === expect) {
           clearTimeout(to);
           this.code = m.code; this.side = m.side;
-          if (m.t === 'joined') this.scenario = parseJoined(m.scenario);
-          this.ws.onmessage = (e) => this.handle(e.data);
+          if (m.t === 'joined') { this.scenario = parseJoined(m.scenario); this.isHost = !!m.host; }
+          this.attach();
           res(this);
         }
       };
     });
+  }
+
+  private attach() {
+    this.ws.onmessage = (e) => this.handle(e.data);
+    this.ws.onerror = () => {};
+    this.ws.onclose = () => { if (!this.closed) this.reconnect(); };
+  }
+
+  /**
+   * Ühenduse katkemisel (näiteks serveri taaskäivitus) proovib uuesti iga 3 sekundi järel ja
+   * liitub sama koodiga oma poolele tagasi. Server taastab mängu salvestatud seisust.
+   */
+  private reconnect() {
+    this.onInfo('reconnecting');
+    if (this.retry !== null) return;
+    this.retry = window.setInterval(() => {
+      if (this.closed) { clearInterval(this.retry!); this.retry = null; return; }
+      if (this.ws.readyState === WebSocket.CONNECTING) return;
+      const ws = new WebSocket(NetSession.url());
+      this.ws = ws;
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, side: this.side }));
+      ws.onmessage = (ev) => {
+        let m: any;
+        try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.t === 'joined') {
+          clearInterval(this.retry!); this.retry = null;
+          this.side = m.side; this.isHost = !!m.host;
+          this.attach();
+          this.onInfo('reconnected');
+        } else if (m.t === 'error') {
+          clearInterval(this.retry!); this.retry = null;
+          this.closed = true;
+          this.onInfo('error', String(m.message));
+        }
+      };
+    }, 3000);
   }
 
   private handle(raw: string) {
@@ -173,7 +211,11 @@ export class NetSession implements Session {
 
   order(o: Order) { this.send({ t: 'order', order: o }); }
   control(c: { paused?: boolean; speed?: number }) { this.send({ t: 'control', ...c }); }
-  close() { this.ws.close(); }
+  close() {
+    this.closed = true;
+    if (this.retry !== null) clearInterval(this.retry);
+    this.ws.close();
+  }
   private send(m: object) { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
 }
 

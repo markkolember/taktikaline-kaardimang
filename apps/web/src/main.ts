@@ -651,6 +651,8 @@ function enterPlay() {
     if (k === 'peer-joined') { peerConnected = true; toast(t('peerJoined')); }
     if (k === 'peer-left') { peerConnected = false; toast(t('peerLeft')); }
     if (k === 'error' && text) toast(text);
+    if (k === 'reconnecting') toast(t('reconnecting'));
+    if (k === 'reconnected') toast(t('reconnected'));
     renderRight();
   };
   const b = session.scenario.bbox;

@@ -42,6 +42,8 @@ const et = {
   peerLeft: 'Teine mängija lahkus, mäng on pausil.', pause: 'Paus', resume: 'Jätka', speed: 'Kiirus',
   quit: 'Lõpeta mäng', events: 'Sündmused', score: 'Punktid', win: 'Võit!', lose: 'Kaotus', draw: 'Viik',
   noServer: 'Mänguserveriga ei saanud ühendust. Käivita see käsuga npm run dev.',
+  reconnecting: 'Ühendus serveriga katkes. Ootan, kuni server tagasi tuleb…',
+  reconnected: 'Ühendus taastus, mäng jätkub salvestatud kohast. Vajuta Jätka.',
   // käsud mängus
   orders: 'Käsud', move: 'Liigu', waypoint: 'Lisa vahepunkt', stop: 'Peatu', roe_free: 'Vaba tuli',
   roe_return: 'Enesekaitse', roe_hold: 'Tuli keelatud', smoke: 'Suits', myUnits: 'Minu üksused',
@@ -81,6 +83,8 @@ const en: Partial<Record<Key, string>> = {
   peerLeft: 'The other player left, game paused.', pause: 'Pause', resume: 'Resume', speed: 'Speed', quit: 'End game',
   events: 'Events', score: 'Score', win: 'Victory!', lose: 'Defeat', draw: 'Draw',
   noServer: 'Could not reach the game server. Start it with npm run dev.',
+  reconnecting: 'Lost connection to the server. Waiting for it to come back…',
+  reconnected: 'Reconnected, the game continues from the saved point. Press Resume.',
   orders: 'Orders', move: 'Move', waypoint: 'Add waypoint', stop: 'Stop', roe_free: 'Fire at will',
   roe_return: 'Return fire', roe_hold: 'Hold fire', smoke: 'Smoke', myUnits: 'My units',
   orderHelp: 'Select a unit, then click the destination. Shift-click adds a waypoint.',

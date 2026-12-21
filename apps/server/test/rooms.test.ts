@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import { flatTerrain, serializeScenario, type Scenario } from '@tkm/engine';
 import { Rooms } from '../src/rooms.js';
@@ -18,7 +21,7 @@ const scenario: Scenario = {
 let http: Server, rooms: Rooms, url = '';
 beforeAll(async () => {
   http = createServer();
-  rooms = new Rooms(20, 1);
+  rooms = new Rooms({ tickMs: 20, sendEvery: 1 });
   const wss = new WebSocketServer({ server: http });
   wss.on('connection', (ws) => {
     ws.on('message', (d) => rooms.handle(ws, d.toString()));
@@ -88,5 +91,50 @@ describe('kahe arvuti mäng', () => {
     const e = await c.wait((m) => m.t === 'error');
     expect((e as any).message).toMatch(/koodiga/);
     c.ws.close();
+  });
+});
+
+describe('mängu salvestamine', () => {
+  it('pooleli mäng jätkub pärast serveri taaskäivitust ja mängija saab oma poole tagasi', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tkm-'));
+    const h1 = createServer();
+    const r1 = new Rooms({ tickMs: 20, sendEvery: 1, dataDir: dir, saveMs: 60_000 });
+    const w1 = new WebSocketServer({ server: h1 });
+    w1.on('connection', (ws) => { ws.on('message', (d) => r1.handle(ws, d.toString())); ws.on('close', () => r1.leave(ws)); });
+    await new Promise<void>((r) => h1.listen(0, r));
+    url = `ws://127.0.0.1:${(h1.address() as any).port}`;
+    const a = client(), b = client();
+    await Promise.all([a.open, b.open]);
+    a.send({ t: 'create', scenario: serializeScenario(scenario), side: 'r' });
+    const { code } = (await a.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
+    b.send({ t: 'join', code });
+    await b.wait((m) => m.t === 'joined');
+    a.send({ t: 'order', order: { kind: 'move', unitId: 'r1', to: [4000, 2700] } });
+    a.send({ t: 'control', paused: false, speed: 32 });
+    await new Promise((r) => setTimeout(r, 300));
+    const before = [...a.inbox].reverse().find((m) => m.t === 'state') as Extract<ServerMsg, { t: 'state' }>;
+    r1.saveNow();
+    r1.close(); a.ws.close(); b.ws.close(); h1.close();
+
+    // "taaskäivitus": uus server samast kaustast
+    const r2 = new Rooms({ tickMs: 20, sendEvery: 1, dataDir: dir });
+    const h2 = createServer();
+    const w2 = new WebSocketServer({ server: h2 });
+    w2.on('connection', (ws) => { ws.on('message', (d) => r2.handle(ws, d.toString())); ws.on('close', () => r2.leave(ws)); });
+    await new Promise<void>((r) => h2.listen(0, r));
+    url = `ws://127.0.0.1:${(h2.address() as any).port}`;
+    expect(r2.size).toBe(1);
+    const c = client();
+    await c.open;
+    c.send({ t: 'join', code, side: 'r' });
+    const j = (await c.wait((m) => m.t === 'joined')) as Extract<ServerMsg, { t: 'joined' }>;
+    expect(j.side).toBe('r');
+    expect(j.host).toBe(true);
+    const st = (await c.wait((m) => m.t === 'state')) as Extract<ServerMsg, { t: 'state' }>;
+    expect(st.paused).toBe(true);
+    expect(st.view.t).toBeGreaterThanOrEqual(before.view.t);
+    expect(st.view.units.find((u) => u.id === 'r1')!.x).toBeLessThan(4700);
+    c.ws.close(); r2.close(); h2.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 });
