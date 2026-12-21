@@ -19,8 +19,11 @@ import { COLORS, bboxRing, graphicToGeoJSON } from './geometry';
 import { applyBasemap, circle, createMap, ensureImage, setData } from './mapview';
 import { MAX_AREA_M, scanTerrain, terrainCanvas } from './terrainScan';
 import {
-  LocalSession, NetSession, gameUnits, nextSpeed, rosterMap, scenarioFromPlan, type Session, type StateMsg,
+  LocalSession, NetSession, gameUnits, nextSpeed, rosterMap, scenarioFromPlan, type Peers, type Session, type StateMsg,
 } from './session';
+import {
+  currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, showLobby, sideOfRole, startAccount,
+} from './account';
 
 // ---------------------------------------------------------------- olek
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -45,7 +48,9 @@ let state: StateMsg | null = null;
 let gameSel: string | null = null;
 let waypointMode = false;
 let rosters: Record<string, string[]> = {};
-let peerConnected = false;
+let peers: Peers = { b: 0, r: 0, a: 0 };
+/** Kas teisel poolel on keegi (mängu looja ootab teist mängijat). */
+const peerConnected = () => !session || session.role.kind === 'admin' || peers[session.side === 'b' ? 'r' : 'b'] > 0;
 
 // ---------------------------------------------------------------- abi
 function toast(text: string) {
@@ -77,12 +82,16 @@ function renderTop() {
     </div>
     <input id="planName" value="${esc(store.plan.name)}" aria-label="Plaani nimi" ${mode === 'play' ? 'disabled' : ''}>
     <span class="grow small">${esc(busy)}</span>
+    ${currentUser() ? `<button id="roleBtn" class="role" title="${esc(t('switchRole'))}" ${mode === 'play' ? 'disabled' : ''}>${esc(currentUser()!.username)} · ${esc(roleLabel())}</button>
+    <button id="logoutBtn">${esc(t('logout'))}</button>` : ''}
     <label for="langSel" class="small" style="margin:0">${esc(t('lang'))}</label>
     <select id="langSel">${LANGS.map((l) => `<option value="${l.code}" ${l.code === lang() ? 'selected' : ''}>${l.name}</option>`).join('')}</select>`;
   $('mPlan').onclick = () => { if (mode === 'play') quitGame(); };
   $('mPlay').onclick = () => { rightTab = 'game'; renderRight(); };
   $<HTMLInputElement>('planName').onchange = (e) => store.change((p) => (p.name = (e.target as HTMLInputElement).value.slice(0, 80)));
   $<HTMLSelectElement>('langSel').onchange = (e) => { setLang((e.target as HTMLSelectElement).value); renderAll(); };
+  document.getElementById('roleBtn')?.addEventListener('click', () => showLobby());
+  document.getElementById('logoutBtn')?.addEventListener('click', () => { quitGame(); logout(); });
 }
 
 // ---------------------------------------------------------------- vasak serv: tegevusmenüü
@@ -128,8 +137,9 @@ function renderLeft() {
     return;
   }
   // mängus: käsud ja oma üksused
+  // ainult üksused, mida mängija roll lubab käsutada (struktuuri järgi)
   const v = state?.view;
-  const own = v ? v.units.filter((u) => u.side === v.side) : [];
+  const own = v && session ? v.units.filter((u) => session!.cmd.has(u.id)) : [];
   const sel = own.find((u) => u.id === gameSel);
   const roe = sel?.roe;
   el.innerHTML = [
@@ -223,6 +233,9 @@ function renderProps(body: HTMLElement) {
       <label>${esc(t('coords'))}</label><input id="pPos" value="${esc(toMgrs(f.pos))}">
       <p class="small">${esc(f.pos[1].toFixed(5))}, ${esc(f.pos[0].toFixed(5))}</p>
       <p class="small">${e.game ? `${esc(t('inGame'))}: ${esc(UNITS[e.game].name)}` : esc(t('notInGame'))}</p>
+      ${e.game && (f.aff === 'F' || f.aff === 'H') ? `<label>${esc(t('orgUnit'))}</label>
+        <select id="pOrg"><option value="">${esc(t('orgNone'))}</option>${orgOptions(f.aff === 'F' ? 'b' : 'r').map(({ node, depth }) =>
+          `<option value="${esc(node.id)}" ${node.id === f.org ? 'selected' : ''}>${'\u00a0\u00a0'.repeat(depth)}${esc(node.name)}</option>`).join('')}</select>` : ''}
       ${e.game ? `<label>${esc(t('routePoints'))}: ${f.route.length}</label><div class="row"><button id="pRoute">${esc(t('route'))}</button><button id="pClr" ${f.route.length ? '' : 'disabled'}>${esc(t('clearRoute'))}</button></div>
         <label>${esc(t('roe_free'))} / ${esc(t('roe_return'))} / ${esc(t('roe_hold'))}</label>
         <select id="pRoe">${(['free', 'return', 'hold'] as Roe[]).map((r) => `<option value="${r}" ${r === f.roe ? 'selected' : ''}>${esc(t(('roe_' + r) as Key))}</option>`).join('')}</select>` : ''}
@@ -242,6 +255,10 @@ function renderProps(body: HTMLElement) {
       upd((x: SymbolFeature) => (x.pos = p));
       map.easeTo({ center: p });
     };
+    document.getElementById('pOrg')?.addEventListener('change', (ev) => upd((x: SymbolFeature) => {
+      const v = (ev.target as HTMLSelectElement).value;
+      if (v) x.org = v; else delete x.org;
+    }));
     if (e.game) {
       $('pRoute').onclick = () => { tool = 'route'; renderLeft(); renderFlyout(); };
       $('pClr').onclick = () => upd((x: SymbolFeature) => (x.route = []));
@@ -333,7 +350,9 @@ function renderGamePanel(body: HTMLElement) {
       <p class="small">${p.area ? `✓ ${esc(t('areaReady'))} · ${n.filter((x) => x.f.aff === 'F').length} / ${n.filter((x) => x.f.aff === 'H').length}` : esc(t('needArea'))}</p>
       <label>${esc(t('duration'))}</label><input type="number" id="gDur" min="1" max="240" value="${p.durationMin}">
       <label>${esc(t('mySide'))}</label>
-      <select id="gSide"><option value="b">${esc(t('sideB'))} (${esc(t('aff_F'))})</option><option value="r">${esc(t('sideR'))} (${esc(t('aff_H'))})</option></select>
+      ${currentRole()?.kind === 'admin'
+        ? `<select id="gSide"><option value="b">${esc(t('sideB'))} (${esc(t('aff_F'))})</option><option value="r">${esc(t('sideR'))} (${esc(t('aff_H'))})</option></select>`
+        : `<p class="role-now">${esc(roleLabel())}</p>`}
       <h3>${esc(t('game'))}</h3>
       <button id="gAI" class="on" style="width:100%;margin-bottom:6px">${esc(t('vsAI'))}</button>
       <button id="gHost" style="width:100%">${esc(t('host'))}</button>
@@ -341,7 +360,7 @@ function renderGamePanel(body: HTMLElement) {
       <div class="row"><input id="gCode" placeholder="${esc(t('joinCode'))}" maxlength="6" style="text-transform:uppercase"><button id="gJoin" style="flex:none">${esc(t('join'))}</button></div>`;
     $('gArea').onclick = setArea;
     $<HTMLInputElement>('gDur').onchange = (e) => store.change((pl) => (pl.durationMin = Math.max(1, Math.min(240, +(e.target as HTMLInputElement).value || 30))));
-    const side = () => $<HTMLSelectElement>('gSide').value as Side;
+    const side = (): Side => (document.getElementById('gSide') as HTMLSelectElement | null)?.value as Side ?? sideOfRole(currentRole());
     $('gAI').onclick = () => startGame('ai', side());
     $('gHost').onclick = () => startGame('host', side());
     $('gJoin').onclick = () => joinGame($<HTMLInputElement>('gCode').value.trim().toUpperCase());
@@ -350,7 +369,9 @@ function renderGamePanel(body: HTMLElement) {
   const v = state?.view;
   const net = session instanceof NetSession ? session : null;
   body.innerHTML = `
-    ${net && net.isHost ? `<h3>${esc(t('joinCode'))}</h3><div class="code">${esc(net.code)}</div><p class="small">${esc(peerConnected ? t('peerJoined') : t('waiting'))}</p>` : ''}
+    ${net ? `<h3>${esc(t('joinCode'))}</h3><div class="code">${esc(net.code)}</div><p class="small">${esc(peerConnected() ? t('peerJoined') : t('waiting'))}</p>
+      <p class="small">${esc(t('players'))}: <span style="color:var(--blue)">${esc(t('sideB'))} ${peers.b}</span> · <span style="color:var(--red)">${esc(t('sideR'))} ${peers.r}</span>${peers.a ? ` · ${esc(t('roleAdmin'))} ${peers.a}` : ''}</p>` : ''}
+    <p class="small">${esc(roleLabel(session.role))}</p>
     <div class="score"><div class="b">${esc(t('sideB'))} ${v?.score.b ?? 0}</div><div class="r">${esc(t('sideR'))} ${v?.score.r ?? 0}</div></div>
     <div class="row" style="margin-top:8px">
       <button id="gPause" ${session.isHost ? '' : 'disabled'}>${esc(state?.paused ? t('resume') : t('pause'))}</button>
@@ -367,10 +388,10 @@ function renderGamePanel(body: HTMLElement) {
 function renderUnitInfo(body: HTMLElement) {
   const u = state?.view.units.find((x) => x.id === gameSel);
   if (!u) { body.innerHTML = `<p class="small">${esc(t('orderHelp'))}</p>`; return; }
-  const own = u.side === state!.view.side;
+  const own = u.side === state!.view.side || !!state!.view.all;
   const alive = Math.max(0, Math.ceil((u.strength * u.hp) / 100));
   body.innerHTML = `
-    <div style="text-align:center">${symbolSvg(sidcFor(GAME_KEY[u.type], own ? 'F' : 'H'), 40)}</div>
+    <div style="text-align:center">${symbolSvg(sidcFor(GAME_KEY[u.type], u.side === state!.view.side ? 'F' : 'H'), 40)}</div>
     <h3>${esc(u.name)}</h3>
     <p>${esc(t('hp'))}: ${Math.round(u.hp)}% · ${alive}/${u.strength} ${esc(t('men'))}</p>
     ${own ? `<p class="small">${esc(t(('roe_' + u.roe) as Key))} · ${esc(t('smoke'))}: ${u.smoke}</p>` : ''}
@@ -621,22 +642,27 @@ async function setArea() {
 }
 
 // ---------------------------------------------------------------- mäng
+/** Mängu alustamine valitud rollis. Arvutivastase vastu mängides valib admin poole ise. */
 async function startGame(kind: 'ai' | 'host', side: Side) {
+  const role = currentRole();
+  if (!role) return showLobby();
   let scn;
   try { scn = scenarioFromPlan(store.plan); } catch (e) { return toast(t((e as Error).message as Key)); }
   rosters = rosterMap(store.plan);
   try {
-    session = kind === 'ai' ? new LocalSession(scn, side) : await NetSession.host(scn, side);
-  } catch (e) { return toast(t((e as Error).message as Key) || (e as Error).message); }
+    session = kind === 'ai' ? new LocalSession(scn, side, role, orgNodes()) : await NetSession.host(scn, role);
+  } catch (e) { return toast(netError(e)); }
   enterPlay();
 }
 async function joinGame(code: string) {
+  const role = currentRole();
+  if (!role) return showLobby();
   if (!/^[A-Z0-9]{4,6}$/.test(code)) return toast(t('joinCode'));
-  try { session = await NetSession.join(code); } catch (e) { const m = (e as Error).message; return toast(m === 'noServer' ? t('noServer') : m); }
+  try { session = await NetSession.join(code, role); } catch (e) { return toast(netError(e)); }
   rosters = {};
-  peerConnected = true;
   enterPlay();
 }
+const netError = (e: unknown) => ((e as Error).message === 'noServer' ? t('noServer') : errText(e));
 
 function enterPlay() {
   if (!session) return;
@@ -647,10 +673,15 @@ function enterPlay() {
     renderGame(); renderLeft(); if (rightTab === 'game' || rightTab === 'props') renderRight();
     if (m.view.over && !wasOver) showOver();
   };
-  session.onInfo = (k, text) => {
-    if (k === 'peer-joined') { peerConnected = true; toast(t('peerJoined')); }
-    if (k === 'peer-left') { peerConnected = false; toast(t('peerLeft')); }
-    if (k === 'error' && text) toast(text);
+  peers = { b: 0, r: 0, a: 0 };
+  session.onInfo = (k, text, p) => {
+    if (k === 'peers' && p) {
+      const before = peerConnected();
+      peers = p;
+      if (!before && peerConnected()) toast(t('peerJoined'));
+      if (before && !peerConnected()) toast(t('peerLeft'));
+    }
+    if (k === 'error' && text) toast(errText(new Error(text)));
     if (k === 'reconnecting') toast(t('reconnecting'));
     if (k === 'reconnected') toast(t('reconnected'));
     renderRight();
@@ -665,7 +696,7 @@ function enterPlay() {
 
 function quitGame() {
   session?.close();
-  session = null; state = null; mode = 'plan'; peerConnected = false;
+  session = null; state = null; mode = 'plan'; peers = { b: 0, r: 0, a: 0 };
   removeFog();
   document.getElementById('banner')?.remove();
   document.getElementById('hud')?.remove();
@@ -675,7 +706,9 @@ function quitGame() {
 
 function showOver() {
   const o = state!.view.over!;
-  const title = o.winner === state!.view.side ? t('win') : o.winner ? t('lose') : t('draw');
+  const title = state!.view.all
+    ? (o.winner ? t(o.winner === 'b' ? 'sideB' : 'sideR') : t('draw'))
+    : o.winner === state!.view.side ? t('win') : o.winner ? t('lose') : t('draw');
   const el = document.createElement('div');
   el.id = 'banner';
   el.innerHTML = `<div><h2>${esc(title)}</h2><p>${esc(o.reason)}</p><button id="bnOk" class="on">${esc(t('quit'))}</button></div>`;
@@ -689,7 +722,7 @@ function playClick(e: MapMouseEvent, ll: LngLat) {
   const v = state.view;
   const u = fid ? v.units.find((x) => x.id === fid) : null;
   if (u) { gameSel = u.id; renderLeft(); renderRight(); renderGame(); return; }
-  const sel = v.units.find((x) => x.id === gameSel && x.side === v.side);
+  const sel = v.units.find((x) => x.id === gameSel && session!.cmd.has(x.id));
   if (!sel) return;
   const to = toLocal(session.scenario.bbox, ll[0], ll[1]);
   session.order({ kind: 'move', unitId: sel.id, to, append: waypointMode || e.originalEvent.shiftKey });
@@ -718,18 +751,19 @@ function renderGame() {
   // üksused
   const list = v.units.map((u) => {
     const own = u.side === v.side;
+    const full = own || !!v.all; // admin näeb ka vastase tähiseid
     const key = GAME_KEY[u.type];
-    const roster = (own && rosters[u.id]?.length ? rosters[u.id] : entry(key).roster ?? []) as RoleKey[];
+    const roster = (full && rosters[u.id]?.length ? rosters[u.id] : entry(key).roster ?? []) as RoleKey[];
     return {
       id: u.id, key, aff: (own ? 'F' : 'H') as Aff, echelon: entry(key).echelon ?? 'B', hq: false, pos: ll(u.x, u.y),
-      designation: own ? u.name.split(' ')[0] : '', roster, alive: Math.ceil((roster.length * Math.max(0, u.hp)) / 100), hp: own ? u.hp : undefined,
+      designation: full ? u.name.split(' ')[0] : '', roster, alive: Math.ceil((roster.length * Math.max(0, u.hp)) / 100), hp: full ? u.hp : undefined,
     };
   });
   setData(map, 'symbols', symbolFeatures(list, gameSel));
   // oma marsruudid
-  setData(map, 'routes', v.units.filter((u) => u.side === v.side && ((u.path?.length ?? 0) + (u.route?.length ?? 0)) > 0).map((u) => ({
+  setData(map, 'routes', v.units.filter((u) => (u.side === v.side || v.all) && ((u.path?.length ?? 0) + (u.route?.length ?? 0)) > 0).map((u) => ({
     type: 'Feature', geometry: { type: 'LineString', coordinates: [ll(u.x, u.y), ...(u.path ?? []).map((p) => ll(p[0], p[1])), ...(u.route ?? []).map((p) => ll(p[0], p[1]))] },
-    properties: { color: u.id === gameSel ? '#f2b631' : COLORS.b },
+    properties: { color: u.id === gameSel ? '#f2b631' : u.side === 'b' ? COLORS.b : COLORS.r },
   })));
   // tulistamine
   const byId = new Map(v.units.map((u) => [u.id, u]));
@@ -741,7 +775,7 @@ function renderGame() {
   // valitud üksuse nähtavus- ja tuleulatus, eesmärgid
   const sel = v.units.find((u) => u.id === gameSel);
   const rings: Feature[] = [];
-  if (sel && sel.side === v.side) {
+  if (sel && (sel.side === v.side || v.all)) {
     rings.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: circle(ll(sel.x, sel.y), UNITS[sel.type].vision, 64) }, properties: { color: '#ffffff' } });
     rings.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: circle(ll(sel.x, sel.y), UNITS[sel.type].range, 64) }, properties: { color: '#f2b631' } });
   }
@@ -770,6 +804,7 @@ function drawFog() {
   const kx = fogCanvas.width / scn.width, ky = fogCanvas.height / scn.height;
   ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
+  if (v.all) { (map.getSource('fog') as any)?.play?.(); return; } // admin näeb kõike, udu pole
   ctx.fillStyle = 'rgba(8,12,16,0.5)';
   ctx.fillRect(0, 0, fogCanvas.width, fogCanvas.height);
   ctx.globalCompositeOperation = 'destination-out';
@@ -810,6 +845,8 @@ map.on('load', () => {
   renderAll();
 });
 renderAll();
+// Sisselogimine ja rolli valik katavad äpi, kuni kasutaja on sisse loginud ja rolli valinud.
+startAccount(() => { if (rightTab === 'props' && !selected) rightTab = 'game'; renderAll(); });
 
 // kursori kuju
 map.on('mousemove', (e) => {

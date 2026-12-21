@@ -1,0 +1,130 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { WebSocket } from 'ws';
+import { createApp } from '../src/app.js';
+import { makeSetupToken } from '../src/auth.js';
+
+let dir = '', base = '', app: ReturnType<typeof createApp>;
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'tkm-auth-'));
+  app = createApp({ dataDir: dir, webDir: join(dir, 'web') });
+  await new Promise<void>((r) => app.http.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${(app.http.address() as any).port}`;
+});
+afterAll(() => { app.close(); rmSync(dir, { recursive: true, force: true }); });
+
+async function call(path: string, body?: unknown, cookie = '', method?: string) {
+  const r = await fetch(base + path, {
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
+    headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const set = r.headers.get('set-cookie');
+  return { status: r.status, data: await r.json() as any, cookie: set ? set.split(';')[0] : '' };
+}
+
+function ws(cookie: string, origin?: string): Promise<'open' | number> {
+  return new Promise((res) => {
+    const s = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}) } });
+    s.on('open', () => { s.close(); res('open'); });
+    s.on('unexpected-response', (_q, r) => res(r.statusCode ?? 0));
+    s.on('error', () => {});
+  });
+}
+
+describe('kontod', () => {
+  it('konto ilma e-postita, sisselogimine, väljalogimine', async () => {
+    expect((await call('/api/me')).data.user).toBeNull();
+    const reg = await call('/api/register', { username: 'Laskur1', password: 'salajane123' });
+    expect(reg.status).toBe(200);
+    expect(reg.data.user).toMatchObject({ username: 'laskur1', email: null, admin: false });
+    expect(reg.cookie).toMatch(/^tkm_s=/);
+    expect((await call('/api/me', undefined, reg.cookie)).data.user.username).toBe('laskur1');
+
+    // parool on andmebaasis ainult räsina
+    const row = app.db.userByName('laskur1')!;
+    expect(row.pass).toMatch(/^scrypt\$/);
+    expect(row.pass).not.toContain('salajane123');
+
+    expect((await call('/api/register', { username: 'laskur1', password: 'teinepar00l' })).status).toBe(409);
+    expect((await call('/api/register', { username: 'x', password: 'teinepar00l' })).data.error).toBe('badUsername');
+    expect((await call('/api/register', { username: 'lühike', password: '123' })).data.error).toBe('shortPassword');
+    // e-post on valikuline, aga kui antakse, peab olema õige kujuga
+    expect((await call('/api/register', { username: 'meil', password: 'salajane123', email: 'pole' })).data.error).toBe('badEmail');
+    const withMail = await call('/api/register', { username: 'meil', password: 'salajane123', email: 'Meil@Naide.ee' });
+    expect(withMail.data.user.email).toBe('meil@naide.ee');
+
+    expect((await call('/api/login', { username: 'laskur1', password: 'vale-parool' })).status).toBe(401);
+    const login = await call('/api/login', { username: 'LASKUR1', password: 'salajane123' });
+    expect(login.status).toBe(200);
+    const out = await call('/api/logout', {}, login.cookie);
+    expect(out.cookie).toBe('tkm_s=');
+  });
+
+  it('võltsitud või vana küpsis ei kehti; parooli vahetus logib vanad seadmed välja', async () => {
+    const { cookie } = await call('/api/register', { username: 'vahetaja', password: 'esimene123' });
+    expect((await call('/api/me', undefined, cookie + 'x')).data.user).toBeNull();
+    const ch = await call('/api/password', { old: 'esimene123', password: 'teine12345' }, cookie);
+    expect(ch.status).toBe(200);
+    expect((await call('/api/me', undefined, cookie)).data.user).toBeNull();
+    expect((await call('/api/me', undefined, ch.cookie)).data.user.username).toBe('vahetaja');
+  });
+
+  it('registreerumine ei tee adminiks; admin luuakse käsuga ja parool pannakse ühekordse lingiga', async () => {
+    const first = await call('/api/register', { username: 'kiire', password: 'salajane123' });
+    expect(first.data.user.admin).toBe(false);
+    expect((await call('/api/org', { parent: 'b', kind: 'coy', name: 'X' }, first.cookie)).status).toBe(403);
+
+    // sama mis "npm run admin -- admin markko@example.com"
+    const u = app.db.createUser('markko@example.com', '', 'markko@example.com', true);
+    const tok = makeSetupToken(app.db, u.id);
+    expect((await call('/api/login', { username: 'markko@example.com', password: '' })).status).toBe(401);
+    const set = await call('/api/setup', { token: tok, password: 'omaparool1' });
+    expect(set.status).toBe(200);
+    expect(set.data.user.admin).toBe(true);
+    // link kehtib ainult ühe korra
+    expect((await call('/api/setup', { token: tok, password: 'kolmas12345' })).data.error).toBe('badLink');
+    const admin = (await call('/api/login', { username: 'markko@example.com', password: 'omaparool1' })).cookie;
+
+    // admin muudab struktuuri
+    const add = await call('/api/org', { parent: 'b', kind: 'coy', name: '3. kompanii' }, admin);
+    expect(add.status).toBe(200);
+    const coy = add.data.nodes.find((n: any) => n.name === '3. kompanii');
+    expect(coy.side).toBe('b');
+    expect((await call('/api/org', { parent: coy.id, kind: 'sqd', name: 'vale' }, admin)).data.error).toBe('badChild');
+    expect((await call(`/api/org/${coy.id}`, { name: 'C kompanii' }, admin, 'PATCH')).data.nodes.some((n: any) => n.name === 'C kompanii')).toBe(true);
+    expect((await call(`/api/org/${coy.id}`, undefined, admin, 'DELETE')).data.nodes.some((n: any) => n.id === coy.id)).toBe(false);
+    expect((await call('/api/org/b', undefined, admin, 'DELETE')).data.error).toBe('rootDelete');
+
+    // admin sulgeb registreerumise
+    await call('/api/admin/registration', { open: false }, admin);
+    expect((await call('/api/register', { username: 'hiline', password: 'salajane123' })).data.error).toBe('regClosed');
+    await call('/api/admin/registration', { open: true }, admin);
+  });
+
+  it('võõralt saidilt tehtud päring ja ühendus keelatakse; /ws nõuab sisselogimist', async () => {
+    const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://kuri.example' }, body: '{}' });
+    expect(r.status).toBe(403);
+    const { cookie } = await call('/api/login', { username: 'laskur1', password: 'salajane123' });
+    expect(await ws('')).toBe(401);
+    expect(await ws(cookie, 'https://kuri.example')).toBe(401);
+    expect(await ws(cookie, base)).toBe('open');
+  });
+
+  it('sisselogimine jääb kehtima pärast serveri taaskäivitust', async () => {
+    const { cookie } = await call('/api/login', { username: 'laskur1', password: 'salajane123' });
+    app.close();
+    app = createApp({ dataDir: dir, webDir: join(dir, 'web') });
+    await new Promise<void>((r) => app.http.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${(app.http.address() as any).port}`;
+    expect((await call('/api/me', undefined, cookie)).data.user.username).toBe('laskur1');
+  });
+
+  it('liiga palju valesid paroole -> ootamine', async () => {
+    let last = 0;
+    for (let i = 0; i < 11; i++) last = (await call('/api/login', { username: 'meil', password: 'vale' + i })).status;
+    expect(last).toBe(429);
+  });
+});

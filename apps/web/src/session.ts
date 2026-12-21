@@ -1,6 +1,6 @@
 import {
-  TICK, applyOrder, bboxSize, createGame, decodeTerrain, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
-  type GameState, type Order, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType,
+  TICK, applyOrder, bboxSize, commandable, createGame, decodeTerrain, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
+  type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType,
 } from '@tkm/engine';
 import type { Plan, SymbolFeature } from './plan';
 import { entry, ROLES } from './symbols';
@@ -8,12 +8,18 @@ import { entry, ROLES } from './symbols';
 export interface StateMsg { view: SideView; paused: boolean; speed: number }
 
 /** Ühine liides: mäng arvutivastase vastu (brauseris) ja võrgumäng (serveris) näevad välja ühtemoodi. */
+export interface Peers { b: number; r: number; a: number }
+
 export interface Session {
+  /** Poole vaade, mida mängija näeb (admin: 'b', aga näeb kõike). */
   side: Side;
+  role: Role;
+  /** Üksused, mida mängija võib käsutada (struktuuri järgi). */
+  cmd: Set<string>;
   isHost: boolean;
   scenario: Scenario;
   onState: (m: StateMsg) => void;
-  onInfo: (kind: 'peer-joined' | 'peer-left' | 'error' | 'reconnecting' | 'reconnected', text?: string) => void;
+  onInfo: (kind: 'peers' | 'error' | 'reconnecting' | 'reconnected', text?: string, peers?: Peers) => void;
   order(o: Order): void;
   control(c: { paused?: boolean; speed?: number }): void;
   close(): void;
@@ -45,7 +51,7 @@ export function scenarioFromPlan(plan: Plan): Scenario {
     return {
       id: f.id, side: (f.aff === 'F' ? 'b' : 'r') as Side, type, name: label.slice(0, 60), x, y,
       route: f.route.map((p) => toLocal(bbox, p[0], p[1])), roe: f.roe,
-      strength: f.roster.length || undefined,
+      strength: f.roster.length || undefined, org: f.org,
     };
   });
   if (!units.some((u) => u.side === 'b') || !units.some((u) => u.side === 'r')) throw new Error('needUnits');
@@ -77,6 +83,7 @@ export const nextSpeed = (s: number) => SPEEDS[(SPEEDS.indexOf(s) + 1) % SPEEDS.
 /** Mäng mängusisese arvutivastase vastu. Kõik arvutused toimuvad selles brauseris, võrku pole vaja. */
 export class LocalSession implements Session {
   isHost = true;
+  cmd: Set<string>;
   onState: Session['onState'] = () => {};
   onInfo: Session['onInfo'] = () => {};
   private g: GameState;
@@ -87,8 +94,10 @@ export class LocalSession implements Session {
   private last = performance.now();
   private n = 0;
 
-  constructor(public scenario: Scenario, public side: Side) {
+  /** `side` on pool, mida mängija mängib; teist poolt juhib arvuti. Admin käsutab kogu oma poolt. */
+  constructor(public scenario: Scenario, public side: Side, public role: Role, org: OrgNode[]) {
     this.g = createGame(scenario, [otherSide(side)]);
+    this.cmd = new Set(commandable(org, role, scenario.units).filter((id) => scenario.units.find((u) => u.id === id)?.side === side));
     this.timer = window.setInterval(() => this.tick(), 100);
   }
 
@@ -106,7 +115,10 @@ export class LocalSession implements Session {
 
   private emit() { this.onState({ view: viewFor(this.g, this.side), paused: this.paused, speed: this.speed }); }
 
-  order(o: Order) { applyOrder(this.g, this.side, o); this.emit(); }
+  order(o: Order) {
+    if (!this.cmd.has(o.unitId)) return this.onInfo('error', 'noCommand');
+    applyOrder(this.g, this.side, o); this.emit();
+  }
   control(c: { paused?: boolean; speed?: number }) {
     if (c.paused !== undefined) this.paused = c.paused;
     if (c.speed !== undefined) this.speed = c.speed;
@@ -120,6 +132,8 @@ export class NetSession implements Session {
   onState: Session['onState'] = () => {};
   onInfo: Session['onInfo'] = () => {};
   side: Side = 'b';
+  role!: Role;
+  cmd = new Set<string>();
   isHost = false;
   scenario!: Scenario;
   code = '';
@@ -134,15 +148,19 @@ export class NetSession implements Session {
   }
 
   /** Loob uue mängu ja tagastab koodi, mille teine mängija sisestab. */
-  static host(scenario: Scenario, side: Side): Promise<NetSession> {
+  static host(scenario: Scenario, role: Role): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
-    s.isHost = true; s.scenario = scenario; s.side = side;
-    return s.open({ t: 'create', scenario: serializeScenario(scenario), side }, 'created');
+    s.isHost = true; s.scenario = scenario; s.setRole(role);
+    return s.open({ t: 'create', scenario: serializeScenario(scenario), role }, 'created');
   }
 
-  static join(code: string): Promise<NetSession> {
-    return new NetSession(NetSession.url()).open({ t: 'join', code }, 'joined');
+  static join(code: string, role: Role): Promise<NetSession> {
+    const s = new NetSession(NetSession.url());
+    s.setRole(role);
+    return s.open({ t: 'join', code, role }, 'joined');
   }
+
+  private setRole(role: Role) { this.role = role; this.side = role.kind === 'side' ? role.side : 'b'; }
 
   private open(first: object, expect: 'created' | 'joined'): Promise<NetSession> {
     return new Promise((res, rej) => {
@@ -156,7 +174,7 @@ export class NetSession implements Session {
         if (m.t === 'error') { clearTimeout(to); return fail(String(m.message)); }
         if (m.t === expect) {
           clearTimeout(to);
-          this.code = m.code; this.side = m.side;
+          this.code = m.code; this.cmd = new Set(m.cmd);
           if (m.t === 'joined') { this.scenario = parseJoined(m.scenario); this.isHost = !!m.host; }
           this.attach();
           res(this);
@@ -173,7 +191,7 @@ export class NetSession implements Session {
 
   /**
    * Ühenduse katkemisel (näiteks serveri taaskäivitus) proovib uuesti iga 3 sekundi järel ja
-   * liitub sama koodiga oma poolele tagasi. Server taastab mängu salvestatud seisust.
+   * liitub sama koodiga samas rollis tagasi. Server taastab mängu salvestatud seisust.
    */
   private reconnect() {
     this.onInfo('reconnecting');
@@ -183,13 +201,13 @@ export class NetSession implements Session {
       if (this.ws.readyState === WebSocket.CONNECTING) return;
       const ws = new WebSocket(NetSession.url());
       this.ws = ws;
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, side: this.side }));
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, role: this.role }));
       ws.onmessage = (ev) => {
         let m: any;
         try { m = JSON.parse(ev.data); } catch { return; }
         if (m.t === 'joined') {
           clearInterval(this.retry!); this.retry = null;
-          this.side = m.side; this.isHost = !!m.host;
+          this.isHost = !!m.host; this.cmd = new Set(m.cmd);
           this.attach();
           this.onInfo('reconnected');
         } else if (m.t === 'error') {
@@ -205,7 +223,8 @@ export class NetSession implements Session {
     let m: any;
     try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'state') this.onState({ view: m.view, paused: m.paused, speed: m.speed });
-    else if (m.t === 'peer') this.onInfo(m.connected ? 'peer-joined' : 'peer-left');
+    else if (m.t === 'peers') this.onInfo('peers', undefined, m.peers);
+    else if (m.t === 'cmd') this.cmd = new Set(m.cmd);
     else if (m.t === 'error') this.onInfo('error', String(m.message));
   }
 

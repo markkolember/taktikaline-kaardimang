@@ -70,6 +70,37 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 .hud { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; gap: 6px; }
 .hud div { background: rgba(18,25,29,.9); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-weight: 700; }
 
+/* sisselogimine ja rolli valik (kaetakse kogu äpi peale) */
+#gate { position: fixed; inset: 0; z-index: 100; background: rgba(10,15,18,.94); display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 5vh 12px; }
+#gate .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; width: 100%; max-width: 380px; }
+#gate .card.lobby { max-width: 560px; }
+#gate h2 { margin: 0 0 10px; font-size: 20px; color: var(--acc); }
+#gate .wide { width: 100%; margin-top: 10px; }
+#gate .err { color: #ffb4a8; min-height: 1.2em; margin: 8px 0 0; font-size: 13px; }
+#gate .tabs2, #gate .sides { display: flex; gap: 6px; margin: 6px 0 8px; }
+#gate .tabs2 > *, #gate .sides > * { flex: 1; }
+#gate .sides .sb.on { background: var(--blue); border-color: var(--blue); color: #04121f; }
+#gate .sides .sr.on { background: var(--red); border-color: var(--red); color: #1f0604; }
+#gate .tree { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: #0e1519; }
+#gate .tree ul { list-style: none; margin: 0; padding-left: 16px; }
+#gate .tree > ul { padding-left: 0; }
+#gate .tree summary { cursor: pointer; }
+#gate .tree summary::marker { color: var(--dim); }
+#gate .tree li > button, #gate .tree summary > button { min-height: 28px; padding: 2px 8px; margin: 1px 0; background: transparent; border-color: transparent; text-align: left; }
+#gate .tree button.on { background: var(--acc); color: #1a1303; }
+#gate .tree .kind { font-size: 11px; color: var(--dim); }
+#gate .tree button.on .kind { color: #3b2c05; }
+#gate .tree .k-pos { font-size: 13px; }
+#gate .pickinfo { background: var(--panel2); border-radius: 6px; padding: 6px 10px; margin: 8px 0; }
+#gate .edit { border-top: 1px solid var(--line); margin-top: 8px; }
+#gate .danger { border-color: #8a3a33; color: #ffb4a8; }
+#gate .mine { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+#gate .mine summary { cursor: pointer; color: var(--dim); }
+#gate .users { width: 100%; font-size: 13px; border-collapse: collapse; }
+#gate .users td { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+#top .role { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-now { margin: 2px 0 6px; font-weight: 600; }
+
 @media print {
   #top, #left, #right, #flyout, .maplibregl-ctrl-top-right { display: none !important; }
   #map { position: fixed; inset: 0; }

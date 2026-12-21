@@ -49,6 +49,7 @@ export function parseScenario(raw: unknown): Scenario {
         x: u.x, y: u.y, route: (Array.isArray(u.route) ? u.route : []).slice(0, 50).map(pt),
         roe: u.roe === 'hold' || u.roe === 'return' ? u.roe : 'free',
         strength: isNum(u.strength) ? Math.max(1, Math.min(200, Math.round(u.strength!))) : UNITS[u.type as UnitType].strength,
+        ...(typeof u.org === 'string' && u.org ? { org: str(u.org, 64) } : {}),
       };
     }),
     objectives: f.objectives.map((o) => {
