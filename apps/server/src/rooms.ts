@@ -200,7 +200,11 @@ export class Rooms {
         const o = sanitizeOrder(m.order);
         if (!player.cmd.has(o.unitId)) return this.send(ws, { t: 'error', message: 'noCommand' });
         const u = room.game.units.find((x) => x.id === o.unitId);
-        if (u) room.dirty = applyOrder(room.game, u.side, o) || room.dirty;
+        if (u && applyOrder(room.game, u.side, o)) {
+          room.dirty = true;
+          // jagunemisel tekkis või ühinemisel kadus üksus
+          if (o.kind === 'split' || o.kind === 'merge') this.updateCommands(room);
+        }
         return;
       }
       if (m.t === 'control') {
@@ -254,12 +258,17 @@ export class Rooms {
     room.dirty = true;
   }
 
-  /** Struktuur muutus: arvuta kõigi mängijate käsuõigused ümber. */
-  refreshCommands() {
-    for (const room of this.rooms.values()) for (const p of room.players) {
+  /** Arvutab ühe mängu mängijate käsuõigused uuesti ja saadab need laiali. */
+  private updateCommands(room: Room) {
+    for (const p of room.players) {
       p.cmd = new Set(commandable(this.org(), p.role, room.game.units));
       this.send(p.ws, { t: 'cmd', cmd: [...p.cmd] });
     }
+  }
+
+  /** Struktuur muutus: arvuta kõigi mängijate käsuõigused ümber. */
+  refreshCommands() {
+    for (const room of this.rooms.values()) this.updateCommands(room);
     for (const room of this.rooms.values()) if (room.players.size) this.updateAuto(room);
   }
 
@@ -403,6 +412,7 @@ function encode(m: ServerMsg) {
 function sanitizeOrder(o: Order): Order {
   const id = String(o?.unitId ?? '').slice(0, 64);
   if (o?.kind === 'stop') return { kind: 'stop', unitId: id };
+  if (o?.kind === 'split' || o?.kind === 'merge') return { kind: o.kind, unitId: id };
   if (o?.kind === 'smoke') return { kind: 'smoke', unitId: id };
   if (o?.kind === 'roe') {
     if (o.roe !== 'free' && o.roe !== 'return' && o.roe !== 'hold') throw new Error('badOrder');

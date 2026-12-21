@@ -158,7 +158,23 @@ export interface Scenario {
   briefs?: Partial<Record<BriefTier, Brief>>;
 }
 
+/** Jagunenud jao osa (meeskond). */
+export interface TeamPart {
+  /** Üksus, millest meeskond pärineb. */
+  of: string;
+  /** Terve jao nimi, mille ühinenud jagu tagasi saab. */
+  name: string;
+  /** Meeskonna täht (A, B, C ...). */
+  letter: string;
+  /** Millised terve jao võitlejad (järjekorranumbrid koosseisus) on selles meeskonnas. */
+  slots: number[];
+  /** Mitu võitlejat oli terves jaos. */
+  whole: number;
+}
+
 export interface Unit extends UnitPlan {
+  /** Ainult jagunenud jaol. */
+  part?: TeamPart;
   hp: number;
   roe: Roe;
   /** Teekond, mida üksus praegu järgib (teeotsingu järel). */
@@ -222,7 +238,7 @@ export interface Contact {
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
 export type EventCode =
   | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
-  | 'firePlan' | 'firePlanFail'
+  | 'firePlan' | 'firePlanFail' | 'split' | 'merge' | 'mergeFar'
   | 'smoke' | 'fireMission' | 'fireDone' | 'lost' | 'killed' | 'captured' | 'mines' | 'over';
 
 export interface GameEvent {
@@ -281,12 +297,16 @@ export interface GameState {
   /** Üksused, mida juhib arvuti, kuigi nende poolel on mängijaid (keegi neid ei juhi). */
   auto: string[];
   /** Hävitatud üksused lõpukokkuvõtte jaoks. */
-  dead: { side: Side; type: UnitType; name: string; t: number; strength: number }[];
+  dead: { id?: string; side: Side; type: UnitType; name: string; t: number; strength: number; part?: TeamPart }[];
 }
 
 export type Order =
   | { kind: 'move'; unitId: string; to: Pt; append?: boolean }
   | { kind: 'stop'; unitId: string }
+  /** Jagab jao (või meeskonna) kaheks. */
+  | { kind: 'split'; unitId: string }
+  /** Võtab sama jao lähedal olevad meeskonnad jälle kokku. */
+  | { kind: 'merge'; unitId: string }
   | { kind: 'roe'; unitId: string; roe: Roe }
   | { kind: 'pace'; unitId: string; pace: Pace }
   | { kind: 'mode'; unitId: string; mode: Mode }

@@ -1497,15 +1497,17 @@ function removeFog() {
 
 /** Üksuse tingmärk plaanist (look) või mängu tüübi järgi. Nähtud vastasel on ainult tüübi märk. */
 function lookOf(u: UnitView) {
-  const plan = session!.scenario.units.find((x) => x.id === u.id);
+  // meeskond kasutab oma jao märki ja koosseisu vastavat osa
+  const plan = session!.scenario.units.find((x) => x.id === (u.part?.of ?? u.id));
   const full = u.side === state!.view.side || !!state!.view.all;
   const look = full ? plan?.look : undefined;
   const key = look?.key ?? GAME_KEY[u.type];
+  const crew = ((full && plan?.roster?.length ? plan.roster : entry(GAME_KEY[u.type]).roster ?? []) as RoleKey[]);
   const known = look?.app6 || CATALOG.some((c) => c.key === key);
   return {
-    key: known ? key : GAME_KEY[u.type], app6: look?.app6, echelon: look?.echelon ?? entry(GAME_KEY[u.type]).echelon ?? 'B', hq: false,
-    designation: full ? look?.designation || u.name.split(' ')[0] : '', org: plan?.org,
-    roster: ((full && plan?.roster?.length ? plan.roster : entry(GAME_KEY[u.type]).roster ?? []) as RoleKey[]).filter((x) => x in ROLES),
+    key: known ? key : GAME_KEY[u.type], app6: look?.app6, echelon: u.part ? 'A' : look?.echelon ?? entry(GAME_KEY[u.type]).echelon ?? 'B', hq: false,
+    designation: full ? (look?.designation || u.name.split(' ')[0]) + (u.part?.letter ?? '') : '', org: plan?.org,
+    roster: (u.part ? u.part.slots.map((i) => crew[i]) : crew).filter((x) => x in ROLES),
   };
 }
 const affOf = (side: Side): Aff => (side === state!.view.side ? 'F' : 'H');

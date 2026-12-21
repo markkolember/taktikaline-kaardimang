@@ -114,11 +114,16 @@ export class LocalSession implements Session {
   private jumpTo: number | null = null;
 
   /** `side` on pool, mida mängija mängib; teist poolt juhib arvuti. Admin käsutab kogu oma poolt. */
-  constructor(public scenario: Scenario, public side: Side, public role: Role, org: OrgNode[]) {
+  constructor(public scenario: Scenario, public side: Side, public role: Role, private org: OrgNode[]) {
     this.g = createGame(scenario, [otherSide(side)]);
-    this.cmd = new Set(commandable(org, role, scenario.units).filter((id) => scenario.units.find((u) => u.id === id)?.side === side));
+    this.cmd = this.rights();
     if (scenario.friendlyAi) this.g.auto = scenario.units.filter((u) => u.side === side && !this.cmd.has(u.id)).map((u) => u.id);
     this.timer = window.setInterval(() => this.tick(), 100);
+  }
+
+  /** Üksused (ka jagunenud jao meeskonnad), mida mängija võib käsutada. */
+  private rights() {
+    return new Set(commandable(this.org, this.role, this.g.units.filter((u) => u.side === this.side)));
   }
 
   private tick() {
@@ -143,7 +148,8 @@ export class LocalSession implements Session {
 
   order(o: Order) {
     if (!this.cmd.has(o.unitId)) return this.onInfo('error', 'noCommand');
-    applyOrder(this.g, this.side, o); this.emit();
+    if (applyOrder(this.g, this.side, o) && (o.kind === 'split' || o.kind === 'merge')) this.cmd = this.rights();
+    this.emit();
   }
   control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }) {
     if (c.paused !== undefined) { this.paused = c.paused; this.jumpTo = null; }

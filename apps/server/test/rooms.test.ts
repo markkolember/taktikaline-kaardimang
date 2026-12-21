@@ -182,6 +182,22 @@ describe('mäng arvuti vastu serveris', () => {
     a.ws.close(); b.ws.close();
   });
 
+  it('jagunenud jao uut meeskonda käsutab sama ülem, naaber mitte', async () => {
+    const a = client('alice');
+    await a.open;
+    a.send({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad, ai: 'r' });
+    await a.wait((m) => m.t === 'created');
+    a.send({ t: 'order', order: { kind: 'split', unitId: 'b2' } });
+    await a.wait((m) => m.t === 'error' && m.message === 'noCommand');
+    a.send({ t: 'order', order: { kind: 'split', unitId: 'b1' } });
+    await a.wait((m) => m.t === 'cmd' && m.cmd.includes('b1~2') && m.cmd.length === 2);
+    a.send({ t: 'order', order: { kind: 'roe', unitId: 'b1~2', roe: 'hold' } });
+    await a.wait((m) => m.t === 'state' && m.view.units.some((u) => u.id === 'b1~2' && u.roe === 'hold' && u.part?.of === 'b1'));
+    a.send({ t: 'order', order: { kind: 'merge', unitId: 'b1~2' } });
+    await a.wait((m) => m.t === 'cmd' && m.cmd.join() === 'b1');
+    a.ws.close();
+  });
+
   it('udu saab välja lülitada ainult admin-konto', async () => {
     const a = client('alice'), d = client('boss');
     await Promise.all([a.open, d.open]);
