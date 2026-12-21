@@ -136,7 +136,10 @@ async function renderTile(layer: string, z: number, x: number, y: number, min: n
 async function renderWms(service: string, layers: string, z: number, x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer> {
   const { g, eMin, eMax, nMin, nMax, dE } = lestGrid(z, x, y);
   const pad = 2 * dE;
-  const e0 = eMin - pad, e1 = eMax + pad, n0 = nMin - pad, n1 = nMax + pad;
+  // Maa-ameti WMS paneb iga pildi vasakusse alanurka vesimärgi: küsime pildi allservast WM_PX võrra suurema,
+  // nii jääb vesimärk alale, mida ümberprojitseerimisel ei kasutata
+  const WM_PX = 40;
+  const e0 = eMin - pad, e1 = eMax + pad, n0 = nMin - pad - WM_PX * dE, n1 = nMax + pad;
   const w = Math.min(1024, Math.ceil((e1 - e0) / dE)), h = Math.min(1024, Math.ceil((n1 - n0) / dE));
   // WMS 1.3.0 ja EPSG:3301: telgede järjekord BBOX-is on põhi, ida
   const u = `https://kaart.maaamet.ee/wms/${service}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layers}&STYLES=`
