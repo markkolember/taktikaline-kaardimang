@@ -7,6 +7,7 @@ export * from './sight.js';
 export * from './weather.js';
 export * from './brief.js';
 export * from './works.js';
+export * from './teams.js';
 export * from './sim.js';
 export * from './ai.js';
 export * from './geo.js';

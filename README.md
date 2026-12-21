@@ -81,6 +81,7 @@ Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**
 - **Nähtavus:** üle 100 m metsa või asulat vaatejoonel sulgeb nähtavuse. Silmist kadunud vastane jääb kaardile poolläbipaistvalt viimati nähtud kohta (kuni 15 minutit).
 - **Liikumine:** jalavägi liigub metsas ja soos aeglasemalt, sõidukid sinna ei pääse (ainult teed mööda läbi). Kiire liikumine on nähtavam, varjatud liikumine poole aeglasem.
 - **Tuli** surub üksuse maha: see tulistab ja liigub kehvemini ning 80% juures ei liigu üldse. Laskemoon kulub ja täieneb rahulikult algkohas seistes. Paigal olles üksus kaevub.
+- **Meeskonnad:** jalgsi jao saab jagada kaheks (J) ja osad veel kord kaheks, igale eraldi käske anda ning 100 m raadiuses jälle ühendada (U). Tulejõud, kaotused ja punktid jagunevad meeskonna suuruse järgi, nii et jagamine ei anna eelist juurde (`packages/engine/src/teams.ts`).
 - **Kaudtuli:** miinipilduja laseb valitud punkti kildmürsu või suitsu. Mürsk lendab 20 s, on täpsem, kui keegi omadest sihtkohta näeb, ja teeb kahju ka omadele.
 - **Käitumine** määratakse üksuse kaupa või kõigile korraga (**Vali kõik**): ainult käsud, enesekaitse (hoiab kohta, taandub suurte kaotustega), rünnak või luure. Mängija käsk täidetakse enne.
 - **Käsud otse üksusel:** paremklõps või pikk vajutus tingmärgil avab sama käsumenüü.

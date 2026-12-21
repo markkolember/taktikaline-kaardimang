@@ -1,0 +1,90 @@
+import type { GameState, Pt, Unit, UnitType } from './types.js';
+import { UNITS, canEnter } from './units.js';
+import { terrainAt } from './terrain.js';
+
+// --- Meeskonnad: jagu jaguneb väiksemateks osadeks, mida saab eraldi käsutada, ja ühineb uuesti ---
+
+/** Nii lähedal peavad meeskonnad olema, et ühineda. */
+export const MERGE_RADIUS = 100;
+/** Kui kaugele senisest kohast uus meeskond asub. */
+const SPLIT_STEP = 40;
+/** Vähim võitlejate arv, mida saab veel kaheks jagada (tekib kaks lahingpaari). */
+const SPLIT_MIN = 4;
+
+/** Jagada saab ainult jalgsi liikuvat otsetule üksust. */
+export const canSplit = (u: { type: UnitType; strength?: number }) =>
+  UNITS[u.type].dismounted && !UNITS[u.type].indirect && (u.strength ?? UNITS[u.type].strength) >= SPLIT_MIN;
+
+/** Kui suur osa tervest jaost see üksus on (terve jagu = 1). Sellest sõltuvad tulejõud, kaotused ja punktid. */
+export const shareOf = (u: Pick<Unit, 'part'>) => (u.part ? u.part.slots.length / u.part.whole : 1);
+
+/** Üksus, mille osa see on (terve üksuse puhul ta ise). */
+export const rootOf = (u: { id: string; part?: { of: string } }) => u.part?.of ?? u.id;
+
+const smokeCap = (n: number) => Math.min(2, n);
+
+/** Vaba koht uuele meeskonnale: kõrval, maastikul, kuhu ta pääseb. Kui sellist pole, jääb samasse kohta. */
+function beside(g: GameState, u: Unit): Pt {
+  const { width, height, terrain } = g.scenario;
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4, x = u.x + Math.cos(a) * SPLIT_STEP, y = u.y + Math.sin(a) * SPLIT_STEP;
+    if (x >= 0 && y >= 0 && x <= width && y <= height && canEnter(u.type, terrainAt(terrain, x, y))) return [x, y];
+  }
+  return [u.x, u.y];
+}
+
+/** Jagab üksuse kaheks. Esimene pool jätkab senist käsku, teine jääb kohale ja ootab oma käsku. */
+export function splitUnit(g: GameState, u: Unit): Unit | null {
+  if (!canSplit(u)) return null;
+  const n = u.strength!;
+  const part = u.part ?? { of: u.id, name: u.name, letter: 'A', slots: Array.from({ length: n }, (_, i) => i), whole: n };
+  const kin = g.units.filter((x) => x.side === u.side && rootOf(x) === part.of);
+  const letter = [...'BCDEFGHIJKLMNOPQRSTUVWXYZ'].find((l) => !kin.some((x) => x.part?.letter === l));
+  if (!letter) return null;
+  let k = 2;
+  while (g.units.some((x) => x.id === `${part.of}~${k}`)) k++;
+  const half = Math.ceil(n / 2), [x, y] = beside(g, u);
+  const other: Unit = {
+    ...u, id: `${part.of}~${k}`, name: `${part.name} ${letter}`, x, y, strength: n - half, smoke: Math.floor(u.smoke / 2),
+    part: { ...part, letter, slots: part.slots.slice(half) },
+    route: [], path: [], fire: null, firing: false, attackedBy: [...u.attackedBy], home: [u.home[0], u.home[1]], said: { ...u.said },
+  };
+  u.part = { ...part, slots: part.slots.slice(0, half) };
+  u.name = `${part.name} ${u.part.letter}`;
+  u.strength = half;
+  u.smoke -= other.smoke;
+  // kohe oma jao kõrvale, et nimekirjas oleksid meeskonnad koos
+  g.units.splice(g.units.indexOf(u) + 1, 0, other);
+  if (g.auto.includes(u.id)) g.auto.push(other.id);
+  return other;
+}
+
+/** Ühendab sama jao lähedal olevad meeskonnad. Kaotused, laskemoon ja mahasurumine jagunevad võitlejate arvu järgi. */
+export function mergeTeams(g: GameState, u: Unit): Unit | null {
+  if (!u.part) return null;
+  const { of, name, whole } = u.part;
+  const kin = g.units.filter((x) => x.side === u.side && x.part?.of === of);
+  const near = kin.filter((x) => Math.hypot(x.x - u.x, x.y - u.y) <= MERGE_RADIUS);
+  if (near.length < 2) return null;
+  // algne üksus jääb alles, et plaanis temale antud ülesanded kehtiksid edasi
+  const keep = near.find((x) => x.id === of) ?? u;
+  const total = near.reduce((n, x) => n + x.strength!, 0);
+  const mean = (f: (x: Unit) => number) => near.reduce((n, x) => n + f(x) * x.strength!, 0) / total;
+  const hp = mean((x) => x.hp), ammo = mean((x) => x.ammo), supp = mean((x) => x.supp), dug = mean((x) => x.dug);
+  const slots = near.flatMap((x) => x.part!.slots).sort((a, b) => a - b);
+  // ühinetakse käsu saanud meeskonna juures ja jätkatakse tema teekonda
+  Object.assign(keep, {
+    x: u.x, y: u.y, path: u.path, route: u.route, pace: u.pace, roe: u.roe, mode: u.mode, manualUntil: u.manualUntil,
+    hp, ammo, supp, dug, strength: total, hitAt: Math.max(...near.map((x) => x.hitAt)),
+    smoke: smokeCap(near.reduce((n, x) => n + x.smoke, 0)), attackedBy: [...new Set(near.flatMap((x) => x.attackedBy))],
+  });
+  if (slots.length === whole) { delete keep.part; keep.name = name; } else {
+    const letter = near.map((x) => x.part!.letter).sort()[0];
+    keep.part = { of, name, letter, slots, whole };
+    keep.name = `${name} ${letter}`;
+  }
+  const gone = new Set(near.filter((x) => x !== keep).map((x) => x.id));
+  g.units = g.units.filter((x) => !gone.has(x.id));
+  g.auto = g.auto.filter((id) => !gone.has(id));
+  return keep;
+}

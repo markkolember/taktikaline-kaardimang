@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   Terrain, applyOrder, createGame, findPath, flatTerrain, parseScenario, serializeScenario, step,
   PINNED, lightAt, lineOfSight, mergeSide, parseBriefs, parseGame, parseSidePart, parseWeather, randomWeather, scenarioForSide, serializeGame, startWeather,
-  viewFor, visibleTo, type GameState, type Scenario, type TerrainGrid,
+  men, viewFor, visibleTo, type GameState, type Scenario, type TerrainGrid,
 } from '../src/index.js';
 
 /** 5 x 3 km ala: keskel põhja-lõuna suunaline jõgi, lõunaosas sild, idaosas mets. */
@@ -385,5 +385,53 @@ describe('ilm ja käsk', () => {
     expect(m.units.find((u) => u.id === 'r1')!.x).toBe(1100);
     expect(m.graphics!.map((g) => g.id)).toEqual(['g']);
     expect(m.briefs!.b!.text.concept).toBe('oma');
+  });
+});
+
+describe('meeskonnad', () => {
+  it('jagu jaguneb, meeskonnad saavad eri käske ja ühinevad uuesti', () => {
+    const g = createGame(scenario());
+    expect(applyOrder(g, 'b', { kind: 'split', unitId: 'b2' })).toBe(false); // soomuk ei jagune
+    expect(applyOrder(g, 'r', { kind: 'split', unitId: 'b1' })).toBe(false); // vastane ei saa jagada
+    expect(applyOrder(g, 'b', { kind: 'split', unitId: 'b1' })).toBe(true);
+    const at = (id: string) => g.units.find((u) => u.id === id)!;
+    expect(at('b1')).toMatchObject({ name: '1. jagu A', strength: 4, part: { slots: [0, 1, 2, 3] } });
+    expect(at('b1~2')).toMatchObject({ name: '1. jagu B', strength: 4, part: { of: 'b1', slots: [4, 5, 6, 7] } });
+    // teine meeskond liigub, esimene jääb
+    applyOrder(g, 'b', { kind: 'move', unitId: 'b1~2', to: [900, 500] });
+    for (let i = 0; i < 400; i++) step(g);
+    expect(at('b1').x).toBe(500);
+    expect(at('b1~2').x).toBeGreaterThan(700);
+    expect(applyOrder(g, 'b', { kind: 'merge', unitId: 'b1' })).toBe(false); // liiga kaugel
+    // seis säilib salvestamisel
+    const h = parseGame(JSON.parse(JSON.stringify(serializeGame(g))));
+    expect(h.units.find((u) => u.id === 'b1~2')!.part!.of).toBe('b1');
+    // ühinemisel jääb meeste arv samaks
+    at('b1~2').x = 550; at('b1~2').hp = 50; at('b1~2').path = [];
+    applyOrder(g, 'b', { kind: 'merge', unitId: 'b1' });
+    expect(at('b1~2')).toBeUndefined();
+    expect(at('b1')).toMatchObject({ name: '1. jagu', strength: 8, hp: 75 });
+    expect(at('b1').part).toBeUndefined();
+    expect(men(at('b1'))).toBe(6);
+  });
+
+  it('jagamine ei anna tulejõudu juurde ja kaotatud jagu loetakse üks kord', () => {
+    const near = (split: boolean) => {
+      const g = createGame(scenario({ units: [
+        { id: 'b1', side: 'b', type: 'inf', name: '1. jagu', x: 500, y: 500, route: [] },
+        { id: 'r1', side: 'r', type: 'inf', name: '1. jagu', x: 700, y: 500, route: [], roe: 'hold' },
+      ] }));
+      if (split) { applyOrder(g, 'b', { kind: 'split', unitId: 'b1' }); g.units.find((u) => u.id === 'b1~2')!.x = 500; g.units.find((u) => u.id === 'b1~2')!.y = 500; }
+      for (let i = 0; i < 120; i++) step(g);
+      return g;
+    };
+    const lost = (g: GameState) => 100 - g.units.find((u) => u.id === 'r1')!.hp;
+    expect(lost(near(false))).toBeGreaterThan(3);
+    expect(lost(near(true)) / lost(near(false))).toBeCloseTo(1, 0);
+    const g = near(true);
+    for (const u of g.units) if (u.side === 'b') u.hp = 0;
+    step(g);
+    expect(g.kills.r).toBe(1);
+    expect(viewFor(g, 'b').summary!.b).toMatchObject({ units: 1, unitsLost: 1, men: 8, menLost: 8 });
   });
 });

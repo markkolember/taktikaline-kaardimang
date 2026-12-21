@@ -1,4 +1,4 @@
-import type { Contact, EventCode, FireTask, GameEvent, GameState, Graphic, Mode, Order, Pt, Scenario, Side, Unit, Weather } from './types.js';
+import type { Contact, EventCode, FireTask, GameEvent, GameState, Graphic, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Weather } from './types.js';
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
@@ -10,6 +10,7 @@ import { firesOf } from './brief.js';
 import { lineOfSight } from './sight.js';
 import { discover, isWork, knows, obstacleAt, onMines, shelterAt } from './works.js';
 import { runAI, thinkInterval } from './ai.js';
+import { mergeTeams, rootOf, shareOf, splitUnit } from './teams.js';
 
 /** Simulatsiooni samm sekundites. Mäng on deterministlik: sama algseis ja samad käsud annavad sama tulemuse. */
 export const TICK = 0.5;
@@ -98,7 +99,8 @@ export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
   };
 }
 
-const maxSmoke = (type: Unit['type']) => (type === 'boat' ? 0 : 2);
+/** Suitsugranaate terve üksuse kohta, meeskonnal vastavalt suurusele vähem. */
+const maxSmoke = (type: Unit['type'], share = 1) => (type === 'boat' ? 0 : Math.max(1, Math.round(2 * share)));
 
 export function random(g: GameState): number {
   // mulberry32, olek mängu sees, et kordus annaks sama tulemuse
@@ -138,6 +140,17 @@ export function applyOrder(g: GameState, side: Side, o: Order, byAi = false): bo
       return true;
     // peatumiskäsk lõpetab ka ise tegutsemise
     case 'stop': u.mode = byAi ? u.mode : 'manual'; u.route = []; u.path = []; u.fire = null; return true;
+    // jagunemine ja ühinemine
+    case 'split': {
+      const name = u.name, other = splitUnit(g, u);
+      if (other) say(g, u, 'split', 0, { unit: name, a: u.name, b: other.name });
+      return !!other;
+    }
+    case 'merge': {
+      const whole = mergeTeams(g, u);
+      say(g, whole ?? u, whole ? 'merge' : 'mergeFar');
+      return !!whole;
+    }
     case 'roe': u.roe = o.roe; return true;
     case 'pace': u.pace = o.pace; return true;
     case 'smoke':
@@ -365,8 +378,9 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
     if (small) k *= 0.35;
     // kaugusest langeb täpsus
     k *= 1 - 0.5 * (bd / spec.range);
-    const power = spec.firepower * (0.4 + 0.6 * (u.hp / 100)) * (1 - 0.7 * (u.supp / 100));
-    dmg.set(t.id, (dmg.get(t.id) ?? 0) + power * dt * k * (0.75 + 0.5 * random(g)));
+    const power = shareOf(u) * spec.firepower * (0.4 + 0.6 * (u.hp / 100)) * (1 - 0.7 * (u.supp / 100));
+    // sama tuli teeb väiksemale meeskonnale protsentides suurema kahju (sama palju mehi)
+    dmg.set(t.id, (dmg.get(t.id) ?? 0) + (power * dt * k * (0.75 + 0.5 * random(g))) / shareOf(t));
     suppress(g, t, power * dt * k * 9);
   }
   for (const u of g.units) u.attackedBy = attackers.get(u.id) ?? [];
@@ -376,7 +390,7 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
 function minefields(g: GameState, dt: number, dmg: Map<string, number>) {
   for (const u of g.units) {
     if (!u.path.length || !onMines(g, u) || random(g) > 0.06 * dt) continue;
-    dmg.set(u.id, (dmg.get(u.id) ?? 0) + 14);
+    dmg.set(u.id, (dmg.get(u.id) ?? 0) + 14 / shareOf(u));
     suppress(g, u, 30);
     say(g, u, 'mines', 60);
   }
@@ -451,17 +465,17 @@ function applyDamage(g: GameState, dt: number, dmg: Map<string, number>, vis: Re
       if (before > lim && u.hp <= lim && u.hp > 0) say(g, u, 'losses', 0, { left: men(u), of: u.strength! });
     }
     // laskemoona saab juurde algkohas, kui on rahulik
-    if ((u.ammo < 100 || u.smoke < maxSmoke(u.type)) && !u.path.length && quiet > 60 && !u.firing
+    if ((u.ammo < 100 || u.smoke < maxSmoke(u.type, shareOf(u))) && !u.path.length && quiet > 60 && !u.firing
       && Math.hypot(u.x - u.home[0], u.y - u.home[1]) <= RESUPPLY_RADIUS) {
       u.ammo = Math.min(100, u.ammo + 0.25 * dt);
-      if (u.ammo >= 100) { u.smoke = maxSmoke(u.type); say(g, u, 'resupplied'); }
+      if (u.ammo >= 100) { u.smoke = maxSmoke(u.type, shareOf(u)); say(g, u, 'resupplied'); }
     }
   }
   for (const u of g.units) {
     if (u.hp > 0) continue;
     const foe = otherSide(u.side);
-    g.kills[foe]++;
-    g.dead.push({ side: u.side, type: u.type, name: u.name, t: g.t, strength: u.strength! });
+    g.kills[foe] += shareOf(u);
+    g.dead.push({ id: u.id, side: u.side, type: u.type, name: u.name, t: g.t, strength: u.strength!, ...(u.part ? { part: u.part } : {}) });
     report(g, 'lost', { unit: u.name }, u.side, u);
     // vastane saab teada ainult siis, kui ta seda näeb
     if (vis[foe].has(u.id)) {
@@ -535,6 +549,8 @@ export interface UnitView {
   shelter?: boolean;
   /** Seda üksust juhib praegu arvuti. */
   auto?: boolean;
+  /** Jagunenud jao meeskond. */
+  part?: TeamPart;
 }
 
 export interface SideSummary { units: number; unitsLost: number; men: number; menLost: number; score: number }
@@ -579,14 +595,19 @@ function ownView(g: GameState, u: Unit): UnitView {
     dug: Math.round(u.dug * 100), fire: u.fire ? { x: u.fire.x, y: u.fire.y, shell: u.fire.shell, rounds: u.fire.rounds } : null,
     shelter: shelterAt(g, u) < 1,
     auto: u.manualUntil <= g.t && (g.ai.includes(u.side) || g.auto.includes(u.id)),
+    ...(u.part ? { part: u.part } : {}),
   };
 }
 
 function summary(g: GameState, s: Side): SideSummary {
   const alive = g.units.filter((u) => u.side === s), dead = g.dead.filter((d) => d.side === s);
+  // meeskonnad loetakse kokku üheks üksuseks; see on kaotatud, kui ükski meeskond pole alles
+  const live = new Set(alive.map(rootOf)), gone = new Set(dead.flatMap((d) => (d.id && !live.has(rootOf({ id: d.id, part: d.part })) ? [rootOf({ id: d.id, part: d.part })] : [])));
+  // vanemates salvestustes pole hävitatud üksuse id-d
+  const old = dead.filter((d) => !d.id).length;
   const lostMen = dead.reduce((n, d) => n + d.strength, 0) + alive.reduce((n, u) => n + u.strength! - men(u), 0);
   const total = [...alive, ...dead].reduce((n, u) => n + u.strength!, 0);
-  return { units: alive.length + dead.length, unitsLost: dead.length, men: total, menLost: lostMen, score: totalScore(g, s) };
+  return { units: live.size + gone.size + old, unitsLost: gone.size + old, men: total, menLost: lostMen, score: totalScore(g, s) };
 }
 
 function build(g: GameState, side: Side, eventsAfter: number, all: boolean): SideView {
