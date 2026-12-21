@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="et">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Taktikaline kaardimäng</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='8' width='26' height='16' fill='%2380c0ff' stroke='black' stroke-width='2'/><path d='M3 8 29 24M29 8 3 24' stroke='black' stroke-width='2'/></svg>" />
+</head>
+<body>
+  <header id="top"></header>
+  <main id="app">
+    <nav id="left" aria-label="Tegevused"></nav>
+    <section id="flyout" hidden></section>
+    <div id="map"></div>
+    <aside id="right"></aside>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="fileInput" accept=".json,application/json" hidden />
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

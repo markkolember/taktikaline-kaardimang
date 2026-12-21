@@ -1,0 +1,17 @@
+import { defineConfig } from 'vite';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+// milsymbol'i pakett laeb vaikimisi kõik standardid (~1 MB). Kasutame ainult tuuma ja 2525C märke.
+const milsymbolDir = dirname(require.resolve('milsymbol/package.json'));
+
+// Arenduses suunab /ws päringud mänguserverisse (npm run dev käivitab mõlemad).
+export default defineConfig({
+  resolve: { alias: { 'milsymbol-lite': join(milsymbolDir, 'index.mjs') } },
+  server: {
+    port: 5173,
+    proxy: { '/ws': { target: 'ws://localhost:8787', ws: true } },
+  },
+  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+});
