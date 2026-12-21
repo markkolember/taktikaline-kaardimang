@@ -55,7 +55,7 @@ const lestWms = (service: string, layers: string, minzoom: number): RasterSource
 export const OVERLAYS: MapLayerDef[] = [
   { id: 'vreljeef', et: 'Kõrgustekaart (värviline reljeef)', en: 'Elevation (coloured relief)', source: lest('vreljeef', 6, 14), opacity: 0.55 },
   { id: 'reljeef', et: 'Reljeefivarjutus', en: 'Hillshade', source: lest('reljeef', 6, 14), opacity: 0.45 },
-  { id: 'mullad', et: 'Mullakaart (pinnas)', en: 'Soil map', source: lestWms('alus', 'mullaraster', 11), opacity: 0.55 },
+  { id: 'mullad', et: 'Mullakaart (pinnas)', en: 'Soil map', source: lestWms('alus', 'mullaraster', 15), opacity: 0.8 },
   { id: 'ndsm', et: 'Objektide kõrgused (puud, hooned)', en: 'Object heights (trees, buildings)', source: lestWms('fotokaart', 'nDSM', 12), opacity: 0.6 },
   { id: 'korgus', et: 'Kõrgusjooned ja -punktid', en: 'Contour lines and spot heights', source: lest('topo', 10, 13), paint: { 'raster-brightness-min': 0.75, 'raster-saturation': 0.5, 'raster-contrast': 0.3 } },
   { id: 'hybriid', et: 'Teed ja nimed (Eesti teedekaart)', en: 'Roads and names', source: tms('hybriid') },
