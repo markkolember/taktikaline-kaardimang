@@ -12,11 +12,13 @@
   },
   "dependencies": {
     "@tkm/engine": "*",
+    "nodemailer": "^10.6.10",
     "tsx": "^4.23.0",
     "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/ws": "^8.18.0"
   }
 }

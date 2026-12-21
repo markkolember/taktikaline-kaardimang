@@ -6,7 +6,8 @@
 import { CHILD_KINDS, commandNode, type OrgKind, type OrgNode, type Role, type Side } from '@tkm/engine';
 import { t, type Key } from './i18n';
 
-export interface Me { id: number; username: string; email: string | null; admin: boolean }
+export interface Me { id: number; username: string; email: string | null; admin: boolean; pwDefault?: boolean; verified?: boolean }
+interface Config { registration: boolean; mail: boolean; emailVerify: boolean }
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -38,6 +39,7 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
 let me: Me | null = null;
 let role: Role | null = null;
 let org: OrgNode[] = [];
+let cfg: Config = { registration: true, mail: false, emailVerify: false };
 
 export const currentUser = () => me;
 export const currentRole = () => role;
@@ -100,15 +102,18 @@ function closeGate() { gate?.remove(); gate = null; }
  */
 export async function startAccount(ready: () => void) {
   onReady = ready;
-  const setup = location.hash.match(/^#setup=([\w-]{10,100})$/);
-  if (setup) {
-    history.replaceState(null, '', location.pathname + location.search);
-    return showSetup(setup[1]);
-  }
+  const link = location.hash.match(/^#(setup|verify)=([\w-]{10,100})$/);
+  if (link) history.replaceState(null, '', location.pathname + location.search);
   try {
-    const r = await api<{ user: Me | null; registration: boolean }>('/api/me');
+    const r = await api<{ user: Me | null } & Config>('/api/me');
+    cfg = { registration: r.registration, mail: r.mail, emailVerify: r.emailVerify };
+    if (link?.[1] === 'setup') return showSetup(link[2]);
+    if (link?.[1] === 'verify') {
+      try { me = (await api<{ user: Me }>('/api/verify', { token: link[2] })).user; return await afterLogin(false); }
+      catch (e) { return showLogin('login', errText(e)); }
+    }
     me = r.user;
-    if (!me) return showLogin(r.registration);
+    if (!me) return showLogin();
     await afterLogin(true);
   } catch (e) {
     showMessage(errText(e));
@@ -120,43 +125,91 @@ function showMessage(text: string) {
   (document.getElementById('gRetry') as HTMLButtonElement).onclick = () => location.reload();
 }
 
-function showLogin(registration: boolean, tab: 'login' | 'register' = 'login', err = '') {
+function showLogin(tab: 'login' | 'register' | 'forgot' = 'login', err = '', note = '') {
   const el = openGate();
-  const reg = tab === 'register';
+  const reg = tab === 'register', forgot = tab === 'forgot';
+  const needMail = reg && cfg.emailVerify;
   el.innerHTML = `
     <form class="card" id="authForm" autocomplete="on">
       <h2>${esc(t('appTitle'))}</h2>
       <div class="tabs2">
-        <button type="button" id="aLogin" class="${reg ? '' : 'on'}">${esc(t('login'))}</button>
-        ${registration ? `<button type="button" id="aReg" class="${reg ? 'on' : ''}">${esc(t('register'))}</button>` : ''}
+        <button type="button" id="aLogin" class="${tab === 'login' ? 'on' : ''}">${esc(t('login'))}</button>
+        ${cfg.registration ? `<button type="button" id="aReg" class="${reg ? 'on' : ''}">${esc(t('register'))}</button>` : ''}
       </div>
+      ${forgot ? `<p class="small">${esc(t('forgotHelp'))}</p>` : ''}
       <label for="aUser">${esc(t('username'))}</label>
       <input id="aUser" name="username" autocomplete="username" required minlength="3" maxlength="64" autofocus>
-      <label for="aPass">${esc(t('password'))}</label>
-      <input id="aPass" name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required ${reg ? 'minlength="8"' : ''} maxlength="200">
+      ${forgot ? '' : `<label for="aPass">${esc(t('password'))}</label>
+      <input id="aPass" name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required ${reg ? 'minlength="8"' : ''} maxlength="200">`}
       ${reg ? `
         <label for="aPass2">${esc(t('password2'))}</label>
         <input id="aPass2" type="password" autocomplete="new-password" required minlength="8" maxlength="200">
-        <label for="aMail">${esc(t('emailOptional'))}</label>
-        <input id="aMail" type="email" autocomplete="email" maxlength="254">
-        <p class="small">${esc(t('noEmailHelp'))}</p>` : ''}
+        <label for="aMail">${esc(needMail ? t('emailRequired') : t('emailOptional'))}</label>
+        <input id="aMail" type="email" autocomplete="email" maxlength="254" ${needMail ? 'required' : ''}>
+        <p class="small">${esc(needMail ? t('verifyHelp') : t('noEmailHelp'))}</p>` : ''}
+      <p class="note" role="status">${esc(note)}</p>
       <p class="err" role="alert">${esc(err)}</p>
-      <button type="submit" class="on wide">${esc(reg ? t('createAccount') : t('login'))}</button>
-      ${registration ? '' : `<p class="small">${esc(t('regClosedHelp'))}</p>`}
+      ${err === t('err_notVerified') ? `<button type="button" id="aResend">${esc(t('resendVerify'))}</button>` : ''}
+      <button type="submit" class="on wide">${esc(reg ? t('createAccount') : forgot ? t('sendLink') : t('login'))}</button>
+      ${tab === 'login' && cfg.mail ? `<p class="small"><a href="#" id="aForgot">${esc(t('forgot'))}</a></p>` : ''}
+      ${cfg.registration ? '' : `<p class="small">${esc(t('regClosedHelp'))}</p>`}
     </form>`;
-  (document.getElementById('aLogin') as HTMLButtonElement).onclick = () => showLogin(registration, 'login');
-  const regBtn = document.getElementById('aReg');
-  if (regBtn) regBtn.onclick = () => showLogin(registration, 'register');
-  (document.getElementById('authForm') as HTMLFormElement).onsubmit = async (e) => {
+  const $ = (id: string) => document.getElementById(id);
+  $('aLogin')!.onclick = () => showLogin('login');
+  if ($('aReg')) $('aReg')!.onclick = () => showLogin('register');
+  if ($('aForgot')) $('aForgot')!.onclick = (e) => { e.preventDefault(); showLogin('forgot'); };
+  const v = (id: string) => ($(id) as HTMLInputElement | null)?.value ?? '';
+  if ($('aResend')) $('aResend')!.onclick = async () => {
+    await api('/api/resend', { username: v('aUser') }).catch(() => {});
+    showLogin('login', '', t('verifySent'));
+  };
+  ($('authForm') as HTMLFormElement).onsubmit = async (e) => {
     e.preventDefault();
-    const v = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value ?? '';
     const errEl = el.querySelector('.err')!;
     if (reg && v('aPass') !== v('aPass2')) { errEl.textContent = t('passwordsDiffer'); return; }
     try {
-      const r = await api<{ user: Me }>(reg ? '/api/register' : '/api/login', reg
+      if (forgot) { await api('/api/forgot', { username: v('aUser') }); return showLogin('login', '', t('forgotSent')); }
+      const r = await api<{ user?: Me; verify?: boolean }>(reg ? '/api/register' : '/api/login', reg
         ? { username: v('aUser'), password: v('aPass'), email: v('aMail') }
         : { username: v('aUser'), password: v('aPass') });
-      me = r.user;
+      if (r.verify) return showLogin('login', '', t('verifySent'));
+      me = r.user!;
+      await afterLogin(false);
+    } catch (ex) {
+      const msg = errText(ex);
+      if ((ex as Error).message === 'notVerified') { showLogin('login', msg); ($('aUser') as HTMLInputElement).value = v('aUser'); return; }
+      errEl.textContent = msg;
+    }
+  };
+}
+
+/** Variant 2: parool on veel sama mis kasutajanimi. Paku vahetamist, aga luba ka samaks jätta. */
+function showPwDefault() {
+  const el = openGate();
+  el.innerHTML = `
+    <form class="card" id="pwForm">
+      <h2>${esc(t('pwDefaultTitle'))}</h2>
+      <p class="small">${esc(t('pwDefaultHelp'))}</p>
+      <label for="dPass">${esc(t('newPassword'))}</label>
+      <input id="dPass" type="password" autocomplete="new-password" minlength="8" maxlength="200" autofocus>
+      <label for="dPass2">${esc(t('password2'))}</label>
+      <input id="dPass2" type="password" autocomplete="new-password" minlength="8" maxlength="200">
+      <p class="err" role="alert"></p>
+      <button type="submit" class="on wide">${esc(t('changePassword'))}</button>
+      <button type="button" id="dKeep" class="wide">${esc(t('keepPassword'))}</button>
+    </form>`;
+  const errEl = el.querySelector('.err')!;
+  document.getElementById('dKeep')!.onclick = async () => {
+    try { me = (await api<{ user: Me }>('/api/password/keep', {})).user; await afterLogin(false); } catch (ex) { errEl.textContent = errText(ex); }
+  };
+  (document.getElementById('pwForm') as HTMLFormElement).onsubmit = async (e) => {
+    e.preventDefault();
+    const a = (document.getElementById('dPass') as HTMLInputElement).value, b = (document.getElementById('dPass2') as HTMLInputElement).value;
+    if (!a) { errEl.textContent = t('err_shortPassword'); return; }
+    if (a !== b) { errEl.textContent = t('passwordsDiffer'); return; }
+    try {
+      await api('/api/password', { old: me!.username, password: a });
+      me = { ...me!, pwDefault: false };
       await afterLogin(false);
     } catch (ex) { errEl.textContent = errText(ex); }
   };
@@ -188,7 +241,9 @@ function showSetup(token: string) {
 }
 
 async function afterLogin(auto: boolean) {
+  if (me?.pwDefault) return showPwDefault();
   org = (await api<{ nodes: OrgNode[] }>('/api/org')).nodes;
+  startAlerts();
   const saved = savedRole();
   // eelmine roll jääb meelde: kui see kehtib, minnakse otse äppi
   if (auto && saved && validRole(saved)) { role = saved; closeGate(); onReady(); return; }
@@ -209,7 +264,7 @@ export async function logout() {
 // ------------------------------------------------------------ rolli valik (ja admini haldus)
 let lobbySide: Side | 'admin' = 'b';
 let pick: string | null = null;
-let adminData: { users: Me[]; registration: boolean; registrationLocked: boolean } | null = null;
+let adminData: { users: Me[]; registration: boolean; registrationLocked: boolean; mail: boolean; emailVerify: boolean } | null = null;
 
 /** Rolli valik. Kutsutakse pärast sisselogimist ja ülemise riba nupust "Vaheta rolli". */
 export function showLobby(err = '') {
@@ -288,8 +343,14 @@ function adminHtml(): string {
   return `<p class="pickinfo">${esc(t('adminHelp'))}</p>
     <h3>${esc(t('accounts'))}</h3>
     <label><input type="checkbox" id="aRegOpen" ${adminData.registration ? 'checked' : ''} ${adminData.registrationLocked ? 'disabled' : ''}> ${esc(t('registrationOpen'))}</label>
-    <table class="users">${adminData.users.map((u) => `<tr><td>${esc(u.username)}</td><td>${esc(u.email ?? '')}</td>
-      <td><label style="margin:0"><input type="checkbox" data-adm="${u.id}" ${u.admin ? 'checked' : ''} ${u.id === me?.id ? 'disabled' : ''}> admin</label></td></tr>`).join('')}</table>`;
+    <label><input type="checkbox" id="aVerify" ${adminData.emailVerify ? 'checked' : ''} ${adminData.mail ? '' : 'disabled'}> ${esc(t('emailVerifyOn'))}</label>
+    ${adminData.mail ? '' : `<p class="small">${esc(t('noMailHelp'))}</p>`}
+    <label>${esc(t('addUser'))}</label>
+    <div class="row"><input id="nUser" maxlength="64" placeholder="${esc(t('username'))}"><input id="nMail" type="email" maxlength="254" placeholder="${esc(t('emailOptional'))}"><button type="button" id="nAdd" style="flex:none">+</button></div>
+    <p class="small">${esc(t('addUserHelp'))}</p>
+    <table class="users">${adminData.users.map((u) => `<tr><td>${esc(u.username)}${u.pwDefault ? ` <span class="small">(${esc(t('pwDefaultShort'))})</span>` : ''}${u.verified === false ? ` <span class="small">(${esc(t('unverified'))})</span>` : ''}</td><td>${esc(u.email ?? '')}</td>
+      <td><label style="margin:0"><input type="checkbox" data-adm="${u.id}" ${u.admin ? 'checked' : ''} ${u.id === me?.id ? 'disabled' : ''}> admin</label></td>
+      <td>${u.id === me?.id ? '' : `<button type="button" data-reset="${u.id}" title="${esc(t('resetPasswordHelp'))}">${esc(t('resetPassword'))}</button>`}${u.verified === false ? `<button type="button" data-verify="${u.id}">✓</button>` : ''}</td></tr>`).join('')}</table>`;
 }
 
 async function loadAdmin() {
@@ -334,6 +395,23 @@ function bindLobby(el: HTMLElement) {
   if ($('aRegOpen')) ($('aRegOpen') as HTMLInputElement).onchange = async (e) => {
     try { await api('/api/admin/registration', { open: (e.target as HTMLInputElement).checked }); adminData = null; loadAdmin(); } catch (ex) { showLobby(errText(ex)); }
   };
+  if ($('aVerify')) ($('aVerify') as HTMLInputElement).onchange = async (e) => {
+    try { await api('/api/admin/email-verify', { on: (e.target as HTMLInputElement).checked }); adminData = null; loadAdmin(); } catch (ex) { showLobby(errText(ex)); }
+  };
+  if ($('nAdd')) $('nAdd')!.onclick = async () => {
+    try {
+      adminData!.users = (await api('/api/admin/users', { username: ($('nUser') as HTMLInputElement).value, email: ($('nMail') as HTMLInputElement).value })).users;
+      showLobby(t('userAdded'));
+    } catch (ex) { showLobby(errText(ex)); }
+  };
+  const patchUser = async (id: string, body: object, msg = '') => {
+    try { adminData!.users = (await api(`/api/admin/users/${id}`, body, 'PATCH')).users; showLobby(msg); } catch (ex) { showLobby(errText(ex)); }
+  };
+  el.querySelectorAll<HTMLElement>('[data-reset]').forEach((b) => (b.onclick = () => {
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('deleteSure'); return; }
+    patchUser(b.dataset.reset!, { resetPassword: true }, t('passwordReset'));
+  }));
+  el.querySelectorAll<HTMLElement>('[data-verify]').forEach((b) => (b.onclick = () => patchUser(b.dataset.verify!, { verified: true })));
   el.querySelectorAll<HTMLInputElement>('[data-adm]').forEach((c) => (c.onchange = async () => {
     try { adminData!.users = (await api(`/api/admin/users/${c.dataset.adm}`, { admin: c.checked }, 'PATCH')).users; showLobby(); } catch (ex) { showLobby(errText(ex)); }
   }));
@@ -346,4 +424,39 @@ function bindLobby(el: HTMLElement) {
       showLobby(t('passwordChanged'));
     } catch (ex) { showLobby(errText(ex)); }
   };
+}
+
+// ------------------------------------------------------------ häired
+let events: EventSource | null = null;
+const SEEN_KEY = 'tkm-alert-seen';
+
+/**
+ * Häired (näiteks "ANDMEKANAL KOMPROMITEERITUD") tulevad serverist kohe avatud ühenduse kaudu.
+ * Kui ekraan oli kinni, näidatakse ühenduse avamisel viimase ööpäeva nägemata häired.
+ */
+function startAlerts() {
+  if (events || typeof EventSource === 'undefined') return;
+  events = new EventSource('/api/events');
+  events.addEventListener('alert', (e) => { try { showAlert(JSON.parse((e as MessageEvent).data)); } catch { /* */ } });
+  events.onopen = async () => {
+    try {
+      const { alerts } = await api<{ alerts: { id: number; t: number; text: string }[] }>('/api/alerts');
+      const seen = Number(localStorage.getItem(SEEN_KEY) || 0);
+      for (const a of alerts) if (a.id > seen && Date.now() - a.t < 24 * 3600_000) showAlert(a);
+    } catch { /* */ }
+  };
+}
+
+function showAlert(a: { id: number; text: string }) {
+  if (document.querySelector(`[data-alert="${a.id}"]`)) return;
+  const el = document.createElement('div');
+  el.className = 'alert';
+  el.dataset.alert = String(a.id);
+  el.setAttribute('role', 'alertdialog');
+  el.innerHTML = `<div><h2>⚠ ${esc(t('alertTitle'))}</h2><p>${esc(a.text)}</p><button type="button" class="on">${esc(t('alertAck'))}</button></div>`;
+  el.querySelector('button')!.addEventListener('click', () => {
+    try { if (a.id > Number(localStorage.getItem(SEEN_KEY) || 0)) localStorage.setItem(SEEN_KEY, String(a.id)); } catch { /* */ }
+    el.remove();
+  });
+  document.body.appendChild(el);
 }

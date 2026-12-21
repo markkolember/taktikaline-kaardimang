@@ -98,6 +98,15 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 #gate .mine summary { cursor: pointer; color: var(--dim); }
 #gate .users { width: 100%; font-size: 13px; border-collapse: collapse; }
 #gate .users td { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+#gate .note { color: #9fe3b0; min-height: 0; margin: 6px 0 0; font-size: 13px; }
+#gate .note:empty { display: none; }
+#gate a { color: var(--acc); }
+#gate .users button { min-height: 26px; padding: 1px 6px; font-size: 12px; }
+/* häire (näiteks andmekanal kompromiteeritud) kõige peal */
+.alert { position: fixed; inset: 0; z-index: 200; background: rgba(120, 0, 0, .82); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.alert > div { background: #2a0b09; border: 3px solid var(--red); border-radius: 12px; padding: 24px 28px; max-width: 520px; text-align: center; }
+.alert h2 { color: #ff8b80; font-size: 30px; margin: 0 0 10px; letter-spacing: 2px; }
+.alert p { font-size: 18px; font-weight: 700; }
 #top .role { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .role-now { margin: 2px 0 6px; font-weight: 600; }
 

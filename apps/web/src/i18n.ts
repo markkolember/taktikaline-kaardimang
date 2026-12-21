@@ -76,6 +76,19 @@ const et = {
   err_badChild: 'Seda taset ei saa siia lisada.', err_rootDelete: 'Pataljoni ei saa kustutada.', err_noServer: 'Serveriga ei saanud ühendust.',
   err_badMessage: 'Vigane sõnum.', err_notInGame: 'Sa ei ole mängus.', err_chooseRole: 'Vali roll uuesti (struktuur on muutunud).',
   err_noGame: 'Sellise koodiga mängu ei ole.', err_noCommand: 'Sa ei käsuta seda üksust.', err_badOrder: 'Vigane käsk.',
+  err_notVerified: 'Konto on veel kinnitamata. Ava e-kirjas olev link.', err_emailRequired: 'E-posti aadress on kohustuslik (konto kinnitatakse e-postiga).',
+  err_noMail: 'Serveris ei ole e-posti saatmist seadistatud.',
+  forgot: 'Unustasid parooli?', forgotHelp: 'Sisesta kasutajanimi. Kui kontol on e-posti aadress, saadame sinna lingi uue parooli panemiseks.',
+  sendLink: 'Saada link', forgotSent: 'Kui kontol on e-posti aadress, saatsime sinna lingi.',
+  emailRequired: 'E-posti aadress', verifyHelp: 'Saadame sellele aadressile lingi. Konto hakkab tööle pärast lingi avamist.',
+  verifySent: 'Saatsime kinnituslingi sinu e-posti aadressile. Ava link ja logi siis sisse.', resendVerify: 'Saada kinnituslink uuesti',
+  pwDefaultTitle: 'Vaheta parool?', pwDefaultHelp: 'Sinu parool on praegu sama mis kasutajanimi. Soovitame selle vahetada, aga võid ka samaks jätta.',
+  keepPassword: 'Jäta parool samaks',
+  emailVerifyOn: 'Uued kontod tuleb kinnitada e-postiga', noMailHelp: 'E-posti saatmiseks seadista serveris SMTP_URL ja MAIL_FROM.',
+  addUser: 'Lisa kasutaja', addUserHelp: 'Uue kasutaja parool on sama mis kasutajanimi. Esimesel sisselogimisel pakutakse vahetamist.',
+  userAdded: 'Kasutaja on lisatud.', pwDefaultShort: 'parool = nimi', unverified: 'kinnitamata',
+  resetPassword: 'Parool = nimi', resetPasswordHelp: 'Pane parool tagasi samaks mis kasutajanimi', passwordReset: 'Parool on nüüd sama mis kasutajanimi.',
+  alertTitle: 'HÄIRE', alertAck: 'Sain aru',
 };
 export type Key = keyof typeof et;
 
@@ -142,6 +155,19 @@ const en: Partial<Record<Key, string>> = {
   err_badChild: 'That level cannot go here.', err_rootDelete: 'The battalion cannot be deleted.', err_noServer: 'Could not reach the server.',
   err_badMessage: 'Bad message.', err_notInGame: 'You are not in a game.', err_chooseRole: 'Choose your role again (the structure changed).',
   err_noGame: 'No game with that code.', err_noCommand: 'You do not command this unit.', err_badOrder: 'Invalid order.',
+  err_notVerified: 'Account not confirmed yet. Open the link in the email.', err_emailRequired: 'Email is required (accounts are confirmed by email).',
+  err_noMail: 'Email sending is not set up on the server.',
+  forgot: 'Forgot password?', forgotHelp: 'Enter your username. If the account has an email address we send a link to set a new password.',
+  sendLink: 'Send link', forgotSent: 'If the account has an email address, a link was sent.',
+  emailRequired: 'Email', verifyHelp: 'We send a link to this address. The account works after you open it.',
+  verifySent: 'We sent a confirmation link to your email. Open it, then log in.', resendVerify: 'Resend confirmation link',
+  pwDefaultTitle: 'Change password?', pwDefaultHelp: 'Your password is the same as your username. We recommend changing it, but you may keep it.',
+  keepPassword: 'Keep password',
+  emailVerifyOn: 'New accounts must be confirmed by email', noMailHelp: 'To send email set SMTP_URL and MAIL_FROM on the server.',
+  addUser: 'Add user', addUserHelp: 'The new user\'s password is the same as the username. They are offered a change at first login.',
+  userAdded: 'User added.', pwDefaultShort: 'password = name', unverified: 'unconfirmed',
+  resetPassword: 'Password = name', resetPasswordHelp: 'Reset the password to the username', passwordReset: 'Password is now the same as the username.',
+  alertTitle: 'ALERT', alertAck: 'Understood',
 };
 
 export const LANGS = [

@@ -6,10 +6,18 @@ import { WebSocket } from 'ws';
 import { createApp } from '../src/app.js';
 import { makeSetupToken } from '../src/auth.js';
 
+// e-kirjad kogutakse siia, et testis saaks linke kasutada
+const mails: { to: string; subject: string; text: string }[] = [];
+const mailer = { enabled: true, send: async (to: string, subject: string, text: string) => { mails.push({ to, subject, text }); return true; } };
+const linkIn = (to: string, kind: string) => {
+  const m = [...mails].reverse().find((x) => x.to === to && x.text.includes(`#${kind}=`));
+  return m?.text.match(new RegExp(`#${kind}=([\\w-]+)`))?.[1] ?? '';
+};
+
 let dir = '', base = '', app: ReturnType<typeof createApp>;
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'tkm-auth-'));
-  app = createApp({ dataDir: dir, webDir: join(dir, 'web') });
+  app = createApp({ dataDir: dir, webDir: join(dir, 'web'), mailer });
   await new Promise<void>((r) => app.http.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(app.http.address() as any).port}`;
 });
@@ -116,10 +124,73 @@ describe('kontod', () => {
   it('sisselogimine jääb kehtima pärast serveri taaskäivitust', async () => {
     const { cookie } = await call('/api/login', { username: 'laskur1', password: 'salajane123' });
     app.close();
-    app = createApp({ dataDir: dir, webDir: join(dir, 'web') });
+    app = createApp({ dataDir: dir, webDir: join(dir, 'web'), mailer });
     await new Promise<void>((r) => app.http.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${(app.http.address() as any).port}`;
     expect((await call('/api/me', undefined, cookie)).data.user.username).toBe('laskur1');
+  });
+
+  it('variant 2: admin loob konto, parool = kasutajanimi, esimesel korral pakub vahetamist', async () => {
+    const admin = (await call('/api/login', { username: 'markko@example.com', password: 'omaparool1' })).cookie;
+    const add = await call('/api/admin/users', { username: 'jaoylem1' }, admin);
+    expect(add.status).toBe(200);
+    const first = await call('/api/login', { username: 'jaoylem1', password: 'jaoylem1' });
+    expect(first.data.user.pwDefault).toBe(true);
+    // jätab samaks -> enam ei küsita
+    expect((await call('/api/password/keep', {}, first.cookie)).data.user.pwDefault).toBe(false);
+    expect((await call('/api/login', { username: 'jaoylem1', password: 'jaoylem1' })).data.user.pwDefault).toBe(false);
+    // admin paneb parooli tagasi vaikimisi väärtusele
+    const id = add.data.users.find((u: any) => u.username === 'jaoylem1').id;
+    await call(`/api/admin/users/${id}`, { resetPassword: true }, admin, 'PATCH');
+    expect((await call('/api/login', { username: 'jaoylem1', password: 'jaoylem1' })).data.user.pwDefault).toBe(true);
+  });
+
+  it('parool tagurpidi: sisselogimine õnnestub, kõik teised saavad häire', async () => {
+    const watcher = (await call('/api/login', { username: 'meil', password: 'salajane123' })).cookie;
+    // teise kasutaja avatud sündmuste ühendus
+    const ctrl = new AbortController();
+    const got: string[] = [];
+    const r = await fetch(base + '/api/events', { headers: { cookie: watcher }, signal: ctrl.signal });
+    const reader = r.body!.getReader();
+    const reading = (async () => { try { for (;;) { const { value, done } = await reader.read(); if (done) break; got.push(Buffer.from(value).toString()); } } catch { /* */ } })();
+    mails.length = 0;
+
+    const duress = await call('/api/login', { username: 'jaoylem1', password: '1melyoaj' });
+    expect(duress.status).toBe(200);
+    expect(duress.data.user.username).toBe('jaoylem1');
+    await new Promise((res) => setTimeout(res, 100));
+    expect(got.join('')).toContain('ANDMEKANAL KOMPROMITEERITUD');
+    expect(got.join('')).toContain('jaoylem1');
+    // e-kiri läheb kõigile, kellel on aadress, aga mitte häire andjale endale
+    expect(mails.some((m) => m.to === 'meil@naide.ee' && m.subject.includes('KOMPROMITEERITUD'))).toBe(true);
+    expect((await call('/api/alerts', undefined, watcher)).data.alerts.at(-1).text).toContain('KOMPROMITEERITUD');
+    expect((await call('/api/alerts', undefined, duress.cookie)).data.alerts).toHaveLength(0);
+    // vale parool ei anna häiret
+    expect((await call('/api/login', { username: 'jaoylem1', password: 'midagimuud' })).status).toBe(401);
+    ctrl.abort(); await reading;
+  });
+
+  it('variant 1: konto kinnitamine e-postiga ja unustatud parool', async () => {
+    const admin = (await call('/api/login', { username: 'markko@example.com', password: 'omaparool1' })).cookie;
+    expect((await call('/api/admin/email-verify', { on: true }, admin)).data.emailVerify).toBe(true);
+    expect((await call('/api/register', { username: 'uus1', password: 'salajane123' })).data.error).toBe('emailRequired');
+    const reg = await call('/api/register', { username: 'uus1', password: 'salajane123', email: 'uus1@naide.ee' });
+    expect(reg.data).toEqual({ verify: true });
+    expect(reg.cookie).toBe('');
+    expect((await call('/api/login', { username: 'uus1', password: 'salajane123' })).data.error).toBe('notVerified');
+    const tok = linkIn('uus1@naide.ee', 'verify');
+    expect(tok).not.toBe('');
+    const v = await call('/api/verify', { token: tok });
+    expect(v.data.user.username).toBe('uus1');
+    expect((await call('/api/login', { username: 'uus1', password: 'salajane123' })).status).toBe(200);
+    await call('/api/admin/email-verify', { on: false }, admin);
+
+    // unustatud parool: link tuleb e-postiga
+    expect((await call('/api/forgot', { username: 'uus1' })).data.ok).toBe(true);
+    expect((await call('/api/forgot', { username: 'olematu' })).data.ok).toBe(true);
+    const reset = linkIn('uus1@naide.ee', 'setup');
+    expect((await call('/api/setup', { token: reset, password: 'uusparool99' })).status).toBe(200);
+    expect((await call('/api/login', { username: 'uus1', password: 'uusparool99' })).status).toBe(200);
   });
 
   it('liiga palju valesid paroole -> ootamine', async () => {
