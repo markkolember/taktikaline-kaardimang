@@ -15,10 +15,11 @@ const MIME: Record<string, string> = {
 
 /** Serveerib kokku ehitatud veebiäppi (apps/web/dist), kui see on olemas. */
 const http = createServer(async (req, res) => {
-  const url = new URL(req.url || '/', 'http://x');
-  if (url.pathname === '/health') { res.end('ok'); return; }
+  // Vigane aadress (nt "//" või "/%zz") ei tohi serverit kukutada: vastame 400.
   let path: string;
-  try { path = decodeURIComponent(url.pathname); } catch { res.writeHead(400).end(); return; }
+  try { path = decodeURIComponent(new URL(req.url || '/', 'http://x').pathname); }
+  catch { res.writeHead(400).end(); return; }
+  if (path === '/health') { res.end('ok'); return; }
   let p = normalize(join(WEB, path));
   if (!p.startsWith(WEB)) { res.writeHead(403).end(); return; }
   try {
