@@ -7,7 +7,7 @@ import {
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
-  BRANCHES, CATALOG, ECHELONS, ROLES, entry, nameOf, sidcFor, symbolImage, symbolSvg,
+  BRANCHES, CATALOG, ECHELONS, ROLES, app6Sidc, entry, loadApp6, nameOf, sidcFor, symbolImage, symbolSvg, unitSidc,
   type Aff, type RoleKey,
 } from './symbols';
 import {
@@ -38,7 +38,17 @@ let mode: 'plan' | 'play' = 'plan';
 let tool: Tool = 'select';
 let selected: string | null = null;
 let rightTab: 'props' | 'layers' | 'config' | 'game' = 'props';
-let gal = { key: 'inf', aff: 'F' as Aff, echelon: 'B', q: '' };
+let gal = { key: 'inf', aff: 'F' as Aff, echelon: 'B', q: '', tab: 'main' as 'main' | 'nato', set: '10', app6: '', mod1: '00', mod2: '00' };
+/** Kogu NATO kataloog (APP-6D), laetakse alles siis, kui seda vaja on. */
+let app6: typeof import('./app6') | null = null;
+function needApp6(after: () => void) {
+  if (app6) return;
+  loadApp6().then(async () => { app6 = await import('./app6'); after(); }).catch(() => toast(t('app6Fail')));
+}
+const app6Name = (code: string) => {
+  const set = app6?.APP6_SETS.find((s) => s.code === code.slice(0, 2));
+  return set?.items.find((i) => i[0] === code.slice(2, 8))?.[1] ?? code;
+};
 let draft: LngLat[] = [];
 let cursor: LngLat | null = null;
 let busy = '';
@@ -179,6 +189,8 @@ function renderFlyout() {
   const el = $('flyout');
   el.hidden = !(mode === 'plan' && tool === 'symbol');
   if (el.hidden) return;
+  const tabs = `<div class="tabs">${(['main', 'nato'] as const).map((k) => `<button data-gt="${k}" class="${gal.tab === k ? 'on' : ''}">${esc(t(k === 'main' ? 'galMain' : 'galNato'))}</button>`).join('')}</div>`;
+  if (gal.tab === 'nato') return renderNatoGallery(el, tabs);
   const q = gal.q.trim().toLowerCase();
   const groups = (Object.keys(BRANCHES) as (keyof typeof BRANCHES)[]).map((b) => {
     const items = CATALOG.filter((c) => c.branch === b && (!q || nameOf(c).toLowerCase().includes(q)));
@@ -187,7 +199,7 @@ function renderFlyout() {
       `<button data-k="${c.key}" class="${c.key === gal.key ? 'on' : ''}" title="${esc(nameOf(c))}">${symbolSvg(sidcFor(c.key, gal.aff, c.echelon ?? gal.echelon), 22)}<span>${esc(nameOf(c))}</span></button>`).join('')}</div>`;
   }).join('');
   el.innerHTML = `
-    <h3>${esc(t('gallery'))}</h3>
+    ${tabs}
     <input id="galQ" placeholder="${esc(t('search'))}" value="${esc(gal.q)}">
     <label>${esc(t('affiliation'))}</label>
     <select id="galAff">${(['F', 'H', 'N', 'U'] as Aff[]).map((a) => `<option value="${a}" ${a === gal.aff ? 'selected' : ''}>${esc(t(('aff_' + a) as Key))}</option>`).join('')}</select>
@@ -199,6 +211,59 @@ function renderFlyout() {
   $<HTMLSelectElement>('galAff').onchange = (e) => { gal.aff = (e.target as HTMLSelectElement).value as Aff; renderFlyout(); };
   $<HTMLSelectElement>('galEch').onchange = (e) => { gal.echelon = (e.target as HTMLSelectElement).value; renderFlyout(); };
   el.querySelectorAll<HTMLElement>('[data-k]').forEach((b) => (b.onclick = () => { gal.key = b.dataset.k!; renderFlyout(); }));
+  bindGalTabs(el);
+}
+
+function bindGalTabs(el: HTMLElement) {
+  el.querySelectorAll<HTMLElement>('[data-gt]').forEach((b) => (b.onclick = () => { gal.tab = b.dataset.gt as typeof gal.tab; renderFlyout(); }));
+}
+
+const NATO_LIMIT = 150;
+function renderNatoGallery(el: HTMLElement, tabs: string) {
+  if (!app6) {
+    el.innerHTML = `${tabs}<p class="small">${esc(t('loading'))}</p>`;
+    bindGalTabs(el);
+    needApp6(() => { renderFlyout(); renderPlanMap(); renderRight(); });
+    return;
+  }
+  const sets = app6.APP6_SETS;
+  const set = sets.find((s) => s.code === gal.set) ?? sets[0];
+  const q = gal.q.trim().toLowerCase();
+  // otsing käib kõigis komplektides, ilma otsinguta näidatakse valitud komplekti
+  const found = (q ? sets : [set]).flatMap((s) => s.items.filter((i) => !q || i[1].toLowerCase().includes(q) || i[0].startsWith(q)).map((i) => ({ s, i })));
+  const mods = (list: [string, string][], cur: string, id: string, label: Key) => list.length
+    ? `<label>${esc(t(label))}</label><select id="${id}"><option value="00">–</option>${list.map(([c, n]) => `<option value="${c}" ${c === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : '';
+  const codeOf = (setCode: string, ent: string) => setCode + ent + (setCode === set.code ? gal.mod1 + gal.mod2 : '0000');
+  el.innerHTML = `
+    ${tabs}
+    <input id="galQ" placeholder="${esc(t('search'))}" value="${esc(gal.q)}">
+    <label>${esc(t('symbolSet'))}</label>
+    <select id="galSet">${sets.map((s) => `<option value="${s.code}" ${s.code === set.code ? 'selected' : ''}>${esc(s.name)} (${s.items.length})</option>`).join('')}</select>
+    <div class="row"><div><label>${esc(t('affiliation'))}</label><select id="galAff">${(['F', 'H', 'N', 'U'] as Aff[]).map((a) => `<option value="${a}" ${a === gal.aff ? 'selected' : ''}>${esc(t(('aff_' + a) as Key))}</option>`).join('')}</select></div>
+    <div><label>${esc(t('echelon'))}</label><select id="galEch">${ECHELONS.map((e) => `<option value="${e.code}" ${e.code === gal.echelon ? 'selected' : ''}>${esc(nameOf(e))}</option>`).join('')}</select></div></div>
+    ${mods(set.mod1, gal.mod1, 'galM1', 'mod1')}${mods(set.mod2, gal.mod2, 'galM2', 'mod2')}
+    <p class="small">${esc(t('natoNote'))}</p>
+    ${found.length > NATO_LIMIT ? `<p class="small">${esc(t('shownOf').replace('{n}', String(NATO_LIMIT)).replace('{m}', String(found.length)))}</p>` : ''}
+    ${found.length ? '' : `<p class="small">${esc(t('nothingFound'))}</p>`}
+    <div class="gal">${found.slice(0, NATO_LIMIT).map(({ s, i }) => {
+      const code = codeOf(s.code, i[0]);
+      return `<button data-a6="${code}" class="${gal.app6.slice(0, 8) === code.slice(0, 8) ? 'on' : ''}" title="${esc(s.name)}: ${esc(i[1])}">${symbolSvg(app6Sidc(code, gal.aff, gal.echelon), 22)}<span>${esc(i[1])}</span></button>`;
+    }).join('')}</div>`;
+  bindGalTabs(el);
+  const qEl = $<HTMLInputElement>('galQ');
+  qEl.oninput = () => { gal.q = qEl.value; renderFlyout(); const n = $<HTMLInputElement>('galQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  $<HTMLSelectElement>('galSet').onchange = (e) => { gal.set = (e.target as HTMLSelectElement).value; gal.mod1 = gal.mod2 = '00'; gal.q = ''; renderFlyout(); };
+  $<HTMLSelectElement>('galAff').onchange = (e) => { gal.aff = (e.target as HTMLSelectElement).value as Aff; renderFlyout(); };
+  $<HTMLSelectElement>('galEch').onchange = (e) => { gal.echelon = (e.target as HTMLSelectElement).value; renderFlyout(); };
+  const upMods = () => { if (gal.app6.slice(0, 2) === set.code) gal.app6 = gal.app6.slice(0, 8) + gal.mod1 + gal.mod2; renderFlyout(); };
+  document.getElementById('galM1')?.addEventListener('change', (e) => { gal.mod1 = (e.target as HTMLSelectElement).value; upMods(); });
+  document.getElementById('galM2')?.addEventListener('change', (e) => { gal.mod2 = (e.target as HTMLSelectElement).value; upMods(); });
+  el.querySelectorAll<HTMLElement>('[data-a6]').forEach((b) => (b.onclick = () => {
+    const code = b.dataset.a6!;
+    if (code.slice(0, 2) !== gal.set) { gal.set = code.slice(0, 2); gal.mod1 = gal.mod2 = '00'; }
+    gal.app6 = code;
+    renderFlyout();
+  }));
 }
 
 // ---------------------------------------------------------------- parem serv
@@ -221,9 +286,9 @@ function renderProps(body: HTMLElement) {
   if (f.kind === 'symbol') {
     const e = entry(f.key);
     body.innerHTML = `
-      <div style="text-align:center">${symbolSvg(sidcFor(f.key, f.aff, f.echelon, f.hq), 40)}</div>
+      <div style="text-align:center">${symbolSvg(unitSidc(f), 40)}</div>
       <label>${esc(t('type'))}</label>
-      <select id="pKey">${CATALOG.map((c) => `<option value="${c.key}" ${c.key === f.key ? 'selected' : ''}>${esc(nameOf(BRANCHES[c.branch]))}: ${esc(nameOf(c))}</option>`).join('')}</select>
+      <select id="pKey">${f.app6 ? `<option value="nato" selected>NATO: ${esc(app6Name(f.app6))}</option>` : ''}${CATALOG.map((c) => `<option value="${c.key}" ${c.key === f.key ? 'selected' : ''}>${esc(nameOf(BRANCHES[c.branch]))}: ${esc(nameOf(c))}</option>`).join('')}</select>
       <div class="row"><div><label>${esc(t('affiliation'))}</label><select id="pAff">${(['F', 'H', 'N', 'U'] as Aff[]).map((a) => `<option value="${a}" ${a === f.aff ? 'selected' : ''}>${esc(t(('aff_' + a) as Key))}</option>`).join('')}</select></div>
       <div><label>${esc(t('echelon'))}</label><select id="pEch">${ECHELONS.map((x) => `<option value="${x.code}" ${x.code === f.echelon ? 'selected' : ''}>${esc(nameOf(x))}</option>`).join('')}</select></div></div>
       <label><input type="checkbox" id="pHq" ${f.hq ? 'checked' : ''}> ${esc(t('hq'))}</label>
@@ -242,7 +307,7 @@ function renderProps(body: HTMLElement) {
       <h3>${esc(t('strength'))}: ${f.roster.length} ${esc(t('men'))}</h3>
       <div class="roster">${f.roster.map((r, i) => `<div class="row"><select data-ri="${i}">${(Object.keys(ROLES) as RoleKey[]).map((k) => `<option value="${k}" ${k === r ? 'selected' : ''}>${esc(nameOf(ROLES[k]))} (${ROLES[k].abbr})</option>`).join('')}</select><button data-rdel="${i}" aria-label="Eemalda">✕</button></div>`).join('')}</div>
       <div class="row" style="margin-top:6px"><button id="pAddMan">+ ${esc(t('l_ind'))}</button><button id="pDefRoster">↺</button></div>`;
-    $<HTMLSelectElement>('pKey').onchange = (ev) => upd((x: SymbolFeature) => { x.key = (ev.target as HTMLSelectElement).value; const ne = entry(x.key); x.echelon = ne.echelon ?? x.echelon; x.roster = [...(ne.roster ?? [])]; });
+    $<HTMLSelectElement>('pKey').onchange = (ev) => upd((x: SymbolFeature) => { x.key = (ev.target as HTMLSelectElement).value; if (x.key === 'nato') return; delete x.app6; const ne = entry(x.key); x.echelon = ne.echelon ?? x.echelon; x.roster = [...(ne.roster ?? [])]; });
     $<HTMLSelectElement>('pAff').onchange = (ev) => upd((x: SymbolFeature) => (x.aff = (ev.target as HTMLSelectElement).value as Aff));
     $<HTMLSelectElement>('pEch').onchange = (ev) => upd((x: SymbolFeature) => (x.echelon = (ev.target as HTMLSelectElement).value));
     $<HTMLInputElement>('pHq').onchange = (ev) => upd((x: SymbolFeature) => (x.hq = (ev.target as HTMLInputElement).checked));
@@ -422,6 +487,7 @@ function symbolFeatures(list: { id: string; key: string; aff: Aff; echelon: stri
 function renderPlanMap() {
   if (!map.getSource('graphics') || mode !== 'plan') return;
   const p = store.plan;
+  if (!app6 && p.features.some((f) => f.kind === 'symbol' && f.app6)) needApp6(() => { renderPlanMap(); renderRight(); });
   const vis = p.features.filter((f) => layerVisible(f.layer));
   const graphics = vis.filter((f): f is GraphicFeature => f.kind === 'graphic');
   const symbols = vis.filter((f): f is SymbolFeature => f.kind === 'symbol');
@@ -530,6 +596,17 @@ map.on('click', (e) => {
   if (tool === 'delete') {
     const fid = hit(e);
     if (fid) store.change((p) => (p.features = p.features.filter((f) => f.id !== fid)));
+    return;
+  }
+  if (tool === 'symbol' && gal.tab === 'nato') {
+    if (!gal.app6) return toast(t('pickSymbol'));
+    const f: SymbolFeature = {
+      id: uid(), kind: 'symbol', layer: store.plan.activeLayer, key: 'nato', app6: gal.app6, aff: gal.aff, echelon: gal.echelon, hq: false,
+      pos: ll, designation: '', higher: '', info: '', roster: [], route: [], roe: 'free',
+    };
+    selected = f.id;
+    rightTab = 'props';
+    store.change((p) => p.features.push(f));
     return;
   }
   if (tool === 'symbol') {

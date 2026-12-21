@@ -9,6 +9,8 @@ export interface SymbolFeature {
   layer: string;
   /** Kataloogi võti (symbols.ts CATALOG). */
   key: string;
+  /** Kogu NATO kataloogist valitud märk (APP-6D, 12 numbrit); siis on key 'nato'. */
+  app6?: string;
   aff: Aff;
   echelon: string;
   hq: boolean;
@@ -164,6 +166,7 @@ export function validatePlan(raw: any): Plan {
         route: Array.isArray(f.route) ? f.route.filter(isLL).slice(0, 50) : [],
         roe: ['free', 'return', 'hold'].includes(f.roe) ? f.roe : 'free',
         ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
+        ...(typeof f.app6 === 'string' && /^\d{12}$/.test(f.app6) ? { app6: f.app6 } : {}),
       });
     } else if (f.kind === 'graphic' && Array.isArray(f.coords) && f.coords.every(isLL)) {
       features.push({

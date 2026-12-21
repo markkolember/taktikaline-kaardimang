@@ -13,7 +13,10 @@ const et = {
   g_boundary: 'Piirjoon', g_phase: 'Faasijoon', g_attack: 'Rünnakunool', g_axis: 'Peamine suund',
   g_area: 'Ala', g_objective: 'Eesmärk', g_minefield: 'Miiniväli', g_text: 'Tekst',
   // galerii
-  gallery: 'Tingmärgid', search: 'Otsi…', affiliation: 'Pool', echelon: 'Suurus',
+  gallery: 'Tingmärgid', galMain: 'Põhivalik', galNato: 'Kõik NATO (APP-6D)', symbolSet: 'Komplekt', mod1: 'Modifikaator 1', mod2: 'Modifikaator 2',
+  natoNote: 'Kogu NATO APP-6D tingmärkide kogu. Nimed on standardi järgi inglise keeles. Need märgid on ainult kaardil, mängus neid ei liigutata.',
+  shownOf: 'Näitan {n} / {m}. Täpsusta otsingut.', nothingFound: 'Ei leidnud midagi.', loading: 'Laen…', pickSymbol: 'Vali enne tingmärk galeriist.', app6Fail: 'NATO tingmärkide laadimine ebaõnnestus.',
+  search: 'Otsi…', affiliation: 'Pool', echelon: 'Suurus',
   aff_F: 'Oma', aff_H: 'Vastane', aff_N: 'Neutraalne', aff_U: 'Teadmata',
   // parem paneel
   props: 'Omadused', layers: 'Kihid', config: 'Seadistus', game: 'Mäng',
@@ -86,7 +89,10 @@ const en: Partial<Record<Key, string>> = {
   newPlan: 'New plan', drawGroup: 'Draw', planGroup: 'Plan', fileGroup: 'File',
   g_boundary: 'Boundary', g_phase: 'Phase line', g_attack: 'Attack arrow', g_axis: 'Main effort',
   g_area: 'Area', g_objective: 'Objective', g_minefield: 'Minefield', g_text: 'Text',
-  gallery: 'Symbols', search: 'Search…', affiliation: 'Affiliation', echelon: 'Echelon',
+  gallery: 'Symbols', galMain: 'Main set', galNato: 'All NATO (APP-6D)', symbolSet: 'Symbol set', mod1: 'Modifier 1', mod2: 'Modifier 2',
+  natoNote: 'The full NATO APP-6D symbol set. These symbols are map-only and do not move in the game.',
+  shownOf: 'Showing {n} of {m}. Refine the search.', nothingFound: 'Nothing found.', loading: 'Loading…', pickSymbol: 'Pick a symbol from the gallery first.', app6Fail: 'Loading NATO symbols failed.',
+  search: 'Search…', affiliation: 'Affiliation', echelon: 'Echelon',
   aff_F: 'Friend', aff_H: 'Hostile', aff_N: 'Neutral', aff_U: 'Unknown',
   props: 'Properties', layers: 'Layers', config: 'Settings', game: 'Game',
   nothingSelected: 'Select a symbol or graphic on the map to edit it.',

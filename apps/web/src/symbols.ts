@@ -100,7 +100,9 @@ export const ECHELONS: { code: string; et: string; en: string }[] = [
 
 export type Aff = 'F' | 'H' | 'N' | 'U';
 
-export const entry = (key: string) => CATALOG.find((c) => c.key === key) ?? CATALOG[0];
+/** Kogu NATO kataloogist (APP-6D) valitud märk. Mängus seda ei ole, ainult kaardil. */
+export const NATO_ENTRY: CatalogEntry = { key: 'nato', et: 'NATO tingmärk (APP-6D)', en: 'NATO symbol (APP-6D)', branch: 'support', dim: 'G', func: '------' };
+export const entry = (key: string) => (key === 'nato' ? NATO_ENTRY : CATALOG.find((c) => c.key === key) ?? CATALOG[0]);
 export const nameOf = (o: { et: string; en: string }) => (lang() === 'en' ? o.en : o.et);
 
 export function buildSidc(dim: string, aff: Aff, func: string, echelon: string, hq = false): string {
@@ -110,6 +112,33 @@ export function buildSidc(dim: string, aff: Aff, func: string, echelon: string, 
 export function sidcFor(key: string, aff: Aff, echelon?: string, hq = false): string {
   const e = entry(key);
   return buildSidc(e.dim, aff, e.func, echelon ?? e.echelon ?? 'B', hq);
+}
+
+// --- APP-6D (20-kohaline numbrikood) ---
+
+const SI20: Record<Aff, string> = { F: '3', H: '6', N: '4', U: '1' };
+const ECH20: Record<string, string> = { '-': '00', A: '11', B: '12', C: '13', D: '14', E: '15', F: '16', G: '17', H: '18' };
+
+/**
+ * `code` on 12 numbrit: komplekt (2) + üksus (6) + modifikaator 1 (2) + modifikaator 2 (2).
+ * Suurusmärk ja staap kehtivad ainult maaüksustele (komplektid 10 ja 11).
+ */
+export function app6Sidc(code: string, aff: Aff, echelon = '-', hq = false): string {
+  const set = code.slice(0, 2);
+  const unit = set === '10' || set === '11';
+  return '100' + SI20[aff] + set + '0' + (hq && unit ? '2' : '0') + (unit ? ECH20[echelon] ?? '00' : '00') + code.slice(2, 12).padEnd(10, '0');
+}
+
+/** Plaani tingmärgi kood: NATO kataloogist valitud märgil APP-6D, muidu 2525C. */
+export function unitSidc(u: { key: string; app6?: string; aff: Aff; echelon: string; hq: boolean }, echelon = u.echelon, hq = u.hq): string {
+  return u.app6 ? app6Sidc(u.app6, u.aff, echelon, hq) : sidcFor(u.key, u.aff, echelon, hq);
+}
+
+let app6Loading: Promise<void> | null = null;
+/** Laeb APP-6D märgid ja kataloogi (umbes 20 KB). Pärast laadimist tuleb kaart uuesti joonistada. */
+export function loadApp6(): Promise<void> {
+  app6Loading ??= import('./app6').then((m) => { m.register(); cache.clear(); });
+  return app6Loading;
 }
 
 export function roleSidc(role: RoleKey, aff: Aff): string {
@@ -161,7 +190,7 @@ export function symbolImage(sidc: string, size: number, text: SymbolText = {}, r
     id, width: canvas.width, height: canvas.height, data: img.data,
     offset: [(canvas.width / 2 - a.x) / ratio, (canvas.height / 2 - a.y) / ratio],
   };
-  cache.set(id, out);
+  if (s.isValid()) cache.set(id, out);
   return out;
 }
 
