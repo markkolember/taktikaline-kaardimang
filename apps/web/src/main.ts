@@ -22,7 +22,7 @@ import {
   LocalSession, NetSession, gameUnits, nextSpeed, rosterMap, scenarioFromPlan, type Peers, type Session, type StateMsg,
 } from './session';
 import {
-  currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, showLobby, sideOfRole, startAccount,
+  api, currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, showLobby, sideOfRole, startAccount,
 } from './account';
 
 // ---------------------------------------------------------------- olek
@@ -114,7 +114,7 @@ function renderLeft() {
       btn('aUndo', t('undo')),
       btn('aRedo', t('redo')),
       `<div class="grp">${esc(t('fileGroup'))}</div>`,
-      btn('fNew', t('newPlan')), btn('fSave', t('save')), btn('fOpen', t('open')), btn('fPng', t('exportPng')), btn('fPrint', t('print')),
+      btn('fNew', t('newPlan')), btn('fSrvSave', t('srvSave')), btn('fSrvList', t('srvList')), btn('fSave', t('save')), btn('fOpen', t('open')), btn('fPng', t('exportPng')), btn('fPrint', t('print')),
     ].join('');
     const setTool = (x: Tool) => () => { tool = x; draft = []; renderLeft(); renderFlyout(); renderDraft(); };
     $('tSelect').onclick = setTool('select');
@@ -129,7 +129,9 @@ function renderLeft() {
     $('aArea').onclick = () => { rightTab = 'game'; renderRight(); setArea(); };
     $('aUndo').onclick = () => store.undo();
     $('aRedo').onclick = () => store.redo();
-    $('fNew').onclick = () => { store.replace(emptyPlan()); selected = null; };
+    $('fNew').onclick = () => { store.replace(emptyPlan()); selected = null; setServerPlan(null); };
+    $('fSrvSave').onclick = () => saveToServer(false);
+    $('fSrvList').onclick = showPlans;
     $('fSave').onclick = savePlanFile;
     $('fOpen').onclick = () => $('fileInput').click();
     $('fPng').onclick = exportPng;
@@ -620,10 +622,69 @@ $<HTMLInputElement>('fileInput').onchange = async (e) => {
   try {
     store.replace(validatePlan(JSON.parse(await file.text())));
     selected = null;
+    setServerPlan(null);
     const b = store.plan.area?.bbox;
     if (b) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40 });
   } catch (err) { toast((err as Error).message); }
 };
+// ---------------------------------------------------------------- plaanid serveris (konto all)
+interface PlanMeta { id: number; name: string; updated: number; size: number }
+/** Millise serveris oleva plaaniga praegune plaan seotud on (salvestamine kirjutab selle üle). */
+let serverPlanId: number | null = Number(localStorage.getItem('tkm-plan-srv')) || null;
+function setServerPlan(id: number | null) {
+  serverPlanId = id;
+  if (id) localStorage.setItem('tkm-plan-srv', String(id)); else localStorage.removeItem('tkm-plan-srv');
+}
+async function saveToServer(asNew: boolean) {
+  try {
+    const r = await api<{ plan: PlanMeta }>('/api/plans/save', { id: asNew ? null : serverPlanId, name: store.plan.name || t('newPlan'), data: store.plan });
+    setServerPlan(r.plan.id);
+    toast(t('srvSaved'));
+  } catch (e) {
+    // plaan kustutati vahepeal serverist: salvestame uuena
+    if ((e as Error).message === 'noPlan' && !asNew) return saveToServer(true);
+    toast(errText(e));
+  }
+}
+async function showPlans() {
+  let plans: PlanMeta[];
+  try { plans = (await api<{ plans: PlanMeta[] }>('/api/plans')).plans; } catch (e) { return toast(errText(e)); }
+  const dlg = document.createElement('dialog');
+  dlg.className = 'plans';
+  const when = (ms: number) => new Date(ms).toLocaleString(lang() === 'en' ? 'en-GB' : 'et-EE', { dateStyle: 'short', timeStyle: 'short' });
+  dlg.innerHTML = `<h2>${esc(t('srvList'))}</h2>
+    <p class="small">${esc(t('srvHelp'))}</p>
+    ${plans.length ? `<table>${plans.map((p) => `<tr class="${p.id === serverPlanId ? 'cur' : ''}"><td>${esc(p.name)}</td><td class="small">${esc(when(p.updated))}</td>
+      <td><button data-po="${p.id}">${esc(t('openBtn'))}</button> <button data-pd="${p.id}">${esc(t('del'))}</button></td></tr>`).join('')}</table>`
+      : `<p>${esc(t('srvEmpty'))}</p>`}
+    <div class="row"><button id="pSaveNew">${esc(t('srvSaveNew'))}</button><button id="pClose" class="on">${esc(t('close'))}</button></div>`;
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+  dlg.querySelector<HTMLElement>('#pClose')!.onclick = () => dlg.close();
+  dlg.querySelector<HTMLElement>('#pSaveNew')!.onclick = async () => { await saveToServer(true); dlg.close(); };
+  dlg.querySelectorAll<HTMLElement>('[data-po]').forEach((b) => (b.onclick = async () => {
+    try {
+      const r = await api<{ plan: PlanMeta & { data: unknown } }>('/api/plans/get', { id: +b.dataset.po! });
+      store.replace(validatePlan(r.plan.data));
+      selected = null;
+      setServerPlan(r.plan.id);
+      const bb = store.plan.area?.bbox;
+      if (bb) map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: 40 });
+      dlg.close();
+    } catch (e) { toast(errText(e)); }
+  }));
+  dlg.querySelectorAll<HTMLElement>('[data-pd]').forEach((b) => (b.onclick = async () => {
+    // kaheastmeline kinnitus
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('deleteSure'); return; }
+    try {
+      await api('/api/plans/delete', { id: +b.dataset.pd! });
+      if (+b.dataset.pd! === serverPlanId) setServerPlan(null);
+      dlg.close(); showPlans();
+    } catch (e) { toast(errText(e)); }
+  }));
+}
+
 function exportPng() {
   map.once('render', () => download((store.plan.name || 'kaart') + '.png', map.getCanvas().toDataURL('image/png')));
   map.triggerRepaint();
