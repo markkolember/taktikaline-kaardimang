@@ -395,7 +395,8 @@ function renderConfig(body: HTMLElement) {
     <label>${esc(t('basemap'))}</label>
     <select id="cBase">${BASEMAPS.map((b) => `<option value="${b.id}" ${b.id === s.basemap ? 'selected' : ''}>${esc(nameOf(b))}</option>`).join('')}</select>
     <label>${esc(t('overlays'))}</label>
-    ${OVERLAYS.map((o) => `<label><input type="checkbox" data-ov="${o.id}" ${s.overlays.includes(o.id) ? 'checked' : ''}> ${esc(nameOf(o))}</label>`).join('')}
+    ${OVERLAYS.slice().reverse().map((o) => `<label><input type="checkbox" data-ov="${o.id}" ${s.overlays.includes(o.id) ? 'checked' : ''}> ${esc(nameOf(o))}</label>
+      ${s.overlays.includes(o.id) ? `<input type="range" data-op="${o.id}" min="0.1" max="1" step="0.05" value="${s.opacity[o.id] ?? o.opacity ?? 1}" style="width:100%" aria-label="${esc(t('opacity'))}" title="${esc(t('opacity'))}">` : ''}`).join('')}
     <label><input type="checkbox" id="cTer" ${s.showTerrain ? 'checked' : ''}> ${esc(t('showTerrain'))}</label>
     <label for="cSize">${esc(t('symbolSize'))}: <b id="cSizeV">${s.symbolSize}</b> px</label>
     <input type="range" id="cSize" min="12" max="64" step="1" value="${s.symbolSize}" style="width:100%">
@@ -415,7 +416,9 @@ function renderConfig(body: HTMLElement) {
     s.overlays = s.overlays.filter((x) => x !== c.dataset.ov);
     if (c.checked) s.overlays.push(c.dataset.ov!);
     changed();
+    renderRight();
   }));
+  body.querySelectorAll<HTMLInputElement>('[data-op]').forEach((c) => (c.oninput = () => { s.opacity[c.dataset.op!] = +c.value; saveSettings(s); applyBasemap(map, s); }));
   $<HTMLInputElement>('cTer').onchange = (e) => { s.showTerrain = (e.target as HTMLInputElement).checked; changed(); };
   $<HTMLInputElement>('cSize').oninput = (e) => { s.symbolSize = +(e.target as HTMLInputElement).value; $('cSizeV').textContent = String(s.symbolSize); changed(); };
   body.querySelectorAll<HTMLInputElement>('[data-le]').forEach((c) => (c.onchange = () => { s.levels[+c.dataset.le!].enabled = c.checked; changed(); }));

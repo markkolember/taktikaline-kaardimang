@@ -21,6 +21,8 @@ export interface Settings {
   basemap: string;
   /** Sisse lülitatud pealiskihid (maplayers.ts OVERLAYS). */
   overlays: string[];
+  /** Pealiskihtide läbipaistmatus 0–1 kihi id järgi (puudub = kihi vaikeväärtus). */
+  opacity: Record<string, number>;
   showTerrain: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
@@ -30,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
   basemap: 'topo',
   overlays: [],
+  opacity: {},
   showTerrain: false,
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },

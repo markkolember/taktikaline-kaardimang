@@ -3,7 +3,8 @@ import maplibregl from 'maplibre-gl';
 /**
  * Maa- ja Ruumiameti L-EST97 (EPSG:3301) plaatide näitamine MapLibre'is (mis kasutab EPSG:3857).
  * Iga 3857 plaadi jaoks laaditakse vajalikud L-EST97 plaadid ja joonistatakse need ümber projitseerituna.
- * Kasutus kihi aadressis: lest://<kiht>/{z}/{x}/{y}?min=9&max=14  (nt lest://epk_vv/{z}/{x}/{y}).
+ * Kasutus kihi aadressis: lest://<kiht>/{z}/{x}/{y}?min=9&max=14  (nt lest://epk_vv/{z}/{x}/{y}),
+ * või WMS kihi jaoks lestwms://<teenus>/<kihid>/{z}/{x}/{y} (nt lestwms://alus/mullaraster/{z}/{x}/{y}).
  *
  * Maa-ameti plaadiserver ei talu palju samaaegseid ühendusi, seepärast käib korraga kuni MAX_PARALLEL päringut.
  */
@@ -83,7 +84,8 @@ async function empty(): Promise<ArrayBuffer> {
   return emptyPng;
 }
 
-async function renderTile(layer: string, z: number, x: number, y: number, min: number, max: number, signal?: AbortSignal): Promise<ArrayBuffer> {
+/** 3857 plaadi ruudustiku punktide L-EST koordinaadid (vahepealsed punktid arvutatakse lineaarselt). */
+function lestGrid(z: number, x: number, y: number) {
   // 3857 plaadi nurgad meetrites
   const size = (2 * Math.PI * R_MERC) / 2 ** z;
   const left = -Math.PI * R_MERC + x * size, top = Math.PI * R_MERC - y * size;
@@ -95,16 +97,22 @@ async function renderTile(layer: string, z: number, x: number, y: number, min: n
     const k = (j * (GRID + 1) + i) * 2;
     g[k] = e; g[k + 1] = n;
   }
-  // sobiv L-EST tase: lähim plaadi lahutusvõimele
-  const dE = Math.hypot(g[2 * GRID] - g[0], g[2 * GRID + 1] - g[1]) / OUT;
-  const level = Math.round(Math.log2(4000 / dE));
-  if (level < min) return empty();
-  const lv = Math.min(level, max);
-  const r = res(lv), span = TILE * r;
   let eMin = Infinity, eMax = -Infinity, nMin = Infinity, nMax = -Infinity;
   for (let k = 0; k < g.length; k += 2) {
     eMin = Math.min(eMin, g[k]); eMax = Math.max(eMax, g[k]); nMin = Math.min(nMin, g[k + 1]); nMax = Math.max(nMax, g[k + 1]);
   }
+  // väljundpiksli suurus meetrites
+  const dE = Math.hypot(g[2 * GRID] - g[0], g[2 * GRID + 1] - g[1]) / OUT;
+  return { g, eMin, eMax, nMin, nMax, dE };
+}
+
+async function renderTile(layer: string, z: number, x: number, y: number, min: number, max: number, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const { g, eMin, eMax, nMin, nMax, dE } = lestGrid(z, x, y);
+  // sobiv L-EST tase: lähim plaadi lahutusvõimele
+  const level = Math.round(Math.log2(4000 / dE));
+  if (level < min) return empty();
+  const lv = Math.min(level, max);
+  const r = res(lv), span = TILE * r;
   const tx0 = Math.floor((eMin - X0) / span), tx1 = Math.floor((eMax - X0) / span);
   const ty0 = Math.floor((nMin - Y0) / span), ty1 = Math.floor((nMax - Y0) / span);
   if (tx0 < 0 || ty0 < 0 || (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 16) return empty();
@@ -117,12 +125,38 @@ async function renderTile(layer: string, z: number, x: number, y: number, min: n
   const mos = new OffscreenCanvas(cols * TILE, rows * TILE);
   const mc = mos.getContext('2d', { willReadFrequently: true })!;
   imgs.forEach((b, k) => { if (b) mc.drawImage(b, (k % cols) * TILE, (rows - 1 - Math.floor(k / cols)) * TILE); });
-  const W = mos.width, H = mos.height;
-  const src = mc.getImageData(0, 0, W, H).data;
+  const eLeft = X0 + tx0 * span, nTop = Y0 + (ty1 + 1) * span;
+  return reproject(g, mc, eLeft, nTop, r);
+}
+
+/**
+ * WMS kiht, mis on olemas ainult EPSG:3301-s (nt mullakaart, kõrgusmudel): üks GetMap pilt plaadi ala kohta,
+ * mis projitseeritakse ümber. min/max on veebikaardi suumid.
+ */
+async function renderWms(service: string, layers: string, z: number, x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const { g, eMin, eMax, nMin, nMax, dE } = lestGrid(z, x, y);
+  const pad = 2 * dE;
+  const e0 = eMin - pad, e1 = eMax + pad, n0 = nMin - pad, n1 = nMax + pad;
+  const w = Math.min(1024, Math.ceil((e1 - e0) / dE)), h = Math.min(1024, Math.ceil((n1 - n0) / dE));
+  // WMS 1.3.0 ja EPSG:3301: telgede järjekord BBOX-is on põhi, ida
+  const u = `https://kaart.maaamet.ee/wms/${service}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layers}&STYLES=`
+    + `&CRS=EPSG:3301&BBOX=${n0.toFixed(1)},${e0.toFixed(1)},${n1.toFixed(1)},${e1.toFixed(1)}&WIDTH=${w}&HEIGHT=${h}&FORMAT=image/png&TRANSPARENT=TRUE`;
+  const img = await fetchTile(u);
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (!img) return empty();
+  const mc = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!;
+  mc.drawImage(img, 0, 0);
+  return reproject(g, mc, e0, n1, (e1 - e0) / w);
+}
+
+/** Võtab lähtepildist (vasak ülanurk eLeft/nTop, piksel r meetrit) iga väljundpiksli jaoks värvi. */
+async function reproject(g: Float64Array, mc: OffscreenCanvasRenderingContext2D, eLeft: number, nTop: number, r: number): Promise<ArrayBuffer> {
+  const mos = mc.canvas;
   const out = new ImageData(OUT, OUT);
   const o = out.data;
-  const eLeft = X0 + tx0 * span, nTop = Y0 + (ty1 + 1) * span;
   const step = OUT / GRID;
+  const W = mos.width, H = mos.height;
+  const src = mc.getImageData(0, 0, W, H).data;
   for (let py = 0; py < OUT; py++) {
     const gj = Math.min(GRID - 1, Math.floor(py / step)), fy = py / step - gj;
     for (let px = 0; px < OUT; px++) {
@@ -157,5 +191,11 @@ export function registerLest() {
     const q = new URLSearchParams(m[5] || '');
     const data = await renderTile(m[1], +m[2], +m[3], +m[4], +(q.get('min') ?? 0), +(q.get('max') ?? 14), abort.signal);
     return { data };
+  });
+  maplibregl.addProtocol('lestwms', async (params, abort) => {
+    // lestwms://teenus/kihid/z/x/y
+    const m = /^lestwms:\/\/([\w-]+)\/([\w,-]+)\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url);
+    if (!m) throw new Error('vigane lestwms aadress');
+    return { data: await renderWms(m[1], m[2], +m[3], +m[4], +m[5], abort.signal) };
   });
 }

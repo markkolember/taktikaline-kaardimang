@@ -46,7 +46,10 @@ export function applyBasemap(map: MLMap, s: Settings) {
   if (!map.getLayer(BASEMAPS[0].id)) return;
   const base = BASEMAPS.find((l) => l.id === s.basemap) ?? BASEMAPS[0];
   for (const l of BASEMAPS) map.setLayoutProperty(l.id, 'visibility', l.id === base.id || l.id === base.under ? 'visible' : 'none');
-  for (const l of OVERLAYS) map.setLayoutProperty(l.id, 'visibility', s.overlays.includes(l.id) ? 'visible' : 'none');
+  for (const l of OVERLAYS) {
+    map.setLayoutProperty(l.id, 'visibility', s.overlays.includes(l.id) ? 'visible' : 'none');
+    map.setPaintProperty(l.id, 'raster-opacity', s.opacity?.[l.id] ?? l.opacity ?? 1);
+  }
 }
 
 const empty = { type: 'FeatureCollection' as const, features: [] as Feature[] };

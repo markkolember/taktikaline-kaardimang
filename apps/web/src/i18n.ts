@@ -28,7 +28,7 @@ const et = {
   notInGame: 'Seda tingmärki mäng ei simuleeri, see on ainult kaardil.',
   addLayer: 'Lisa kiht', layerName: 'Kihi nimi', active: 'aktiivne',
   // seadistus
-  basemap: 'Aluskaart', overlays: 'Pealiskihid',
+  basemap: 'Aluskaart', overlays: 'Pealiskihid', opacity: 'Läbipaistvus',
   symbolSize: 'Tingmärkide suurus', levels: 'Üksuse tasemed suumi järgi',
   levelsHelp: 'Iga tase on nähtav alates antud suumist. Väiksemal suumil liidetakse üksus järgmiseks suuremaks tasemeks.',
   zoomNow: 'Praegune suum', fromZoom: 'alates suumist', men: 'meest', showTerrain: 'Näita mängu maastikukihti',
@@ -101,7 +101,7 @@ const en: Partial<Record<Key, string>> = {
   c_b: 'Blue', c_r: 'Red', c_k: 'Black', vertices: 'Points', routePoints: 'Route points',
   clearRoute: 'Remove route', inGame: 'In game', notInGame: 'The game does not simulate this symbol; it is map only.',
   addLayer: 'Add layer', layerName: 'Layer name', active: 'active',
-  basemap: 'Base map', overlays: 'Overlays',
+  basemap: 'Base map', overlays: 'Overlays', opacity: 'Opacity',
   symbolSize: 'Symbol size', levels: 'Unit levels by zoom',
   levelsHelp: 'Each level is shown from the given zoom. Below it the unit is merged into the next larger level.',
   zoomNow: 'Current zoom', fromZoom: 'from zoom', men: 'men', showTerrain: 'Show game terrain layer', lang: 'Language',
