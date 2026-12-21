@@ -39,7 +39,7 @@ let mode: 'plan' | 'play' = 'plan';
 let tool: Tool = 'select';
 let selected: string | null = null;
 let rightTab: 'props' | 'layers' | 'config' | 'game' = 'props';
-let gal = { key: 'inf', aff: 'F' as Aff, echelon: 'B', q: '', tab: 'main' as 'main' | 'nato', svc: 'land' as string, set: '10', app6: '', mod1: '00', mod2: '00' };
+let gal = { key: 'inf', aff: 'F' as Aff, echelon: 'B', q: '', tab: 'nato' as 'main' | 'nato', svc: 'land' as string, set: '10', app6: '', mod1: '00', mod2: '00' };
 /** Kogu NATO kataloog (APP-6D), laetakse alles siis, kui seda vaja on. */
 let app6: typeof import('./app6') | null = null;
 function needApp6(after: () => void) {
