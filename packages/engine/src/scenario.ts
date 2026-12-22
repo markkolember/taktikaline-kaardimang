@@ -1,4 +1,4 @@
-import type { GameState, Graphic, Scenario, Side, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
+import type { GameState, Graphic, Scenario, Side, TerrainFile, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
 import { DOCTRINES, MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
@@ -12,7 +12,7 @@ import { parseBrief, parseBriefs, type SidePart } from './brief.js';
 /** Stsenaarium failina (JSON), maastik kokku pakitud. */
 export type ScenarioFile = Omit<Scenario, 'terrain'> & {
   version: 1;
-  terrain: { w: number; h: number; cell: number; rle: string };
+  terrain: TerrainFile;
 };
 
 export function serializeScenario(s: Scenario): ScenarioFile {

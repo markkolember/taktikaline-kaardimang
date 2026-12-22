@@ -251,3 +251,16 @@ dialog.plans td:last-child { white-space: nowrap; text-align: right; }
 
 /* koosseisu read: ameti valik võtab ruumi, kustutusnupp jääb väikeseks */
 #left .roster .row button { flex: none; width: 34px; }
+
+/* mida siit näeb: silmapiirivaate kast kaardi all servas */
+#lookbox { position: absolute; left: 8px; right: 8px; bottom: 34px; max-width: 760px; margin: 0 auto; z-index: 5; background: rgba(18,25,29,.95); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+#lookbox header { display: flex; align-items: center; gap: 6px; } #lookbox header b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lookbox p { margin: 4px 0; font-size: 13px; } #lookbox p.small { font-size: 11px; margin-bottom: 0; }
+#lookbox .pic { display: flex; gap: 4px; } #lookbox .pic button { flex: none; width: 38px; padding: 0; } #lookbox canvas { flex: 1; width: 0; height: 130px; border-radius: 4px; display: block; }
+#lookbox .keys { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11px; } #lookbox .keys i { display: inline-block; width: 11px; height: 11px; border: 1px solid #fff8; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+#mapBtns button.on { background: var(--acc); }
+#mapBtns #mbLook { display: flex; align-items: center; justify-content: center; }
+#unitMenu [data-lookout] { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 6px; }
+body.looking #radio { display: none; }
+@media (max-width: 900px) { #lookbox { left: 0; right: 0; bottom: 0; border-radius: 8px 8px 0 0; } #lookbox canvas { height: 110px; } }
+@media print { #lookbox { display: none; } }

@@ -65,6 +65,15 @@ Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisselog
 
 Klaviatuur: `Ctrl+Z` võta tagasi, `Ctrl+Y` tee uuesti, `Delete` kustuta valitud, `Enter` või topeltklõps lõpetab joonise, `Esc` katkestab, mängus `tühik` paneb pausile.
 
+### Mida siit näeb
+
+Silma nupp kaardi vasakus servas (sama nupp on tööriistade, käskude ja üksuse menüüs) näitab, mida valitud üksuse kohalt või kaardil valitud punktist näha on. See töötab nii planeerimisel kui ka mängus.
+
+- **Kaardil:** roheline on ala, kus märgatakse ka paigal seisvat vastast, kollane on nähtav maastik, kus vastane võib märkamata jääda, tume on varjatud.
+- **Silmapiirivaade:** lihtne pilt valitud suunas (90 kraadi), nooltega saab pöörata. Kõrgused on venitatud. Mängus on pildil ainult need vastased, keda oma pool juba teab.
+- **Üks reegel:** vaade, udu, vastase märkamine ja otsetuli kasutavad sama arvutust (`packages/engine/src/sight.ts`). Vaate sulgeb maapind või üle 100 m metsa või hooneid, mille ladvast vaatejoon üle ei käi. Andmed on ligikaudsed: maapind 50 m sammuga, puud 15 m ja hooned 8 m.
+- **Kõrgused** loetakse mänguala määramisel ja salvestatakse koos maastikuga. Vanemale plaanile lisatakse need vaate esimesel avamisel; ilma kõrgusteta on maapind mängus tasane.
+
 ### Ühine operatsioon: kaks plaanikihti
 
 Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**). Sinine ja punane avavad selle, kirjutavad oma käsu, joonistavad oma kihtidele ja paigutavad oma üksused. Server saadab poolele ainult tema osa; vastase märke näeb siis, kui admin on nende kihi märkinud mõlemale nähtavaks. Mängu stsenaariumi paneb kokku server.
@@ -159,5 +168,6 @@ npm run typecheck
 
 - Aerofoto, põhikaart ja hübriidkiht: © Maa- ja Ruumiamet.
 - Maastiku klassid ja OpenStreetMapi kaart: © OpenStreetMapi kaastöötajad (ODbL), vektorkaardid [OpenFreeMap](https://openfreemap.org).
+- Maapinna kõrgused: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), Eestis EU-DEM. Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
 - Ilmavaatlused: Keskkonnaagentuur, [ilmateenistus.ee](https://www.ilmateenistus.ee).
 - Tingmärgid: [milsymbol](https://github.com/spatialillusions/milsymbol) (MIT).
