@@ -1,5 +1,8 @@
 import type { UnitType } from './types.js';
 
+/** Kaudtulerelv: laskude vahe (s), laskude arv ühe ülesandega, plahvatuse raadius ja kahju, hajuvus, lennuaeg ja omade ohutu kaugus (m). */
+export interface GunSpec { interval: number; rounds: number; blast: number; dmg: number; spread: number; flight: number; safe: number }
+
 export interface UnitSpec {
   name: string;
   /** Põhikiirus m/s lagedal maal (paadil vees). */
@@ -27,6 +30,16 @@ export interface UnitSpec {
   indirect: boolean;
   /** Mitu sekundit järjest tulistamiseks laskemoona jätkub. */
   ammoTime: number;
+  /** Mille jaoks arvuti üksust kasutab. */
+  role: 'inf' | 'afv' | 'rec' | 'fires' | 'truck' | 'boat';
+  /** Otsetule mõju soomustatud sihtmärgile (1 = sama mis jalaväele). */
+  anti: number;
+  /** Kui palju otsetule kahjust läbi pääseb, kui sihtmärk ise on see üksus (väiksem = tugevam soomus). */
+  tough: number;
+  /** Mitu meest peale mahub. */
+  seats: number;
+  /** Kaudtule omadused. */
+  gun?: GunSpec;
   /** Kas üksust saab kaardil jagada üksikvõitlejateks (sõidukid ja paadid mitte). */
   dismounted: boolean;
 }
@@ -35,22 +48,77 @@ export const UNITS: Record<UnitType, UnitSpec> = {
   inf: {
     name: 'Jalaväejagu', speed: 1.4, terrainSpeed: [1, 0.7, 0.45, 0, 0.85, 1.1],
     vision: 700, range: 450, minRange: 0, firepower: 0.35, armored: false, sidc: 'SFGPUCI----B---', strength: 8, dismounted: true, indirect: false, ammoTime: 900,
+    role: 'inf', anti: 0.35, tough: 1, seats: 0,
   },
   mech: {
     name: 'Soomukijagu', speed: 7, terrainSpeed: [0.8, 0, 0, 0, 0.6, 1.7],
     vision: 900, range: 1400, minRange: 0, firepower: 0.6, armored: true, sidc: 'SFGPUCIZ---B---', strength: 8, dismounted: false, indirect: false, ammoTime: 1200,
+    role: 'afv', anti: 1, tough: 1, seats: 0,
   },
   rec: {
     name: 'Luurejagu', speed: 2, terrainSpeed: [1, 0.8, 0.5, 0, 0.9, 1.2],
     vision: 1600, range: 300, minRange: 0, firepower: 0.1, armored: false, sidc: 'SFGPUCR----B---', strength: 6, dismounted: true, indirect: false, ammoTime: 600,
+    role: 'rec', anti: 0.35, tough: 1, seats: 0,
   },
   mor: {
     name: 'Miinipildujarühm', speed: 1.2, terrainSpeed: [1, 0.6, 0.4, 0, 0.8, 1.1],
     vision: 500, range: 3000, minRange: 400, firepower: 0.3, armored: false, sidc: 'SFGPUCFM---C---', strength: 6, dismounted: true, indirect: true, ammoTime: 180,
+    role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 6, rounds: 6, blast: 70, dmg: 9, spread: 35, flight: 20, safe: 150 },
   },
   boat: {
     name: 'Kaatris', speed: 9, terrainSpeed: [0, 0, 0, 1, 0, 0],
     vision: 2500, range: 1500, minRange: 0, firepower: 0.5, armored: true, sidc: 'SFSPCLCC---A---', strength: 4, dismounted: false, indirect: false, ammoTime: 1200,
+    role: 'boat', anti: 1, tough: 1, seats: 0,
+  },
+
+  // --- Soomustehnika ja veokid. Arvud on mängu tasakaalu jaoks valitud, mitte tehnilised andmed (vt docs/vastane.md). ---
+  // MT-LB pääseb soost läbi; MT-LB, BMD-2, BRDM-2 ja 2S9 ujuvad (aeglaselt)
+  pasi: {
+    name: 'Pasi', speed: 8, terrainSpeed: [0.7, 0, 0, 0, 0.6, 1.9],
+    vision: 900, range: 1200, minRange: 0, firepower: 0.45, armored: true, sidc: 'SFGPEVAA-------', strength: 2, dismounted: false, indirect: false, ammoTime: 900,
+    role: 'afv', anti: 0.5, tough: 0.9, seats: 12,
+  },
+  cv90: {
+    name: 'CV90', speed: 9, terrainSpeed: [0.9, 0, 0, 0, 0.6, 1.6],
+    vision: 1400, range: 2000, minRange: 0, firepower: 0.8, armored: true, sidc: 'SFGPEVAI-------', strength: 3, dismounted: false, indirect: false, ammoTime: 700,
+    role: 'afv', anti: 1.5, tough: 0.6, seats: 8,
+  },
+  sisu: {
+    name: 'Sisu veok', speed: 8, terrainSpeed: [0.35, 0, 0, 0, 0.6, 2],
+    vision: 500, range: 200, minRange: 0, firepower: 0.05, armored: false, sidc: 'SFGPEVUT-------', strength: 2, dismounted: false, indirect: false, ammoTime: 600,
+    role: 'truck', anti: 0.1, tough: 1, seats: 16,
+  },
+  mtlb: {
+    name: 'MT-LB', speed: 8, terrainSpeed: [0.8, 0, 0.3, 0.17, 0.6, 1.6],
+    vision: 800, range: 800, minRange: 0, firepower: 0.3, armored: true, sidc: 'SFGPEVAA-------', strength: 2, dismounted: false, indirect: false, ammoTime: 900,
+    role: 'afv', anti: 0.15, tough: 1, seats: 11,
+  },
+  bmd2: {
+    name: 'BMD-2', speed: 10, terrainSpeed: [0.95, 0, 0, 0.25, 0.6, 1.7],
+    vision: 1200, range: 1900, minRange: 0, firepower: 0.7, armored: true, sidc: 'SFGPEVAI-------', strength: 2, dismounted: false, indirect: false, ammoTime: 600,
+    role: 'afv', anti: 1.2, tough: 0.95, seats: 6,
+  },
+  brdm: {
+    name: 'BRDM-2', speed: 9, terrainSpeed: [0.7, 0, 0, 0.25, 0.6, 2],
+    vision: 1600, range: 1200, minRange: 0, firepower: 0.35, armored: true, sidc: 'SFGPUCRVA------', strength: 4, dismounted: false, indirect: false, ammoTime: 600,
+    role: 'rec', anti: 0.7, tough: 1, seats: 0,
+  },
+
+  // --- Iseliikuv kaudtuli ---
+  nona: {
+    name: '2S9 Nona', speed: 8, terrainSpeed: [0.9, 0, 0, 0.25, 0.6, 1.6],
+    vision: 600, range: 8800, minRange: 500, firepower: 0.35, armored: true, sidc: 'SFGPUCFMS------', strength: 4, dismounted: false, indirect: true, ammoTime: 320,
+    role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 8, rounds: 6, blast: 75, dmg: 10, spread: 40, flight: 25, safe: 200 },
+  },
+  spg: {
+    name: 'Iseliikuv haubits', speed: 7, terrainSpeed: [0.7, 0, 0, 0, 0.5, 1.5],
+    vision: 500, range: 15000, minRange: 2000, firepower: 0.5, armored: true, sidc: 'SFGPUCFHE------', strength: 5, dismounted: false, indirect: true, ammoTime: 300,
+    role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 10, rounds: 6, blast: 100, dmg: 16, spread: 50, flight: 30, safe: 300 },
+  },
+  mlrs: {
+    name: 'Reaktiivsuurtükk', speed: 8, terrainSpeed: [0.35, 0, 0, 0, 0.5, 2],
+    vision: 500, range: 15000, minRange: 4000, firepower: 0.5, armored: false, sidc: 'SFGPUCFRMS-----', strength: 3, dismounted: false, indirect: true, ammoTime: 20,
+    role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 1, rounds: 20, blast: 80, dmg: 10, spread: 130, flight: 30, safe: 400 },
   },
 };
 

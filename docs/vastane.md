@@ -1,0 +1,65 @@
+# Soomustehnika ja vastase struktuur: allikad ja mängu valikud
+
+See leht ütleb, mis tuleb avalikest allikatest ja mis on mängu jaoks valitud arv. Mängu arvud **ei ole** tehnilised andmed ega õppematerjal.
+
+## 1. Mida allikad ütlevad
+
+### Motolaskurpataljon MT-LB-del (brigaadist)
+
+- Pataljonis on umbes 500 meest: kolm umbes 100-mehelist kompaniid ja umbes 31 MT-LB-d. Juures on kuus 120 mm 2B16 Nona-K-d, tankitõrjepatarei (Metis) ja õhutõrjepatarei (Igla). Näide on 138. brigaadist. [1]
+- Brigaadil (umbes 4000 meest) on 18 haubitsat 2S3, 18 BM-21, 41 tanki T-72B3 ja tankitõrje (MT-12, Šturm-S). [1]
+- Rünnak: kompanii rinne kuni 1 km, pataljonil kuni 2 km. Teine ešelon on 1,5–2 km taga. Jalavägi tuleb maha kuni 1 km, tavaliselt umbes 400 m enne vastast. Miinipildujad on umbes 500 m, suurtükid 2–4 km rünnakurivi taga. Tuleettevalmistus kestab kuni 40–50 minutit. [2]
+- Omade ohutu kaugus oma suurtükitulest on 200–400 m, sõltuvalt kaitstusest. [3]
+- Eelistatud on haaramine ja tiivalt ründamine, kaudtuli on peamine mõjuvahend. [4] Suurtükid vahetavad pärast laskmist positsiooni. [5]
+
+### Õhudessantvägi (VDV)
+
+- Pataljonis on kolm kompaniid, kompaniis kolm rühma, rühmas kolm BMD-d. Polgus on kolm pataljoni ning miinipilduja-, tankitõrje- ja õhutõrjepatarei. [6]
+- Põhiline tuletoetus on iseliikuv 120 mm 2S9 Nona, vedajana kasutatakse ka BTR-D-d. Kasutamine: vastase tagala ja tähtsate kohtade hõivamine ning hoidmine. [7]
+- BMD-2: 30 mm kahur, ujub umbes 10 km/h, õhuke soomus. [8]
+
+### Oma pool
+
+- Avalikus loendis on 44 CV9035, Pasi XA-180 ja XA-188, K9 liikursuurtükid, 120 mm miinipildujad ja Sisu veokid. [9]
+
+## 2. Mis on mängu valik
+
+| Teema | Mängus | Põhjus |
+| --- | --- | --- |
+| Kiirus, nähtavus, tuleulatus, tulejõud, soomus | `packages/engine/src/units.ts` | Tasakaal, mitte tehnilised andmed |
+| Soomuse suund | ees 0,7, külg 1,15, taga 1,4 kordne kahju | Külje kaitsmine peab olema oluline |
+| Jalaväe tankitõrje | kuni 250 m, metsas ja asulas tugevam, kui soomukil pole jalaväge kaasas | Saatjata soomuk on lähivõitluses nõrk |
+| Tuleettevalmistus | motolaskurid 5 min, õhudessant 1,5 min | Päris 40–50 min oleks mängus ootamine |
+| Teine ešelon | 1,5 km taga; läheb lahingusse, kui eesmärk on võetud, kaotused on 30% või 60% ajast on läbi | Kaugus allikast [2], tingimused valitud |
+| Mahaminek | soomukist 400 m, veokist 900 m enne eesmärki või vastast | Soomuki arv allikast [2], veoki arv valitud |
+| Õhudessandi tiivamanööver | iga teine rühm läheb eesmärgist 800 m kõrvalt | Tuletatud ründamise üldpõhimõttest [4], väikse üksuse täpset allikat ei leidnud |
+| BRDM-2 luures | mõlemal vastasel kaks masinat kompanii juures | Oletus |
+| Haubitsad ja BM-21 | üks märk on patarei osa, laskude arv on väike | Lihtsustus |
+| Kaudtule kaugused | päris kaugustest lühemad või ümardatud | Mänguala on kuni 12 x 12 km |
+| Oma pataljon | näidis: üks kompanii CV90-l, üks Pasil, üks Sisu veokitel | **Ei ole** päris koosseis |
+
+Välja on jäetud tankid, õhutõrje, eraldi tankitõrjeüksused kaardil ja õhudessandi langevarjuga maandumine.
+
+## 3. Kus oleks täpsemast viitest abi
+
+1. Õhudessantpataljoni ja -kompanii täpne koosseis: BTR-D, 2S9 ja luuremasinate arv.
+2. Kellele BRDM-2 brigaadis ja õhudessandis alluvad ning mitmekesi neid kasutatakse.
+3. MT-LB jao meeste arv ja kohad.
+4. Õhudessandi kompanii ja rühma rünnak ning kaitse.
+5. Oma poole struktuur. Seda pole vaja kuhugi kirjutada: selle saab teha mängus struktuuripuus ja salvestada enda mallina või laadida failist. Nii jääb see ainult sinu serverisse.
+
+## Allikad
+
+1. [Russian Defense Policy: MT-LB, 138. brigaad](https://russiandefpolicy.com/tag/mt-lb/)
+2. [Grau ja Bartles, The Russian Way of War: The Offense](https://fieldgradeleader.themilitaryleader.com/wp-content/uploads/2017/10/The-Russian-Way-of-War-Grau-and-Bartles-The-Offense.pdf)
+3. Ukraina kaitseministeeriumi käsiraamat Vene relvajõudude kohta (ivms.mil.gov.ua, dovidnyk_rf.pdf)
+4. [RUSI: Getting to Know the Russian Battalion Tactical Group](https://rusi.org/explore-our-research/publications/commentary/getting-know-russian-battalion-tactical-group)
+5. RUSI: Meatgrinder, Russian Tactics in the Second Year of Its Invasion of Ukraine
+6. GlobalSecurity: VDV organisatsioon (globalsecurity.org, vdv-org.htm)
+7. Jamestown Foundation: Jørgen Elfving, uurimus Vene õhudessantvägedest
+8. Wikipedia: BMD-2
+9. Wikiwand: Eesti kaitseväe varustuse loend
+
+## Kuidas malli muuta
+
+Mallid on failis `packages/engine/src/forces.ts` (struktuuripuu ja kaardile pandav komplekt), taktika failis `packages/engine/src/doctrine.ts` ja masinate arvud failis `packages/engine/src/units.ts`.

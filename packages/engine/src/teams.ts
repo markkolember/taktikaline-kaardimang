@@ -1,6 +1,7 @@
 import type { GameState, Pt, Unit, UnitType } from './types.js';
 import { UNITS, canEnter } from './units.js';
 import { terrainAt } from './terrain.js';
+import { allUnits } from './transport.js';
 
 // --- Meeskonnad: jagu jaguneb väiksemateks osadeks, mida saab eraldi käsutada, ja ühineb uuesti ---
 
@@ -24,7 +25,7 @@ export const rootOf = (u: { id: string; part?: { of: string } }) => u.part?.of ?
 const smokeCap = (n: number) => Math.min(2, n);
 
 /** Vaba koht uuele meeskonnale: kõrval, maastikul, kuhu ta pääseb. Kui sellist pole, jääb samasse kohta. */
-function beside(g: GameState, u: Unit): Pt {
+export function beside(g: GameState, u: Unit): Pt {
   const { width, height, terrain } = g.scenario;
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4, x = u.x + Math.cos(a) * SPLIT_STEP, y = u.y + Math.sin(a) * SPLIT_STEP;
@@ -38,11 +39,12 @@ export function splitUnit(g: GameState, u: Unit): Unit | null {
   if (!canSplit(u)) return null;
   const n = u.strength!;
   const part = u.part ?? { of: u.id, name: u.name, letter: 'A', slots: Array.from({ length: n }, (_, i) => i), whole: n };
-  const kin = g.units.filter((x) => x.side === u.side && rootOf(x) === part.of);
+  // ka masina peal olevad meeskonnad loevad, et tähed ja id-d ei korduks
+  const kin = allUnits(g).filter((x) => x.side === u.side && rootOf(x) === part.of);
   const letter = [...'BCDEFGHIJKLMNOPQRSTUVWXYZ'].find((l) => !kin.some((x) => x.part?.letter === l));
   if (!letter) return null;
   let k = 2;
-  while (g.units.some((x) => x.id === `${part.of}~${k}`)) k++;
+  while (allUnits(g).some((x) => x.id === `${part.of}~${k}`)) k++;
   const half = Math.ceil(n / 2), [x, y] = beside(g, u);
   const other: Unit = {
     ...u, id: `${part.of}~${k}`, name: `${part.name} ${letter}`, x, y, strength: n - half, smoke: Math.floor(u.smoke / 2),

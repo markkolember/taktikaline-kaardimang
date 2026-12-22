@@ -1,5 +1,5 @@
 import type { GameState, Graphic, Scenario, Side, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
-import { MODES } from './types.js';
+import { DOCTRINES, MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
 import { DEFAULT_MONTH, DEFAULT_START_MIN } from './light.js';
@@ -54,6 +54,10 @@ function parseUnit(u: UnitPlan): UnitPlan {
   };
 }
 
+/** Kummagi poole arvuti taktika; tundmatu väärtus jäetakse välja. */
+export const parseDoctrine = (v: any): Scenario['doctrine'] =>
+  Object.fromEntries(SIDES.filter((s) => DOCTRINES.includes(v?.[s]) && v[s] !== 'general').map((s) => [s, v[s]]));
+
 const parseGraphics = (raw: unknown): Graphic[] => (Array.isArray(raw) ? raw : []).slice(0, 300).map((w) => ({
   id: str(w?.id, 64), gtype: str(w?.gtype, 24), color: w?.color === 'b' || w?.color === 'r' ? w.color : 'k', label: str(w?.label, 60),
   pts: (Array.isArray(w?.pts) ? w.pts : []).slice(0, 500).map(pt),
@@ -92,6 +96,7 @@ export function parseScenario(raw: unknown): Scenario {
     startMin: isNum(f.startMin) ? Math.max(0, Math.min(1439, Math.round(f.startMin!))) : DEFAULT_START_MIN,
     month: isNum(f.month) ? Math.max(1, Math.min(12, Math.round(f.month!))) : DEFAULT_MONTH,
     aiLevel: f.aiLevel === 'easy' || f.aiLevel === 'hard' ? f.aiLevel : 'normal',
+    doctrine: parseDoctrine(f.doctrine),
     friendlyAi: f.friendlyAi === true,
     defaultMode: MODES.includes(f.defaultMode!) ? f.defaultMode : 'manual',
     weatherMode: WEATHER_MODES.includes(f.weatherMode!) ? f.weatherMode : 'fixed',
@@ -113,6 +118,9 @@ export function serializeGame(g: GameState): GameFile {
   return { ...g, version: 1, scenario: serializeScenario(g.scenario) };
 }
 
+/** Lisab vanema salvestuse üksusele uuemad väljad, ka masina peal olijatele. */
+const fillUnit = (u: Unit): Unit => ({ ...UNIT_DEFAULTS, ...u, said: u.said ?? {}, ...(u.cargo ? { cargo: u.cargo.map(fillUnit) } : {}) });
+
 /** Loeb serveri enda salvestatud mänguseisu. Stsenaarium kontrollitakse üle, ülejäänu on serveri enda andmed. */
 export function parseGame(raw: unknown): GameState {
   const f = raw as GameFile;
@@ -125,7 +133,7 @@ export function parseGame(raw: unknown): GameState {
     scenario,
     weather: f.weather ? parseWeather(f.weather) : startWeather(scenario),
     fired: Array.isArray(f.fired) ? f.fired.map(String) : [],
-    units: f.units.map((u): Unit => ({ ...UNIT_DEFAULTS, ...u, said: u.said ?? {} })),
+    units: f.units.map(fillUnit),
     smokes: Array.isArray(f.smokes) ? f.smokes : [],
     events: (Array.isArray(f.events) ? f.events : []).filter((e) => e.code),
     eventN: f.eventN ?? 0,

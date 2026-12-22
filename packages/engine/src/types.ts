@@ -2,7 +2,15 @@
 export type Side = 'b' | 'r';
 export const otherSide = (s: Side): Side => (s === 'b' ? 'r' : 'b');
 
-export type UnitType = 'inf' | 'mech' | 'rec' | 'mor' | 'boat';
+export type UnitType = 'inf' | 'mech' | 'rec' | 'mor' | 'boat'
+  // soomustehnika ja veokid: meie poole Pasi, CV90 ja Sisu, vastase MT-LB, BMD-2 ja BRDM-2
+  | 'pasi' | 'cv90' | 'sisu' | 'mtlb' | 'bmd2' | 'brdm'
+  // iseliikuv kaudtuli: 120 mm 2S9 Nona, 152/155 mm haubits ja reaktiivsuurtükk
+  | 'nona' | 'spg' | 'mlrs';
+
+/** Mille järgi arvutivastane tegutseb: üldine, motolaskurid (tuli ja kaks ešeloni) või õhudessant (tiivalt ja kiiresti). */
+export type Doctrine = 'general' | 'motor' | 'airborne';
+export const DOCTRINES: Doctrine[] = ['general', 'motor', 'airborne'];
 
 /** Tulereeglid. */
 export type Roe = 'free' | 'return' | 'hold';
@@ -161,6 +169,8 @@ export interface Scenario {
   startMin?: number;
   month?: number;
   aiLevel?: AiLevel;
+  /** Kumma poole arvuti millise taktika järgi tegutseb. Vastaspoolele seda ei saadeta. */
+  doctrine?: Partial<Record<Side, Doctrine>>;
   /** Kas oma poole üksusi, mida ükski mängija ei juhi, juhib arvuti. */
   friendlyAi?: boolean;
   /** Käitumine, millega mängijate üksused alustavad. */
@@ -188,6 +198,10 @@ export interface Unit extends UnitPlan {
   /** Ainult jagunenud jaol. */
   part?: TeamPart;
   hp: number;
+  /** Soomuki või veoki peal olevad üksused. Neid pole mängu üldises nimekirjas enne, kui nad maha tulevad. */
+  cargo?: Unit[];
+  /** Kuhu soomuki esikülg vaatab (radiaanides): külje ja tagaosa soomus on nõrgem. */
+  face?: number;
   roe: Roe;
   /** Teekond, mida üksus praegu järgib (teeotsingu järel). */
   path: Pt[];
@@ -240,6 +254,9 @@ export interface Round {
   side: Side;
   from: string;
   shell: Shell;
+  /** Plahvatuse raadius ja kahju, kui need erinevad miinipilduja omast. */
+  r?: number;
+  dmg?: number;
 }
 
 /** Millest kahju tekkis: otsetuli, kaudtuli, FPV-droon, drooni heide või miin. */
@@ -307,6 +324,7 @@ export interface Contact {
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
 export type EventCode =
   | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
+  | 'mount' | 'mountNone' | 'dismount' | 'bailOut'
   | 'firePlan' | 'firePlanFail' | 'split' | 'merge' | 'mergeFar' | 'dugIn'
   | 'droneUp' | 'noFly' | 'droneDown' | 'droneLost' | 'droneBack' | 'fpvMiss' | 'dropMiss' | 'dropNone'
   /** Oma kahju ning hinnang vastase kahjule (bda). */
@@ -357,6 +375,8 @@ export interface GameState {
   /** Admini valik: mängijad näevad kõiki vastase üksusi ka siis, kui oma üksused neid ei näe. */
   reveal?: boolean;
   aiTimer: number;
+  /** Arvuti staabi märkmed taktika järgimiseks (vt doctrine.ts). Mängijatele ei saadeta. */
+  staff?: Partial<Record<Side, Staff>>;
   smokes: Smoke[];
   /** Vastase üksused, mida kumbki pool on näinud, koos viimase teadaoleva asukohaga. */
   contacts: Record<Side, Contact[]>;
@@ -379,7 +399,27 @@ export interface GameState {
   dead: { id?: string; side: Side; type: UnitType; name: string; t: number; strength: number; part?: TeamPart }[];
 }
 
+/** Mida arvuti oma lahinguplaanist meeles peab. */
+export interface Staff {
+  /** Tuleettevalmistuse lõpp mänguajas: seni põhijõud ootavad. */
+  prep: number;
+  /** Teise ešeloni üksused ja kas nad on lahingusse saadetud. */
+  second: string[];
+  committed: boolean;
+  /** Üksused, mis lähevad eesmärgile tiivalt, ja kummalt poolt (1 või -1). */
+  wing: string[];
+  flank: 1 | -1;
+  /** Esimese ešeloni koosseis alguses, kaotuste hindamiseks. */
+  first: string[];
+  /** Iseliikuvad kaudtulerelvad, mis on lasknud ja peavad positsiooni vahetama. */
+  shot: string[];
+}
+
 export type Order =
+  /** Jalgsi üksus läheb lähima vaba kohaga oma masina peale. */
+  | { kind: 'mount'; unitId: string }
+  /** Masinast tulevad kõik maha. */
+  | { kind: 'dismount'; unitId: string }
   | { kind: 'move'; unitId: string; to: Pt; append?: boolean }
   | { kind: 'stop'; unitId: string }
   /** Jagab jao (või meeskonna) kaheks. */

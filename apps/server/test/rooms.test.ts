@@ -265,6 +265,31 @@ describe('ajakiirus ja ajahüpe', () => {
   }, 15_000);
 });
 
+describe('masina peale ja maha', () => {
+  it('käsk käib võrgu kaudu, peal olev jagu jääb mängija alluvusse ja vastane peal olijaid ei näe', async () => {
+    const a = client('alice'), b = client('bob');
+    await Promise.all([a.open, b.open]);
+    const units: Scenario['units'] = [
+      { id: 'b1', side: 'b', type: 'inf', name: 'Jagu', x: 300, y: 300, route: [], org: 'b.1.1.1' },
+      { id: 'v1', side: 'b', type: 'pasi', name: 'Pasi', x: 320, y: 300, route: [], org: 'b.1.1.1' },
+      { id: 'r1', side: 'r', type: 'rec', name: 'Luure', x: 900, y: 300, route: [], roe: 'hold' },
+    ];
+    a.send({ t: 'create', scenario: serializeScenario({ ...scenario, id: 's2', units }), role: { kind: 'side', side: 'b', node: 'b' } });
+    const { code } = (await a.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
+    b.send({ t: 'join', code, role: redBn });
+    await b.wait((m) => m.t === 'joined');
+    a.send({ t: 'order', order: { kind: 'mount', unitId: 'b1' } });
+    const on = (m: ServerMsg) => m.t === 'state' && !!m.view.units.find((u) => u.id === 'v1')?.cargo?.length;
+    await a.wait(on);
+    await b.wait((m) => m.t === 'state');
+    expect(JSON.stringify(b.inbox)).not.toMatch(/"cargo"/);
+    const n = a.inbox.length;
+    a.send({ t: 'order', order: { kind: 'dismount', unitId: 'v1' } });
+    await a.wait((m) => a.inbox.indexOf(m) >= n && m.t === 'state' && m.view.units.some((u) => u.id === 'b1'));
+    a.ws.close(); b.ws.close();
+  });
+});
+
 describe('mängu salvestamine', () => {
   it('pooleli mäng jätkub pärast serveri taaskäivitust ja mängija saab oma poole tagasi', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tkm-'));

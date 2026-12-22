@@ -60,7 +60,7 @@ export function clampPos(bbox: BBox, from: LngLat, to: LngLat, max: number): Lng
 export const SAMPLE_BBOX: BBox = [25.12, 59.169, 25.199, 59.201];
 
 /** Kõige lähem koht punktile, mille maastikuklass on antud hulgas. Kui sellist pole, jääb punkt ise. */
-function nearestCell(g: TerrainGrid, p: Pt, classes: number[], max: number): Pt {
+export function nearestCell(g: TerrainGrid, p: Pt, classes: number[], max: number): Pt {
   for (let r = 0; r <= max; r += g.cell) for (let a = 0; a < 24; a++) {
     const x = p[0] + Math.cos((a * Math.PI) / 12) * r, y = p[1] + Math.sin((a * Math.PI) / 12) * r;
     if (x > 0 && y > 0 && x < g.w * g.cell && y < g.h * g.cell && classes.includes(terrainAt(g, x, y))) return [x, y];

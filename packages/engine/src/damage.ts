@@ -40,7 +40,11 @@ export function protection(dug: number, cause: DamageCause): number {
 
 /** Kaevab positsiooni edasi. Tule all ja tulistades töö seisab, soos sügavamale ei saa, vähem mehi kaevab aeglasemalt. */
 export function digIn(g: GameState, u: Unit, dt: number): boolean {
-  if (!UNITS[u.type].dismounted) return false;
+  // soomuk ei kaevu, aga leiab paigal olles 2 minutiga varjatud tulepositsiooni (paistab ainult torn)
+  if (!UNITS[u.type].dismounted) {
+    if (UNITS[u.type].armored && u.type !== 'boat' && terrainAt(g.scenario.terrain, u.x, u.y) !== Terrain.water) u.dug = Math.min(1, u.dug + dt / 120);
+    return false;
+  }
   const max = terrainAt(g.scenario.terrain, u.x, u.y) === Terrain.swamp ? 1 : u.digTo;
   if (u.dug >= max) return false;
   if (u.dug >= 1 && (u.firing || g.t - u.hitAt < 20)) return false;

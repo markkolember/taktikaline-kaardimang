@@ -3,8 +3,8 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  CONTROL_RADIUS, DRONE_RANGE, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, digLeft, digMinutes, firesOf, isWork, lightAt, men, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewPolygon,
-  type AiLevel, type BriefTier, type DigLevel, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView,
+  CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, digLeft, digMinutes, firesOf, isWork, lightAt, men, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewPolygon,
+  type AiLevel, type BriefTier, type DigLevel, type Doctrine, type OrgNode, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
@@ -26,6 +26,7 @@ import {
 } from './orderbook';
 import { timelineHtml } from './timeline';
 import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpMeta } from './ops';
+import { forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { ReplaySession, compareHtml, damageListHtml, loadReplay, scrubHtml, watchHtml, type Who } from './aar';
 import { SHOW_KEYS, mergeUnits, tierOf, type ShowKey } from './aggregate';
@@ -41,7 +42,7 @@ import {
   GAME_KEY, LocalSession, NetSession, gameTypeOf, gameUnits, scenarioFromPlan, type Peers, type Session, type StateMsg, type TomEvent,
 } from './session';
 import {
-  api, currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, showLobby, sideOfRole, startAccount,
+  api, currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, setOrg, showLobby, sideOfRole, startAccount,
 } from './account';
 
 // ---------------------------------------------------------------- olek
@@ -52,7 +53,7 @@ const store = new PlanStore();
 const settings = loadSettings();
 const map = createMap($('map'), settings);
 
-type Tool = 'select' | 'symbol' | 'route' | 'delete' | `g:${GraphicType}`;
+type Tool = 'select' | 'force' | 'symbol' | 'route' | 'delete' | `g:${GraphicType}`;
 let mode: 'plan' | 'play' = 'plan';
 let tool: Tool = 'select';
 let selected: string | null = null;
@@ -248,7 +249,7 @@ function renderLeft() {
   if (mode === 'play') { const b = document.getElementById('gPause'); if (b) b.onclick = () => session?.control({ paused: !state?.paused }); return; }
   // planeerimise nupud (avatud osades)
   const on = (id: string, fn: () => void) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
-  const setTool = (x: Tool) => () => { fly = null; placing = null; tool = x; draft = []; renderLeft(); renderFlyout(); renderDraft(); };
+  const setTool = (x: Tool) => () => { const had = tool === 'force'; fly = null; placing = null; tool = x; draft = []; renderLeft(); renderFlyout(); renderDraft(); if (had) renderRight(); };
   on('tSelect', setTool('select'));
   on('tSymbol', setTool('symbol'));
   on('tRoute', () => {
@@ -318,7 +319,7 @@ function orderContext(): OrderContext {
 /** Lühike seisund üksuste nimekirjas ja omadustes. */
 function unitStatus(u: UnitView): string {
   const moving = (u.path?.length ?? 0) > 0;
-  const what = (u.supp ?? 0) >= PINNED ? 'st_pinned' : u.fire ? 'st_mission' : u.firing ? 'st_fire' : moving ? 'st_moving' : u.shelter ? 'st_shelter' : (u.dug ?? 0) >= 100 ? 'st_dug' : 'st_idle';
+  const what = (u.supp ?? 0) >= PINNED ? 'st_pinned' : u.fire ? 'st_mission' : u.firing ? 'st_fire' : moving ? 'st_moving' : u.shelter ? 'st_shelter' : (u.dug ?? 0) >= 100 ? (UNITS[u.type].dismounted ? 'st_dug' : 'st_hull') : 'st_idle';
   return t(what) + (u.auto ? ` · ${t('st_auto')}` : '');
 }
 
@@ -523,9 +524,60 @@ function renderOrg(body: HTMLElement) {
     const kids = nodes.filter((n) => n.side === s && n.parent === parent && n.kind !== 'pos').sort((a, b) => a.sort - b.sort);
     return kids.length ? `<ul>${kids.map((n) => { const sub = tree(n.id, s); return `<li>${sub ? `<details ${n.kind === 'sqd' || n.kind === 'plt' ? '' : 'open'}><summary>${esc(n.name)}</summary>${sub}</details>` : esc(n.name)}</li>`; }).join('')}</ul>` : '';
   };
-  body.innerHTML = `${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => `<h4 class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</h4><div class="orgt">${tree(null, s)}</div>`).join('')}
+  // tüüpüksused enne puud, sest puu on pikk
+  body.innerHTML = `${session ? '' : forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force', admin: role?.kind === 'admin', saved: templates })}${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => `<h4 class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</h4><div class="orgt">${tree(null, s)}</div>`).join('')}
     <button id="oEdit" ${mode === 'play' ? 'disabled' : ''}>${esc(t('orgEdit'))}</button>`;
   $('oEdit').onclick = () => showLobby();
+  if (!session) bindForces(body);
+}
+
+// --- Tüüpüksused ja struktuurimallid (forces.ts) ---
+
+/** Enda salvestatud struktuurimallid serverist (ainult admin). */
+let templates: SavedTemplate[] | null = null;
+/** Ühises operatsioonis paigutab pool ainult oma üksusi. */
+const forceSides = (): Side[] => { const as = store.plan.op?.as ?? 'a'; return as === 'a' ? ['r', 'b'] : [as]; };
+
+function bindForces(body: HTMLElement) {
+  const on = (id: string, fn: (v: string) => void) => { const x = document.getElementById(id) as HTMLSelectElement | null; if (x) x.onchange = () => { fn(x.value); renderRight(); }; };
+  on('fcKey', (v) => { const f = FORCES.find((x) => x.key === v)!; forcePick.key = f.key; if (forceSides().includes(f.side)) forcePick.side = f.side; });
+  on('fcSide', (v) => { forcePick.side = v as Side; });
+  on('fcSize', (v) => { forcePick.size = v as 'plt' | 'coy'; });
+  on('fcCoy', (v) => { forcePick.coy = +v; });
+  $('fcPlace').onclick = () => {
+    if (!canEdit(store.plan, store.plan.activeLayer)) return toast(t('forceLocked'));
+    tool = tool === 'force' ? 'select' : 'force'; fly = null; placing = null; draft = [];
+    if (tool === 'force' && isNarrow()) togglePanel('right', false);
+    renderLeft(); renderFlyout(); renderDraft(); renderRight();
+  };
+  if (currentRole()?.kind !== 'admin') return;
+  // mallide nimekiri loetakse serverist üks kord
+  if (!templates) { templates = []; void tplCall('', undefined); }
+  $('fcOrg').onclick = () => void tplCall('apply', { key: forcePick.key, side: forcePick.side }, t('forceOrgDone'));
+  $('fcSave').onclick = () => void tplCall('save', { name: $<HTMLInputElement>('fcName').value, side: forcePick.side }, t('templateSaved'));
+  body.querySelectorAll<HTMLElement>('[data-tpl]').forEach((b) => (b.onclick = () => void tplCall('apply', { id: +b.dataset.tpl!, side: forcePick.side }, t('forceOrgDone'))));
+  body.querySelectorAll<HTMLElement>('[data-tpldel]').forEach((b) => (b.onclick = () => {
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('deleteSure'); return; }
+    void tplCall('delete', { id: +b.dataset.tpldel! });
+  }));
+}
+async function tplCall(act: string, data?: object, done = '') {
+  try {
+    const r = await api<{ templates?: SavedTemplate[]; nodes?: OrgNode[] }>(`/api/org/templates${act ? '/' + act : ''}`, data);
+    if (r.templates) templates = r.templates;
+    if (r.nodes) setOrg(r.nodes);
+    if (done) toast(done);
+  } catch (e) { toast(errText(e)); }
+  renderRight(); renderLeft();
+}
+
+/** Paneb valitud tüüpüksused klõpsatud kohta. Arvuti taktika läheb kaasa, kui mängu seadeid tohib muuta. */
+function placeForce(ll: LngLat) {
+  const p0 = store.plan, list = forceFeatures(p0, forcePick, ll, p0.activeLayer), f = FORCES.find((x) => x.key === forcePick.key)!;
+  store.change((p) => { p.features.push(...list); if (tiers().canWeather) p.doctrine = { ...p.doctrine, [forcePick.side]: f.doctrine }; });
+  tool = 'select';
+  toast(t('forcePlaced').replace('{n}', String(list.length)));
+  renderLeft(); renderRight();
 }
 
 /** Failid, plaanid serveris, ühised operatsioonid ja tulemused. */
@@ -746,6 +798,7 @@ function renderGamePanel(body: HTMLElement) {
       <div class="row"><div><label>${esc(t('startTime'))}</label><input type="time" id="gStart" ${dis} value="${hhmm(p.startMin)}"></div>
       <div><label>${esc(t('month'))}</label><select id="gMonth" ${dis}>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i + 1 === p.month ? 'selected' : ''}>${esc(monthName(i))}</option>`).join('')}</select></div></div>
       <label>${esc(t('aiLevel'))}</label><select id="gLevel" ${dis}>${(['easy', 'normal', 'hard'] as AiLevel[]).map((k) => `<option value="${k}" ${k === p.aiLevel ? 'selected' : ''}>${esc(t(`ai_${k}`))}</option>`).join('')}</select>
+      <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => store.plan.op === undefined || store.plan.op.as === 'a' || store.plan.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(t(`doc_${k}`))}</option>`).join('')}</select></div>`).join('')}</div>
       <label>${esc(t('defaultMode'))}</label><select id="gMode" ${dis}>${MODES.map((k) => `<option value="${k}" ${k === p.defaultMode ? 'selected' : ''}>${esc(t(`mode_${k}`))}</option>`).join('')}</select>
       <label class="chk"><input type="checkbox" id="gFriendly" ${dis} ${p.friendlyAi ? 'checked' : ''}> ${esc(t('friendlyAi'))}</label>
       ${currentRole()?.kind === 'admin' && !lock ? tomSettingsHtml(p) : ''}
@@ -769,6 +822,7 @@ function renderGamePanel(body: HTMLElement) {
     };
     $<HTMLSelectElement>('gMonth').onchange = (e) => store.change((pl) => (pl.month = +(e.target as HTMLSelectElement).value));
     $<HTMLSelectElement>('gLevel').onchange = (e) => store.change((pl) => (pl.aiLevel = (e.target as HTMLSelectElement).value as AiLevel));
+    body.querySelectorAll<HTMLSelectElement>('[data-doc]').forEach((x) => (x.onchange = () => store.change((pl) => (pl.doctrine = { ...pl.doctrine, [x.dataset.doc!]: x.value as Doctrine }))));
     $<HTMLSelectElement>('gMode').onchange = (e) => store.change((pl) => (pl.defaultMode = (e.target as HTMLSelectElement).value as Mode));
     $<HTMLInputElement>('gFriendly').onchange = (e) => store.change((pl) => (pl.friendlyAi = (e.target as HTMLInputElement).checked));
     document.getElementById('tomOn')?.addEventListener('change', (e) => store.change((pl) => (pl.tom.on = (e.target as HTMLInputElement).checked)));
@@ -871,7 +925,8 @@ function renderUnitInfo(body: HTMLElement) {
     ${own ? `<p>${men(u)}/${u.strength} ${esc(t('men'))}</p>
       ${meter(t('ammo'), u.ammo ?? 0, 'am')}${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
       <p class="small">${esc(t('task'))}: ${esc(unitStatus(u))}</p>
-      ${spec.dismounted ? `<p class="small">${esc(digText(u))}</p>` : ''}${u.drones ? `<p class="small">${esc(droneText(u))}</p>` : ''}
+      ${spec.dismounted ? `<p class="small">${esc(digText(u))}</p>` : spec.armored && u.type !== 'boat' && (u.dug ?? 0) < 100 ? `<p class="small">${esc(t('hullHelp'))}</p>` : ''}
+      ${spec.seats ? `<p class="small">${esc(seatsText(u))}</p>` : ''}${u.drones ? `<p class="small">${esc(droneText(u))}</p>` : ''}
       <p class="small">${esc(t(`roe_${u.roe!}`))} · ${esc(t(`pace_${u.pace!}`))} · ${esc(t(`mode_${u.mode!}`))} · ${esc(t('smoke'))}: ${u.smoke}</p>` : ''}
     <p class="small">${esc(t('range'))}: ${spec.minRange ? `${spec.minRange}–` : ''}${spec.range} m${own ? ` · ${esc(t('vision'))}: ${Math.round(seeRange(spec.vision, lightAt(session.scenario, v.t), v.weather) / 10) * 10} m` : ''}</p>`);
 }
@@ -1068,6 +1123,7 @@ map.on('click', (e) => {
     if (fid) store.change((p) => (p.features = p.features.filter((x) => x.id !== fid)));
     return;
   }
+  if (tool === 'force') return placeForce(ll);
   if (tool === 'symbol' && gal.tab === 'nato') {
     if (!gal.app6) return toast(t('pickSymbol'));
     const f: SymbolFeature = {
@@ -1155,7 +1211,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? store.redo() : store.undo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo(); }
   else if (e.key === 'Enter') { if (tool === 'route') { tool = 'select'; renderLeft(); renderDraft(); } else finishDraft(); }
-  else if (e.key === 'Escape') { draft = []; tool = 'select'; fly = null; placing = null; renderLeft(); renderFlyout(); renderDraft(); }
+  else if (e.key === 'Escape') { draft = []; const had = tool === 'force'; tool = 'select'; fly = null; placing = null; renderLeft(); renderFlyout(); renderDraft(); if (had) renderRight(); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
     const id = selected, f = store.find(id);
     if (f && !canEdit(store.plan, f.layer)) return toast(t('opLocked'));
