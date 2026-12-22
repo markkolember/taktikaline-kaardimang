@@ -1,5 +1,6 @@
 import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, WEATHER_MODES, parseBriefs, parseTom, parseWeather,
+  parseDoctrine, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type WeatherMode,
   DEFAULT_DIG_MIN, parseDigMin, parseDrones, type DigLevel, type DroneKit,
 } from '@tkm/engine';
@@ -100,6 +101,8 @@ export interface Plan {
   startMin: number;
   month: number;
   aiLevel: AiLevel;
+  /** Kumma poole arvuti millise taktika järgi tegutseb. */
+  doctrine?: Scenario['doctrine'];
   /** Oma poole juhita üksusi juhib arvuti. */
   friendlyAi: boolean;
   /** Millise käitumisega mängijate üksused alustavad. */
@@ -246,6 +249,7 @@ export function validatePlan(raw: any): Plan {
     startMin: Number.isFinite(raw.startMin) ? raw.startMin : GAME_DEFAULTS.startMin,
     month: Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,
+    doctrine: parseDoctrine(raw.doctrine),
     friendlyAi: raw.friendlyAi !== false,
     defaultMode: MODES.includes(raw.defaultMode) ? raw.defaultMode : GAME_DEFAULTS.defaultMode,
     weatherMode: WEATHER_MODES.includes(raw.weatherMode) ? raw.weatherMode : 'fixed', weather: parseWeather(raw.weather), briefs: parseBriefs(raw.briefs)!, tom: parseTom(raw.tom),

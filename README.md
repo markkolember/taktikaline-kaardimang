@@ -90,6 +90,15 @@ Pärast lahingu lõppu avaneb **Järelarutelu** lõpuaknast või tulemuste loend
 
 Salvestatakse kõik serveris peetud mängud (kaader iga 10 mänguaja sekundi järel, pikas mängus harvem). Vaadata saavad ainult selles mängus osalenud ja admin ning alles pärast mängu lõppu.
 
+### Soomustehnika, tüüpüksused ja vastase struktuur
+
+- **Üksused:** omad CV90, Pasi ja Sisu veok, vastasel MT-LB, BMD-2 ja BRDM-2. Kaudtuli: miinipildujad, 2S9 Nona, iseliikuv haubits ja reaktiivsuurtükk.
+- **Tüüpüksused** (paremal üleval **Struktuur**): vali motolaskurpataljon, õhudessantpataljon või oma pataljoni näidis, vali rühm või kompanii ja klõpsa kaardil. Üksused on kohe õiges alluvuses ja arvuti kasutab selle vastase taktikat (seda saab muuta: **Mäng → Arvuti taktika**).
+- **Enda mallid:** admin saab tüüpstruktuuri võtta ühe poole struktuuripuuks või salvestada enda struktuuri mallina. Teine pool jääb samaks.
+- **Peale ja maha:** jalavägi läheb seisva masina peale (G, masin kuni 75 m kaugusel) ja tuleb maha (N). Masina tabamus vigastab ka peal olijaid.
+- **Soomus** on eest tugevam kui küljelt ja tagant. Jalavägi ohustab soomukit kuni 250 m pealt, kõige rohkem metsas ja asulas. Paigal masin leiab 2 minutiga varjatud tulepositsiooni.
+- Allikad, mängu jaoks valitud arvud ja lüngad on failis [docs/vastane.md](docs/vastane.md).
+
 ### Mängu reeglid lühidalt
 
 - **Valgus** sõltub algusajast, kuust ja mänguala asukohast. Pimedas näeb umbes kolmandiku päevasest kaugusest ja tuli on ebatäpsem, aga tulistaja paistab kaugemale.
@@ -131,6 +140,7 @@ apps/web          veebiäpp: Vite, MapLibre GL, milsymbol
 - **Uus tingmärk:** lisa rida `apps/web/src/symbols.ts` massiivi `CATALOG`. Väli `game` seob selle mängu üksusetüübiga.
 - **Uus ametikoht:** lisa see `ROLES` objekti samas failis.
 - **Uus üksusetüüp mängus:** lisa see `packages/engine/src/units.ts` faili (kiirus maastiku kaupa, vaatlus- ja tuleulatus jne).
+- **Uus tüüpstruktuur või taktika:** struktuur `packages/engine/src/forces.ts`, taktika `doctrine.ts`. Enda mallid on andmebaasi tabelis `org_templates`.
 - **Uus käsk:** lisa `Order` tüüp failis `packages/engine/src/types.ts`, selle täitmine `applyOrder` funktsiooni failis `sim.ts`, kontroll serveris (`sanitizeOrder` failis `apps/server/src/rooms.ts`) ja kirje massiivi `ORDERS` failis `apps/web/src/orders.ts` (nupp, kiirklahv ja üksuse menüü tekivad sellest ise).
 - **Uus menüü osa:** lisa kirje funktsiooni `planSections` või `playSections` failis `apps/web/src/main.ts`. Käsu väljad on failis `orderbook.ts`, nende kontroll failis `packages/engine/src/brief.ts`.
 - **Uus tegevuse tingmärk:** lisa kirje massiivi `TASKS` failis `apps/web/src/tasks.ts` (kuju kahe punkti järgi, nimi ja täht).

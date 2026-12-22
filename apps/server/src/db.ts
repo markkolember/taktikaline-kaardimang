@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { CHILD_KINDS, defaultOrg, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { CHILD_KINDS, defaultOrg, orgToSide, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
 
 export interface User {
   id: number;
@@ -132,6 +132,14 @@ export class Db {
         PRAGMA user_version = 5;
         COMMIT;`);
     }
+    // admini enda struktuurimallid (valmis mallid on mängumootoris forces.ts); sõlmed on salvestatud siniste id-dega
+    if (v < 6) {
+      this.sql.exec(`
+        BEGIN;
+        CREATE TABLE org_templates (id INTEGER PRIMARY KEY, name TEXT NOT NULL, nodes TEXT NOT NULL, updated INTEGER NOT NULL);
+        PRAGMA user_version = 6;
+        COMMIT;`);
+    }
   }
 
   close() { this.sql.close(); }
@@ -189,7 +197,7 @@ export class Db {
 
   // ------------------------------------------------------------ struktuuripuu
   org(): OrgNode[] {
-    return (this.sql.prepare('SELECT * FROM org ORDER BY side, sort, name').all() as any[])
+    return (this.sql.prepare('SELECT * FROM org ORDER BY side, sort, name, id').all() as any[])
       .map((r) => ({ id: r.id, side: r.side as Side, parent: r.parent, kind: r.kind as OrgKind, name: r.name, lead: !!r.lead, sort: r.sort }));
   }
 
@@ -237,6 +245,22 @@ export class Db {
       this.sql.exec('COMMIT');
     } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
   }
+
+  // ------------------------------------------------------------ struktuurimallid
+  orgTemplates(): { id: number; name: string; units: number }[] {
+    return (this.sql.prepare('SELECT id, name, nodes FROM org_templates ORDER BY name').all() as any[])
+      .map((r) => ({ id: r.id, name: r.name, units: (JSON.parse(r.nodes) as OrgNode[]).filter((n) => n.kind !== 'pos').length }));
+  }
+  /** Salvestab ühe poole praeguse struktuuri mallina. */
+  saveOrgTemplate(name: string, side: Side) {
+    const nodes = this.org().filter((n) => n.side === side);
+    this.sql.prepare('INSERT INTO org_templates (name, nodes, updated) VALUES (?, ?, ?)').run(name, JSON.stringify(orgToSide(nodes, 'b')), Date.now());
+  }
+  orgTemplate(id: number): OrgNode[] | null {
+    const r = this.sql.prepare('SELECT nodes FROM org_templates WHERE id = ?').get(id) as { nodes: string } | undefined;
+    return r ? JSON.parse(r.nodes) : null;
+  }
+  deleteOrgTemplate(id: number) { return this.sql.prepare('DELETE FROM org_templates WHERE id = ?').run(id).changes > 0; }
 
   // ------------------------------------------------------------ plaanid (konto kaupa)
   plans(owner: number): PlanMeta[] {

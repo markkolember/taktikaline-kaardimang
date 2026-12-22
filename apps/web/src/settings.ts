@@ -1,5 +1,6 @@
 import type { Key } from './i18n';
-import { ROLES, roleSidc, unitSidc, type Aff, type RoleKey } from './symbols';
+import type { UnitType } from '@tkm/engine';
+import { ROLES, entry, roleSidc, unitSidc, type Aff, type RoleKey } from './symbols';
 import type { LngLat } from './plan';
 import { SHOW_KEYS, type ShowKey, type UnitTier } from './aggregate';
 
@@ -104,6 +105,8 @@ export function onSettingsSave(fn: (s: Settings) => void) { onSave = fn; }
 /** Tingmärgi suurus pikslites antud liigi jaoks. */
 export const sizeFor = (s: Settings, k: RelKey | UnitTier) => Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX * 2, s.symbolSize * s.rel[k])));
 
+const VEHICLES: UnitType[] = ['pasi', 'cv90', 'sisu', 'mtlb', 'bmd2', 'brdm', 'nona', 'spg', 'mlrs'];
+
 export interface DisplaySymbol {
   pos: LngLat;
   sidc: string;
@@ -122,7 +125,9 @@ export function splitUnit(
 ): DisplaySymbol[] {
   const whole: DisplaySymbol = { pos: u.pos, sidc: unitSidc(u), designation: u.designation, whole: true };
   const roster = u.roster.slice(0, Math.max(0, alive));
-  if (roster.length < 2) return [whole];
+  // masina meeskonda ei jagata kaardil võitlejateks
+  const game = entry(u.key).game;
+  if (roster.length < 2 || (!u.app6 && game && VEHICLES.includes(game))) return [whole];
   const level = s.levels.find((l) => l.enabled && zoom >= l.minZoom && l.size < roster.length);
   if (!level) return [whole];
   const chunks: RoleKey[][] = [];

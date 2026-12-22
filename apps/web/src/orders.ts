@@ -22,7 +22,7 @@ export interface OrderContext {
  */
 export interface OrderDef {
   id: string;
-  group: 'mode' | 'move' | 'pace' | 'fire' | 'support' | 'dig' | 'drone' | 'team';
+  group: 'mode' | 'move' | 'pace' | 'fire' | 'support' | 'dig' | 'drone' | 'team' | 'ride';
   label: (c: OrderContext) => string;
   /** Kiirklahv (KeyboardEvent.code). */
   key: string;
@@ -35,7 +35,7 @@ export interface OrderDef {
 }
 
 export const ORDER_GROUPS: { id: OrderDef['group']; label: Key }[] = [
-  { id: 'move', label: 'og_move' }, { id: 'pace', label: 'og_pace' }, { id: 'mode', label: 'og_mode' }, { id: 'fire', label: 'og_fire' }, { id: 'support', label: 'og_support' }, { id: 'dig', label: 'og_dig' }, { id: 'drone', label: 'og_drone' }, { id: 'team', label: 'og_team' },
+  { id: 'move', label: 'og_move' }, { id: 'ride', label: 'og_ride' }, { id: 'pace', label: 'og_pace' }, { id: 'mode', label: 'og_mode' }, { id: 'fire', label: 'og_fire' }, { id: 'support', label: 'og_support' }, { id: 'dig', label: 'og_dig' }, { id: 'drone', label: 'og_drone' }, { id: 'team', label: 'og_team' },
 ];
 
 const all = (c: OrderContext, f: (u: UnitView) => boolean) => c.units.length > 0 && c.units.every(f);
@@ -76,6 +76,15 @@ export const ORDERS: OrderDef[] = [
   aimOrder('move', 'move', 'move', 'KeyM', 'move'),
   aimOrder('waypoint', 'waypoint', 'waypoint', 'KeyV', 'move'),
   { id: 'stop', group: 'move', key: 'KeyX', label: () => t('stop'), run: (c) => each(c, (unitId) => ({ kind: 'stop', unitId })) },
+  // jalavägi masina peale ja maha
+  {
+    id: 'mount', group: 'ride', key: 'KeyG', label: () => t('mount'), visible: (c) => c.units.some((u) => UNITS[u.type].dismounted),
+    run: (c) => { for (const u of c.units) if (UNITS[u.type].dismounted) c.send({ kind: 'mount', unitId: u.id }); },
+  },
+  {
+    id: 'dismount', group: 'ride', key: 'KeyN', label: () => t('dismount'), visible: (c) => c.units.some((u) => UNITS[u.type].seats > 0), enabled: (c) => c.units.some((u) => u.cargo?.length),
+    run: (c) => { for (const u of c.units) if (u.cargo?.length) c.send({ kind: 'dismount', unitId: u.id }); },
+  },
   pace('fast', 'Digit1'), pace('normal', 'Digit2'), pace('stealth', 'Digit3'),
   mode('manual', 'Digit4'), mode('defend', 'Digit5'), mode('attack', 'Digit6'), mode('recon', 'Digit7'),
   roe('return', 'KeyE'), roe('free', 'KeyF'), roe('hold', 'KeyH'),

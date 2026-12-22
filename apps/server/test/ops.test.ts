@@ -60,6 +60,31 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect(planForSide(d, 'b').features).toHaveLength(1);
     expect(planForSide(d, 'r')).toMatchObject({ features: [], layers: [] });
   });
+  it('arvuti taktikat näeb ainult selle poole mängija', () => {
+    const d = { layers: [], features: [], briefs: {}, doctrine: { r: 'motor' } };
+    expect(planForSide(d, 'b').doctrine).toBeUndefined();
+    expect(planForSide(d, 'r').doctrine).toEqual({ r: 'motor' });
+  });
+  // struktuurimallid: ainult admin, malli kasutamine muudab ühte poolt
+  it('tüüpstruktuur ja enda mall', async () => {
+    const adm = await login('malliadmin', true), usr = await login('mallita');
+    const tpl = (act: string, b: object, who = adm) => call(`/api/org/templates/${act}`, b, who);
+    expect((await call('/api/org/templates', undefined, usr)).status).toBe(403);
+    expect((await tpl('apply', { key: 'motor', side: 'r' }, usr)).status).toBe(403);
+    const before = app.db.org();
+    const nodes = (await tpl('apply', { key: 'motor', side: 'r' })).data.nodes;
+    expect(nodes.find((n: any) => n.id === 'r').name).toMatch(/MT-LB/);
+    expect(nodes.filter((n: any) => n.side === 'b')).toEqual(before.filter((n) => n.side === 'b'));
+    // punase struktuur salvestatakse mallina ja võetakse siniste omaks
+    const saved = (await tpl('save', { name: 'Minu', side: 'r' })).data.templates;
+    expect(saved).toMatchObject([{ name: 'Minu' }]);
+    const both = (await tpl('apply', { id: saved[0].id, side: 'b' })).data.nodes;
+    const names = (s: string) => both.filter((n: any) => n.side === s).map((n: any) => `${n.id.slice(1)} ${n.name}`);
+    expect(names('b')).toEqual(names('r'));
+    expect((await tpl('delete', { id: saved[0].id })).data.templates).toEqual([]);
+    expect((await tpl('apply', { id: 999, side: 'b' })).status).toBe(404);
+    app.db.replaceOrg(before);
+  });
   it('kaks plaanikihti: õigused, vastase osa peitmine, versioonid ja mäng', async () => {
     const boss = await login('boss', true), ann = await login('ann'), rob = await login('rob');
     expect((await call('/api/ops')).status).toBe(401);

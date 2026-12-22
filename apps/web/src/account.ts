@@ -45,6 +45,12 @@ export const currentUser = () => me;
 export const currentRole = () => role;
 export const orgNodes = () => org;
 
+/** Struktuuripuu muutus väljaspool rolli valikut (mall võeti kasutusele). Kui senist kohta enam pole, tuleb roll uuesti valida. */
+export function setOrg(nodes: OrgNode[]) {
+  org = nodes;
+  if (role && !validRole(role)) { role = null; pick = null; showLobby(); }
+}
+
 const ROLE_KEY = 'tkm-role';
 function savedRole(): Role | null {
   try { return JSON.parse(localStorage.getItem(ROLE_KEY) || 'null'); } catch { return null; }

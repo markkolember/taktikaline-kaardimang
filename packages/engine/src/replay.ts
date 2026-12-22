@@ -5,6 +5,7 @@ import { UNITS } from './units.js';
 import { firesOf } from './brief.js';
 import { distToLine, isWork, shelterAt } from './works.js';
 import { rootOf } from './teams.js';
+import { allUnits } from './transport.js';
 import { DRONE_HEARD } from './drones.js';
 
 /**
@@ -16,7 +17,7 @@ import { DRONE_HEARD } from './drones.js';
 
 /** Üksuse püsiandmed. Lisatakse kaadrisse siis, kui üksus ilmub või tema nimi muutub (jao jagunemine). */
 export interface UnitMeta { id: string; side: Side; type: UnitType; name: string; strength: number; part?: TeamPart }
-const FIRING = 1, SHELTER = 2, AUTO = 4;
+const FIRING = 1, SHELTER = 2, AUTO = 4, RIDING = 8;
 export interface Frame {
   t: number;
   /** Uued või muutunud üksused. */
@@ -71,17 +72,19 @@ export const newRecorder = (sc: Pick<Scenario, 'durationMin'>): Recorder =>
 export function record(rec: Recorder, g: GameState): boolean {
   if (rec.done || (g.t < rec.next && !g.over)) return false;
   const m: UnitMeta[] = [];
-  for (const u of g.units) {
+  for (const u of allUnits(g)) {
     const key = `${u.name}|${u.strength}|${u.part?.letter ?? ''}`;
     if (rec.names[u.id] === key) continue;
     rec.names[u.id] = key;
     m.push({ id: u.id, side: u.side, type: u.type, name: u.name, strength: u.strength!, ...(u.part ? { part: u.part } : {}) });
   }
+  // masina peal olija on kaadris masina asukohas, aga kaardil teda eraldi ei näidata
+  const rides = new Map(g.units.flatMap((v) => (v.cargo ?? []).map((c) => [c.id, v] as const)));
   const r = Math.round, hurt = g.damage.filter((d) => d.n > rec.damageN);
   rec.frames.push({
     t: r(g.t), ...(m.length ? { m } : {}),
-    u: g.units.map((u) => [u.id, r(u.x), r(u.y), r(u.hp), r(u.supp), r(u.ammo), r(u.dug * 100),
-      (u.firing ? FIRING : 0) | (shelterAt(g, u) < 1 ? SHELTER : 0) | (u.manualUntil <= g.t && (g.ai.includes(u.side) || g.auto.includes(u.id)) ? AUTO : 0)]),
+    u: allUnits(g).map((u) => [u.id, r((rides.get(u.id) ?? u).x), r((rides.get(u.id) ?? u).y), r(u.hp), r(u.supp), r(u.ammo), r(u.dug * 100),
+      (u.firing ? FIRING : 0) | (shelterAt(g, u) < 1 ? SHELTER : 0) | (u.manualUntil <= g.t && (g.ai.includes(u.side) || g.auto.includes(u.id)) ? AUTO : 0) | (rides.has(u.id) ? RIDING : 0)]),
     sb: [...visibleTo(g, 'b')], sr: [...visibleTo(g, 'r')],
     c: { ...g.control }, p: [totalScore(g, 'b'), totalScore(g, 'r')],
     k: g.smokes.map((s) => [r(s.x), r(s.y), s.r]),
@@ -122,7 +125,7 @@ export function replayView(r: Replay, i: number, who: Side | 'all'): SideView {
   const units: UnitView[] = [];
   for (const [id, x, y, hp, supp, ammo, dug, flags] of f.u) {
     const m = meta.get(id);
-    if (!m) continue;
+    if (!m || flags & RIDING) continue;
     const firing = !!(flags & FIRING);
     if (all || m.side === side) units.push({ ...m, x, y, hp, supp, ammo, dug, firing, shelter: !!(flags & SHELTER), auto: !!(flags & AUTO), path: [], route: [] });
     else if (seen.has(id)) units.push({ id, side: m.side, type: m.type, name: '', x, y, hp: Math.ceil(hp / 25) * 25, firing, strength: UNITS[m.type].strength });

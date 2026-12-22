@@ -103,6 +103,12 @@ export function parseRole(raw: unknown): Role | null {
   return null;
 }
 
+/** Sama struktuur teisele poolele: id algab poole tähega ("b.1.2" -> "r.1.2"). */
+export function orgToSide(nodes: OrgNode[], side: Side): OrgNode[] {
+  const move = (id: string) => (/^[br](\.|$)/.test(id) ? side + id.slice(1) : `${side}.${id}`);
+  return nodes.map((n) => ({ ...n, side, id: n.parent ? move(n.id) : side, parent: n.parent && (nodes.find((p) => p.id === n.parent)?.parent ? move(n.parent) : side) }));
+}
+
 /**
  * Kontrollib failist imporditud struktuuri. Kummalgi poolel peab olema täpselt üks juur (pataljon, id = pool),
  * iga sõlme ülem peab olemas olema ja lubatud tasemega. Tagastab puhastatud sõlmed või viskab vea koodiga.

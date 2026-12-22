@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  JUMP_MINUTES, MODES, SPEEDS, TICK, applyOrder, commandable, createGame, jump, newRecorder, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, step, tomPlanning, viewAll, viewFor,
+  JUMP_MINUTES, MODES, SPEEDS, TICK, allUnits, applyOrder, commandable, createGame, jump, newRecorder, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, step, tomPlanning, viewAll, viewFor,
   type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
@@ -285,14 +285,14 @@ export class Rooms {
     const g = room.game;
     const led = new Set<string>();
     for (const p of room.players) if (p.role.kind !== 'admin') for (const id of p.cmd) led.add(id);
-    g.auto = g.scenario.friendlyAi ? g.units.filter((u) => !g.ai.includes(u.side) && !led.has(u.id)).map((u) => u.id) : [];
+    g.auto = g.scenario.friendlyAi ? allUnits(g).filter((u) => !g.ai.includes(u.side) && !led.has(u.id)).map((u) => u.id) : [];
     room.dirty = true;
   }
 
   /** Arvutab ühe mängu mängijate käsuõigused uuesti ja saadab need laiali. */
   private updateCommands(room: Room) {
     for (const p of room.players) {
-      p.cmd = new Set(commandable(this.org(), p.role, room.game.units));
+      p.cmd = new Set(commandable(this.org(), p.role, allUnits(room.game)));
       this.send(p.ws, { t: 'cmd', cmd: [...p.cmd] });
     }
   }
@@ -321,7 +321,7 @@ export class Rooms {
     this.leave(ws);
     // arvuti juhitavale poolele mängijad ei tule
     if (role.kind === 'side' && room.game.ai.includes(role.side)) throw new Error('aiSide');
-    const p: Player = { ws, account, role, cmd: new Set(commandable(this.org(), role, room.game.units)), seen: 0, last: '' };
+    const p: Player = { ws, account, role, cmd: new Set(commandable(this.org(), role, allUnits(room.game))), seen: 0, last: '' };
     room.players.add(p);
     if (!room.who.includes(account.id)) room.who.push(account.id);
     this.updateAuto(room);
@@ -422,7 +422,7 @@ export class Rooms {
       room.game = { ...createGame(lockPlan(tom, room.game.scenario), ai), ...(reveal ? { reveal } : {}) };
       room.acc = 0;
       room.rec = this.opts.replay ? newRecorder(room.game.scenario) : null;
-      for (const p of room.players) { p.cmd = new Set(commandable(this.org(), p.role, room.game.units)); p.seen = 0; p.last = ''; }
+      for (const p of room.players) { p.cmd = new Set(commandable(this.org(), p.role, allUnits(room.game))); p.seen = 0; p.last = ''; }
       this.updateAuto(room);
     }
     this.sendTom(room);
@@ -551,6 +551,7 @@ function sanitizeOrder(o: Order): Order {
   if ((o?.kind === 'fpv' || o?.kind === 'isr') && Array.isArray(o.to) && Number.isFinite(o.to[0]) && Number.isFinite(o.to[1])) {
     return { kind: o.kind, unitId: id, to: [o.to[0], o.to[1]] };
   }
+  if (o?.kind === 'mount' || o?.kind === 'dismount') return { kind: o.kind, unitId: id };
   if (o?.kind === 'split' || o?.kind === 'merge') return { kind: o.kind, unitId: id };
   if (o?.kind === 'smoke') return { kind: 'smoke', unitId: id };
   if (o?.kind === 'roe') {

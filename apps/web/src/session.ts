@@ -1,5 +1,5 @@
 import {
-  TICK, UNITS, applyOrder, bboxSize, commandable, createGame, decodeTerrain, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
+  TICK, UNITS, allUnits, applyOrder, bboxSize, commandable, createGame, decodeTerrain, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
   type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType,
 } from '@tkm/engine';
 import type { TomPhase, TomSettings } from '@tkm/engine';
@@ -49,7 +49,8 @@ const APP6_GAME: [RegExp, UnitType][] = [
 ];
 export const app6GameType = (code: string) => APP6_GAME.find(([re]) => re.test(code))?.[1];
 /** Koosseis märgile, millel seda plaanis pole: vaikimisi koosseis mänguüksuse järgi. */
-export const GAME_KEY: Record<UnitType, string> = { inf: 'inf', mech: 'mechinf', rec: 'recon', mor: 'mortar', boat: 'patrol' };
+export const GAME_KEY: Record<UnitType, string> = { inf: 'inf', mech: 'mechinf', rec: 'recon', mor: 'mortar', boat: 'patrol',
+  pasi: 'pasi', cv90: 'cv90', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm: 'brdm', nona: 'nona', spg: 'spg', mlrs: 'mlrs' };
 
 /** Mängus osalevad plaani tingmärgid: oma ja vastase lahinguüksused mängualal. */
 export function gameUnits(plan: Plan): { f: SymbolFeature; type: UnitType }[] {
@@ -98,7 +99,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: decodeTerrain(plan.area.terrain), units, objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin,
-    startMin: plan.startMin, month: plan.month, aiLevel: plan.aiLevel, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
+    startMin: plan.startMin, month: plan.month, aiLevel: plan.aiLevel, doctrine: plan.doctrine, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
     weatherMode: plan.weatherMode, weather: plan.weather,
     briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),
     seed: Math.floor(Math.random() * 2 ** 31),
@@ -134,7 +135,7 @@ export class LocalSession implements Session {
 
   /** Üksused (ka jagunenud jao meeskonnad), mida mängija võib käsutada. */
   private rights() {
-    return new Set(commandable(this.org, this.role, this.g.units.filter((u) => u.side === this.side)));
+    return new Set(commandable(this.org, this.role, allUnits(this.g).filter((u) => u.side === this.side)));
   }
 
   private tick() {

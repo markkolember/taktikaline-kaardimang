@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { ORG_KINDS, validateOrg, type OrgKind } from '@tkm/engine';
+import { ORG_KINDS, forceOf, forceOrg, orgToSide, validateOrg, type OrgKind } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
@@ -16,6 +16,8 @@ export const publicUser = (u: User) => ({ id: u.id, username: u.username, email:
 /** Häire tekst, mis läheb kõigile, kui keegi logib sisse tagurpidi parooliga. */
 export const ALERT_TEXT = 'ANDMEKANAL KOMPROMITEERITUD';
 
+/** Kõige rohkem salvestatud struktuurimalle. */
+const TEMPLATES_MAX = 50;
 /** Ühe plaani suurim maht (JSON) ja plaanide arv konto kohta. */
 const PLAN_MAX = 2 * 1024 * 1024, PLANS_PER_USER = 200;
 
@@ -287,6 +289,34 @@ export class Api {
         try { nodes = validateOrg(b.nodes); this.db.replaceOrg(nodes); } catch { throw new HttpError(400, 'badOrg'); }
         this.onOrgChange();
         return send(200, { nodes: this.db.org() });
+      }
+
+      // ------------------------------------------------ struktuurimallid (admin): valmis tüüpstruktuurid ja enda salvestatud
+      if (route === 'GET /api/org/templates') { needAdmin(); return send(200, { templates: this.db.orgTemplates() }); }
+      if (path.startsWith('/api/org/templates/') && method === 'POST') {
+        needAdmin();
+        const b = await body(req), act = path.slice('/api/org/templates/'.length), side = b.side === 'b' || b.side === 'r' ? b.side : null;
+        if (act === 'delete') {
+          if (!this.db.deleteOrgTemplate(Number(b.id))) throw new HttpError(404, 'noTemplate');
+          return send(200, { templates: this.db.orgTemplates() });
+        }
+        if (!side) throw new HttpError(400, 'badRequest');
+        if (act === 'save') {
+          const name = String(b.name ?? '').trim().slice(0, 60);
+          if (!name) throw new HttpError(400, 'noName');
+          if (this.db.orgTemplates().length >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
+          this.db.saveOrgTemplate(name, side);
+          return send(200, { templates: this.db.orgTemplates() });
+        }
+        // malli kasutamine asendab ainult ühe poole struktuuri
+        if (act === 'apply') {
+          const f = forceOf(b.key), saved = f ? null : this.db.orgTemplate(Number(b.id));
+          const nodes = f ? forceOrg(f, side) : saved && orgToSide(saved, side);
+          if (!nodes) throw new HttpError(404, 'noTemplate');
+          try { this.db.replaceOrg(validateOrg([...this.db.org().filter((n) => n.side !== side), ...nodes])); } catch { throw new HttpError(400, 'badOrg'); }
+          this.onOrgChange();
+          return send(200, { nodes: this.db.org() });
+        }
       }
 
       // ------------------------------------------------ plaanid: iga kasutaja näeb ainult oma plaane
