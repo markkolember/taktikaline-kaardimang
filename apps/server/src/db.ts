@@ -19,7 +19,7 @@ export interface User {
   pwDefault: boolean;
 }
 
-export interface OpMeta { id: number; name: string; updated: number }
+export interface OpMeta { id: number; name: string; updated: number; tom?: boolean }
 export interface PlanMeta { id: number; name: string; updated: number; size: number }
 
 export interface Alert { id: number; t: number; text: string; by: number | null }
@@ -122,6 +122,14 @@ export class Db {
         CREATE TABLE games (code TEXT PRIMARY KEY, name TEXT NOT NULL, expires INTEGER NOT NULL, data TEXT NOT NULL);
         CREATE TABLE prefs (user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL);
         PRAGMA user_version = 4;
+        COMMIT;`);
+    }
+    // järelarutelu salvestis juppide kaupa: jupp 0 on stsenaarium, järgmised on kaadrid (kokku pakitud)
+    if (v < 5) {
+      this.sql.exec(`
+        BEGIN;
+        CREATE TABLE replay (game TEXT NOT NULL, n INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (game, n));
+        PRAGMA user_version = 5;
         COMMIT;`);
     }
   }
@@ -250,7 +258,10 @@ export class Db {
   deletePlan(owner: number, id: number) { return this.sql.prepare('DELETE FROM plans WHERE owner = ? AND id = ?').run(owner, id).changes > 0; }
 
   // ------------------------------------------------------------ operatsioonid (admini plaan ja poolte plaanid)
-  ops(): OpMeta[] { return this.sql.prepare('SELECT id, name, updated FROM ops ORDER BY updated DESC').all() as unknown as OpMeta[]; }
+  /** `tom` näitab, et operatsioon on taktikalise otsustusmängu olukord. */
+  ops(): OpMeta[] {
+    return (this.sql.prepare("SELECT id, name, updated, json_extract(data, '$.tom.on') AS tom FROM ops ORDER BY updated DESC").all() as any[]).map((r) => ({ ...r, tom: !!r.tom }));
+  }
   op(id: number): (OpMeta & { data: string; scenario: string }) | null {
     return (this.sql.prepare('SELECT * FROM ops WHERE id = ?').get(id) as any) ?? null;
   }
@@ -275,10 +286,31 @@ export class Db {
   // ------------------------------------------------------------ mängude tulemused (kustutatakse koos mänguga, alles hoitakse kuni 500)
   addResult(name: string, data: object, game: string) {
     const id = Number(this.sql.prepare('INSERT INTO results (ended, name, data, game) VALUES (?, ?, ?, ?)').run(Date.now(), name, JSON.stringify(data), game).lastInsertRowid);
+    this.sql.prepare('DELETE FROM replay WHERE game IN (SELECT game FROM results WHERE id <= ?)').run(id - 500);
     this.sql.prepare('DELETE FROM results WHERE id <= ?').run(id - 500);
   }
-  results(limit = 50): object[] {
-    return (this.sql.prepare('SELECT id, ended, name, data FROM results ORDER BY id DESC LIMIT ?').all(limit) as any[]).map((r) => ({ ...JSON.parse(r.data), id: r.id, ended: r.ended, name: r.name }));
+  /** Tulemused. `aar` on mängu kood, kui antud kasutaja tohib selle järelarutelu avada (osales mängus või on admin). */
+  results(user: number, admin: boolean, limit = 50): object[] {
+    return (this.sql.prepare('SELECT id, ended, name, data, game, EXISTS (SELECT 1 FROM replay WHERE replay.game = results.game AND n = 0) AS rec FROM results ORDER BY id DESC LIMIT ?').all(limit) as any[]).map((r) => {
+      const { who, ...data } = JSON.parse(r.data);
+      return { ...data, id: r.id, ended: r.ended, name: r.name, ...(r.rec && (admin || who?.includes(user)) ? { aar: r.game } : {}) };
+    });
+  }
+  /** Lõppenud mängu tulemus koodi järgi koos osalejate kontodega. */
+  resultOf(game: string): { ended: number; name: string; data: any } | null {
+    const r = this.sql.prepare('SELECT ended, name, data FROM results WHERE game = ? ORDER BY id DESC LIMIT 1').get(game) as any;
+    return r ? { ended: r.ended, name: r.name, data: JSON.parse(r.data) } : null;
+  }
+
+  // ------------------------------------------------------------ järelarutelu salvestis
+  /** Sama numbriga jupp kirjutatakse üle: pärast taaskäivitust võib mäng jätkuda veidi varasemast hetkest. */
+  putReplay(game: string, n: number, data: Uint8Array) {
+    this.sql.prepare('INSERT INTO replay (game, n, data) VALUES (?, ?, ?) ON CONFLICT(game, n) DO UPDATE SET data = excluded.data').run(game, n, data);
+  }
+  /** Eemaldab jupid, mis on viimasest numbrist suuremad. */
+  trimReplay(game: string, last: number) { this.sql.prepare('DELETE FROM replay WHERE game = ? AND n > ?').run(game, last); }
+  replay(game: string): Uint8Array[] {
+    return (this.sql.prepare('SELECT data FROM replay WHERE game = ? ORDER BY n').all(game) as unknown as { data: Uint8Array }[]).map((r) => r.data);
   }
 
   // ------------------------------------------------------------ mängude hoidla: seisvad ja aegunud mängud
@@ -293,10 +325,10 @@ export class Db {
     return this.sql.prepare('SELECT code, name, expires FROM games WHERE expires <= ? ORDER BY expires').all(before) as any;
   }
   extendGame(code: string, expires: number) { return this.sql.prepare('UPDATE games SET expires = ? WHERE code = ?').run(expires, code).changes > 0; }
-  /** Kustutab aegunud mängu koos tulemusega. */
+  /** Kustutab aegunud mängu koos tulemuse ja järelarutelu salvestisega. */
   deleteGame(code: string) {
     const ok = this.sql.prepare('DELETE FROM games WHERE code = ? AND expires <= ?').run(code, Date.now()).changes > 0;
-    if (ok) this.sql.prepare('DELETE FROM results WHERE game = ?').run(code);
+    if (ok) for (const table of ['results', 'replay']) this.sql.prepare(`DELETE FROM ${table} WHERE game = ?`).run(code);
     return ok;
   }
 

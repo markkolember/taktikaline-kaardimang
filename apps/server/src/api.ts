@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { gzipSync, inflateRawSync } from 'node:zlib';
 import { ORG_KINDS, validateOrg, type OrgKind } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
@@ -330,7 +331,7 @@ export class Api {
           if (act === 'delete') return this.db.deleteOp(Number(b.id)) ? send(200, { ok: true }) : send(404, { error: 'noOp' });
         } catch (e) {
           const code = (e as Error).message;
-          const status = ({ noOp: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400 } as Record<string, number>)[code];
+          const status = ({ noOp: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403 } as Record<string, number>)[code];
           if (status) throw new HttpError(status, code);
           throw e;
         }
@@ -348,7 +349,20 @@ export class Api {
       }
 
       // ------------------------------------------------ mängude tulemused ja kasutaja vaate seaded
-      if (route === 'GET /api/results') { need(); return send(200, { results: this.db.results() }); }
+      if (route === 'GET /api/results') { const u = need(); return send(200, { results: this.db.results(u.id, u.admin) }); }
+      // järelarutelu: mõlema poole vaated, seega alles pärast mängu lõppu ja ainult osalejatele ning adminile
+      if (route === 'POST /api/aar') {
+        const u = need(), code = String((await body(req)).code ?? ''), r = this.db.resultOf(code);
+        if (!r) throw new HttpError(404, 'noAar');
+        if (!u.admin && !r.data.who?.includes(u.id)) throw new HttpError(403, 'forbidden');
+        const [head, ...parts] = this.db.replay(code).map((x) => inflateRawSync(x).toString());
+        if (!head) throw new HttpError(404, 'noAar');
+        const { who: _who, summary: _summary, ...info } = r.data;
+        // jupid on JSON-massiivid: need liidetakse üheks ilma lahti lugemata
+        const json = `{"name":${JSON.stringify(r.name)},"ended":${r.ended},"info":${JSON.stringify(info)},"head":${head},"frames":[${parts.map((x) => x.slice(1, -1)).join()}]}`;
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-encoding': 'gzip' }).end(gzipSync(json));
+        return;
+      }
       if (route === 'GET /api/prefs') { const p = this.db.prefs(need().id); return send(200, { prefs: p ? JSON.parse(p) : null }); }
       if (route === 'POST /api/prefs') {
         const u = need(), b = await body(req, 32 * 1024);

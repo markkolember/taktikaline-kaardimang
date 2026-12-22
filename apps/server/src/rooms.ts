@@ -1,11 +1,14 @@
 import { WebSocket } from 'ws';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import {
-  JUMP_MINUTES, MODES, SPEEDS, TICK, applyOrder, commandable, createGame, jump, parseGame, parseRole, parseScenario, scenarioForSide, serializeGame, serializeScenario, step, viewAll, viewFor,
-  type GameState, type Order, type OrgNode, type Role, type Scenario, type Side,
+  JUMP_MINUTES, MODES, SPEEDS, TICK, applyOrder, commandable, createGame, jump, newRecorder, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, step, tomPlanning, viewAll, viewFor,
+  type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
+import type { OpGame } from './ops.js';
+import { nextPhase, newTom, openScenario, parseTomState, planFor, saveDraft, lockPlan, tomStatus, writerOf, type Tom } from './tom.js';
 
 /** Sisseloginud mängija, kelle server WebSocketi ühendusel tuvastas. */
 export interface Account { id: number; username: string; admin: boolean }
@@ -19,6 +22,9 @@ interface Player {
   /** Viimase saadetud ettekande number ja viimati saadetud seis (sama seisu uuesti ei saadeta). */
   seen: number;
   last: string;
+  /** Viimati saadetud TOM-i seis (ilma kellata) ja saatmise aeg. */
+  tomLast?: string;
+  tomAt?: number;
 }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -43,7 +49,18 @@ interface Room {
   recorded: boolean;
   /** Aegumistähtaeg, mille mängu looja määras: siis mäng suletakse. Kustutamise otsustab hiljem admin. */
   expires: number;
+  /** Taktikalise otsustusmängu etapid (vt tom.ts). Tavalisel mängul puudub. */
+  tom: Tom | null;
+  /** Järelarutelu salvestaja. Puudub, kui mäng on läbi või algas enne salvestamise lisamist. */
+  rec: Recorder | null;
+  /** Kõik kontod, kes on mängus osalenud: nemad tohivad järelarutelu avada. */
+  who: number[];
 }
+
+/** Nii mitu kaadrit kogutakse, enne kui need andmebaasi kirjutatakse (vähem kirjutamist kettale). */
+const REPLAY_CHUNK = 24;
+/** TOM-i kell salvestatakse vähemalt nii tihti, et taaskäivitus ei muudaks järelejäänud aega palju. */
+const TOM_SAVE_MS = 60_000;
 
 /** Nii kaua ootab arvuti katkenud ühendusega mängijat, enne kui tema üksused üle võtab. */
 const TAKEOVER_MS = 60_000;
@@ -68,11 +85,13 @@ export interface RoomsOptions {
   /** Struktuuripuu (käsuõiguste arvutamiseks). */
   org?: () => OrgNode[];
   /** Operatsiooni stsenaarium andmebaasist. */
-  loadOp?: (id: number) => Scenario;
+  loadOp?: (id: number) => OpGame;
   /** Mäng lõppes: tulemus andmebaasi. */
   onOver?: (name: string, data: object, code: string) => void;
   /** Seisvate ja aegunud mängude hoidla andmebaasis. */
   store?: GameStore;
+  /** Järelarutelu salvestise jupid andmebaasi (jupp 0 on stsenaarium). */
+  replay?: { put(game: string, n: number, data: Uint8Array): void; trim(game: string, last: number): void };
 }
 
 /**
@@ -86,6 +105,7 @@ export class Rooms {
   private timer: NodeJS.Timeout;
   private saveTimer: NodeJS.Timeout | null = null;
   private sendTick = 0;
+  private lastTick = Date.now();
   private tickMs: number;
   private sendEvery: number;
   private file: string | null;
@@ -157,7 +177,7 @@ export class Rooms {
     return room;
   }
 
-  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, expires: r.expires, game: serializeGame(r.game) }; }
+  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, expires: r.expires, tom: r.tom, rec: r.rec, who: r.who, game: serializeGame(r.game) }; }
 
   private load() {
     if (!this.file) return;
@@ -178,6 +198,7 @@ export class Rooms {
         code, game: parseGame(r.game), host: typeof r.host === 'number' ? r.host : null, players: new Set(),
         paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
         acc: 0, emptySince: Date.now(), dirty: false, autoAt: null, jumpTo: null, recorded: r.recorded === true, expires: typeof r.expires === 'number' ? r.expires : Date.now() + DEFAULT_KEEP_H * 3600_000,
+        tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [],
       };
     } catch (e) {
       console.error('Mängu taastamine ebaõnnestus:', (e as Error).message);
@@ -196,7 +217,9 @@ export class Rooms {
       const at = this.where.get(ws);
       if (!at) return this.send(ws, { t: 'error', message: 'notInGame' });
       const { room, player } = at;
+      if (m.t === 'plan' || m.t === 'ready') return this.tomMessage(room, player, m);
       if (m.t === 'order') {
+        if (room.tom && tomPlanning(room.tom.phase)) return;
         const o = sanitizeOrder(m.order);
         if (!player.cmd.has(o.unitId)) return this.send(ws, { t: 'error', message: 'noCommand' });
         const u = room.game.units.find((x) => x.id === o.unitId);
@@ -210,6 +233,14 @@ export class Rooms {
       if (m.t === 'control') {
         if (typeof m.reveal === 'boolean' && account.admin) { room.game.reveal = m.reveal; room.dirty = true; this.broadcast(room); }
         if (!this.isHost(room, player)) return;
+        // TOM-is on aeg osa ülesandest: seisma saab selle panna ainult admin
+        if (room.tom && m.paused === true && !account.admin) return this.send(ws, { t: 'error', message: 'tomPause' });
+        if (room.tom && tomPlanning(room.tom.phase)) {
+          if (typeof m.paused !== 'boolean') return;
+          room.paused = m.paused; room.dirty = true;
+          if (!m.paused && room.tom.phase === 'wait') this.advance(room); else this.sendTom(room);
+          return;
+        }
         if (typeof m.paused === 'boolean') { room.paused = m.paused; room.jumpTo = null; }
         if (typeof m.speed === 'number' && SPEEDS.includes(m.speed)) room.speed = m.speed;
         if (JUMP_MINUTES.includes(m.jump!) && this.ready(room) && !room.game.over) room.jumpTo = room.game.t + m.jump! * 60;
@@ -279,7 +310,7 @@ export class Rooms {
     this.where.delete(ws);
     room.players.delete(player);
     // kui ühel poolel ei ole enam kedagi (ja admin ei jälgi), läheb mäng pausile
-    if (!this.ready(room)) room.paused = true;
+    if (room.tom && tomPlanning(room.tom.phase) ? !room.players.size : !this.ready(room)) room.paused = true;
     room.autoAt = Date.now() + TAKEOVER_MS;
     if (!room.players.size) room.emptySince = Date.now();
     this.sendPeers(room);
@@ -292,6 +323,7 @@ export class Rooms {
     if (role.kind === 'side' && room.game.ai.includes(role.side)) throw new Error('aiSide');
     const p: Player = { ws, account, role, cmd: new Set(commandable(this.org(), role, room.game.units)), seen: 0, last: '' };
     room.players.add(p);
+    if (!room.who.includes(account.id)) room.who.push(account.id);
     this.updateAuto(room);
     room.emptySince = null;
     this.where.set(ws, { room, player: p });
@@ -301,7 +333,7 @@ export class Rooms {
   private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number }, role: Role, ai?: Side, keepH?: number) {
     const fromOp = 'op' in from;
     if (fromOp && !this.opts.loadOp) throw new Error('noOp');
-    const scenario = fromOp ? this.opts.loadOp!(Number(from.op)) : parseScenario(from.scenario);
+    const { scenario, tom }: OpGame = fromOp ? this.opts.loadOp!(Number(from.op)) : { scenario: parseScenario(from.scenario) };
     if (ai !== undefined && ((ai !== 'b' && ai !== 'r') || (role.kind === 'side' && role.side === ai))) throw new Error('badMessage');
     let code = '';
     do code = Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
@@ -310,6 +342,7 @@ export class Rooms {
       code, game: createGame(scenario, ai ? [ai] : []), host: account.id, players: new Set(),
       paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, recorded: false,
       expires: Date.now() + Math.max(1, Math.min(MAX_KEEP_H, Number.isFinite(keepH) ? Number(keepH) : DEFAULT_KEEP_H)) * 3600_000,
+      tom: tom ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder(scenario) : null, who: [],
     };
     this.rooms.set(code, room);
     const p = this.addPlayer(ws, account, room, role);
@@ -331,9 +364,90 @@ export class Rooms {
 
   /** Mängu andmed liitujale. Vastase plaani (algpaigutust, marsruute, käsku) ei saadeta, muidu paljastaks see udu. */
   private sendJoined(room: Room, p: Player) {
-    const all = room.game.scenario;
-    const scenario = p.role.kind === 'admin' ? all : scenarioForSide(all, p.role.side);
-    this.send(p.ws, { t: 'joined', code: room.code, role: p.role, host: this.isHost(room, p), scenario: serializeScenario(scenario), cmd: [...p.cmd] });
+    this.send(p.ws, { t: 'joined', code: room.code, role: p.role, host: this.isHost(room, p), scenario: this.scenarioFor(room, p), cmd: [...p.cmd],
+      ...(room.tom ? { tom: tomStatus(room.tom, room, p, this.org()) } : {}) });
+    if (room.tom) { p.tomLast = ''; this.sendTom(room); this.sendPlan(room, p); }
+  }
+
+  /** Stsenaariumist see osa, mida mängija praegu näha tohib. */
+  private scenarioFor(room: Room, p: Player) {
+    const sc = room.tom ? openScenario(room.tom, room.game.scenario) : room.game.scenario;
+    return serializeScenario(p.role.kind === 'admin' ? sc : scenarioForSide(sc, p.role.side));
+  }
+
+  // --- TOM: etappide vahetus, plaani mustandid ja lukustus ---
+
+  private sendPlan(room: Room, p: Player) {
+    const tom = room.tom!;
+    if (tom.phase === 'think' || tom.phase === 'plan') this.send(p.ws, { t: 'tomPlan', ...planFor(tom, p.role) });
+  }
+
+  /** Etapp, kell ja plaani kirjutaja. Kell käib brauseris ise edasi, seega saadetakse seis muutumisel ja muidu harva. */
+  private sendTom(room: Room) {
+    const now = Date.now();
+    for (const p of room.players) {
+      const tom = tomStatus(room.tom!, room, p, this.org()), key = JSON.stringify({ ...tom, left: 0 });
+      if (p.tomLast === key && now - (p.tomAt ?? 0) < 10_000) continue;
+      p.tomLast = key; p.tomAt = now;
+      this.send(p.ws, { t: 'tom', tom });
+    }
+  }
+
+  private tomMessage(room: Room, player: Player, m: Extract<ClientMsg, { t: 'plan' | 'ready' }>) {
+    const tom = room.tom;
+    // hilinenud mustand pärast lukustust jäetakse vahele
+    if (!tom || player.role.kind !== 'side' || (tom.phase !== 'think' && tom.phase !== 'plan')) return;
+    const side = player.role.side;
+    if (writerOf(room.players, side, this.org()) !== player) throw new Error('tomWriter');
+    room.dirty = true;
+    if (m.t === 'plan') {
+      let part;
+      try { part = parseSidePart(m.part); } catch { throw new Error('badPlan'); }
+      if (!m.data || !Array.isArray(m.data.features) || !Array.isArray(m.data.layers)) throw new Error('badPlan');
+      saveDraft(tom, room.game.scenario, side, m.data, part);
+      for (const p of room.players) if (p !== player && (p.role.kind === 'admin' || p.role.side === side)) this.send(p.ws, { t: 'sidePlan', side, data: tom.sides[side]!.data });
+    } else {
+      tom.ready[side] = m.ready === true;
+      if ((['b', 'r'] as Side[]).every((s) => tom.ready[s] || room.game.ai.includes(s))) return this.advance(room);
+    }
+    this.sendTom(room);
+  }
+
+  /** Järgmine etapp. Viimase lõpus läheb plaan lukku ja algab lahing. */
+  private advance(room: Room) {
+    const tom = room.tom!, opening = tom.phase === 'wait';
+    nextPhase(tom);
+    if (tom.phase === 'play') {
+      const { reveal, ai } = room.game;
+      room.game = { ...createGame(lockPlan(tom, room.game.scenario), ai), ...(reveal ? { reveal } : {}) };
+      room.acc = 0;
+      room.rec = this.opts.replay ? newRecorder(room.game.scenario) : null;
+      for (const p of room.players) { p.cmd = new Set(commandable(this.org(), p.role, room.game.units)); p.seen = 0; p.last = ''; }
+      this.updateAuto(room);
+    }
+    this.sendTom(room);
+    if (opening || tom.phase === 'play') for (const p of room.players) {
+      this.send(p.ws, { t: 'scenario', scenario: this.scenarioFor(room, p), cmd: [...p.cmd] });
+      this.sendPlan(room, p);
+    }
+    if (tom.phase === 'play') { this.sendPeers(room); this.broadcast(room); }
+    // etapi vahetus salvestatakse kohe, et taaskäivitus ei avaks lukus plaani uuesti
+    this.save(true);
+  }
+
+  // --- Järelarutelu salvestamine: kaadrid kogutakse mällu ja kirjutatakse juppidena andmebaasi ---
+
+  private capture(room: Room) {
+    const rec = room.rec, store = this.opts.replay;
+    if (!rec || !store || !record(rec, room.game)) return;
+    if (rec.frames.length < REPLAY_CHUNK && !rec.done) return;
+    const put = (n: number, x: unknown) => store.put(room.code, n, deflateRawSync(JSON.stringify(x)));
+    try {
+      if (!rec.chunks) put(0, { scenario: serializeScenario({ ...room.game.scenario, weather: room.game.weather }), ai: room.game.ai });
+      put(++rec.chunks, rec.frames);
+      rec.frames = [];
+      if (rec.done) { store.trim(room.code, rec.chunks); room.rec = null; }
+    } catch (e) { console.error('Järelarutelu salvestamine ebaõnnestus:', (e as Error).message); room.rec = null; }
   }
 
   /** Lõppenud mängu tulemus läheb andmebaasi üks kord, ka siis, kui server vahepeal taaskäivitub. */
@@ -343,8 +457,10 @@ export class Rooms {
     room.recorded = true; room.dirty = true;
     const players = [...room.players].map((p) => ({ name: p.account.username, side: p.role.kind === 'admin' ? 'a' : p.role.side }));
     try {
-      this.opts.onOver?.(g.scenario.name, { winner: g.over.winner, reason: g.over.reason, minutes: Math.round(g.t / 60), ai: g.ai, players, summary: viewAll(g, g.eventN).summary }, room.code);
+      this.opts.onOver?.(g.scenario.name, { winner: g.over.winner, reason: g.over.reason, minutes: Math.round(g.t / 60), ai: g.ai, players, who: room.who, ...(room.tom ? { tom: room.tom.used } : {}), summary: viewAll(g, g.eventN).summary }, room.code);
     } catch (e) { console.error('Tulemuse salvestamine ebaõnnestus:', (e as Error).message); }
+    if (room.tom) { room.tom.phase = 'done'; this.sendTom(room); }
+    this.save(true);
   }
 
   private sendPeers(room: Room) {
@@ -353,21 +469,36 @@ export class Rooms {
   }
 
   private tick() {
-    const now = Date.now();
+    const now = Date.now(), elapsed = now - this.lastTick;
+    this.lastTick = now;
     this.sendTick = (this.sendTick + 1) % this.sendEvery;
     for (const room of this.rooms.values()) {
       // aegunud mäng suletakse, 2 tundi tühjana seisnud mäng pannakse hoidlasse (sealt saab sama koodiga jätkata)
       if (now >= room.expires || (room.emptySince && now - room.emptySince > 2 * 60 * 60_000)) { this.park(room); continue; }
       if (room.autoAt !== null && now >= room.autoAt) this.updateAuto(room);
+      if (room.tom && tomPlanning(room.tom.phase)) {
+        // planeerimise ajal käib ainult kell
+        if (!room.paused) {
+          const before = room.tom.left;
+          room.tom.left -= elapsed; room.tom.used += elapsed / 1000;
+          if (Math.floor(before / TOM_SAVE_MS) !== Math.floor(room.tom.left / TOM_SAVE_MS)) room.dirty = true;
+          if (room.tom.left <= 0) this.advance(room);
+        }
+        if (this.sendTick === 0) this.sendTom(room);
+        continue;
+      }
+      const keep = () => this.capture(room);
+      // esimene kaader on lahingu algseis
+      if (room.rec?.next === 0 && (room.jumpTo !== null || !room.paused)) keep();
       if (room.jumpTo !== null) {
         // hüpe arvutatakse jupiti; peatub sihtajal, olulise sündmuse peale või kui mängijad lahkuvad, ja jääb pausile
         const human = (['b', 'r'] as Side[]).filter((s) => !room.game.ai.includes(s));
-        if (!this.ready(room) || jump(room.game, room.jumpTo, human)) { room.jumpTo = null; room.paused = true; room.acc = 0; this.record(room); }
+        if (!this.ready(room) || jump(room.game, room.jumpTo, human, undefined, keep)) { room.jumpTo = null; room.paused = true; room.acc = 0; this.record(room); }
         room.dirty = true;
       } else if (!room.paused && this.ready(room) && !room.game.over) {
         room.acc += (this.tickMs / 1000) * room.speed;
         let n = 0;
-        while (room.acc >= TICK && n++ < 200) { step(room.game, TICK); room.acc -= TICK; room.dirty = true; }
+        while (room.acc >= TICK && n++ < 200) { step(room.game, TICK); keep(); room.acc -= TICK; room.dirty = true; }
         this.record(room);
       }
       if (this.sendTick === 0) this.broadcast(room);
@@ -379,7 +510,7 @@ export class Rooms {
    * Ettekandeid saadetakse iga mängijale üks kord ja muutumatut seisu (näiteks pausi ajal) uuesti ei saadeta.
    */
   private broadcast(room: Room) {
-    if (!room.players.size) return;
+    if (!room.players.size || (room.tom && tomPlanning(room.tom.phase))) return;
     const views = new Map<string, string>();
     for (const p of room.players) {
       if (p.ws.readyState !== WebSocket.OPEN) continue;

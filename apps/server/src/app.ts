@@ -25,7 +25,7 @@ export interface AppOptions {
   dataDir: string | ':memory:';
   /** Kokku ehitatud veebiäpi kaust. */
   webDir: string;
-  rooms?: Omit<RoomsOptions, 'dataDir' | 'org' | 'loadOp' | 'onOver' | 'store'>;
+  rooms?: Omit<RoomsOptions, 'dataDir' | 'org' | 'loadOp' | 'onOver' | 'store' | 'replay'>;
   /** E-kirjade saatja (vaikimisi keskkonnamuutujast MAIL_CMD, vt mail.ts). */
   mailer?: Mailer;
   /** Ilmaandmete allikas (testides asendatav). */
@@ -42,8 +42,9 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
   const sessions = new Sessions(opts.dataDir, db);
   const api = new Api(db, sessions, opts.mailer, opts.weather);
   const rooms = new Rooms({ ...opts.rooms, dataDir: opts.dataDir === ':memory:' ? undefined : opts.dataDir, org: () => db.org(),
-    loadOp: (id) => api.ops.scenario(id), onOver: (name, data, code) => db.addResult(name, data, code),
-    store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) } });
+    loadOp: (id) => api.ops.game(id), onOver: (name, data, code) => db.addResult(name, data, code),
+    store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
+    replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
   api.onOrgChange = () => rooms.refreshCommands();
   const WEB = opts.webDir;
 

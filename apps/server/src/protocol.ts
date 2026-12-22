@@ -1,4 +1,4 @@
-import type { Order, Role, Side, SideView } from '@tkm/engine';
+import type { Order, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
 import type { ScenarioFile } from '@tkm/engine';
 
 /** Brauser -> server. Roll valitakse pärast sisselogimist (pool + struktuuri sõlm või admin). */
@@ -9,11 +9,20 @@ export type ClientMsg =
   | { t: 'create'; op: number; role: Role; ai?: Side; keepH?: number }
   | { t: 'join'; code: string; role: Role }
   | { t: 'order'; order: Order }
+  /** TOM: poole plaani mustand (`data` kaardi jaoks, `part` mängu jaoks). Saadetakse iga muudatuse järel, seega on serveris alati viimane seis. */
+  | { t: 'plan'; data: any; part: unknown }
+  /** TOM: pool on etapiga valmis. Kui kõik on valmis, algab järgmine etapp kohe. */
+  | { t: 'ready'; ready: boolean }
   /** `reveal` (vastast näeb kõike või ainult nähtavuse järgi) tohib muuta ainult admin-konto. */
   | { t: 'control'; paused?: boolean; speed?: number; reveal?: boolean; /** Ajahüpe minutites. */ jump?: number };
 
 /** Mitu mängijat on kummalgi poolel ja mitu admini jälgib. */
 export interface Peers { b: number; r: number; a: number; ai?: Side }
+
+/** TOM-i hetkeseis ühele mängijale. `left` on sekundites, `write` ütleb, kas see mängija kirjutab oma poole plaani. */
+export interface TomStatus {
+  phase: TomPhase; left: number; paused: boolean; write: boolean; writer: string; ready: Record<Side, boolean>; set: TomSettings; name: string;
+}
 
 /**
  * Server -> brauser. Seisus on ainult need ettekanded, mida sellele mängijale pole veel saadetud.
@@ -21,8 +30,15 @@ export interface Peers { b: number; r: number; a: number; ai?: Side }
  */
 export type ServerMsg =
   | { t: 'created'; code: string; role: Role; cmd: string[] }
-  | { t: 'joined'; code: string; role: Role; host: boolean; scenario: ScenarioFile; cmd: string[] }
+  | { t: 'joined'; code: string; role: Role; host: boolean; scenario: ScenarioFile; cmd: string[]; tom?: TomStatus }
   | { t: 'peers'; peers: Peers }
+  | { t: 'tom'; tom: TomStatus }
+  /** TOM: olukord avanes või plaan läks lukku ja algas lahing. */
+  | { t: 'scenario'; scenario: ScenarioFile; cmd: string[] }
+  /** TOM: admini plaan (ainult oma poole osa) ja poole plaani viimane seis. */
+  | { t: 'tomPlan'; data: any; sides: Partial<Record<Side, any>> }
+  /** TOM: kaaslane muutis poole plaani. */
+  | { t: 'sidePlan'; side: Side; data: any }
   | { t: 'cmd'; cmd: string[] }
   | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean }
   | { t: 'error'; message: string };

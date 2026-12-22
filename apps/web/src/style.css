@@ -153,6 +153,23 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 .hud { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; gap: 6px; }
 .hud div { background: rgba(18,25,29,.9); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-weight: 700; }
 
+/* TOM: etapp ja kell kaardi kohal, ootamise ekraan, etappide loend */
+#tombar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 110px); background: rgba(18,25,29,.94); border: 1px solid var(--acc); border-radius: 8px; padding: 5px 14px; }
+@media (max-width: 700px) { #tombar { width: max-content; max-width: calc(100% - 120px); gap: 8px; padding: 4px 10px; font-size: 12px; } }
+#tombar .t { flex: none; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; } #tombar.late .t { color: #ff8b80; } #tombar em { color: var(--acc); font-style: normal; font-size: 12px; }
+#tomwait { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(10,15,18,.9); padding: 12px; }
+#tomwait > div { background: var(--panel); border: 1px solid var(--acc); border-radius: 12px; padding: 20px 26px; width: 100%; max-width: 440px; } #tomwait h2 { margin: 0 0 10px; color: var(--acc); }
+.tomsteps { margin: 4px 0 8px; padding-left: 20px; } .tomsteps li { padding: 2px 0; color: var(--dim); } .tomsteps li.now { color: var(--ink); font-weight: 600; } .tomsteps li.now::marker { color: var(--acc); }
+#left #tomReady, #left #tomPause { justify-content: center; margin-top: 4px; }
+.tag { display: inline-block; border: 1px solid var(--acc); color: var(--acc); border-radius: 4px; padding: 0 5px; font-size: 11px; }
+
+/* järelarutelu: kerimise riba kaardi all */
+#aarbar { flex: none; display: flex; align-items: center; gap: 6px; background: var(--panel); border-top: 1px solid var(--line); padding: 6px 10px; }
+#aarbar button { flex: none; } #aarbar > b { font-size: 16px; font-variant-numeric: tabular-nums; }
+#aarbar .track { flex: 1; position: relative; padding-top: 9px; } #aarbar input { width: 100%; padding: 0; margin: 0; display: block; }
+#aarbar .marks { position: absolute; left: 8px; right: 8px; top: 0; height: 8px; } #aarbar .marks i { position: absolute; width: 2px; height: 8px; background: var(--acc); } #aarbar .marks i.bad { background: var(--red); } #aarbar .marks i.good { background: #7bd88f; }
+#left button.lnk { display: inline; width: auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--acc); text-decoration: underline; font-size: inherit; }
+
 /* sisselogimine ja rolli valik (kaetakse kogu äpi peale) */
 #gate { position: fixed; inset: 0; z-index: 100; background: rgba(10,15,18,.94); display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 5vh 12px; }
 #gate .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; width: 100%; max-width: 380px; }
@@ -203,7 +220,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 .role-now { margin: 2px 0 6px; font-weight: 600; }
 
 @media print {
-  #top, #left, #right, #timeline, #flyout, #mapBtns, #radio, .maplibregl-ctrl-top-right { display: none !important; }
+  #top, #left, #right, #timeline, #aarbar, #tombar, #flyout, #mapBtns, #radio, .maplibregl-ctrl-top-right { display: none !important; }
   #map { position: fixed; inset: 0; }
 }
 /* väike ekraan: kaart täidab kogu laiuse, paneelid avanevad selle peale nupust */

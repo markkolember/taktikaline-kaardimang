@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyOrder, clampMove, createGame, emptyBrief, fireOutcome, flatTerrain, frameAt, limitPart, newRecorder, parseTom, planOutcome, record, replayView, step, trails, viewFor,
+  type GameState, type Recorder, type Replay, type Scenario,
+} from '../src/index.js';
+
+// --- Väike lahing: sinisel on marsruut, punane ootab nägemisulatusest väljas ---
+const scenario = (ch: Partial<Scenario> = {}): Scenario => ({
+  id: 's', name: 'T', bbox: [24, 59, 24.09, 59.027], width: 5000, height: 3000, terrain: flatTerrain(5000, 3000, 25), durationMin: 30, seed: 3,
+  objectives: [{ id: 'o', name: 'O', x: 1500, y: 1500, value: 10 }],
+  units: [
+    { id: 'b1', side: 'b', type: 'inf', name: '1. jagu', x: 500, y: 1500, route: [[1500, 1500]] },
+    { id: 'm', side: 'b', type: 'mor', name: 'MP', x: 300, y: 1500, route: [], roe: 'hold' },
+    { id: 'r1', side: 'r', type: 'inf', name: 'Punane jagu', x: 1900, y: 1500, route: [], roe: 'hold' },
+  ],
+  briefs: { b: { ...emptyBrief(), fires: [{ id: 'f', name: 'T1', unit: 'm', to: [2100, 1500], shell: 'he', rounds: 2, trigger: { kind: 'time', at: 5 }, what: '', why: '', end: '' }] } },
+  ...ch,
+});
+function play(g: GameState, sec: number, rec: Recorder) { record(rec, g); for (let i = 0; i < sec * 2; i++) { step(g); record(rec, g); } }
+const replay = (g: GameState, rec: Recorder): Replay => JSON.parse(JSON.stringify({ scenario: { ...g.scenario, weather: g.weather, terrain: null }, ai: [], frames: rec.frames, over: g.over }));
+
+describe('järelarutelu salvestis', () => {
+  it('kummagi poole vaade on sama, mida pool mängu ajal nägi', () => {
+    const g = createGame(scenario()), rec = newRecorder(g.scenario);
+    const live: Record<number, { b: string[]; r: string[] }> = {};
+    record(rec, g);
+    for (let i = 0; i < 2400; i++) {
+      step(g);
+      if (record(rec, g)) { const ids = (s: 'b' | 'r') => viewFor(g, s).units.map((u) => u.id).sort(); if (!g.over) live[rec.frames.at(-1)!.t] = { b: ids('b'), r: ids('r') }; }
+    }
+    const r = replay(g, rec);
+    expect(Object.keys(live).length).toBeGreaterThan(50);
+    for (const [t, v] of Object.entries(live)) {
+      const i = frameAt(r, +t);
+      expect(replayView(r, i, 'b').units.map((u) => u.id).sort()).toEqual(v.b);
+      expect(replayView(r, i, 'r').units.map((u) => u.id).sort()).toEqual(v.r);
+    }
+    // alguses vastast ei näe ja mõlema poole vaade näitab kõiki
+    expect(replayView(r, 0, 'b').units.map((u) => u.id)).not.toContain('r1');
+    expect(replayView(r, 0, 'all').units).toHaveLength(3);
+    // nähtud vastase nime ja täpset seisu pool ei tea
+    const seen = r.frames.findIndex((f) => f.sb.length);
+    expect(replayView(r, seen, 'b').units.find((u) => u.id === 'r1')).toMatchObject({ name: '' });
+    // teise poole ettekandeid vaade ei näita
+    expect(replayView(r, r.frames.length - 1, 'r').events.some((e) => e.to === 'b')).toBe(false);
+  });
+
+  it('võrdleb plaani ja tegelikku käiku', () => {
+    const g = createGame(scenario()), rec = newRecorder(g.scenario);
+    play(g, 30, rec);
+    applyOrder(g, 'b', { kind: 'move', unitId: 'b1', to: [800, 2200] });
+    play(g, 600, rec);
+    const r = replay(g, rec), [b1, m] = planOutcome(r, 'b');
+    expect(b1).toMatchObject({ planned: true, arrived: null, lostAt: null });
+    expect(b1.off).toBeGreaterThan(600);
+    expect(b1.closest).toBeGreaterThan(500);
+    expect(m).toMatchObject({ planned: false, off: 0 });
+    expect(fireOutcome(r, 'b')).toMatchObject([{ name: 'T1', plannedAt: 300, ok: true }]);
+    expect(Math.abs(fireOutcome(r, 'b')[0].firedAt! - 300)).toBeLessThan(2);
+    expect(trails(r, r.frames.length - 1).get('b1')!.length).toBeGreaterThan(20);
+    // plaani järgi liikudes jõuab kohale
+    const g2 = createGame(scenario()), rec2 = newRecorder(g2.scenario);
+    play(g2, 900, rec2);
+    const ok = planOutcome(replay(g2, rec2), 'b')[0];
+    expect(ok.off).toBeLessThan(50); // teeotsing ümardab ruudustikule
+    expect(ok.arrived).toBeGreaterThan(600);
+  });
+
+  it('jagunenud jagu loetakse üheks üksuseks ja pika mängu kaadrid on hõredamad', () => {
+    const g = createGame(scenario()), rec = newRecorder(g.scenario);
+    applyOrder(g, 'b', { kind: 'split', unitId: 'b1' });
+    play(g, 60, rec);
+    expect(planOutcome(replay(g, rec), 'b')[0]).toMatchObject({ men: 8, of: 8, lostAt: null });
+    expect(newRecorder({ durationMin: 1440 }).every).toBe(240);
+    expect(newRecorder({ durationMin: 30 }).every).toBe(10);
+  });
+
+  it('viimane kaader tehakse mängu lõpus üks kord', () => {
+    const g = createGame(scenario({ durationMin: 1 })), rec = newRecorder(g.scenario);
+    play(g, 90, rec);
+    expect(g.over).not.toBeNull();
+    expect(rec.done).toBe(true);
+    expect(rec.frames.filter((f) => f.e.some((e) => e.code === 'over'))).toHaveLength(1);
+  });
+});
+
+describe('TOM-i seaded', () => {
+  it('vaikimisi 15 ja 30 minutit, vigased väärtused parandatakse', () => {
+    expect(parseTom(undefined)).toEqual({ on: false, thinkMin: 15, planMin: 30, moveM: 300 });
+    expect(parseTom({ on: true, thinkMin: 0, planMin: 1e9, moveM: 'x' })).toEqual({ on: true, thinkMin: 1, planMin: 600, moveM: 300 });
+  });
+  it('üksust ei saa algkohast lubatust kaugemale panna', () => {
+    expect(clampMove([0, 0], [600, 800], 500)).toEqual([300, 400]);
+    const sc = scenario(), part = { units: [{ ...sc.units[0], x: 1500 }, { ...sc.units[1], x: 350 }], graphics: [], brief: emptyBrief() };
+    expect(limitPart(sc, 'b', part, 300).units.map((u) => u.x)).toEqual([800, 350]);
+  });
+});

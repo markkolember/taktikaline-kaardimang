@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import { flatTerrain, serializeScenario, type Scenario } from '@tkm/engine';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/auth.js';
+import { planForSide } from '../src/ops.js';
 import { WeatherSource, parseObservations, weatherAt } from '../src/weather.js';
 
 // --- Testiserver ajutises kaustas, ilm tuleb näidisfailist ---
@@ -53,6 +54,12 @@ const part = (x: number) => ({ units: [{ ...scenario.units[0], x }], graphics: [
 const sideData = { layers: [], features: [], brief: { text: { concept: 'oma mõte' } } };
 
 describe('operatsioonid, tulemused ja seaded', () => {
+  // kihi nähtavus: ainult ühele poolele mõeldud kiht ei tohi teiseni jõuda ka siis, kui seal on tema enda värvi märk
+  it('ühele poolele jagatud kiht', () => {
+    const d = { layers: [{ id: 'k', name: 'Teadaolev', shared: 'b' }], features: [{ id: 'x', kind: 'symbol', layer: 'k', aff: 'H' }], briefs: {} };
+    expect(planForSide(d, 'b').features).toHaveLength(1);
+    expect(planForSide(d, 'r')).toMatchObject({ features: [], layers: [] });
+  });
   it('kaks plaanikihti: õigused, vastase osa peitmine, versioonid ja mäng', async () => {
     const boss = await login('boss', true), ann = await login('ann'), rob = await login('rob');
     expect((await call('/api/ops')).status).toBe(401);
@@ -110,7 +117,7 @@ describe('operatsioonid, tulemused ja seaded', () => {
     app.db.extendGame(room.code, 1);
     expect((await call('/api/admin/expired', { code: room.code, delete: true }, boss)).status).toBe(200);
     expect(app.db.game(room.code)).toBeNull();
-    expect(app.db.results()).toEqual([]);
+    expect(app.db.results(1, true)).toEqual([]);
 
     expect((await call('/api/ops/delete', { id: op.id }, ann)).status).toBe(403);
     expect((await call('/api/ops/delete', { id: op.id }, boss)).status).toBe(200);
