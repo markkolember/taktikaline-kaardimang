@@ -7,7 +7,7 @@ import { lightAt } from './light.js';
 import { visionFactor } from './light.js';
 import { seeRange, smokeDrift, smokeFactor, startWeather, weatherMove, windSpread } from './weather.js';
 import { firesOf } from './brief.js';
-import { lineOfSight } from './sight.js';
+import { lineOfSight, spotRange, throughSmoke } from './sight.js';
 import { discover, isWork, knows, obstacleAt, onMines, shelterAt } from './works.js';
 import { runAI, thinkInterval } from './ai.js';
 import { assessDamage, digIn, hitTotal, hurt, noteBlast, noteDamage, protection, type Hits } from './damage.js';
@@ -78,16 +78,6 @@ const PACE = {
 export const UNIT_DEFAULTS = {
   pace: 'normal' as const, mode: 'manual' as Mode, supp: 0, ammo: 100, dug: 0, digTo: 1 as const, isrReady: 0, hitAt: -9999, fire: null, manualUntil: 0,
 };
-
-/** Kas lõik a-b läbib suitsu, või on kumbki ots suitsu sees. */
-function throughSmoke(g: GameState, ax: number, ay: number, bx: number, by: number): boolean {
-  for (const s of g.smokes) {
-    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
-    const k = Math.max(0, Math.min(1, ((s.x - ax) * dx + (s.y - ay) * dy) / l2));
-    if (Math.hypot(ax + dx * k - s.x, ay + dy * k - s.y) < s.r) return true;
-  }
-  return false;
-}
 
 export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
   return {
@@ -281,8 +271,8 @@ export function visibleTo(g: GameState, side: Side): Set<string> {
     if (g.drones.some((d) => d.side === side && d.kind === 'isr' && dist(d, e) <= ISR_SEE * Math.min(1.2, k) * (0.6 + 0.4 * light))
       && !g.smokes.some((s) => dist(s, e) < s.r)) { seen.add(e.id); continue; }
     for (const u of mine) {
-      if (dist(u, e) > Math.min(seeRange(UNITS[u.type].vision, light, g.weather) * k, g.weather.visibility)) continue;
-      if (g.smokes.length && throughSmoke(g, u.x, u.y, e.x, e.y)) continue;
+      if (dist(u, e) > spotRange(UNITS[u.type].vision, light, g.weather, k)) continue;
+      if (g.smokes.length && throughSmoke(g.smokes, u.x, u.y, e.x, e.y)) continue;
       if (!lineOfSight(ter, u.x, u.y, e.x, e.y)) continue;
       seen.add(e.id);
       break;
@@ -422,7 +412,7 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
       if (d > spec.range || d < spec.minRange || d >= bd) continue;
       // enesekaitse: ainult ründaja või vahetus läheduses olev vastane
       if (u.roe === 'return' && d > 100 && !u.attackedBy.includes(e.id)) continue;
-      if (throughSmoke(g, u.x, u.y, e.x, e.y) || !lineOfSight(ter, u.x, u.y, e.x, e.y)) continue;
+      if (throughSmoke(g.smokes, u.x, u.y, e.x, e.y) || !lineOfSight(ter, u.x, u.y, e.x, e.y)) continue;
       bd = d; best = e;
     }
     if (!best) continue;

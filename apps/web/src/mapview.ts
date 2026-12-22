@@ -7,7 +7,7 @@ import { BASEMAPS, OVERLAYS } from './maplayers';
 import { registerLest } from './lest';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
-export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts'] as const;
+export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'look'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 export function createMap(container: HTMLElement, s: Settings): MLMap {
@@ -86,6 +86,10 @@ function addOverlayLayers(map: MLMap) {
   map.addLayer({ id: 'smoke', type: 'fill', source: 'smoke', paint: { 'fill-color': '#e9ecef', 'fill-opacity': 0.75 } });
   map.addLayer({ id: 'rings', type: 'line', source: 'rings', paint: { 'line-color': ['get', 'color'], 'line-width': 1.5, 'line-dasharray': [2, 2] } });
   map.addLayer({ id: 'shots', type: 'line', source: 'shots', paint: { 'line-color': ['get', 'color'], 'line-width': 1.5, 'line-opacity': 0.8, 'line-dasharray': [1, 2] } });
+
+  // "Mida siit näeb": vaatleja koht ja silmapiirivaate suund
+  map.addLayer({ id: 'look-line', type: 'line', source: 'look', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#ffffff', 'line-width': 2, 'line-opacity': 0.9 } });
+  map.addLayer({ id: 'look-pt', type: 'circle', source: 'look', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-color': '#12191d', 'circle-stroke-width': 2 } });
 
   // kaudtuli: plahvatus on täis ring, lendav mürsk tühi
   map.addLayer({
