@@ -1,4 +1,6 @@
-import type { Pt, TerrainGrid } from './types.js';
+import type { Pt, TerrainFile, TerrainGrid } from './types.js';
+import { decodeElevation, encodeElevation } from './elevation.js';
+import { fromBase64, toBase64 } from './base64.js';
 
 /** Maastikuklassid. Numbrid on salvestatud stsenaariumi failidesse, nii et neid ei tohi muuta. */
 export const Terrain = {
@@ -42,7 +44,7 @@ export function flatTerrain(width: number, height: number, cell = 25, cls: numbe
 
 // --- Salvestamine: run-length kodeering base64-na, et stsenaariumi JSON jääks väikeseks. ---
 
-export function encodeTerrain(g: TerrainGrid): { w: number; h: number; cell: number; rle: string } {
+export function encodeTerrain(g: TerrainGrid): TerrainFile {
   const out: number[] = [];
   let i = 0;
   while (i < g.data.length) {
@@ -52,10 +54,10 @@ export function encodeTerrain(g: TerrainGrid): { w: number; h: number; cell: num
     out.push(v, n);
     i += n;
   }
-  return { w: g.w, h: g.h, cell: g.cell, rle: toBase64(Uint8Array.from(out)) };
+  return { w: g.w, h: g.h, cell: g.cell, rle: toBase64(Uint8Array.from(out)), ...(g.elev ? { elev: encodeElevation(g, g.elev) } : {}) };
 }
 
-export function decodeTerrain(e: { w: number; h: number; cell: number; rle: string }): TerrainGrid {
+export function decodeTerrain(e: TerrainFile): TerrainGrid {
   const bytes = fromBase64(e.rle);
   const data = new Uint8Array(e.w * e.h);
   let p = 0;
@@ -64,17 +66,5 @@ export function decodeTerrain(e: { w: number; h: number; cell: number; rle: stri
     data.fill(v, p, Math.min(data.length, p + n));
     p += n;
   }
-  return { w: e.w, h: e.h, cell: e.cell, data };
-}
-
-function toBase64(b: Uint8Array): string {
-  let s = '';
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-function fromBase64(s: string): Uint8Array {
-  const bin = atob(s);
-  const b = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
-  return b;
+  return { w: e.w, h: e.h, cell: e.cell, data, ...(typeof e.elev === 'string' && e.elev ? { elev: decodeElevation(e, e.elev) } : {}) };
 }

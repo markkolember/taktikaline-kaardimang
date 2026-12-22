@@ -1,6 +1,7 @@
 import type { AiLevel, Command, CourseId, GameState, Objective, Pt, Scenario, Side, Unit, UnitPlan } from './types.js';
 import { UNITS } from './units.js';
 import { CONCEAL, terrainAt } from './terrain.js';
+import { lineOfSight } from './sight.js';
 
 /**
  * Arvuti juhitava poole ülem: valib enne lahingut tegevusvariandi. Valiku teevad reeglid siin või serveris
@@ -42,13 +43,13 @@ export function flankPoint(sc: Scenario, from: { x: number; y: number }, to: { x
   return [inside(to.x - ((to.y - from.y) / d) * w, sc.width), inside(to.y + ((to.x - from.x) / d) * w, sc.height)];
 }
 
-/** Kui suur osa teest (0–1) on varjet andval maastikul. */
-export function coverAlong(sc: Scenario, line: Pt[]): number {
+/** Kui suur osa teest (0–1) on varjatud: varjet andval maastikul või kohas, mida punktist `from` (eesmärgilt) ei näe. */
+export function coverAlong(sc: Scenario, line: Pt[], from?: { x: number; y: number }): number {
   let n = 0, hit = 0;
   for (let i = 1; i < line.length; i++) for (let k = 0; k < 20; k++) {
     const x = line[i - 1][0] + ((line[i][0] - line[i - 1][0]) * k) / 20, y = line[i - 1][1] + ((line[i][1] - line[i - 1][1]) * k) / 20;
     n++;
-    if ((CONCEAL[terrainAt(sc.terrain, x, y)] ?? 1) < 1) hit++;
+    if ((CONCEAL[terrainAt(sc.terrain, x, y)] ?? 1) < 1 || (from && !lineOfSight(sc.terrain, from.x, from.y, x, y))) hit++;
   }
   return n ? hit / n : 0;
 }
@@ -62,7 +63,7 @@ export function situation(sc: Scenario, side: Side) {
   const cover = (dir: 0 | 1 | -1) => {
     if (!goal) return 0;
     const mid = dir ? flankPoint(sc, from, goal, dir) : null;
-    return coverAlong(sc, [[from.x, from.y], ...(mid ? [mid] : []), [goal.x, goal.y]]);
+    return coverAlong(sc, [[from.x, from.y], ...(mid ? [mid] : []), [goal.x, goal.y]], goal);
   };
   return { ground: ground.length, goal, dist, holding: !!goal && dist <= HOLDING_M, cover: { attack: cover(0), flank_left: cover(-1), flank_right: cover(1) } };
 }

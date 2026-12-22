@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COURSES, createGame, flankPoint, flatTerrain, parseGame, ruleCommand, serializeGame, step, viewFor, type AiLevel, type Scenario, type UnitPlan } from '../src/index.js';
+import { COURSES, createGame, elevSize, flankPoint, flatTerrain, parseGame, ruleCommand, serializeGame, step, viewFor, type AiLevel, type Scenario, type UnitPlan } from '../src/index.js';
 
 // --- Olukord: punane jagude salk ründab ida poolt lääne pool olevat eesmärki ---
 const unit = (id: string, side: 'b' | 'r', x: number, y: number, type: UnitPlan['type'] = 'inf'): UnitPlan => ({ id, side, type, name: id, x, y, route: [] });
@@ -26,6 +26,15 @@ describe('arvuti juhitava poole ülem ja raskusaste', () => {
     const held = scenario({ units: [unit('r1', 'r', 1100, 1500), unit('b1', 'b', 4000, 1500)] });
     expect(ruleCommand(held, 'r').coa).toBe('defend');
     for (const aiLevel of ['easy', 'normal', 'hard'] as AiLevel[]) expect(COURSES).toContain(ruleCommand(scenario({ aiLevel }), 'r').coa);
+  });
+
+  it('raske tase valib tiiva, mis jääb künka taha varju', () => {
+    const ter = flatTerrain(5000, 3000, 25), { ew, eh } = elevSize(ter);
+    // seljandik ida-lääne suunas eesmärgist lõuna pool
+    ter.elev = new Float32Array(ew * eh);
+    for (let j = 0; j < eh; j++) for (let i = 0; i < ew; i++) if (j * 50 >= 1650 && j * 50 <= 1700) ter.elev[j * ew + i] = 40;
+    // läände liikudes on lõunakülg vasakul
+    expect(ruleCommand(scenario({ aiLevel: 'hard', terrain: ter }), 'r').coa).toBe('flank_left');
   });
 
   it('haarang viib punase kõrvale, otserünnak mitte', () => {

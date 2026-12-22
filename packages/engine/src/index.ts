@@ -1,5 +1,6 @@
 export * from './types.js';
 export * from './terrain.js';
+export * from './elevation.js';
 export * from './units.js';
 export * from './path.js';
 export * from './light.js';

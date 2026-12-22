@@ -1,5 +1,6 @@
 import maplibregl from 'maplibre-gl';
 import { Terrain, bboxSize, encodeTerrain, flatTerrain, type BBox, type TerrainGrid } from '@tkm/engine';
+import { loadElevation } from './elevation';
 
 /** OpenStreetMapi vektorkaart (OpenFreeMap, tasuta ja ilma võtmeta), millest loetakse maastikuklassid. */
 const VECTOR_URL = 'https://tiles.openfreemap.org/planet';
@@ -40,16 +41,16 @@ export const CELL_M = 25;
  * Loeb mänguala maastiku: avab peidetud kaardi, joonistab selle klassivärvidega ja loeb pikslid ruudustikuks.
  * Kui võrk või kaart ei tööta, tagastab lageda maa ja `ok: false`.
  */
-export async function scanTerrain(bbox: BBox): Promise<{ grid: TerrainGrid; ok: boolean; encoded: ReturnType<typeof encodeTerrain> }> {
+export async function scanTerrain(bbox: BBox): Promise<{ grid: TerrainGrid; ok: boolean; elevOk: boolean; encoded: ReturnType<typeof encodeTerrain> }> {
   const { width, height } = bboxSize(bbox);
   const flat = flatTerrain(width, height, CELL_M);
-  try {
-    const grid = await render(bbox, flat);
-    return { grid, ok: true, encoded: encodeTerrain(grid) };
-  } catch (e) {
-    console.warn('Maastiku lugemine ebaõnnestus', e);
-    return { grid: flat, ok: false, encoded: encodeTerrain(flat) };
-  }
+  // klassid ja kõrgused tulevad eri allikatest: kui üks ei tööta, kasutatakse teist ikka
+  const [classes, elev] = await Promise.all([
+    render(bbox, flat).catch((e) => { console.warn('Maastiku lugemine ebaõnnestus', e); return null; }),
+    loadElevation(bbox, flat),
+  ]);
+  const grid = { ...(classes ?? flat), ...(elev ? { elev } : {}) };
+  return { grid, ok: !!classes, elevOk: !!elev, encoded: encodeTerrain(grid) };
 }
 
 async function render(bbox: BBox, grid: TerrainGrid): Promise<TerrainGrid> {

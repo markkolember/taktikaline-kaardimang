@@ -104,7 +104,12 @@ export interface TerrainGrid {
   cell: number;
   /** Maastikuklass iga raku kohta (vt Terrain). */
   data: Uint8Array;
+  /** Maapinna kõrgus meetrites hõredamal ruudustikul (vt elevation.ts). Puudub vanemates plaanides: siis on maa tasane. */
+  elev?: Float32Array;
 }
+
+/** Maastik failis ja andmebaasis: klassid ja kõrgused kokku pakitud. */
+export interface TerrainFile { w: number; h: number; cell: number; rle: string; elev?: string }
 
 /** Mänguala geograafiline piir: [lääs, lõuna, ida, põhi] kraadides. */
 export type BBox = [number, number, number, number];

@@ -24,12 +24,12 @@ import { CONCEAL, Terrain, terrainAt } from './terrain.js';
  * Vastase ülema valitud variant (commander.ts) muudab punkte 1 ja 7: tiivalt minek, kaitse või viivitus.
  * Raskusaste kehtib ainult arvuti juhitavale poolele; mängija poole juhtimata üksused tegutsevad keskmiselt.
  */
-const LEVEL: Record<AiLevel, { think: number; memory: number; mass: boolean; smoke: boolean; drones: boolean; together: boolean; prepFire: boolean }> = {
+const LEVEL: Record<AiLevel, { think: number; memory: number; mass: boolean; smoke: boolean; drones: boolean; together: boolean }> = {
   /** Reageerib aeglaselt, ründab laiali, unustab vastase kohe ning ei kasuta suitsu ega droone. */
-  easy: { think: 15, memory: 0, mass: false, smoke: false, drones: false, together: false, prepFire: false },
-  normal: { think: 5, memory: 60, mass: true, smoke: true, drones: true, together: false, prepFire: false },
-  /** Reageerib kiiresti, mäletab kaua, hoiab jõu koos ning toetab rünnakut tulega. */
-  hard: { think: 2, memory: 240, mass: true, smoke: true, drones: true, together: true, prepFire: true },
+  easy: { think: 15, memory: 0, mass: false, smoke: false, drones: false, together: false },
+  normal: { think: 5, memory: 60, mass: true, smoke: true, drones: true, together: false },
+  /** Reageerib kiiresti, mäletab kaua, hoiab jõu koos. */
+  hard: { think: 3, memory: 240, mass: true, smoke: true, drones: true, together: true },
 };
 /** Kaitses loetakse selle raadiuse sees olev üksus positsioonil olevaks. */
 const HOLD_RADIUS = 500;
@@ -94,12 +94,10 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       }
       // tuleettevalmistus eesmärgile, mis pole veel oma käes
       const aim = goals.get(u.id);
-      // raske vastane toetab tulega ka hilisemat pealetungi, kui omad on eesmärgile lähenemas
-      const assault = lv.prepFire && !holding && aim && u.ammo > 50 && g.units.some((f) => f.side === side && UNITS[f.type].role === 'inf' && dist(f, aim) < 900);
-      if (((staff && g.t < staff.prep) || assault) && aim && g.control[aim.id] !== side && !busy && u.roe !== 'hold') {
+      if (staff && g.t < staff.prep && aim && g.control[aim.id] !== side && !busy && u.roe !== 'hold') {
         const to = { x: aim.x + (random(g) - 0.5) * 200, y: aim.y + (random(g) - 0.5) * 200 }, d = dist(u, to);
         if (d <= spec.range && d >= spec.minRange && !g.units.some((f) => f.side === side && dist(f, to) < spec.gun!.safe)
-          && order({ kind: 'fire', unitId: u.id, to: [to.x, to.y], shell: 'he' })) { if (!spec.dismounted) staff?.shot.push(u.id); continue; }
+          && order({ kind: 'fire', unitId: u.id, to: [to.x, to.y], shell: 'he' })) { if (!spec.dismounted) staff.shot.push(u.id); continue; }
       }
     }
 

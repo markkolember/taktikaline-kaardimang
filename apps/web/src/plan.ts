@@ -2,7 +2,7 @@ import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, WEATHER_MODES, parseBriefs, parseTom, parseWeather,
   parseDoctrine, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type WeatherMode,
-  DEFAULT_DIG_MIN, parseDigMin, parseDrones, type DigLevel, type DroneKit,
+  DEFAULT_DIG_MIN, parseDigMin, parseDrones, type DigLevel, type DroneKit, type TerrainFile,
 } from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
 import type { Aff, RoleKey } from './symbols';
@@ -84,7 +84,7 @@ export interface OpLink { id: number; name: string; as: 'a' | Side; rev: number 
 
 export interface GameArea {
   bbox: BBox;
-  terrain: { w: number; h: number; cell: number; rle: string };
+  terrain: TerrainFile;
 }
 
 export interface Plan {
