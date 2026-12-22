@@ -33,6 +33,11 @@ export interface UnitLook {
   designation: string;
 }
 
+/** Kaevumise tase: 1 kerge vari (tekib paigal olles ise), 2 kaevik, 3 katvarjega positsioon. */
+export type DigLevel = 1 | 2 | 3;
+/** Üksuse droonid: ühekordsed FPV-d ja korduvkasutatavad luuredroonid (ISR). */
+export interface DroneKit { fpv: number; isr: number }
+
 export interface UnitPlan {
   id: string;
   side: Side;
@@ -48,6 +53,11 @@ export interface UnitPlan {
   /** Struktuurisõlm (vt org.ts), mille alla üksus kuulub. Määrab, kes võib üksust käsutada. */
   org?: string;
   look?: UnitLook;
+  /** Millise tasemeni üksus oma positsioonil kaevub (marsruudi korral pärast kohalejõudmist). */
+  dig?: DigLevel;
+  /** Positsioon on mängu alguseks valmis kaevatud. */
+  dugIn?: boolean;
+  drones?: DroneKit;
   /** Koosseis ametikohtade kaupa (kaardil võitlejateks jagamiseks). */
   roster?: string[];
 }
@@ -143,6 +153,8 @@ export interface Scenario {
   units: UnitPlan[];
   objectives: Objective[];
   durationMin: number;
+  /** Mitu minutit kestab kaeviku (tase 2) valmimine. Kerge vari on valmis kolmandiku, katvari kahekordse ajaga. */
+  digMin?: number;
   seed: number;
   graphics?: Graphic[];
   /** Mängu algusaeg minutites keskööst (kohalik aeg) ja kuu 1–12. Neist sõltub valgus. */
@@ -192,8 +204,12 @@ export interface Unit extends UnitPlan {
   supp: number;
   /** Laskemoon protsentides. */
   ammo: number;
-  /** Kaevumine 0–1: kasvab paigal olles ja vähendab kahju. */
+  /** Kaevumine 0–3 (vt DigLevel): kasvab paigal olles ja vähendab kahju. */
   dug: number;
+  /** Millise tasemeni kaevutakse. */
+  digTo: DigLevel;
+  /** Millal on luuredrooni aku jälle laetud. */
+  isrReady: number;
   /** Mänguaeg, millal üksus viimati tule all oli. */
   hitAt: number;
   /** Käimasolev kaudtule ülesanne (ainult miinipilduja). */
@@ -226,6 +242,59 @@ export interface Round {
   shell: Shell;
 }
 
+/** Millest kahju tekkis: otsetuli, kaudtuli, FPV-droon, drooni heide või miin. */
+export type DamageCause = 'direct' | 'indirect' | 'fpv' | 'drop' | 'mine';
+
+/** Ühe tabamuse või tulelöögi kahjude hinnang. Loend jääb mängu seisu alles, et lahingut saaks hiljem arutada. */
+export interface DamageEntry {
+  n: number;
+  /** Mänguaeg sekundites. */
+  t: number;
+  /** Kahju saanud pool, üksus ja selle nimi. */
+  side: Side;
+  unit: string;
+  name: string;
+  cause: DamageCause;
+  /** Kaotatud mehed ja üksuse tugevus (protsentides) pärast tabamust. */
+  lost: number;
+  hp: number;
+  /** Kaevumine tabamuse ajal (0–3). */
+  dug: number;
+  x: number;
+  y: number;
+  /** Rünnanud üksus, kui see on üks kindel üksus. */
+  src?: string;
+}
+
+/** Tabamus, mille kahju veel koguneb (tulelöök kestab). */
+export interface PendingDamage extends Omit<DamageEntry, 'n'> { since: number; left: number; of: number; seen: boolean }
+
+/** Ühe poole tulelöök ühte kohta: pärast viimast mürsku hinnatakse selle tulemust. */
+export interface Salvo { side: Side; x: number; y: number; t: number }
+
+/** Kahju hinnang vastase kohta: vaatleja ei tea täpset arvu. */
+export type DamageGrade = 'none' | 'light' | 'heavy' | 'destroyed';
+
+/** Õhus olev droon. */
+export interface Drone {
+  id: string;
+  side: Side;
+  kind: 'fpv' | 'isr';
+  /** Üksus, kes drooni juhib. */
+  from: string;
+  x: number;
+  y: number;
+  to: Pt;
+  /** FPV jälgitav vastase üksus. */
+  target?: string;
+  /** Luuredroon pöördub tagasi. */
+  back: boolean;
+  /** Aku lõpeb. */
+  until: number;
+  /** Allesjäänud heited. */
+  drops: number;
+}
+
 /** Vastase üksus, kus teda viimati nähti. */
 export interface Contact {
   id: string;
@@ -238,7 +307,10 @@ export interface Contact {
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
 export type EventCode =
   | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
-  | 'firePlan' | 'firePlanFail' | 'split' | 'merge' | 'mergeFar'
+  | 'firePlan' | 'firePlanFail' | 'split' | 'merge' | 'mergeFar' | 'dugIn'
+  | 'droneUp' | 'noFly' | 'droneDown' | 'droneLost' | 'droneBack' | 'fpvMiss' | 'dropMiss' | 'dropNone'
+  /** Oma kahju ning hinnang vastase kahjule (bda). */
+  | 'damage' | 'bda' | 'bdaNone' | 'bdaUnknown'
   | 'smoke' | 'fireMission' | 'fireDone' | 'lost' | 'killed' | 'captured' | 'mines' | 'over';
 
 export interface GameEvent {
@@ -296,6 +368,13 @@ export interface GameState {
   eventN: number;
   /** Üksused, mida juhib arvuti, kuigi nende poolel on mängijaid (keegi neid ei juhi). */
   auto: string[];
+  /** Õhus olevad droonid ja nende loendur. */
+  drones: Drone[];
+  droneN: number;
+  /** Kahjude hinnangud, veel kogunevad kahjud ja hindamata tulelöögid. */
+  damage: DamageEntry[];
+  hurting: PendingDamage[];
+  salvos: Salvo[];
   /** Hävitatud üksused lõpukokkuvõtte jaoks. */
   dead: { id?: string; side: Side; type: UnitType; name: string; t: number; strength: number; part?: TeamPart }[];
 }
@@ -314,5 +393,13 @@ export type Order =
   | { kind: 'smoke'; unitId: string }
   /** Kaudtuli kaardil valitud punkti. */
   | { kind: 'fire'; unitId: string; to: Pt; shell: Shell; rounds?: number }
+  /** Kaevumine antud tasemeni. */
+  | { kind: 'dig'; unitId: string; level: DigLevel }
+  /** FPV-droon ründab valitud kohas olevat vastast. */
+  | { kind: 'fpv'; unitId: string; to: Pt }
+  /** Luuredroon lendab kohale ja vaatleb seal; uus käsk suunab ta ümber. */
+  | { kind: 'isr'; unitId: string; to: Pt }
+  /** Luuredroon heidab lõhkekeha enda all nähtavale vastasele. */
+  | { kind: 'drop'; unitId: string }
   /** Käivitab tuletoetuse plaani ülesande kohe. */
   | { kind: 'fireTask'; unitId: string; task: string };

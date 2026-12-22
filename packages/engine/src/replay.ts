@@ -1,10 +1,11 @@
-import type { Contact, EventCode, GameEvent, GameState, Pt, Scenario, Side, TeamPart, UnitType } from './types.js';
+import type { Contact, DamageEntry, Drone, EventCode, GameEvent, GameState, Pt, Scenario, Side, TeamPart, UnitType } from './types.js';
 import { otherSide } from './types.js';
 import { CONTACT_TTL, totalScore, visibleTo, type SideView, type UnitView } from './sim.js';
 import { UNITS } from './units.js';
 import { firesOf } from './brief.js';
 import { distToLine, isWork, shelterAt } from './works.js';
 import { rootOf } from './teams.js';
+import { DRONE_HEARD } from './drones.js';
 
 /**
  * Järelarutelu salvestis: mängu seis iga mõne sekundi järel koos sellega, mida kumbki pool nägi.
@@ -39,6 +40,9 @@ export interface Frame {
   f: string[];
   wb: string[];
   wr: string[];
+  /** Kahjud pärast eelmist kaadrit ja õhus olevad droonid: [id, pool, liik, x, y, sihtkoha x, y]. */
+  d?: DamageEntry[];
+  a?: [string, Side, Drone['kind'], number, number, number, number][];
 }
 export interface Replay { scenario: Scenario; ai: Side[]; frames: Frame[]; over: GameState['over'] }
 
@@ -50,6 +54,7 @@ export interface Recorder {
   every: number;
   next: number;
   eventN: number;
+  damageN: number;
   /** Üksuste viimati salvestatud nimi ja koosseis. */
   names: Record<string, string>;
   /** Mitu jupti on juba hoidlasse kirjutatud. */
@@ -60,7 +65,7 @@ export interface Recorder {
   done: boolean;
 }
 export const newRecorder = (sc: Pick<Scenario, 'durationMin'>): Recorder =>
-  ({ every: Math.max(MIN_EVERY, Math.ceil((sc.durationMin * 60) / MAX_FRAMES)), next: 0, eventN: 0, names: {}, chunks: 0, frames: [], done: false });
+  ({ every: Math.max(MIN_EVERY, Math.ceil((sc.durationMin * 60) / MAX_FRAMES)), next: 0, eventN: 0, damageN: 0, names: {}, chunks: 0, frames: [], done: false });
 
 /** Teeb kaadri, kui eelmisest on piisavalt aega möödas või mäng sai läbi. Tagastab, kas kaader tehti. */
 export function record(rec: Recorder, g: GameState): boolean {
@@ -72,7 +77,7 @@ export function record(rec: Recorder, g: GameState): boolean {
     rec.names[u.id] = key;
     m.push({ id: u.id, side: u.side, type: u.type, name: u.name, strength: u.strength!, ...(u.part ? { part: u.part } : {}) });
   }
-  const r = Math.round;
+  const r = Math.round, hurt = g.damage.filter((d) => d.n > rec.damageN);
   rec.frames.push({
     t: r(g.t), ...(m.length ? { m } : {}),
     u: g.units.map((u) => [u.id, r(u.x), r(u.y), r(u.hp), r(u.supp), r(u.ammo), r(u.dug * 100),
@@ -84,8 +89,11 @@ export function record(rec: Recorder, g: GameState): boolean {
     s: g.shots.map((s) => [s.from, s.to]),
     e: g.events.filter((e) => e.n > rec.eventN),
     f: [...g.fired], wb: [...g.found.b], wr: [...g.found.r],
+    ...(hurt.length ? { d: hurt } : {}),
+    ...(g.drones.length ? { a: g.drones.map((d): NonNullable<Frame['a']>[number] => [d.id, d.side, d.kind, r(d.x), r(d.y), r(d.to[0]), r(d.to[1])]) } : {}),
   });
   rec.eventN = g.eventN;
+  rec.damageN = hurt.at(-1)?.n ?? rec.damageN;
   rec.next = g.t + rec.every;
   rec.done = !!g.over;
   return true;
@@ -140,6 +148,9 @@ export function replayView(r: Replay, i: number, who: Side | 'all'): SideView {
     t: f.t, duration: sc.durationMin * 60, side, weather: sc.weather!,
     fired: all ? f.f : f.f.filter((id) => firesOf(sc, side).some((x) => x.id === id)),
     units, contacts: [...contacts.values()], smokes: f.k.map(([x, y, rad]) => ({ x, y, r: rad })),
+    // vastase drooni kuuleb pool ainult oma üksuse lähedal ja selle sihtkohta ta ei tea
+    drones: (f.a ?? []).flatMap(([id, s, kind, x, y, tx, ty]) => (all || s === side ? [{ id, side: s, kind, x, y, to: [tx, ty] as Pt }]
+      : units.some((u) => u.side === side && Math.hypot(u.x - x, u.y - y) <= DRONE_HEARD) ? [{ id, side: s, kind, x, y }] : [])),
     works: (sc.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || found.includes(w.id))),
     blasts: [...blasts.values()], control: f.c, score: { b: f.p[0], r: f.p[1] },
     shots: f.s.filter(([a, b]) => shown.has(a) && shown.has(b)).map(([from, to]) => ({ from, to })),
@@ -215,6 +226,12 @@ export function fireOutcome(r: Replay, side: Side): FireOutcome[] {
     const e = ev.find((x) => (x.code === 'firePlan' || x.code === 'firePlanFail') && x.p.name === f.name && x.at?.[0] === f.to[0] && x.at[1] === f.to[1]);
     return { id: f.id, name: f.name, unit: f.unit, plannedAt: f.trigger.kind === 'time' ? f.trigger.at * 60 : null, firedAt: e?.t ?? null, ok: e?.code === 'firePlan' };
   });
+}
+
+/** Kogu mängu kahjud, mida pool sai või tekitas. Järelarutelus on need mõlemale poolele avatud. */
+export function damageOf(r: Replay, sides: Side[]): DamageEntry[] {
+  const from = new Map(r.frames.flatMap((f) => (f.m ?? []).map((m) => [m.id, m.side] as const)));
+  return r.frames.flatMap((f) => f.d ?? []).filter((d) => sides.includes(d.side) || (d.src !== undefined && sides.includes(from.get(d.src)!)));
 }
 
 /** Millal kumbki pool nägi vastast esimest korda (sekundites). */

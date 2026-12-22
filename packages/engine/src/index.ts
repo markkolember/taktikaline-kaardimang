@@ -8,6 +8,8 @@ export * from './weather.js';
 export * from './brief.js';
 export * from './works.js';
 export * from './teams.js';
+export * from './damage.js';
+export * from './drones.js';
 export * from './sim.js';
 export * from './ai.js';
 export * from './geo.js';

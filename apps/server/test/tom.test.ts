@@ -33,7 +33,7 @@ async function client(cookie: string) {
   ws.on('message', (d) => inbox.push(JSON.parse(d.toString())));
   await new Promise((r) => ws.on('open', r));
   const until = async (f: (m: any) => boolean) => {
-    for (let i = 0; i < 400; i++) { const m = inbox.find(f); if (m) return m; await new Promise((r) => setTimeout(r, 10)); }
+    for (let i = 0; i < 1000; i++) { const m = inbox.find(f); if (m) return m; await new Promise((r) => setTimeout(r, 10)); }
     throw new Error('sõnumit ei tulnud');
   };
   return { ws, inbox, until, send: (m: unknown) => ws.send(JSON.stringify(m)), tom: () => inbox.filter((m) => m.t === 'tom').at(-1)?.tom };

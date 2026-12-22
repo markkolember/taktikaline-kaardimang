@@ -8,7 +8,7 @@ import { scenarioFromPlan } from './session';
  * Pool saab admini üksustest muuta ainult oma üksuste asukohta, marsruuti ja tulereegleid.
  */
 export interface OpMeta { id: number; name: string; updated: number; /** Taktikalise otsustusmängu olukord. */ tom?: boolean }
-type Move = Pick<SymbolFeature, 'pos' | 'route' | 'roe'>;
+type Move = Pick<SymbolFeature, 'pos' | 'route' | 'roe' | 'dig'>;
 export interface SideData { layers: Layer[]; features: Plan['features']; moves?: Record<string, Move>; brief?: unknown }
 interface OpAnswer { op: OpMeta; data: any; sides: Partial<Record<Side, { data: SideData; rev: number; by: string } | null>> }
 
@@ -77,7 +77,7 @@ export function sidePayload(p: Plan) {
   const side = p.op!.as as Side;
   const layers = p.layers.filter((l) => l.owner === side), ids = new Set(layers.map((l) => l.id));
   const moves: Record<string, Move> = {};
-  for (const f of p.features) if (f.kind === 'symbol' && !ids.has(f.layer) && canPlace(p, f)) moves[f.id] = { pos: f.pos as LngLat, route: f.route, roe: f.roe };
+  for (const f of p.features) if (f.kind === 'symbol' && !ids.has(f.layer) && canPlace(p, f)) moves[f.id] = { pos: f.pos as LngLat, route: f.route, roe: f.roe, dig: f.dig };
   const sc = scenarioFromPlan(p, true);
   return {
     data: { layers, features: p.features.filter((f) => ids.has(f.layer)), moves, brief: p.briefs[side] ?? emptyBrief() },

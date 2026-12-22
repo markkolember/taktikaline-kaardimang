@@ -1,5 +1,5 @@
 import {
-  firstSeen, fireOutcome, frameAt, keyEvents, parseScenario, planOutcome, replayView, trails,
+  damageOf, firstSeen, fireOutcome, frameAt, keyEvents, parseScenario, planOutcome, replayView, trails,
   type FireOutcome, type Pt, type Replay, type Role, type Scenario, type Side, type UnitOutcome,
 } from '@tkm/engine';
 import { api } from './account';
@@ -120,6 +120,23 @@ export function compareHtml(s: ReplaySession, clock: (sec: number) => string): s
       ${o.fires.map((f) => `<div class="card"><b>${esc(f.name)}</b> <span class="small">${esc(t('tlFire'))}</span>
         <p>${f.plannedAt !== null ? `${esc(t('aarFirePlan'))} ${clock(f.plannedAt)}. ` : ''}${f.firedAt === null ? esc(t('aarNotFired')) : `${esc(t(f.ok ? 'aarFired' : 'aarFireFail'))} ${at(f.firedAt)}`}</p></div>`).join('')}`;
   }).join('');
+}
+
+/** Kahjude loend: kokkuvõte põhjuste kaupa ja iga tabamus koos ajaga, mis kerib lahingu sinna. */
+export function damageListHtml(s: ReplaySession, clock: (sec: number) => string): string {
+  const fill = (k: Key, v: Record<string, string | number>) => t(k).replace(/\{(\w+)\}/g, (_m, x) => String(v[x] ?? ''));
+  const all = damageOf(s.replay, s.sides), names = new Map(s.replay.frames.flatMap((f) => (f.m ?? []).map((m) => [m.id, m.name] as const)));
+  const side = (x: Side) => t(x === 'b' ? 'sideB' : 'sideR'), cause = (c: string) => t(`cause_${c}` as Key);
+  if (!all.length) return `<p class="small">${esc(t('dmgNo'))}</p>`;
+  const sum = (x: Side) => {
+    const by = new Map<string, { hits: number; lost: number }>();
+    for (const d of all) if (d.side === x) { const c = by.get(d.cause) ?? { hits: 0, lost: 0 }; c.hits++; c.lost += d.lost; by.set(d.cause, c); }
+    return by.size ? `<h4 class="s-${x}">${esc(side(x))}</h4><table class="sum"><tr><td>${esc(t('dmgCause'))}</td><td>${esc(t('dmgHits'))}</td><td>${esc(t('dmgLost'))}</td></tr>${[...by].map(([c, n]) =>
+      `<tr><th>${esc(cause(c))}</th><td>${n.hits}</td><td>${n.lost}</td></tr>`).join('')}</table>` : '';
+  };
+  return `${sum('b')}${sum('r')}${all.map((d) => `<div class="card"><button class="lnk" data-at="${Math.round(d.t)}">${clock(d.t)}</button> <b class="s-${d.side}">${esc(d.name)}</b>
+    <p>${esc(cause(d.cause))}${d.src ? ` (${esc(names.get(d.src) ?? '')})` : ''}. ${esc(fill('aarDmg', { n: d.lost, hp: Math.round(d.hp) }))}</p>
+    <p class="small">${esc(t('dugLevel'))}: ${esc(t(d.dug >= 1 ? `dig_${Math.floor(d.dug)}` as Key : 'dug_0').toLowerCase())}</p></div>`).join('')}`;
 }
 
 /** Riba kaardi all: esita, eelmine ja järgmine pöördepunkt, kerimine. */

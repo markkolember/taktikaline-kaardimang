@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyOrder, clampMove, createGame, emptyBrief, fireOutcome, flatTerrain, frameAt, limitPart, newRecorder, parseTom, planOutcome, record, replayView, step, trails, viewFor,
+  applyOrder, clampMove, damageOf, createGame, emptyBrief, fireOutcome, flatTerrain, frameAt, limitPart, newRecorder, parseTom, planOutcome, record, replayView, step, trails, viewFor,
   type GameState, type Recorder, type Replay, type Scenario,
 } from '../src/index.js';
 
@@ -43,6 +43,22 @@ describe('järelarutelu salvestis', () => {
     expect(replayView(r, seen, 'b').units.find((u) => u.id === 'r1')).toMatchObject({ name: '' });
     // teise poole ettekandeid vaade ei näita
     expect(replayView(r, r.frames.length - 1, 'r').events.some((e) => e.to === 'b')).toBe(false);
+  });
+
+  it('kahjud ja droonid: loend on täielik ja vastase drooni näeb ainult lähedalt', () => {
+    const g = createGame(scenario()), rec = newRecorder(g.scenario);
+    record(rec, g);
+    const hit = (side: 'b' | 'r', unit: string, src: string) => g.damage.push({ n: g.damage.length + 1, t: g.t, side, unit, name: unit, cause: 'fpv', lost: 1, hp: 90, dug: 0, x: 0, y: 0, src });
+    const fly = (id: string, x: number) => g.drones.push({ id, side: 'r', kind: 'isr', from: 'r1', x, y: 1500, to: [100, 100], back: false, until: 9999, drops: 2 });
+    hit('b', 'b1', 'r1'); fly('d1', 4000); fly('d2', 700);
+    g.t = 20; record(rec, g);
+    hit('r', 'r1', 'b1'); g.t = 40; record(rec, g);
+    const r = replay(g, rec), v = replayView(r, 1, 'b').drones;
+    expect(rec.frames.map((f) => f.d?.length ?? 0)).toEqual([0, 1, 1]);
+    expect(damageOf(r, ['b']).map((d) => d.n)).toEqual([1, 2]);
+    expect(v.map((d) => d.id)).toEqual(['d2']);
+    expect(v[0].to).toBeUndefined();
+    expect(replayView(r, 1, 'all').drones).toHaveLength(2);
   });
 
   it('võrdleb plaani ja tegelikku käiku', () => {

@@ -1,6 +1,7 @@
 import type { AiLevel, Contact, GameState, Objective, Order, Side, Unit } from './types.js';
 import { UNITS } from './units.js';
 import { CONTROL_RADIUS, DANGER_CLOSE, PINNED, applyOrder, dist, random } from './sim.js';
+import { droneAI } from './drones.js';
 import { CONCEAL, Terrain, terrainAt } from './terrain.js';
 
 /**
@@ -13,7 +14,8 @@ import { CONCEAL, Terrain, terrainAt } from './terrain.js';
  *  2. Nõrk või laskemoonata üksus taandub algkohta, vajadusel suitsu varjus.
  *  3. Planeeritud marsruut tehakse lõpuni, kui vastane ei sega.
  *  4. Miinipilduja annab tuld teadaoleva vastase pihta, omadest ohutus kauguses.
- *  5. Lahinguüksus läheb nähtava vastase suhtes tuleulatusse, eelistades varjet, muidu oma eesmärgile.
+ *  5. Droonidega üksus saadab luuredrooni eesmärgi kohale ja FPV nähtava vastase pihta.
+ *  6. Lahinguüksus läheb nähtava vastase suhtes tuleulatusse, eelistades varjet, muidu oma eesmärgile.
  */
 const LEVEL: Record<AiLevel, { think: number; memory: number; mass: boolean; smoke: boolean }> = {
   /** Mõtleb harva, ründab laiali ja unustab vastase kohe, kui teda enam ei näe. */
@@ -55,6 +57,7 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       continue;
     }
 
+    droneAI(g, u, goals.get(u.id), seen, order);
     if (spec.indirect) {
       if (u.fire) continue;
       const target = u.roe === 'hold' ? null : fireTarget(g, side, u, known);

@@ -5,6 +5,8 @@ import { UNITS } from './units.js';
 import { DEFAULT_MONTH, DEFAULT_START_MIN } from './light.js';
 import { UNIT_DEFAULTS } from './sim.js';
 import { WEATHER_MODES, parseWeather, startWeather } from './weather.js';
+import { parseDigMin } from './damage.js';
+import { parseDrones } from './drones.js';
 import { parseBrief, parseBriefs, type SidePart } from './brief.js';
 
 /** Stsenaarium failina (JSON), maastik kokku pakitud. */
@@ -45,6 +47,9 @@ function parseUnit(u: UnitPlan): UnitPlan {
     strength: isNum(u.strength) ? Math.max(1, Math.min(200, Math.round(u.strength!))) : UNITS[u.type as UnitType].strength,
     ...(typeof u.org === 'string' && u.org ? { org: str(u.org, 64) } : {}),
     ...(u.look && typeof u.look === 'object' ? { look: parseLook(u.look) } : {}),
+    ...(u.dig === 2 || u.dig === 3 ? { dig: u.dig } : {}),
+    ...(u.dugIn === true ? { dugIn: true } : {}),
+    ...(parseDrones(u.drones) ? { drones: parseDrones(u.drones) } : {}),
     ...(Array.isArray(u.roster) ? { roster: u.roster.slice(0, 60).map((r) => str(r, 16)) } : {}),
   };
 }
@@ -82,6 +87,7 @@ export function parseScenario(raw: unknown): Scenario {
     height: f.height,
     terrain: decodeTerrain(t),
     durationMin: isNum(f.durationMin) ? Math.max(1, Math.min(1440, f.durationMin)) : 30,
+    digMin: parseDigMin(f.digMin),
     seed: isNum(f.seed) ? f.seed >>> 0 : 1,
     startMin: isNum(f.startMin) ? Math.max(0, Math.min(1439, Math.round(f.startMin!))) : DEFAULT_START_MIN,
     month: isNum(f.month) ? Math.max(1, Math.min(12, Math.round(f.month!))) : DEFAULT_MONTH,
@@ -127,6 +133,11 @@ export function parseGame(raw: unknown): GameState {
     rounds: Array.isArray(f.rounds) ? f.rounds : [],
     found: f.found ?? { b: [], r: [] },
     auto: Array.isArray(f.auto) ? f.auto : [],
+    drones: Array.isArray(f.drones) ? f.drones : [],
+    droneN: f.droneN ?? 0,
+    damage: Array.isArray(f.damage) ? f.damage : [],
+    hurting: Array.isArray(f.hurting) ? f.hurting : [],
+    salvos: Array.isArray(f.salvos) ? f.salvos : [],
     dead: Array.isArray(f.dead) ? f.dead : [],
     shots: [],
   };

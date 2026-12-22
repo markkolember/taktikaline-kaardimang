@@ -543,6 +543,14 @@ function encode(m: ServerMsg) {
 function sanitizeOrder(o: Order): Order {
   const id = String(o?.unitId ?? '').slice(0, 64);
   if (o?.kind === 'stop') return { kind: 'stop', unitId: id };
+  if (o?.kind === 'dig') {
+    if (o.level !== 1 && o.level !== 2 && o.level !== 3) throw new Error('badOrder');
+    return { kind: 'dig', unitId: id, level: o.level };
+  }
+  if (o?.kind === 'drop') return { kind: 'drop', unitId: id };
+  if ((o?.kind === 'fpv' || o?.kind === 'isr') && Array.isArray(o.to) && Number.isFinite(o.to[0]) && Number.isFinite(o.to[1])) {
+    return { kind: o.kind, unitId: id, to: [o.to[0], o.to[1]] };
+  }
   if (o?.kind === 'split' || o?.kind === 'merge') return { kind: o.kind, unitId: id };
   if (o?.kind === 'smoke') return { kind: 'smoke', unitId: id };
   if (o?.kind === 'roe') {

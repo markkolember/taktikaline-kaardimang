@@ -1,6 +1,7 @@
 import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, WEATHER_MODES, parseBriefs, parseTom, parseWeather,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type WeatherMode,
+  DEFAULT_DIG_MIN, parseDigMin, parseDrones, type DigLevel, type DroneKit,
 } from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
 import type { Aff, RoleKey } from './symbols';
@@ -27,6 +28,10 @@ export interface SymbolFeature {
   /** Planeeritud marsruut, mida üksus mängu alguses järgib. */
   route: LngLat[];
   roe: Roe;
+  /** Kaevumise tase (puudub = ainult kerge vari), kas positsioon on alguses valmis, ja droonid. */
+  dig?: DigLevel;
+  dugIn?: boolean;
+  drones?: DroneKit;
   /** Struktuurisõlm, mille alla üksus mängus kuulub (määrab, kes seda käsutab). */
   org?: string;
   /** Millise üksusena märk mängus osaleb ('none' = ainult kaardil). Puudub = kataloogi vaikeväärtus. */
@@ -89,6 +94,8 @@ export interface Plan {
   features: PlanFeature[];
   area: GameArea | null;
   durationMin: number;
+  /** Kaeviku valmimise aeg minutites. */
+  digMin: number;
   /** Mängu algus: kellaaeg minutites keskööst ja kuu 1–12 (määrab valguse). */
   startMin: number;
   month: number;
@@ -106,7 +113,7 @@ export interface Plan {
   tom: TomSettings;
 }
 
-const GAME_DEFAULTS = { startMin: 600, month: 6, aiLevel: 'normal' as AiLevel, friendlyAi: true, defaultMode: 'manual' as Mode };
+const GAME_DEFAULTS = { digMin: DEFAULT_DIG_MIN, startMin: 600, month: 6, aiLevel: 'normal' as AiLevel, friendlyAi: true, defaultMode: 'manual' as Mode };
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -217,6 +224,8 @@ export function validatePlan(raw: any): Plan {
         roster: Array.isArray(f.roster) ? f.roster.slice(0, 60).map(String) : [],
         route: Array.isArray(f.route) ? f.route.filter(isLL).slice(0, 50) : [],
         roe: ['free', 'return', 'hold'].includes(f.roe) ? f.roe : 'free',
+        ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}),
+        ...(parseDrones(f.drones) ? { drones: parseDrones(f.drones) } : {}),
         ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
         ...(typeof f.app6 === 'string' && /^\d{12}$/.test(f.app6) ? { app6: f.app6 } : {}),
         ...(f.game === 'none' || (typeof f.game === 'string' && f.game in UNITS) ? { game: f.game } : {}),
@@ -233,6 +242,7 @@ export function validatePlan(raw: any): Plan {
     activeLayer: ids.has(raw.activeLayer) ? raw.activeLayer : layers[0].id, features,
     area: raw.area && Array.isArray(raw.area.bbox) && raw.area.terrain ? raw.area : null,
     durationMin: Number.isFinite(raw.durationMin) ? raw.durationMin : 30,
+    digMin: parseDigMin(raw.digMin),
     startMin: Number.isFinite(raw.startMin) ? raw.startMin : GAME_DEFAULTS.startMin,
     month: Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,
