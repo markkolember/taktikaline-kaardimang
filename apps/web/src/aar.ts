@@ -1,5 +1,5 @@
 import {
-  damageOf, firstSeen, fireOutcome, frameAt, keyEvents, parseScenario, planOutcome, replayView, trails,
+  COURSE_TEXT, damageOf, firstSeen, fireOutcome, frameAt, keyEvents, parseScenario, planOutcome, replayView, trails,
   type FireOutcome, type Pt, type Replay, type Role, type Scenario, type Side, type UnitOutcome,
 } from '@tkm/engine';
 import { api } from './account';
@@ -90,7 +90,7 @@ export class ReplaySession implements Session {
 /** Laeb salvestise serverist. Server annab selle ainult osalejale või adminile ja alles pärast mängu lõppu. */
 export async function loadReplay(code: string): Promise<ReplaySession> {
   const r = await api<any>('/api/aar', { code });
-  return new ReplaySession({ scenario: parseScenario(r.head.scenario), ai: r.head.ai ?? [], frames: r.frames, over: { winner: r.info.winner ?? null, reason: r.info.reason } }, r.name);
+  return new ReplaySession({ scenario: parseScenario(r.head.scenario), ai: r.head.ai ?? [], command: r.head.command, frames: r.frames, over: { winner: r.info.winner ?? null, reason: r.info.reason } }, r.name);
 }
 
 // --- Menüü: vaataja, võrdlus plaaniga ja pöördepunktid ---
@@ -103,6 +103,13 @@ export function watchHtml(s: ReplaySession, speed: number): string {
     <div class="chips" role="group" aria-label="${esc(t('speed'))}">${AAR_SPEEDS.map((x) => chip(`data-sp="${x}"`, speed === x, `${x}×`)).join('')}</div>
     <label class="chk"><input type="checkbox" data-aar="plan" ${s.show.plan ? 'checked' : ''}> ${esc(t('aarPlanLines'))}</label>
     <label class="chk"><input type="checkbox" data-aar="trail" ${s.show.trail ? 'checked' : ''}> ${esc(t('aarTrails'))}</label>`;
+}
+
+/** Vastase kavatsus: valitud tegevusvariant, põhjendus, raskusaste ja kas valis keelemudel või reeglid. */
+export function commandHtml(s: ReplaySession): string {
+  return Object.entries(s.replay.command ?? {}).map(([side, c]) => `<div class="card"><b class="s-${side}">${esc(t(side === 'b' ? 'sideB' : 'sideR'))}: ${esc(COURSE_TEXT[c.coa]?.name ?? c.coa)}</b>
+    <p>${esc(c.why)}</p>
+    <p class="small">${esc(t(c.by === 'ollama' ? 'cmdByModel' : 'cmdByRules'))}${c.model ? ` (${esc(c.model)})` : ''}. ${esc(t('aiLevel'))}: ${esc(t(`ai_${c.level}` as Key).toLowerCase())}.</p></div>`).join('');
 }
 
 /** Iga üksuse kohta: kas jõudis plaanitud kohta, kui kaugele marsruudist kaldus ja mitu meest alles jäi. */

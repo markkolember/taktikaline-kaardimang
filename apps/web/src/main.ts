@@ -3,7 +3,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, digLeft, digMinutes, firesOf, isWork, lightAt, men, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewPolygon,
+  AI_LEVELS, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, digLeft, digMinutes, firesOf, isWork, lightAt, men, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewPolygon,
   type AiLevel, type BriefTier, type DigLevel, type Doctrine, type OrgNode, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
@@ -28,7 +28,7 @@ import { timelineHtml } from './timeline';
 import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpMeta } from './ops';
 import { forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
-import { ReplaySession, compareHtml, damageListHtml, loadReplay, scrubHtml, watchHtml, type Who } from './aar';
+import { ReplaySession, commandHtml, compareHtml, damageListHtml, loadReplay, scrubHtml, watchHtml, type Who } from './aar';
 import { SHOW_KEYS, mergeUnits, tierOf, type ShowKey } from './aggregate';
 import { TASKS, isTask, task, taskSvg } from './tasks';
 import { ORDERS, ORDER_GROUPS, canAim, canFireAt, isFireAim, keyLabel, orderEnabled, type Aim, type OrderContext } from './orders';
@@ -231,6 +231,7 @@ function replaySections(s: ReplaySession): Section[] {
   return [
     { id: 'aar', title: t('aarTitle'), body: watchHtml(s, state?.speed ?? 0) },
     ...(gameSel ? [{ id: 'props', title: t('sec_props'), body: '<div id="lprops" data-keep></div>' }] : []),
+    ...(s.replay.command ? [{ id: 'aarcmd', title: t('aarCmdT'), body: commandHtml(s) }] : []),
     { id: 'aarcmp', title: t('aarCompare'), body: compareHtml(s, clockAt) },
     { id: 'aardmg', title: t('aarDmgT'), body: damageListHtml(s, clockAt) },
     { id: 'rep', title: t('sec_rep'), body: `<div id="events">${reports.slice(-80).reverse().map(reportRow).join('')}</div>` },
@@ -783,6 +784,8 @@ function renderConfig(body: HTMLElement) {
   body.querySelectorAll<HTMLInputElement>('[data-lz]').forEach((c) => (c.onchange = () => { s.levels[+c.dataset.lz!].minZoom = Math.max(10, Math.min(22, +c.value || 16)); changed(); }));
 }
 
+/** Mängu alustaja valitud vastase raskusaste; null = plaanis olev. */
+let aiPick: AiLevel | null = null;
 function renderGamePanel(body: HTMLElement) {
   if (!session) {
     const p = store.plan;
@@ -797,7 +800,6 @@ function renderGamePanel(body: HTMLElement) {
       <p class="small">${esc(t('digTimeHelp'))}</p>
       <div class="row"><div><label>${esc(t('startTime'))}</label><input type="time" id="gStart" ${dis} value="${hhmm(p.startMin)}"></div>
       <div><label>${esc(t('month'))}</label><select id="gMonth" ${dis}>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i + 1 === p.month ? 'selected' : ''}>${esc(monthName(i))}</option>`).join('')}</select></div></div>
-      <label>${esc(t('aiLevel'))}</label><select id="gLevel" ${dis}>${(['easy', 'normal', 'hard'] as AiLevel[]).map((k) => `<option value="${k}" ${k === p.aiLevel ? 'selected' : ''}>${esc(t(`ai_${k}`))}</option>`).join('')}</select>
       <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => store.plan.op === undefined || store.plan.op.as === 'a' || store.plan.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(t(`doc_${k}`))}</option>`).join('')}</select></div>`).join('')}</div>
       <label>${esc(t('defaultMode'))}</label><select id="gMode" ${dis}>${MODES.map((k) => `<option value="${k}" ${k === p.defaultMode ? 'selected' : ''}>${esc(t(`mode_${k}`))}</option>`).join('')}</select>
       <label class="chk"><input type="checkbox" id="gFriendly" ${dis} ${p.friendlyAi ? 'checked' : ''}> ${esc(t('friendlyAi'))}</label>
@@ -809,6 +811,8 @@ function renderGamePanel(body: HTMLElement) {
       <h3>${esc(t('game'))}</h3>
       <label>${esc(t('keep'))}</label><select id="gKeep">${[2, 24, 168, 720, 2160].map((h) => `<option value="${h}" ${h === keepH ? 'selected' : ''}>${esc(t(`keep_${h}` as Key))}</option>`).join('')}</select>
       <p class="small">${esc(t('keepHelp'))}</p>
+      <label>${esc(t('aiLevel'))}</label><select id="gLevel">${AI_LEVELS.map((k) => `<option value="${k}" ${k === (aiPick ?? p.aiLevel) ? 'selected' : ''}>${esc(t(`ai_${k}`))}</option>`).join('')}</select>
+      <p class="small">${esc(t(`aiHelp_${aiPick ?? p.aiLevel}`))}</p>
       <button id="gAI" class="on" style="width:100%;margin-bottom:6px">${esc(t(p.tom.on ? 'tomVsAI' : 'vsAI'))}</button>
       <button id="gHost" style="width:100%">${esc(t(p.tom.on ? 'tomHost' : 'host'))}</button>
       <h3>${esc(t('join'))}</h3>
@@ -821,7 +825,12 @@ function renderGamePanel(body: HTMLElement) {
       if (Number.isFinite(h) && Number.isFinite(m)) store.change((pl) => (pl.startMin = h * 60 + m));
     };
     $<HTMLSelectElement>('gMonth').onchange = (e) => store.change((pl) => (pl.month = +(e.target as HTMLSelectElement).value));
-    $<HTMLSelectElement>('gLevel').onchange = (e) => store.change((pl) => (pl.aiLevel = (e.target as HTMLSelectElement).value as AiLevel));
+    // mängija valik kehtib alustatava mängu kohta; kes tohib plaani muuta, selle plaani jääb see ka kirja
+    $<HTMLSelectElement>('gLevel').onchange = (e) => {
+      aiPick = (e.target as HTMLSelectElement).value as AiLevel;
+      if (!lock) store.change((pl) => (pl.aiLevel = aiPick!));
+      renderRight();
+    };
     body.querySelectorAll<HTMLSelectElement>('[data-doc]').forEach((x) => (x.onchange = () => store.change((pl) => (pl.doctrine = { ...pl.doctrine, [x.dataset.doc!]: x.value as Doctrine }))));
     $<HTMLSelectElement>('gMode').onchange = (e) => store.change((pl) => (pl.defaultMode = (e.target as HTMLSelectElement).value as Mode));
     $<HTMLInputElement>('gFriendly').onchange = (e) => store.change((pl) => (pl.friendlyAi = (e.target as HTMLInputElement).checked));
@@ -1483,10 +1492,10 @@ async function startGame(kind: 'ai' | 'host', side: Side) {
     else {
       const as = commander(role, side);
       try {
-        session = await NetSession.host(scn, as, otherSide(side), keepH);
+        session = await NetSession.host(scn, as, otherSide(side), keepH, aiPick ?? undefined);
       } catch (e) {
         if ((e as Error).message !== 'noServer') throw e;
-        session = new LocalSession(scn, side, as, orgNodes());
+        session = new LocalSession({ ...scn, aiLevel: aiPick ?? scn.aiLevel }, side, as, orgNodes());
         toast(t('localGame'));
       }
     }
@@ -1497,7 +1506,7 @@ async function startGame(kind: 'ai' | 'host', side: Side) {
 async function startOp(op: number, kind: 'ai' | 'host', side: Side) {
   const role = currentRole();
   if (!role) return showLobby();
-  try { session = await NetSession.hostOp(op, kind === 'ai' ? commander(role, side) : role, kind === 'ai' ? otherSide(side) : undefined, keepH); } catch (e) { return toast(netError(e)); }
+  try { session = await NetSession.hostOp(op, kind === 'ai' ? commander(role, side) : role, kind === 'ai' ? otherSide(side) : undefined, keepH, aiPick ?? undefined); } catch (e) { return toast(netError(e)); }
   enterGame();
 }
 async function joinGame(code: string) {

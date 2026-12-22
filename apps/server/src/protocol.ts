@@ -1,12 +1,12 @@
-import type { Order, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
+import type { AiLevel, Order, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
 import type { ScenarioFile } from '@tkm/engine';
 
 /** Brauser -> server. Roll valitakse pärast sisselogimist (pool + struktuuri sõlm või admin). */
 export type ClientMsg =
-  /** `keepH` on aegumistähtaeg tundides: selle möödudes kustutatakse mäng ja tulemus. `ai` on pool, mida juhib serveris arvuti (puudub = mõlemal poolel on mängijad). */
-  | { t: 'create'; scenario: ScenarioFile; role: Role; ai?: Side; keepH?: number }
+  /** `keepH` on aegumistähtaeg tundides: selle möödudes kustutatakse mäng ja tulemus. `ai` on pool, mida juhib serveris arvuti (puudub = mõlemal poolel on mängijad), `level` selle raskusaste. */
+  | { t: 'create'; scenario: ScenarioFile; role: Role; ai?: Side; keepH?: number; level?: AiLevel }
   /** Mäng ühisest operatsioonist: stsenaariumi paneb kokku server, vastuseks tuleb 'joined'. */
-  | { t: 'create'; op: number; role: Role; ai?: Side; keepH?: number }
+  | { t: 'create'; op: number; role: Role; ai?: Side; keepH?: number; level?: AiLevel }
   | { t: 'join'; code: string; role: Role }
   | { t: 'order'; order: Order }
   /** TOM: poole plaani mustand (`data` kaardi jaoks, `part` mängu jaoks). Saadetakse iga muudatuse järel, seega on serveris alati viimane seis. */

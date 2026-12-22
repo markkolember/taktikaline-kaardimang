@@ -1,4 +1,4 @@
-import type { Contact, DamageEntry, Drone, EventCode, GameEvent, GameState, Pt, Scenario, Side, TeamPart, UnitType } from './types.js';
+import type { Command, Contact, DamageEntry, Drone, EventCode, GameEvent, GameState, Pt, Scenario, Side, TeamPart, UnitType } from './types.js';
 import { otherSide } from './types.js';
 import { CONTACT_TTL, totalScore, visibleTo, type SideView, type UnitView } from './sim.js';
 import { UNITS } from './units.js';
@@ -45,7 +45,7 @@ export interface Frame {
   d?: DamageEntry[];
   a?: [string, Side, Drone['kind'], number, number, number, number][];
 }
-export interface Replay { scenario: Scenario; ai: Side[]; frames: Frame[]; over: GameState['over'] }
+export interface Replay { scenario: Scenario; ai: Side[]; command?: Partial<Record<Side, Command>>; frames: Frame[]; over: GameState['over'] }
 
 // --- Salvestaja: serveris kutsutakse iga simulatsiooni sammu järel, kaader tehakse harva ---
 

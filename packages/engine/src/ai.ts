@@ -3,6 +3,7 @@ import { UNITS } from './units.js';
 import { CONTROL_RADIUS, PINNED, applyOrder, dist, random } from './sim.js';
 import { droneAI } from './drones.js';
 import { commitSecond, followPoint, ride, staffFor, wingPoint } from './doctrine.js';
+import { ahead, courseOf, flankPoint, holdPoint } from './commander.js';
 import { CONCEAL, Terrain, terrainAt } from './terrain.js';
 
 /**
@@ -19,18 +20,26 @@ import { CONCEAL, Terrain, terrainAt } from './terrain.js';
  *  6. Jalavägi sõidab pikema maa masina peal ja tuleb enne eesmärki maha. Valitud taktika (motolaskurid, õhudessant)
  *     lisab tuleettevalmistuse, teise ešeloni ja tiivalt mineku (doctrine.ts).
  *  7. Lahinguüksus läheb nähtava vastase suhtes tuleulatusse, eelistades varjet, muidu oma eesmärgile.
+ *
+ * Vastase ülema valitud variant (commander.ts) muudab punkte 1 ja 7: tiivalt minek, kaitse või viivitus.
+ * Raskusaste kehtib ainult arvuti juhitavale poolele; mängija poole juhtimata üksused tegutsevad keskmiselt.
  */
-const LEVEL: Record<AiLevel, { think: number; memory: number; mass: boolean; smoke: boolean }> = {
-  /** Mõtleb harva, ründab laiali ja unustab vastase kohe, kui teda enam ei näe. */
-  easy: { think: 12, memory: 0, mass: false, smoke: false },
-  normal: { think: 5, memory: 60, mass: true, smoke: true },
-  hard: { think: 3, memory: 240, mass: true, smoke: true },
+const LEVEL: Record<AiLevel, { think: number; memory: number; mass: boolean; smoke: boolean; drones: boolean; together: boolean; prepFire: boolean }> = {
+  /** Reageerib aeglaselt, ründab laiali, unustab vastase kohe ning ei kasuta suitsu ega droone. */
+  easy: { think: 15, memory: 0, mass: false, smoke: false, drones: false, together: false, prepFire: false },
+  normal: { think: 5, memory: 60, mass: true, smoke: true, drones: true, together: false, prepFire: false },
+  /** Reageerib kiiresti, mäletab kaua, hoiab jõu koos ning toetab rünnakut tulega. */
+  hard: { think: 2, memory: 240, mass: true, smoke: true, drones: true, together: true, prepFire: true },
 };
+/** Kaitses loetakse selle raadiuse sees olev üksus positsioonil olevaks. */
+const HOLD_RADIUS = 500;
 const levelOf = (l?: AiLevel) => LEVEL[l ?? 'normal'];
 export const thinkInterval = (l?: AiLevel) => levelOf(l).think;
 
 export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<string>) {
-  const lv = levelOf(g.scenario.aiLevel);
+  const lv = levelOf(g.ai.includes(side) ? g.scenario.aiLevel : 'normal');
+  const course = courseOf(g, side), holding = course === 'defend' || course === 'delay';
+  const post = holding ? holdPoint(g.scenario, side) : undefined;
   const order = (o: Order) => applyOrder(g, side, o, true);
   const known = g.contacts[side].filter((c) => visible.has(c.id) || g.t - c.t <= lv.memory);
   const seen = known.filter((c) => visible.has(c.id));
@@ -38,7 +47,9 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
   const modeOf = (u: Unit) => (g.ai.includes(side) || g.auto.includes(u.id) || u.mode === 'manual' ? (UNITS[u.type].role === 'rec' ? 'recon' : 'attack') : u.mode);
   const goals = assignGoals(g, side, units.filter((u) => modeOf(u) !== 'defend'), known, lv.mass);
   const led = (u: Unit) => g.ai.includes(side) || g.auto.includes(u.id);
-  const staff = staffFor(g, side);
+  // kaitses ja viivituses saadetakse kõik ühele eesmärgile, muidu jagab staap need ise
+  if (post) for (const u of units) goals.set(u.id, post);
+  const staff = holding ? undefined : staffFor(g, side);
   if (staff) commitSecond(g, side, staff);
 
   for (const u of units) {
@@ -67,7 +78,7 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     // tühi veok lahingusse ei lähe
     if (spec.role === 'truck' && !u.cargo?.length) continue;
 
-    droneAI(g, u, goals.get(u.id), seen, order);
+    if (lv.drones) droneAI(g, u, goals.get(u.id), seen, order);
     if (spec.indirect) {
       if (u.fire) continue;
       // iseliikuv relv vahetab pärast tuleülesannet positsiooni, et vastutuli teda ei tabaks
@@ -83,10 +94,12 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       }
       // tuleettevalmistus eesmärgile, mis pole veel oma käes
       const aim = goals.get(u.id);
-      if (staff && g.t < staff.prep && aim && g.control[aim.id] !== side && !busy && u.roe !== 'hold') {
+      // raske vastane toetab tulega ka hilisemat pealetungi, kui omad on eesmärgile lähenemas
+      const assault = lv.prepFire && !holding && aim && u.ammo > 50 && g.units.some((f) => f.side === side && UNITS[f.type].role === 'inf' && dist(f, aim) < 900);
+      if (((staff && g.t < staff.prep) || assault) && aim && g.control[aim.id] !== side && !busy && u.roe !== 'hold') {
         const to = { x: aim.x + (random(g) - 0.5) * 200, y: aim.y + (random(g) - 0.5) * 200 }, d = dist(u, to);
         if (d <= spec.range && d >= spec.minRange && !g.units.some((f) => f.side === side && dist(f, to) < spec.gun!.safe)
-          && order({ kind: 'fire', unitId: u.id, to: [to.x, to.y], shell: 'he' })) { if (!spec.dismounted) staff.shot.push(u.id); continue; }
+          && order({ kind: 'fire', unitId: u.id, to: [to.x, to.y], shell: 'he' })) { if (!spec.dismounted) staff?.shot.push(u.id); continue; }
       }
     }
 
@@ -108,19 +121,39 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
         continue;
       }
     }
-    if (busy && !(combat && fd < spec.range)) { setPace(g, u, scout, known, order); continue; }
+    // viivitus: kui vastane tuleb lähedale või kaotused kasvavad, tõmbutakse suitsu varjus tagasi
+    if (course === 'delay' && foe && combat && (fd < spec.range * 0.6 || (u.hp < 70 && fd < spec.range))) {
+      if (!busy || !headingTo(u, home)) {
+        if (lv.smoke && recentFire && u.smoke > 0) order({ kind: 'smoke', unitId: u.id });
+        const d = dist(u, home), k = d > 400 ? 400 / d : 1;
+        if (d > 60) order({ kind: 'move', unitId: u.id, to: coverNear(g, u, u.x + (home.x - u.x) * k, u.y + (home.y - u.y) * k, 100) });
+      }
+      continue;
+    }
+    const goal = goals.get(u.id);
+    const early = lv.together && !holding && combat && !foe && !!goal && ahead(u, goal, units.filter((x) => goals.get(x.id) === goal && !staff?.second.includes(x.id)));
+    const pace = () => (early ? (u.pace !== 'stealth' && order({ kind: 'pace', unitId: u.id, pace: 'stealth' })) : setPace(g, u, scout, known, order));
+    if (busy && !(combat && fd < spec.range)) { pace(); continue; }
 
     if (foe && combat && fd < spec.vision * 1.5) {
       if (fd <= spec.range * 0.9) {
         if (u.path.length) order({ kind: 'stop', unitId: u.id });
         continue;
       }
-      const k = (fd - spec.range * 0.75) / fd;
-      order({ kind: 'move', unitId: u.id, to: coverNear(g, u, u.x + (foe.x - u.x) * k, u.y + (foe.y - u.y) * k, 150) });
-      continue;
+      // kaitses ja viivituses vastasele vastu ei minda
+      if (!holding) {
+        const k = (fd - spec.range * 0.75) / fd;
+        order({ kind: 'move', unitId: u.id, to: coverNear(g, u, u.x + (foe.x - u.x) * k, u.y + (foe.y - u.y) * k, 150) });
+        continue;
+      }
     }
 
     const o = goals.get(u.id);
+    // kaitses jääb juba kohal olev üksus oma positsioonile ja kaevub
+    if (holding && o && combat && dist(u, o) <= HOLD_RADIUS) {
+      if (spec.role === 'inf' && u.digTo < 2) order({ kind: 'dig', unitId: u.id, level: 2 });
+      continue;
+    }
     // võetud eesmärk kaevatakse kohe kaitseks
     if (staff && o && spec.role === 'inf' && g.control[o.id] === side && dist(u, o) <= CONTROL_RADIUS) {
       if (u.digTo < 2) order({ kind: 'dig', unitId: u.id, level: 2 });
@@ -140,15 +173,15 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       const k = (d - stand) / d;
       order({ kind: 'move', unitId: u.id, to: coverNear(g, u, u.x + (o.x - u.x) * k, u.y + (o.y - u.y) * k, 200) });
     } else if (dist(u, o) > CONTROL_RADIUS * 0.8) {
-      const wing = staff && wingPoint(g, u, o, staff);
+      const wing = course === 'flank_left' || course === 'flank_right' ? flankPoint(g.scenario, u, o, course === 'flank_left' ? -1 : 1) : staff && wingPoint(g, u, o, staff);
       if (wing && order({ kind: 'move', unitId: u.id, to: coverNear(g, u, wing[0], wing[1], 200) })) {
         order({ kind: 'move', unitId: u.id, to: [o.x, o.y], append: true });
-        setPace(g, u, scout, known, order);
+        pace();
         continue;
       }
       order({ kind: 'move', unitId: u.id, to: coverNear(g, u, o.x, o.y, CONTROL_RADIUS * 0.6) });
     }
-    setPace(g, u, scout, known, order);
+    pace();
   }
 }
 

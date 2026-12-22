@@ -6,7 +6,9 @@ Planeeri lahing päris Eesti kaardil ja mängi see läbi kas mängusisese arvuti
 - **Kaart:** Maa- ja Ruumiameti aerofoto, põhikaart ja hübriidkiht, varuks OpenStreetMap.
 - **Mäng:** reaalajas, maastik mõjutab liikumist, varjet ja nähtavust, udu (näed ainult seda, mida su üksused näevad), öö ja päev, tulereeglid, liikumisviisid, käitumine (enesekaitse, rünnak, luure), mahasurumine, laskemoon, kaudtuli, suits, ettekanded ja eesmärgid.
 - **Tegevuste tingmärgid ja kaitserajatised:** screen, guard, block, seize jt ning kaevik, punker, tugipunkt, traattõke, tankitõrjekraav ja miiniväli. Kaitserajatised mõjutavad ka mängu.
-- **Arvutivastane** on tavaline reeglitel põhinev kood mängumootoris. See ei kasuta ühtegi välist tehisintellekti teenust ja töötab ka ilma internetita.
+- **Arvutivastane** (va) on tavaline reeglitel põhinev kood mängumootoris. See ei kasuta ühtegi välist tehisintellekti teenust ja töötab ka ilma internetita.
+- **Raskusaste** (kerge, keskmine, raske) valitakse mängu alustamisel. See muudab ainult va otsuseid: kui kiiresti ta reageerib, kas hoiab jõu koos, kuidas valib tee ja kasutab suitsu, droone ja kaudtuld. Relvad ja nähtavus on mõlemal poolel samad.
+- **Va ülem** (valikuline): admin saab lülitada sisse serveris endas töötava [Ollama](https://ollama.com) mudeli (**rolli valik → Admin → VA ülem**). Mudel valib enne lahingut ühe valmis tegevusvariandi (otserünnak, haarang vasakult või paremalt, viivitus, kaitse) ja põhjendab seda; üksusi juhivad reeglid. Mudel saab ainult seda, mida va ise teab. Kui ta ei vasta, valivad reeglid. Valik ja põhjendus on näha järelarutelus. Ollama aadress on vaikimisi `http://127.0.0.1:11434` (muutja `OLLAMA_URL`).
 
 ## Käivitamine
 

@@ -10,6 +10,7 @@ export * from './works.js';
 export * from './teams.js';
 export * from './transport.js';
 export * from './doctrine.js';
+export * from './commander.js';
 export * from './forces.js';
 export * from './damage.js';
 export * from './drones.js';

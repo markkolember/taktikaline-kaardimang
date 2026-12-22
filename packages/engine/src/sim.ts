@@ -314,10 +314,15 @@ export function step(g: GameState, dt = TICK) {
   holdObjectives(g, dt);
 
   if (g.ai.length || g.auto.length || g.units.some((u) => u.mode !== 'manual')) {
+    // vastase tase määrab ainult arvuti juhitava poole mõtlemise sageduse; mängija poole üksused mõtlevad keskmise sammuga
     g.aiTimer -= dt;
-    if (g.aiTimer <= 0) {
-      g.aiTimer = thinkInterval(g.scenario.aiLevel);
+    g.ownTimer = (g.ownTimer ?? 0) - dt;
+    const enemyTurn = g.aiTimer <= 0, ownTurn = g.ownTimer <= 0;
+    if (enemyTurn) g.aiTimer = thinkInterval(g.scenario.aiLevel);
+    if (ownTurn) g.ownTimer = thinkInterval('normal');
+    if (enemyTurn || ownTurn) {
       for (const s of ['b', 'r'] as Side[]) {
+        if (!(g.ai.includes(s) ? enemyTurn : ownTurn)) continue;
         const all = g.ai.includes(s);
         // määratud käitumisega üksus täidab enne mängija viimase käsu ja jätkab siis ise
         const units = g.units.filter((u) => u.side === s && (all || g.auto.includes(u.id) ? u.manualUntil <= g.t

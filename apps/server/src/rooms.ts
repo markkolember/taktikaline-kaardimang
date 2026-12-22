@@ -3,8 +3,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  JUMP_MINUTES, MODES, SPEEDS, TICK, allUnits, applyOrder, commandable, createGame, jump, newRecorder, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, step, tomPlanning, viewAll, viewFor,
-  type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
+  AI_LEVELS, JUMP_MINUTES, MODES, SPEEDS, TICK, ruleCommand, allUnits, applyOrder, commandable, createGame, jump, newRecorder, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, step, tomPlanning, viewAll, viewFor,
+  type AiLevel, type Command, type GameState, type Order, type OrgNode, type Recorder, type Role, type Scenario, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
 import type { OpGame } from './ops.js';
@@ -53,6 +53,8 @@ interface Room {
   tom: Tom | null;
   /** Järelarutelu salvestaja. Puudub, kui mäng on läbi või algas enne salvestamise lisamist. */
   rec: Recorder | null;
+  /** Arvuti juhitava poole tegevusvariant; TOM-is kantakse see lahingu algul mängu üle. */
+  command: Command | null;
   /** Kõik kontod, kes on mängus osalenud: nemad tohivad järelarutelu avada. */
   who: number[];
 }
@@ -82,6 +84,8 @@ export interface RoomsOptions {
   dataDir?: string;
   /** Salvestamise samm millisekundites. */
   saveMs?: number;
+  /** Valikuline vastase ülem (kohalik keelemudel). Null = reeglite valik jääb kehtima. */
+  redCommander?: (scenario: Scenario, side: Side) => Promise<Pick<Command, 'coa' | 'why' | 'model'> | null>;
   /** Struktuuripuu (käsuõiguste arvutamiseks). */
   org?: () => OrgNode[];
   /** Operatsiooni stsenaarium andmebaasist. */
@@ -177,7 +181,7 @@ export class Rooms {
     return room;
   }
 
-  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, expires: r.expires, tom: r.tom, rec: r.rec, who: r.who, game: serializeGame(r.game) }; }
+  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, expires: r.expires, tom: r.tom, rec: r.rec, command: r.command, who: r.who, game: serializeGame(r.game) }; }
 
   private load() {
     if (!this.file) return;
@@ -199,6 +203,7 @@ export class Rooms {
         paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
         acc: 0, emptySince: Date.now(), dirty: false, autoAt: null, jumpTo: null, recorded: r.recorded === true, expires: typeof r.expires === 'number' ? r.expires : Date.now() + DEFAULT_KEEP_H * 3600_000,
         tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [],
+        command: r.command && typeof r.command.coa === 'string' ? r.command : null,
       };
     } catch (e) {
       console.error('Mängu taastamine ebaõnnestus:', (e as Error).message);
@@ -212,7 +217,7 @@ export class Rooms {
     let m: ClientMsg;
     try { m = JSON.parse(raw); } catch { return this.send(ws, { t: 'error', message: 'badMessage' }); }
     try {
-      if (m.t === 'create') return this.create(ws, account, m, this.checkRole(m.role, account), m.ai, m.keepH);
+      if (m.t === 'create') return this.create(ws, account, m, this.checkRole(m.role, account), m.ai, m.keepH, m.level);
       if (m.t === 'join') return this.join(ws, account, String(m.code || '').toUpperCase(), this.checkRole(m.role, account));
       const at = this.where.get(ws);
       if (!at) return this.send(ws, { t: 'error', message: 'notInGame' });
@@ -330,10 +335,13 @@ export class Rooms {
     return p;
   }
 
-  private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number }, role: Role, ai?: Side, keepH?: number) {
+  private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number }, role: Role, ai?: Side, keepH?: number, level?: AiLevel) {
     const fromOp = 'op' in from;
     if (fromOp && !this.opts.loadOp) throw new Error('noOp');
-    const { scenario, tom }: OpGame = fromOp ? this.opts.loadOp!(Number(from.op)) : { scenario: parseScenario(from.scenario) };
+    const loaded: OpGame = fromOp ? this.opts.loadOp!(Number(from.op)) : { scenario: parseScenario(from.scenario) };
+    const { tom } = loaded;
+    // mängu looja valitud raskusaste kehtib ainult arvuti juhitavale vastasele
+    const scenario = ai && AI_LEVELS.includes(level!) ? { ...loaded.scenario, aiLevel: level } : loaded.scenario;
     if (ai !== undefined && ((ai !== 'b' && ai !== 'r') || (role.kind === 'side' && role.side === ai))) throw new Error('badMessage');
     let code = '';
     do code = Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
@@ -342,14 +350,35 @@ export class Rooms {
       code, game: createGame(scenario, ai ? [ai] : []), host: account.id, players: new Set(),
       paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, recorded: false,
       expires: Date.now() + Math.max(1, Math.min(MAX_KEEP_H, Number.isFinite(keepH) ? Number(keepH) : DEFAULT_KEEP_H)) * 3600_000,
-      tom: tom ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder(scenario) : null, who: [],
+      tom: tom ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder(scenario) : null, who: [], command: null,
     };
     this.rooms.set(code, room);
     const p = this.addPlayer(ws, account, room, role);
+    if (ai) this.planEnemy(room, ai);
     // operatsiooni puhul ei tohi looja vastase plaani näha, seega saab ta ainult oma poole osa
     if (fromOp) this.sendJoined(room, p); else this.send(ws, { t: 'created', code, role, cmd: [...p.cmd] });
     this.sendPeers(room);
     this.broadcast(room);
+  }
+
+  // --- Vastase ülem: reeglid valivad variandi kohe, sisse lülitatud keelemudel võib selle enne lahingu algust asendada ---
+
+  private planEnemy(room: Room, side: Side) {
+    this.setCommand(room, side, ruleCommand(room.game.scenario, side));
+    const sc = room.game.scenario;
+    void this.opts.redCommander?.(sc, side).then((c) => {
+      if (!c || this.rooms.get(room.code) !== room) return;
+      // käimasoleva lahingu plaani ei vahetata; järelarutelu päis on siis juba kirjas
+      const planning = room.tom && tomPlanning(room.tom.phase);
+      if (!planning && (room.game.t >= 60 || room.rec?.chunks)) return;
+      this.setCommand(room, side, { ...c, by: 'ollama', level: sc.aiLevel ?? 'normal' });
+    }).catch((e) => console.error('Vastase ülema viga:', (e as Error).message));
+  }
+
+  private setCommand(room: Room, side: Side, command: Command) {
+    room.command = command;
+    room.game.command = { [side]: command };
+    room.dirty = true;
   }
 
   /** Liitumine koodiga valitud rollis. Sama rolli saab võtta ka pärast ühenduse katkemist. */
@@ -420,6 +449,7 @@ export class Rooms {
     if (tom.phase === 'play') {
       const { reveal, ai } = room.game;
       room.game = { ...createGame(lockPlan(tom, room.game.scenario), ai), ...(reveal ? { reveal } : {}) };
+      if (ai.length && room.command) this.setCommand(room, ai[0], room.command);
       room.acc = 0;
       room.rec = this.opts.replay ? newRecorder(room.game.scenario) : null;
       for (const p of room.players) { p.cmd = new Set(commandable(this.org(), p.role, allUnits(room.game))); p.seen = 0; p.last = ''; }
@@ -443,7 +473,7 @@ export class Rooms {
     if (rec.frames.length < REPLAY_CHUNK && !rec.done) return;
     const put = (n: number, x: unknown) => store.put(room.code, n, deflateRawSync(JSON.stringify(x)));
     try {
-      if (!rec.chunks) put(0, { scenario: serializeScenario({ ...room.game.scenario, weather: room.game.weather }), ai: room.game.ai });
+      if (!rec.chunks) put(0, { scenario: serializeScenario({ ...room.game.scenario, weather: room.game.weather }), ai: room.game.ai, command: room.game.command });
       put(++rec.chunks, rec.frames);
       rec.frames = [];
       if (rec.done) { store.trim(room.code, rec.chunks); room.rec = null; }

@@ -2,7 +2,7 @@ import {
   TICK, UNITS, allUnits, applyOrder, bboxSize, commandable, createGame, decodeTerrain, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
   type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType,
 } from '@tkm/engine';
-import type { TomPhase, TomSettings } from '@tkm/engine';
+import { ruleCommand, type AiLevel, type TomPhase, type TomSettings } from '@tkm/engine';
 import type { GraphicFeature, Plan, SymbolFeature } from './plan';
 import { entry } from './symbols';
 
@@ -128,6 +128,7 @@ export class LocalSession implements Session {
   /** `side` on pool, mida mängija mängib; teist poolt juhib arvuti. Admin käsutab kogu oma poolt. */
   constructor(public scenario: Scenario, public side: Side, public role: Role, private org: OrgNode[]) {
     this.g = createGame(scenario, [otherSide(side)]);
+    this.g.command = { [otherSide(side)]: ruleCommand(scenario, otherSide(side)) };
     this.cmd = this.rights();
     if (scenario.friendlyAi) this.g.auto = scenario.units.filter((u) => u.side === side && !this.cmd.has(u.id)).map((u) => u.id);
     this.timer = window.setInterval(() => this.tick(), 100);
@@ -196,17 +197,17 @@ export class NetSession implements Session {
   }
 
   /** Loob uue mängu ja tagastab koodi, mille teine mängija sisestab. `ai` on pool, mida juhib arvuti. */
-  static host(scenario: Scenario, role: Role, ai?: Side, keepH?: number): Promise<NetSession> {
+  static host(scenario: Scenario, role: Role, ai?: Side, keepH?: number, level?: AiLevel): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
     s.isHost = true; s.scenario = scenario; s.setRole(role);
-    return s.open({ t: 'create', scenario: serializeScenario(scenario), role, ai, keepH }, 'created');
+    return s.open({ t: 'create', scenario: serializeScenario(scenario), role, ai, keepH, level }, 'created');
   }
 
   /** Mäng ühisest operatsioonist: stsenaariumi paneb kokku server ja saadab ainult selle poole osa. */
-  static hostOp(op: number, role: Role, ai?: Side, keepH?: number): Promise<NetSession> {
+  static hostOp(op: number, role: Role, ai?: Side, keepH?: number, level?: AiLevel): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
     s.setRole(role);
-    return s.open({ t: 'create', op, role, ai, keepH }, 'joined');
+    return s.open({ t: 'create', op, role, ai, keepH, level }, 'joined');
   }
 
   static join(code: string, role: Role): Promise<NetSession> {

@@ -8,6 +8,7 @@ import {
 } from './auth.js';
 import { Ops } from './ops.js';
 import { WeatherSource } from './weather.js';
+import { Ollama } from './ollama.js';
 import { createMailer, publicUrl, type Mailer } from './mail.js';
 
 /** Mida brauser kontost näeb (parooli räsi ei lähe kunagi välja). */
@@ -53,11 +54,14 @@ export class Api {
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
   onOrgChange: () => void = () => {};
 
-  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource()) {
+  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly ollama = new Ollama()) {
     this.ops = new Ops(db, () => db.org());
     // ühendus ei tohi vahendaja (Cloudflare) jaoks liiga kauaks vaikseks jääda
     setInterval(() => { for (const s of this.streams) s.res.write(': ok\n\n'); }, 45_000).unref();
   }
+
+  /** Kas admin on kohaliku keelemudeli vastase ülemaks sisse lülitanud, ja milline mudel. */
+  redCommander() { return { on: this.db.setting('redOllama') === 'on', model: this.db.setting('redModel') ?? '' }; }
 
   registrationOpen() { return (process.env.REGISTRATION || this.db.setting('registration') || 'open') !== 'closed'; }
   /** Kas e-kirju saab saata (saatmiskäsk ja mängu avalik aadress linkide jaoks on seadistatud). */
@@ -409,6 +413,19 @@ export class Api {
           registration: this.registrationOpen(), registrationLocked: !!process.env.REGISTRATION,
           mail: this.mailReady(), emailVerify: this.emailVerify(),
         });
+      }
+      // vastase ülem: kohalik Ollama sees või väljas ja mudeli valik paigaldatute seast
+      if (route === 'GET /api/admin/commander') { needAdmin(); return send(200, { ...this.redCommander(), models: await this.ollama.models() }); }
+      if (route === 'POST /api/admin/commander') {
+        needAdmin();
+        const b = await body(req), models = await this.ollama.models(), model = String(b.model ?? '');
+        if (b.on === true) {
+          if (!models) throw new HttpError(400, 'noOllama');
+          if (!models.includes(model)) throw new HttpError(400, 'noModel');
+          this.db.setSetting('redModel', model);
+        }
+        this.db.setSetting('redOllama', b.on === true ? 'on' : 'off');
+        return send(200, { ...this.redCommander(), models });
       }
       if (route === 'POST /api/admin/email-verify') {
         needAdmin();
