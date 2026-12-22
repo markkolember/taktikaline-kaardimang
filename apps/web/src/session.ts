@@ -2,6 +2,7 @@ import {
   TICK, UNITS, applyOrder, bboxSize, commandable, createGame, decodeTerrain, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
   type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType,
 } from '@tkm/engine';
+import type { TomPhase, TomSettings } from '@tkm/engine';
 import type { GraphicFeature, Plan, SymbolFeature } from './plan';
 import { entry } from './symbols';
 
@@ -11,7 +12,16 @@ export interface StateMsg { view: SideView; paused: boolean; speed: number; jump
 /** `ai` on pool, mida juhib arvuti. */
 export interface Peers { b: number; r: number; a: number; ai?: Side }
 
+/** TOM-i seis serverist; `at` on kohaliku kella hetk, millal see tuli (kell käib vahepeal brauseris edasi). */
+export interface TomStatus {
+  phase: TomPhase; left: number; paused: boolean; write: boolean; writer: string; ready: Record<Side, boolean>; set: TomSettings; name: string; at: number;
+}
+/** 'tom' seis muutus, 'plan' algplaan ja mustandid, 'side' kaaslase muudatus, 'scenario' olukord avanes, lahing algas või ühendus taastus. */
+export type TomEvent = { kind: 'tom'; before: TomStatus } | { kind: 'plan'; data: any; sides: Partial<Record<Side, any>> } | { kind: 'side'; side: Side; data: any } | { kind: 'scenario' };
+
 export interface Session {
+  tom?: TomStatus;
+  onTom?: (e: TomEvent) => void;
   /** Poole vaade, mida mängija näeb (admin: 'b', aga näeb kõike). */
   side: Side;
   role: Role;
@@ -172,6 +182,8 @@ export class NetSession implements Session {
   isHost = false;
   scenario!: Scenario;
   code = '';
+  tom?: TomStatus;
+  onTom?: Session['onTom'];
   private ws: WebSocket;
   private closed = false;
   private retry: number | null = null;
@@ -217,7 +229,7 @@ export class NetSession implements Session {
         if (m.t === expect) {
           clearTimeout(to);
           this.code = m.code; this.cmd = new Set(m.cmd);
-          if (m.t === 'joined') { this.scenario = parseJoined(m.scenario); this.isHost = !!m.host; }
+          if (m.t === 'joined') { this.scenario = parseJoined(m.scenario); this.isHost = !!m.host; if (m.tom) this.tom = { ...m.tom, at: performance.now() }; }
           this.attach();
           res(this);
         }
@@ -251,6 +263,8 @@ export class NetSession implements Session {
           clearInterval(this.retry!); this.retry = null;
           this.isHost = !!m.host; this.cmd = new Set(m.cmd);
           this.attach();
+          // TOM-is võis etapp vahepeal vahetuda
+          if (m.tom) { this.scenario = parseJoined(m.scenario); this.tom = { ...m.tom, at: performance.now() }; this.onTom?.({ kind: 'scenario' }); }
           this.onInfo('reconnected');
         } else if (m.t === 'error') {
           clearInterval(this.retry!); this.retry = null;
@@ -267,10 +281,17 @@ export class NetSession implements Session {
     if (m.t === 'state') this.onState({ view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping });
     else if (m.t === 'peers') this.onInfo('peers', undefined, m.peers);
     else if (m.t === 'cmd') this.cmd = new Set(m.cmd);
+    else if (m.t === 'tom' && this.tom) { const before = this.tom; this.tom = { ...m.tom, at: performance.now() }; this.onTom?.({ kind: 'tom', before }); }
+    else if (m.t === 'scenario') { this.scenario = parseJoined(m.scenario); this.cmd = new Set(m.cmd); this.onTom?.({ kind: 'scenario' }); }
+    else if (m.t === 'tomPlan') this.onTom?.({ kind: 'plan', data: m.data, sides: m.sides });
+    else if (m.t === 'sidePlan') this.onTom?.({ kind: 'side', side: m.side, data: m.data });
     else if (m.t === 'error') this.onInfo('error', String(m.message));
   }
 
   order(o: Order) { this.send({ t: 'order', order: o }); }
+  /** TOM: poole plaani mustand ja etapiga valmisolek. */
+  sendPlan(p: { data: unknown; part: unknown }) { this.send({ t: 'plan', ...p }); }
+  sendReady(ready: boolean) { this.send({ t: 'ready', ready }); }
   control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }) { this.send({ t: 'control', ...c }); }
   close() {
     this.closed = true;

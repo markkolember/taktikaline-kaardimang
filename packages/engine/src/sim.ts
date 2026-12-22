@@ -309,13 +309,15 @@ const STOP_JUMP: EventCode[] = ['contact', 'underFire', 'losses', 'damage', 'los
 /**
  * Arvutab mängu edasi ajani `until`, kõige rohkem `budgetMs` millisekundit korraga, et server jõuaks ka teisi mänge teenindada.
  * Peatub olulise sündmuse peale, mida mõni antud pooltest näeb. Tagastab true, kui hüpe on lõppenud.
+ * `onStep` kutsutakse iga sammu järel (järelarutelu salvestamiseks).
  */
-export function jump(g: GameState, until: number, sides: Side[], budgetMs = 50): boolean {
+export function jump(g: GameState, until: number, sides: Side[], budgetMs = 50, onStep?: () => void): boolean {
   const end = Date.now() + budgetMs;
   do {
     if (g.over || g.t >= until) return true;
     const n = g.eventN;
     step(g);
+    onStep?.();
     if (g.eventN > n && g.events.some((e) => e.n > n && STOP_JUMP.includes(e.code) && (!e.to || sides.includes(e.to)))) return true;
   } while (Date.now() < end);
   return false;

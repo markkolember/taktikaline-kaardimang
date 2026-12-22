@@ -75,6 +75,21 @@ Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**
 - **Aeg mängus:** kiirus 1× kuni 30× ja ajahüpe 15 minutist 3 tunnini. Hüpe peatub olulise sündmuse peale. Aega juhivad mängu looja ja admin.
 - **Aegumine:** mängu loomisel valitakse, millal see aegub. Aegunud mängu avada ei saa, aga andmed jäävad alles. 7 päeva pärast aegumist küsitakse adminilt, kas mäng kustutada või pikendada. Server ise midagi ei kustuta.
 
+### Taktikaline otsustusmäng (TOM)
+
+1. **Admin** teeb olukorra nagu tavalise operatsiooni (üksused, eesmärgid, käsk mõlemale poolele) ja paneb paremal all **Mäng → See plaan on TOM-i olukord**. Seal saab muuta etappide pikkust (vaikimisi 15 ja 30 minutit) ja seda, kui kaugele tohib üksust algkohast nihutada (vaikimisi 300 m). **Ava näidisolukord (rühm)** annab valmis rühma rünnaku.
+2. **Ootamine:** olukord on kõigi eest peidus, kuni mängu looja käivitab kella.
+3. **Ülesande lahtimõtlemine (15 min):** mängija loeb olukorda ja kirjutab, kaart on lukus.
+4. **Vastase analüüs, paiknemine ja manööver (30 min):** mängija paigutab üksused, paneb marsruudid, joonistab ja kirjutab käsu. Lõpus läheb plaan lukku ja algab lahing. Etapp lõpeb varem, kui mõlemad pooled on valmis (arvutivastane on alati valmis).
+
+Plaani kirjutab poole kõrgeim kohalolev ülem, teised näevad tema tööd. Admin, kes loob mängu teisele arvutile, on mängu juht: ta näeb mõlemat mustandit, aga ei kirjuta. Kell seisab, kui admin paneb pausi, ruum on tühi või server taaskäivitus. Kihi juures saab admin valida, kas seda näevad mõlemad pooled või ainult üks (näiteks teadaolev vastane).
+
+### Järelarutelu
+
+Pärast lahingu lõppu avaneb **Järelarutelu** lõpuaknast või tulemuste loendist (paremal üleval **Fail → Tulemused**). Lahingut saab ajajoonel edasi ja tagasi kerida ning vaadata kolme moodi: mõlemad pooled, nagu tegelikult oli, või ainult see, mida üks pool sel hetkel nägi. Plaanitud marsruut on katkendjoon, tegelik teekond pidev. Vasakul on iga üksuse kohta plaan ja tegelikkus: millal jõudis kohale, suurim kõrvalekalle, millal hävis. **Kahjud** loetleb mõlema poole tabamused: aeg, põhjus, kaotus, ründaja (kui see on teada) ja kaevumise tase.
+
+Salvestatakse kõik serveris peetud mängud (kaader iga 10 mänguaja sekundi järel, pikas mängus harvem). Vaadata saavad ainult selles mängus osalenud ja admin ning alles pärast mängu lõppu.
+
 ### Mängu reeglid lühidalt
 
 - **Valgus** sõltub algusajast, kuust ja mänguala asukohast. Pimedas näeb umbes kolmandiku päevasest kaugusest ja tuli on ebatäpsem, aga tulistaja paistab kaugemale.

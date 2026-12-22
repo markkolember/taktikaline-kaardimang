@@ -1,5 +1,5 @@
 import {
-  commandNode, mergeSide, parseBrief, parseRole, parseScenario, parseSidePart, serializeScenario, tiersOf, type OrgNode, type Scenario, type Side,
+  commandNode, mergeSide, parseBrief, parseRole, parseScenario, parseSidePart, parseTom, serializeScenario, tiersOf, type OrgNode, type Scenario, type Side, type TomSettings,
 } from '@tkm/engine';
 import type { Db } from './db.js';
 
@@ -14,16 +14,22 @@ const fail = (code: string): never => { throw new Error(code); };
 
 export function planForSide(data: any, side: Side) {
   const foeAff = side === 'b' ? 'H' : 'F', foe = side === 'b' ? 'r' : 'b';
-  const shared = new Set((data.layers ?? []).filter((l: any) => l.shared).map((l: any) => l.id));
-  const features = (data.features ?? []).filter((f: any) => shared.has(f.layer) || (f.kind === 'symbol' ? f.aff !== foeAff : f.color !== foe));
+  // jagatud kiht: `true` on mõlemale poolele, 'b' või 'r' ainult sellele poolele (näiteks mida see pool vastasest teab)
+  const open = (l: any) => l.shared === true || l.shared === side, closed = (l: any) => l.shared === foe;
+  const shared = new Set((data.layers ?? []).filter(open).map((l: any) => l.id));
+  const hidden = new Set((data.layers ?? []).filter(closed).map((l: any) => l.id));
+  const features = (data.features ?? []).filter((f: any) => !hidden.has(f.layer) && (shared.has(f.layer) || (f.kind === 'symbol' ? f.aff !== foeAff : f.color !== foe)));
   const used = new Set(features.map((f: any) => f.layer));
   return {
     ...data, features,
     // tühjaks jäänud kihi nimi võiks vastase plaani reeta
-    layers: (data.layers ?? []).filter((l: any) => used.has(l.id) || l.shared),
+    layers: (data.layers ?? []).filter((l: any) => used.has(l.id) || open(l)),
     briefs: Object.fromEntries(Object.entries(data.briefs ?? {}).filter(([k]) => tiersOf(side).includes(k as 'b'))),
   };
 }
+
+/** Mäng operatsioonist. `tom` on olemas, kui operatsioon on TOM-i olukord: siis kirjutavad pooled plaani alles mängutoas. */
+export interface OpGame { scenario: Scenario; tom?: { set: TomSettings; plan: any } }
 
 export class Ops {
   constructor(private db: Db, private org: () => OrgNode[]) {}
@@ -43,6 +49,8 @@ export class Ops {
     const meta = { id: op.id, name: op.name, updated: op.updated };
     const part = (s: Side) => { const p = this.db.opSide(id, s); return p ? { data: JSON.parse(p.data), rev: p.updated, by: p.by } : null; };
     if (admin && (rawRole as any)?.kind === 'admin') return { op: meta, data: JSON.parse(op.data), sides: { b: part('b'), r: part('r') } };
+    // TOM-i olukord avaneb mängijale alles siis, kui kell käivitub
+    if (JSON.parse(op.data).tom?.on === true) fail('tomOp');
     const side = this.sideOf(rawRole, false);
     return { op: meta, data: planForSide(JSON.parse(op.data), side), sides: { [side]: part(side) } };
   }
@@ -58,7 +66,7 @@ export class Ops {
   /** Poole plaan. `rev` on versioon, mille pealt mängija muutis: teise mängija vahepealset tööd ei kirjutata üle. */
   saveSide(id: number, rawRole: unknown, data: any, part: unknown, rev: number | null, by: string) {
     const side = this.sideOf(rawRole, true);
-    if (!this.db.op(id)) fail('noOp');
+    if (JSON.parse((this.db.op(id) ?? fail('noOp')).data).tom?.on === true) fail('tomOp');
     if (!data || !Array.isArray(data.features) || !Array.isArray(data.layers)) fail('badPlan');
     const cur = this.db.opSide(id, side);
     if ((cur?.updated ?? null) !== (rev ?? null)) fail('opChanged');
@@ -68,15 +76,16 @@ export class Ops {
   }
 
   /** Mängu stsenaarium: admini plaan ja selle peal mõlema poole oma plaan. */
-  scenario(id: number): Scenario {
-    const op = this.db.op(id) ?? fail('noOp');
+  game(id: number): OpGame {
+    const op = this.db.op(id) ?? fail('noOp'), plan = JSON.parse(op.data), set = parseTom(plan.tom);
     let sc = parseScenario(JSON.parse(op.scenario));
-    for (const s of ['b', 'r'] as Side[]) {
+    if (!set.on) for (const s of ['b', 'r'] as Side[]) {
       const p = this.db.opSide(id, s);
       if (p) sc = mergeSide(sc, s, parseSidePart(JSON.parse(p.part)));
     }
     if (!sc.units.some((u) => u.side === 'b') || !sc.units.some((u) => u.side === 'r')) fail('needUnits');
     // iga mäng saab uue juhusliku alguse
-    return { ...sc, seed: Math.floor(Math.random() * 2 ** 31) };
+    const scenario = { ...sc, seed: Math.floor(Math.random() * 2 ** 31) };
+    return set.on ? { scenario, tom: { set, plan } } : { scenario };
   }
 }

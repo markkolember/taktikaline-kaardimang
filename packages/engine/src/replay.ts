@@ -1,0 +1,240 @@
+import type { Contact, DamageEntry, Drone, EventCode, GameEvent, GameState, Pt, Scenario, Side, TeamPart, UnitType } from './types.js';
+import { otherSide } from './types.js';
+import { CONTACT_TTL, totalScore, visibleTo, type SideView, type UnitView } from './sim.js';
+import { UNITS } from './units.js';
+import { firesOf } from './brief.js';
+import { distToLine, isWork, shelterAt } from './works.js';
+import { rootOf } from './teams.js';
+import { DRONE_HEARD } from './drones.js';
+
+/**
+ * Järelarutelu salvestis: mängu seis iga mõne sekundi järel koos sellega, mida kumbki pool nägi.
+ * Salvestatakse seis, mitte käsud, et vana mäng oleks vaadatav ka pärast mängumootori muutmist.
+ */
+
+// --- Salvestise kuju: lühikesed massiivid, sest kaadreid on sadu ---
+
+/** Üksuse püsiandmed. Lisatakse kaadrisse siis, kui üksus ilmub või tema nimi muutub (jao jagunemine). */
+export interface UnitMeta { id: string; side: Side; type: UnitType; name: string; strength: number; part?: TeamPart }
+const FIRING = 1, SHELTER = 2, AUTO = 4;
+export interface Frame {
+  t: number;
+  /** Uued või muutunud üksused. */
+  m?: UnitMeta[];
+  /** [id, x, y, tugevus, mahasurumine, laskemoon, kaevumine %, tunnused] */
+  u: [string, number, number, number, number, number, number, number][];
+  /** Mida sinine ja punane vastasest näevad. */
+  sb: string[];
+  sr: string[];
+  c: Record<string, Side | null>;
+  /** Punktid: sinine, punane. */
+  p: [number, number];
+  /** Suitsud ja mürsud: [x, y, r] ning [x, y, maandumise aeg, pool]. */
+  k: [number, number, number][];
+  b: [number, number, number, Side][];
+  /** Kes keda tulistas. */
+  s: [string, string][];
+  /** Ettekanded pärast eelmist kaadrit. */
+  e: GameEvent[];
+  /** Käivitunud tuleülesanded ja leitud vastase rajatised. */
+  f: string[];
+  wb: string[];
+  wr: string[];
+  /** Kahjud pärast eelmist kaadrit ja õhus olevad droonid: [id, pool, liik, x, y, sihtkoha x, y]. */
+  d?: DamageEntry[];
+  a?: [string, Side, Drone['kind'], number, number, number, number][];
+}
+export interface Replay { scenario: Scenario; ai: Side[]; frames: Frame[]; over: GameState['over'] }
+
+// --- Salvestaja: serveris kutsutakse iga simulatsiooni sammu järel, kaader tehakse harva ---
+
+/** Kaadreid on ühe mängu kohta kõige rohkem umbes nii palju, seega pikal mängul on vahe suurem. */
+const MAX_FRAMES = 360, MIN_EVERY = 10;
+export interface Recorder {
+  every: number;
+  next: number;
+  eventN: number;
+  damageN: number;
+  /** Üksuste viimati salvestatud nimi ja koosseis. */
+  names: Record<string, string>;
+  /** Mitu jupti on juba hoidlasse kirjutatud. */
+  chunks: number;
+  /** Kaadrid, mis pole veel hoidlas. */
+  frames: Frame[];
+  /** Viimane kaader on tehtud. */
+  done: boolean;
+}
+export const newRecorder = (sc: Pick<Scenario, 'durationMin'>): Recorder =>
+  ({ every: Math.max(MIN_EVERY, Math.ceil((sc.durationMin * 60) / MAX_FRAMES)), next: 0, eventN: 0, damageN: 0, names: {}, chunks: 0, frames: [], done: false });
+
+/** Teeb kaadri, kui eelmisest on piisavalt aega möödas või mäng sai läbi. Tagastab, kas kaader tehti. */
+export function record(rec: Recorder, g: GameState): boolean {
+  if (rec.done || (g.t < rec.next && !g.over)) return false;
+  const m: UnitMeta[] = [];
+  for (const u of g.units) {
+    const key = `${u.name}|${u.strength}|${u.part?.letter ?? ''}`;
+    if (rec.names[u.id] === key) continue;
+    rec.names[u.id] = key;
+    m.push({ id: u.id, side: u.side, type: u.type, name: u.name, strength: u.strength!, ...(u.part ? { part: u.part } : {}) });
+  }
+  const r = Math.round, hurt = g.damage.filter((d) => d.n > rec.damageN);
+  rec.frames.push({
+    t: r(g.t), ...(m.length ? { m } : {}),
+    u: g.units.map((u) => [u.id, r(u.x), r(u.y), r(u.hp), r(u.supp), r(u.ammo), r(u.dug * 100),
+      (u.firing ? FIRING : 0) | (shelterAt(g, u) < 1 ? SHELTER : 0) | (u.manualUntil <= g.t && (g.ai.includes(u.side) || g.auto.includes(u.id)) ? AUTO : 0)]),
+    sb: [...visibleTo(g, 'b')], sr: [...visibleTo(g, 'r')],
+    c: { ...g.control }, p: [totalScore(g, 'b'), totalScore(g, 'r')],
+    k: g.smokes.map((s) => [r(s.x), r(s.y), s.r]),
+    b: g.rounds.filter((s) => s.shell === 'he').map((s) => [r(s.x), r(s.y), r(s.at), s.side]),
+    s: g.shots.map((s) => [s.from, s.to]),
+    e: g.events.filter((e) => e.n > rec.eventN),
+    f: [...g.fired], wb: [...g.found.b], wr: [...g.found.r],
+    ...(hurt.length ? { d: hurt } : {}),
+    ...(g.drones.length ? { a: g.drones.map((d): NonNullable<Frame['a']>[number] => [d.id, d.side, d.kind, r(d.x), r(d.y), r(d.to[0]), r(d.to[1])]) } : {}),
+  });
+  rec.eventN = g.eventN;
+  rec.damageN = hurt.at(-1)?.n ?? rec.damageN;
+  rec.next = g.t + rec.every;
+  rec.done = !!g.over;
+  return true;
+}
+
+// --- Kaadrist vaade: sama kuju mis mängu ajal, nii et kaart joonistatakse sama koodiga ---
+
+/** Viimane kaader, mis on ajahetkel `t` juba käes. */
+export function frameAt(r: Replay, t: number): number {
+  let lo = 0, hi = r.frames.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (r.frames[mid].t <= t) lo = mid; else hi = mid - 1; }
+  return Math.max(0, lo);
+}
+
+/** Üksuse andmed kaadri ajal (nimi võib jagunemisel muutuda). */
+function metaAt(r: Replay, i: number): Map<string, UnitMeta> {
+  const out = new Map<string, UnitMeta>();
+  for (let k = 0; k <= i; k++) for (const m of r.frames[k].m ?? []) out.set(m.id, m);
+  return out;
+}
+
+/** Mida nägi pool `who` kaadri `i` ajal; 'all' näitab mõlemat poolt korraga. */
+export function replayView(r: Replay, i: number, who: Side | 'all'): SideView {
+  const f = r.frames[i], sc = r.scenario, all = who === 'all', side: Side = all ? 'b' : who, meta = metaAt(r, i);
+  const seen = new Set(side === 'b' ? f.sb : f.sr);
+  const units: UnitView[] = [];
+  for (const [id, x, y, hp, supp, ammo, dug, flags] of f.u) {
+    const m = meta.get(id);
+    if (!m) continue;
+    const firing = !!(flags & FIRING);
+    if (all || m.side === side) units.push({ ...m, x, y, hp, supp, ammo, dug, firing, shelter: !!(flags & SHELTER), auto: !!(flags & AUTO), path: [], route: [] });
+    else if (seen.has(id)) units.push({ id, side: m.side, type: m.type, name: '', x, y, hp: Math.ceil(hp / 25) * 25, firing, strength: UNITS[m.type].strength });
+  }
+  const shown = new Set(units.map((u) => u.id));
+  const contacts = new Map<string, Contact>();
+  if (!all) {
+    for (let k = i; k >= 0 && f.t - r.frames[k].t < CONTACT_TTL; k--) {
+      for (const id of side === 'b' ? r.frames[k].sb : r.frames[k].sr) {
+        const u = r.frames[k].u.find((x) => x[0] === id), type = meta.get(id)?.type;
+        if (u && type && !shown.has(id) && !contacts.has(id)) contacts.set(id, { id, type, x: u[1], y: u[2], t: r.frames[k].t });
+      }
+    }
+    // hävitamise ettekanne eemaldab ka viimati nähtud koha
+    const alive = new Set(f.u.map((u) => u[0]));
+    for (const c of [...contacts.values()]) if (!alive.has(c.id) && killedSeen(r, i, side, c)) contacts.delete(c.id);
+  }
+  // mürsk on salvestatud juba lennu ajal, seega leiab eelmisest kaadrist ka vahepeal maandunud
+  const before = r.frames[Math.max(0, i - 1)], blasts = new Map<string, SideView['blasts'][number]>();
+  for (const [x, y, at, s] of [...before.b, ...f.b]) if (at > Math.min(before.t, f.t - 4) && (all || s === side || at <= f.t)) blasts.set(`${x},${y},${at}`, { x, y, eta: Math.max(0, at - f.t) });
+  const found = side === 'b' ? f.wb : f.wr;
+  return {
+    t: f.t, duration: sc.durationMin * 60, side, weather: sc.weather!,
+    fired: all ? f.f : f.f.filter((id) => firesOf(sc, side).some((x) => x.id === id)),
+    units, contacts: [...contacts.values()], smokes: f.k.map(([x, y, rad]) => ({ x, y, r: rad })),
+    // vastase drooni kuuleb pool ainult oma üksuse lähedal ja selle sihtkohta ta ei tea
+    drones: (f.a ?? []).flatMap(([id, s, kind, x, y, tx, ty]) => (all || s === side ? [{ id, side: s, kind, x, y, to: [tx, ty] as Pt }]
+      : units.some((u) => u.side === side && Math.hypot(u.x - x, u.y - y) <= DRONE_HEARD) ? [{ id, side: s, kind, x, y }] : [])),
+    works: (sc.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || found.includes(w.id))),
+    blasts: [...blasts.values()], control: f.c, score: { b: f.p[0], r: f.p[1] },
+    shots: f.s.filter(([a, b]) => shown.has(a) && shown.has(b)).map(([from, to]) => ({ from, to })),
+    events: replayEvents(r, who).filter((e) => e.t <= f.t), over: null, ...(all ? { all: true } : {}),
+  };
+}
+const killedSeen = (r: Replay, i: number, side: Side, c: Contact) =>
+  r.frames.slice(0, i + 1).some((f) => f.e.some((e) => e.code === 'killed' && e.to === side && e.at && e.t >= c.t && Math.hypot(e.at[0] - c.x, e.at[1] - c.y) < 200));
+
+/** Kõik ettekanded, mida pool sai (või mõlema poole omad). */
+export const replayEvents = (r: Replay, who: Side | 'all'): GameEvent[] => r.frames.flatMap((f) => f.e.filter((e) => who === 'all' || !e.to || e.to === who));
+
+/** Pöördepunktid ajajoonele. */
+const KEY: EventCode[] = ['contact', 'lost', 'captured', 'firePlan', 'firePlanFail', 'mines', 'over'];
+export const keyEvents = (r: Replay, who: Side | 'all') => replayEvents(r, who).filter((e) => KEY.includes(e.code));
+
+// --- Plaan ja tegelik käik ---
+
+/** Üksuse tegelik teekond kuni kaadrini `i`. Jagunenud jao meeskonnad on eraldi teekonnad. */
+export function trails(r: Replay, i: number): Map<string, Pt[]> {
+  const out = new Map<string, Pt[]>();
+  for (let k = 0; k <= i; k++) for (const [id, x, y] of r.frames[k].u) {
+    const l = out.get(id) ?? out.set(id, []).get(id)!, p = l.at(-1);
+    if (!p || p[0] !== x || p[1] !== y) l.push([x, y]);
+  }
+  return out;
+}
+
+/** Nii lähedal on planeeritud punkt käes. */
+export const REACHED_M = 100;
+export interface UnitOutcome {
+  id: string; name: string; side: Side; type: UnitType;
+  /** Kas plaanis oli marsruut. Ilma selleta kõrvalekallet ei hinnata. */
+  planned: boolean;
+  /** Suurim kaugus planeeritud marsruudist ja millal see oli. */
+  off: number; offAt: number;
+  /** Millal jõudis marsruudi lõppu (null = ei jõudnud) ja kui lähedale jäi. */
+  arrived: number | null; closest: number;
+  /** Mitu meest jäi alles ja millal üksus hävis. */
+  men: number; of: number; lostAt: number | null;
+}
+export function planOutcome(r: Replay, side: Side): UnitOutcome[] {
+  const last = r.frames.at(-1), meta = metaAt(r, r.frames.length - 1);
+  if (!last) return [];
+  return r.scenario.units.filter((u) => u.side === side).map((u) => {
+    const line: Pt[] = [[u.x, u.y], ...u.route], end = line.at(-1)!;
+    const mine = (id: string) => rootOf({ id, part: meta.get(id)?.part }) === u.id;
+    let off = 0, offAt = 0, arrived: number | null = null, closest = Infinity, lostAt: number | null = null;
+    for (const f of r.frames) {
+      const own = f.u.filter((x) => mine(x[0]));
+      if (!own.length) { lostAt ??= f.t; continue; }
+      for (const [, x, y] of own) {
+        const d = distToLine(x, y, line), e = Math.hypot(x - end[0], y - end[1]);
+        if (d > off) { off = d; offAt = f.t; }
+        if (e < closest) closest = e;
+        if (arrived === null && e <= REACHED_M) arrived = f.t;
+      }
+    }
+    const men = last.u.filter((x) => mine(x[0])).reduce((n, x) => n + Math.ceil(((meta.get(x[0])?.strength ?? 0) * x[3]) / 100), 0);
+    return {
+      id: u.id, name: u.name, side, type: u.type, planned: u.route.length > 0, off: Math.round(off), offAt, arrived, closest: Math.round(closest),
+      men, of: u.strength ?? UNITS[u.type].strength, lostAt,
+    };
+  });
+}
+
+export interface FireOutcome { id: string; name: string; unit: string; plannedAt: number | null; firedAt: number | null; ok: boolean }
+/** Tuletoetuse ülesanded: millal pidi algama ja millal algas. */
+export function fireOutcome(r: Replay, side: Side): FireOutcome[] {
+  const ev = replayEvents(r, side);
+  return firesOf(r.scenario, side).map((f) => {
+    // samanimelisi ülesandeid eristab sihtkoht
+    const e = ev.find((x) => (x.code === 'firePlan' || x.code === 'firePlanFail') && x.p.name === f.name && x.at?.[0] === f.to[0] && x.at[1] === f.to[1]);
+    return { id: f.id, name: f.name, unit: f.unit, plannedAt: f.trigger.kind === 'time' ? f.trigger.at * 60 : null, firedAt: e?.t ?? null, ok: e?.code === 'firePlan' };
+  });
+}
+
+/** Kogu mängu kahjud, mida pool sai või tekitas. Järelarutelus on need mõlemale poolele avatud. */
+export function damageOf(r: Replay, sides: Side[]): DamageEntry[] {
+  const from = new Map(r.frames.flatMap((f) => (f.m ?? []).map((m) => [m.id, m.side] as const)));
+  return r.frames.flatMap((f) => f.d ?? []).filter((d) => sides.includes(d.side) || (d.src !== undefined && sides.includes(from.get(d.src)!)));
+}
+
+/** Millal kumbki pool nägi vastast esimest korda (sekundites). */
+export function firstSeen(r: Replay): Record<Side, number | null> {
+  return { b: r.frames.find((f) => f.sb.length)?.t ?? null, r: r.frames.find((f) => f.sr.length)?.t ?? null };
+}

@@ -7,7 +7,7 @@ import { BASEMAPS, OVERLAYS } from './maplayers';
 import { registerLest } from './lest';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
-export const SOURCES = ['area', 'graphics', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts'] as const;
+export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 export function createMap(container: HTMLElement, s: Settings): MLMap {
@@ -74,6 +74,9 @@ function addOverlayLayers(map: MLMap) {
     layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-allow-overlap': true },
     paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
   });
+
+  // järelarutelu: üksuste tegelikud teekonnad (planeeritud marsruudid on katkendjoonega)
+  map.addLayer({ id: 'trails', type: 'line', source: 'trails', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-opacity': 0.55 } });
 
   // marsruudid
   map.addLayer({ id: 'route-line', type: 'line', source: 'routes', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 } });

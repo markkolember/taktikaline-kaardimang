@@ -1,6 +1,6 @@
 import {
-  CLEAR, MODES, UNITS, WEATHER_MODES, parseBriefs, parseWeather,
-  type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type UnitType, type Weather, type WeatherMode,
+  CLEAR, MODES, TOM_DEFAULTS, UNITS, WEATHER_MODES, parseBriefs, parseTom, parseWeather,
+  type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type WeatherMode,
   DEFAULT_DIG_MIN, parseDigMin, parseDrones, type DigLevel, type DroneKit,
 } from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
@@ -73,11 +73,13 @@ export interface Layer {
   /** Kelle kiht ühises operatsioonis: admin (a) või poole enda plaan (b, r). */
   owner?: 'a' | Side;
   /** Admini kiht, mida näevad mõlemad pooled (näiteks teadaolev vastane). */
-  shared?: boolean;
+  shared?: true | 'b' | 'r';
 }
 
 /** Ühise operatsiooni andmed serverist. `rev` on oma poole plaani versioon, mille pealt muudetakse. */
-export interface OpLink { id: number; name: string; as: 'a' | Side; rev: number | null }
+export interface OpLink { id: number; name: string; as: 'a' | Side; rev: number | null;
+  /** TOM-i etapp: lahtimõtlemise ajal ei saa kaarti muuta ('think'), vaataja ei muuta midagi ('view'). */
+  stage?: 'think' | 'view' }
 
 export interface GameArea {
   bbox: BBox;
@@ -107,6 +109,8 @@ export interface Plan {
   /** Viie punkti käsk kihtide kaupa (tuleülesannete koht on siin kraadides). */
   briefs: Partial<Record<BriefTier, Brief>>;
   op?: OpLink;
+  /** Taktikalise otsustusmängu seaded (admin). */
+  tom: TomSettings;
 }
 
 const GAME_DEFAULTS = { digMin: DEFAULT_DIG_MIN, startMin: 600, month: 6, aiLevel: 'normal' as AiLevel, friendlyAi: true, defaultMode: 'manual' as Mode };
@@ -115,7 +119,7 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function emptyPlan(): Plan {
   const l = { id: uid(), name: 'Plaan', visible: true };
-  return { version: 1, name: 'Uus plaan', layers: [l], activeLayer: l.id, features: [], area: null, durationMin: 30, ...GAME_DEFAULTS, weatherMode: 'fixed', weather: { ...CLEAR }, briefs: {} };
+  return { version: 1, name: 'Uus plaan', layers: [l], activeLayer: l.id, features: [], area: null, durationMin: 30, ...GAME_DEFAULTS, weatherMode: 'fixed', weather: { ...CLEAR }, briefs: {}, tom: { ...TOM_DEFAULTS } };
 }
 
 /** Plaani hoidja: muudatused, tagasivõtmine ja automaatne salvestus brauserisse. */
@@ -124,6 +128,10 @@ export class PlanStore {
   private undoStack: string[] = [];
   private redoStack: string[] = [];
   private listeners: (() => void)[] = [];
+  /** TOM-is on siin mängutoa plaan: seda ei salvestata brauserisse kasutaja enda plaani asemele. */
+  temp = false;
+  /** Plaani ainult vaadatakse (kaaslane kirjutab või olukord pole veel avatud). */
+  locked = false;
 
   constructor() {
     this.plan = load() ?? emptyPlan();
@@ -133,6 +141,7 @@ export class PlanStore {
 
   /** Kõik muudatused käivad selle kaudu, et neid saaks tagasi võtta. */
   change(fn: (p: Plan) => void) {
+    if (this.locked) return;
     this.undoStack.push(JSON.stringify(this.plan));
     if (this.undoStack.length > 100) this.undoStack.shift();
     this.redoStack = [];
@@ -141,8 +150,9 @@ export class PlanStore {
   }
 
   /** Muudatus ilma uue tagasivõtmise sammuta (näiteks lohistamise ajal). */
-  live(fn: (p: Plan) => void) { fn(this.plan); this.emit(); }
+  live(fn: (p: Plan) => void) { if (this.locked) return; fn(this.plan); this.emit(); }
   checkpoint() {
+    if (this.locked) return;
     this.undoStack.push(JSON.stringify(this.plan));
     this.redoStack = [];
   }
@@ -178,7 +188,7 @@ export class PlanStore {
   find(id: string | null) { return id ? this.plan.features.find((f) => f.id === id) ?? null : null; }
 
   private emit() {
-    save(this.plan);
+    if (!this.temp) save(this.plan);
     for (const l of this.listeners) l();
   }
 }
@@ -200,7 +210,7 @@ const isLL = (p: unknown): p is LngLat => Array.isArray(p) && Number.isFinite(p[
 export function validatePlan(raw: any): Plan {
   if (!raw || raw.version !== 1 || !Array.isArray(raw.layers) || !Array.isArray(raw.features)) throw new Error('Vigane plaanifail');
   const layers: Layer[] = raw.layers.map((l: any) => ({ id: String(l.id), name: String(l.name ?? '').slice(0, 60), visible: l.visible !== false,
-    ...(['a', 'b', 'r'].includes(l.owner) ? { owner: l.owner } : {}), ...(l.shared === true ? { shared: true } : {}) }));
+    ...(['a', 'b', 'r'].includes(l.owner) ? { owner: l.owner } : {}), ...([true, 'b', 'r'].includes(l.shared) ? { shared: l.shared } : {}) }));
   if (!layers.length) layers.push({ id: uid(), name: 'Plaan', visible: true });
   const ids = new Set(layers.map((l) => l.id));
   const features: PlanFeature[] = [];
@@ -238,7 +248,7 @@ export function validatePlan(raw: any): Plan {
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,
     friendlyAi: raw.friendlyAi !== false,
     defaultMode: MODES.includes(raw.defaultMode) ? raw.defaultMode : GAME_DEFAULTS.defaultMode,
-    weatherMode: WEATHER_MODES.includes(raw.weatherMode) ? raw.weatherMode : 'fixed', weather: parseWeather(raw.weather), briefs: parseBriefs(raw.briefs)!,
+    weatherMode: WEATHER_MODES.includes(raw.weatherMode) ? raw.weatherMode : 'fixed', weather: parseWeather(raw.weather), briefs: parseBriefs(raw.briefs)!, tom: parseTom(raw.tom),
     ...(raw.op && Number.isInteger(raw.op.id) && ['a', 'b', 'r'].includes(raw.op.as)
       ? { op: { id: raw.op.id, name: String(raw.op.name ?? '').slice(0, 80), as: raw.op.as, rev: Number.isFinite(raw.op.rev) ? raw.op.rev : null } } : {}),
   };
