@@ -68,6 +68,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     return {
       id: f.id, side: (f.aff === 'F' ? 'b' : 'r') as Side, type, name: label.slice(0, 60), x, y,
       route: f.route.map((p) => toLocal(bbox, p[0], p[1])), roe: f.roe,
+      ...(f.dig ? { dig: f.dig } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.drones ? { drones: f.drones } : {}),
       strength: roster.length || undefined, org: f.org, roster,
       look: { key: f.key, app6: f.app6, echelon: f.echelon, designation: f.designation },
     };
@@ -86,7 +87,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
-    terrain: decodeTerrain(plan.area.terrain), units, objectives, graphics, durationMin: plan.durationMin,
+    terrain: decodeTerrain(plan.area.terrain), units, objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin,
     startMin: plan.startMin, month: plan.month, aiLevel: plan.aiLevel, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
     weatherMode: plan.weatherMode, weather: plan.weather,
     briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),

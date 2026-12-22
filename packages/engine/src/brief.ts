@@ -67,7 +67,7 @@ export interface SidePart { units: UnitPlan[]; graphics: Graphic[]; brief: Brief
 
 /**
  * Paneb poole plaani admini plaani peale. Üksuste koosseisu määrab admin: pool saab muuta ainult nende
- * asukohta, marsruuti ja tulereegleid. Kui admin poolele üksusi ei andnud, tulevad kõik poole plaanist.
+ * asukohta, marsruuti, tulereegleid ja kaevumise taset. Kui admin poolele üksusi ei andnud, tulevad kõik poole plaanist.
  */
 export function mergeSide(sc: Scenario, side: Side, part: SidePart): Scenario {
   const given = sc.units.filter((u) => u.side === side);
@@ -78,7 +78,7 @@ export function mergeSide(sc: Scenario, side: Side, part: SidePart): Scenario {
       const p = by.get(u.id);
       if (!p) return u;
       const [x, y] = inside([p.x, p.y]);
-      return { ...u, x, y, route: p.route.map(inside), roe: p.roe };
+      return { ...u, x, y, route: p.route.map(inside), roe: p.roe, dig: p.dig };
     })
     : [...by.values()];
   const others = sc.units.filter((u) => u.side !== side), taken = new Set(others.map((u) => u.id));

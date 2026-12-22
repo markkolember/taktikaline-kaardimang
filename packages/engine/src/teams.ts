@@ -47,7 +47,8 @@ export function splitUnit(g: GameState, u: Unit): Unit | null {
   const other: Unit = {
     ...u, id: `${part.of}~${k}`, name: `${part.name} ${letter}`, x, y, strength: n - half, smoke: Math.floor(u.smoke / 2),
     part: { ...part, letter, slots: part.slots.slice(half) },
-    route: [], path: [], fire: null, firing: false, attackedBy: [...u.attackedBy], home: [u.home[0], u.home[1]], said: { ...u.said },
+    // droonid jäävad esimesele meeskonnale
+    drones: undefined, route: [], path: [], fire: null, firing: false, attackedBy: [...u.attackedBy], home: [u.home[0], u.home[1]], said: { ...u.said },
   };
   u.part = { ...part, slots: part.slots.slice(0, half) };
   u.name = `${part.name} ${u.part.letter}`;
@@ -72,9 +73,12 @@ export function mergeTeams(g: GameState, u: Unit): Unit | null {
   const mean = (f: (x: Unit) => number) => near.reduce((n, x) => n + f(x) * x.strength!, 0) / total;
   const hp = mean((x) => x.hp), ammo = mean((x) => x.ammo), supp = mean((x) => x.supp), dug = mean((x) => x.dug);
   const slots = near.flatMap((x) => x.part!.slots).sort((a, b) => a - b);
+  const kit = near.reduce((k, x) => ({ fpv: k.fpv + (x.drones?.fpv ?? 0), isr: k.isr + (x.drones?.isr ?? 0) }), { fpv: 0, isr: 0 });
+  if (kit.fpv || kit.isr) keep.drones = kit;
+  for (const d of g.drones) if (near.some((x) => x.id === d.from)) d.from = keep.id;
   // ühinetakse käsu saanud meeskonna juures ja jätkatakse tema teekonda
   Object.assign(keep, {
-    x: u.x, y: u.y, path: u.path, route: u.route, pace: u.pace, roe: u.roe, mode: u.mode, manualUntil: u.manualUntil,
+    x: u.x, y: u.y, path: u.path, route: u.route, pace: u.pace, roe: u.roe, mode: u.mode, digTo: u.digTo, manualUntil: u.manualUntil,
     hp, ammo, supp, dug, strength: total, hitAt: Math.max(...near.map((x) => x.hitAt)),
     smoke: smokeCap(near.reduce((n, x) => n + x.smoke, 0)), attackedBy: [...new Set(near.flatMap((x) => x.attackedBy))],
   });

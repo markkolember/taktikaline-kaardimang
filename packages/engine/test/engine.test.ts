@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   Terrain, applyOrder, createGame, findPath, flatTerrain, parseScenario, serializeScenario, step,
   PINNED, lightAt, lineOfSight, mergeSide, parseBriefs, parseGame, parseSidePart, parseWeather, randomWeather, scenarioForSide, serializeGame, startWeather,
-  men, viewFor, visibleTo, type GameState, type Scenario, type TerrainGrid,
+  digLeft, men, protection, viewFor, visibleTo, type GameState, type Scenario, type TerrainGrid,
 } from '../src/index.js';
 
 /** 5 x 3 km ala: keskel põhja-lõuna suunaline jõgi, lõunaosas sild, idaosas mets. */
@@ -433,5 +433,115 @@ describe('meeskonnad', () => {
     step(g);
     expect(g.kills.r).toBe(1);
     expect(viewFor(g, 'b').summary!.b).toMatchObject({ units: 1, unitsLost: 1, men: 8, menLost: 8 });
+  });
+});
+
+describe('kaevumine', () => {
+  const dug = (min: number, extra: Partial<Scenario> = {}) => {
+    const g = createGame(scenario({ durationMin: 600, ...extra, units: scenario().units.map((u) => ({ ...u, roe: 'hold' as const, ...(u.id === 'b1' ? { dig: 2 as const } : {}) })) }));
+    for (let i = 0; i < min * 120; i++) step(g);
+    return g;
+  };
+  it('tunniga kaevikut valmis ei saa, kolme tunniga saab', () => {
+    const at = (min: number) => dug(min).units.find((u) => u.id === 'b1')!.dug;
+    const one = at(60), three = at(181);
+    expect(one).toBeCloseTo(1, 1);
+    expect(three).toBe(2);
+    expect(protection(one, 'indirect')).toBeGreaterThan(0.7);
+    expect(protection(three, 'indirect')).toBeLessThan(0.3);
+    expect(digLeft(0, 2)).toBe(180);
+    expect(digLeft(1, 2)).toBe(120);
+    // aeg on mängu seadistuses muudetav
+    expect(dug(61, { digMin: 60 }).units.find((u) => u.id === 'b1')!.dug).toBe(2);
+  });
+
+  it('liikumine tühistab kaevumise, käsk jätkab seda uues kohas', () => {
+    const g = createGame(scenario({ units: scenario().units.map((u) => (u.id === 'b1' ? { ...u, dig: 2 as const, dugIn: true } : u)) }));
+    const u = g.units.find((x) => x.id === 'b1')!;
+    expect(u.dug).toBe(2);
+    applyOrder(g, 'b', { kind: 'move', unitId: 'b1', to: [600, 500] });
+    step(g);
+    expect(u.dug).toBe(0);
+    applyOrder(g, 'b', { kind: 'dig', unitId: 'b1', level: 3 });
+    expect(u.path).toEqual([]);
+    expect(u.digTo).toBe(3);
+    expect(applyOrder(g, 'b', { kind: 'dig', unitId: 'b2', level: 2 })).toBe(false); // soomuk ei kaevu
+  });
+});
+
+describe('droonid ja kahjude hindamine', () => {
+  const duel = (seed: number, dig?: 3) => createGame(scenario({
+    seed, weather: { precip: 'none', intensity: 0, visibility: 20000, wind: 0, windDir: 0, temp: 15, snow: 0 },
+    units: [
+      { id: 'b1', side: 'b', type: 'inf', name: '1. jagu', x: 500, y: 2500, route: [], roe: 'hold', drones: { fpv: 1, isr: 1 } },
+      { id: 'r1', side: 'r', type: 'inf', name: '1. jagu', x: 2000, y: 2500, route: [], roe: 'hold', ...(dig ? { dig, dugIn: true } : {}) },
+    ],
+  }));
+  const run = (g: GameState, s: number) => { for (let i = 0; i < s * 2; i++) step(g); };
+
+  it('luuredroon näeb vastast, FPV ründab ja kumbki pool saab oma hinnangu', () => {
+    let hits = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const g = duel(seed);
+      expect(visibleTo(g, 'b').has('r1')).toBe(false);
+      expect(applyOrder(g, 'b', { kind: 'isr', unitId: 'b1', to: [2000, 2500] })).toBe(true);
+      run(g, 140);
+      expect(visibleTo(g, 'b').has('r1')).toBe(true);
+      expect(applyOrder(g, 'b', { kind: 'fpv', unitId: 'b1', to: [2000, 2500] })).toBe(true);
+      expect(applyOrder(g, 'b', { kind: 'fpv', unitId: 'b1', to: [2000, 2500] })).toBe(false); // ainult üks oli
+      run(g, 90);
+      if (!g.damage.length) { expect(g.events.some((e) => e.code === 'fpvMiss')).toBe(true); continue; }
+      hits++;
+      expect(g.damage[0]).toMatchObject({ side: 'r', unit: 'r1', cause: 'fpv', src: 'b1' });
+      const b = viewFor(g, 'b').events, r = viewFor(g, 'r').events;
+      // ründaja saab ainult hinnangu, täpse kaotuse teab kannatanu
+      expect(b.some((e) => e.code === 'bda' && e.p.lost === undefined && e.p.unit === undefined)).toBe(true);
+      expect(b.some((e) => e.code === 'damage')).toBe(false);
+      expect(r.find((e) => e.code === 'damage')!.p).toMatchObject({ cause: 'fpv', lost: g.damage[0].lost, of: 8 });
+      expect(r.some((e) => e.code === 'bda')).toBe(false);
+      expect(viewFor(g, 'b').damage).toBeUndefined();
+      expect(parseGame(JSON.parse(JSON.stringify(serializeGame(g)))).damage).toEqual(g.damage);
+    }
+    expect(hits).toBeGreaterThan(2);
+  });
+
+  it('kaevunud üksus kaotab heite ja FPV tõttu vähem', () => {
+    const loss = (dig?: 3) => {
+      let n = 0;
+      for (let seed = 1; seed <= 30; seed++) {
+        const g = duel(seed, dig);
+        applyOrder(g, 'b', { kind: 'isr', unitId: 'b1', to: [2000, 2500] });
+        run(g, 140);
+        applyOrder(g, 'b', { kind: 'drop', unitId: 'b1' });
+        applyOrder(g, 'b', { kind: 'fpv', unitId: 'b1', to: [2000, 2500] });
+        run(g, 90);
+        n += 100 - (g.units.find((u) => u.id === 'r1')?.hp ?? 0);
+      }
+      return n;
+    };
+    expect(loss(3)).toBeLessThan(loss() * 0.5);
+  });
+
+  it('kaugtule tulemus on teadmata, kui sihtkohta keegi ei näe', () => {
+    const g = createGame(scenario({ units: scenario().units.map((u) => ({ ...u, roe: 'hold' as const })) }));
+    applyOrder(g, 'r', { kind: 'fire', unitId: 'r2', to: [3000, 1500], shell: 'he' });
+    run(g, 120);
+    expect(g.events.filter((e) => e.code === 'bdaUnknown' && e.to === 'r')).toHaveLength(1);
+  });
+
+  it('tugeva tuulega droonid ei lenda ja vastane näeb drooni ainult lähedalt', () => {
+    const g = duel(1);
+    g.weather.wind = 15;
+    expect(applyOrder(g, 'b', { kind: 'isr', unitId: 'b1', to: [2000, 2500] })).toBe(false);
+    g.weather.wind = 0;
+    applyOrder(g, 'b', { kind: 'isr', unitId: 'b1', to: [2000, 2500] });
+    run(g, 5);
+    expect(viewFor(g, 'b').drones).toHaveLength(1);
+    expect(viewFor(g, 'r').drones).toHaveLength(0);
+    run(g, 130);
+    expect(viewFor(g, 'r').drones[0].from).toBeUndefined();
+    run(g, 20 * 60);
+    expect(g.drones).toHaveLength(0);
+    expect(g.units.find((u) => u.id === 'b1')!.drones!.isr).toBe(1);
   });
 });
