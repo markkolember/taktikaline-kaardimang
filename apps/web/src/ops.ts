@@ -8,7 +8,7 @@ import { scenarioFromPlan } from './session';
  * Pool saab admini üksustest muuta ainult oma üksuste asukohta, marsruuti ja tulereegleid.
  */
 export interface OpMeta { id: number; name: string; updated: number }
-type Move = Pick<SymbolFeature, 'pos' | 'route' | 'roe'>;
+type Move = Pick<SymbolFeature, 'pos' | 'route' | 'roe' | 'dig'>;
 interface SideData { layers: Layer[]; features: Plan['features']; moves?: Record<string, Move>; brief?: unknown }
 interface OpAnswer { op: OpMeta; data: any; sides: Partial<Record<Side, { data: SideData; rev: number; by: string } | null>> }
 
@@ -69,7 +69,7 @@ export async function saveSide(p: Plan): Promise<OpLink> {
   const op = p.op!, side = op.as as Side;
   const layers = p.layers.filter((l) => l.owner === side), ids = new Set(layers.map((l) => l.id));
   const moves: Record<string, Move> = {};
-  for (const f of p.features) if (f.kind === 'symbol' && !ids.has(f.layer) && canPlace(p, f)) moves[f.id] = { pos: f.pos as LngLat, route: f.route, roe: f.roe };
+  for (const f of p.features) if (f.kind === 'symbol' && !ids.has(f.layer) && canPlace(p, f)) moves[f.id] = { pos: f.pos as LngLat, route: f.route, roe: f.roe, dig: f.dig };
   const sc = scenarioFromPlan(p, true);
   const r = await api<{ rev: number }>('/api/ops/side', {
     id: op.id, role: currentRole(), rev: op.rev,

@@ -198,6 +198,20 @@ describe('mäng arvuti vastu serveris', () => {
     a.ws.close();
   });
 
+  it('kaevumise ja drooni käsud kontrollitakse serveris', async () => {
+    const a = client('alice');
+    await a.open;
+    const units = scenario.units.map((u) => (u.id === 'b1' ? { ...u, drones: { fpv: 1, isr: 1 } } : u));
+    a.send({ t: 'create', scenario: serializeScenario({ ...scenario, units }), role: blueSquad, ai: 'r' });
+    await a.wait((m) => m.t === 'created');
+    a.send({ t: 'order', order: { kind: 'dig', unitId: 'b1', level: 9 as never } });
+    await a.wait((m) => m.t === 'error' && m.message === 'badOrder');
+    a.send({ t: 'order', order: { kind: 'dig', unitId: 'b1', level: 2 } });
+    a.send({ t: 'order', order: { kind: 'isr', unitId: 'b1', to: [800, 300] } });
+    await a.wait((m) => m.t === 'state' && m.view.units.some((u) => u.id === 'b1' && u.digTo === 2) && m.view.drones.some((d) => d.from === 'b1' && d.kind === 'isr'));
+    a.ws.close();
+  });
+
   it('udu saab välja lülitada ainult admin-konto', async () => {
     const a = client('alice'), d = client('boss');
     await Promise.all([a.open, d.open]);

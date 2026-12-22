@@ -3,8 +3,8 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  CONTROL_RADIUS, JUMP_MINUTES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, firesOf, isWork, lightAt, men, otherSide, seeRange, tiersOf, toLngLat, toLocal, viewPolygon,
-  type AiLevel, type BriefTier, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView,
+  CONTROL_RADIUS, DRONE_RANGE, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, digLeft, digMinutes, firesOf, isWork, lightAt, men, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, viewPolygon,
+  type AiLevel, type BriefTier, type DigLevel, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
@@ -28,9 +28,9 @@ import { timelineHtml } from './timeline';
 import { canEdit, canPlace, canSaveOp, listOps, openOp, ownerOf, publishOp, saveSide, type OpMeta } from './ops';
 import { SHOW_KEYS, mergeUnits, tierOf, type ShowKey } from './aggregate';
 import { TASKS, isTask, task, taskSvg } from './tasks';
-import { ORDERS, ORDER_GROUPS, canFireAt, keyLabel, orderEnabled, type Aim, type OrderContext } from './orders';
+import { ORDERS, ORDER_GROUPS, canAim, canFireAt, isFireAim, keyLabel, orderEnabled, type Aim, type OrderContext } from './orders';
 import { morph } from './morph';
-import { reportLevel, reportText } from './reports';
+import { damageHtml, reportLevel, reportText } from './reports';
 import { COLORS, bboxRing, graphicToGeoJSON } from './geometry';
 import { applyBasemap, circle, createMap, ensureImage, setData, setLight } from './mapview';
 import { BASEMAPS, OVERLAYS } from './maplayers';
@@ -197,7 +197,7 @@ function playSections(): Section[] {
       <div class="chips" role="group" aria-label="${esc(t('jump'))}">${JUMP_MINUTES.map((x) => `<button data-jp="${x}" ${host && !state?.jumping && !v?.over ? '' : 'disabled'}>+${x < 60 ? `${x} min` : `${x / 60} h`}</button>`).join('')}</div>
       <p class="small">${esc(state?.jumping ? t('jumping') : t('jumpHelp'))}</p>` },
     ...(gameSel ? [{ id: 'props', title: t('sec_props'), body: '<div id="lprops" data-keep></div>' }] : []),
-    { id: 'orders', title: t('sec_orders'), body: `${ordersHtml(c)}<p class="small">${esc(aim === 'he' || aim === 'smoke' ? t('aimHelp') : own.length ? t('orderHelp') : t('nothingCommand'))}</p>` },
+    { id: 'orders', title: t('sec_orders'), body: `${ordersHtml(c)}<p class="small">${esc(isFireAim(aim) ? t('aimHelp') : own.length ? t('orderHelp') : t('nothingCommand'))}</p>` },
     { id: 'units', title: t('sec_units'), body: `${own.length > 1 ? `<div class="row"><button id="uAll">${esc(t('selectAll'))}</button><button id="uMulti" class="${multiSelect ? 'on' : ''}">${esc(t('multi'))}</button></div>` : ''}
       <div class="units">${own.map((u) => `<button data-u="${esc(u.id)}" class="${gameSet.has(u.id) ? 'on' : ''}"><span class="u"><b>${esc(u.name)}</b><small>${esc(unitStatus(u))}</small>
       <span class="bars"><i class="hp" style="width:${Math.max(0, u.hp)}%"></i><i class="am" style="width:${u.ammo ?? 0}%"></i><i class="su" style="width:${u.supp ?? 0}%"></i></span></span></button>`).join('')}</div>` },
@@ -207,6 +207,7 @@ function playSections(): Section[] {
         ${x.why || x.end ? `<p class="small">${esc([x.why, x.end].filter(Boolean).join('. '))}</p>` : ''}
         <button data-fire="${esc(x.id)}" data-unit="${esc(x.unit)}" ${done || !session!.cmd.has(x.unit) || !v?.units.some((u) => u.id === x.unit) ? 'disabled' : ''}>${esc(t(done ? 'fireDoneT' : 'fireNow'))}</button></div>`;
     }).join('') : `<p class="small">${esc(t('noFires'))}</p>` },
+    { id: 'dmg', title: t('sec_dmg'), body: v ? damageHtml(reports, !!v.all, v.side, esc) : '' },
     { id: 'rep', title: t('sec_rep'), body: `<div id="events">${reports.slice(-80).reverse().map(reportRow).join('')}</div>` },
     { id: 'brief', title: t('sec_brief'), body: briefReadHtml(sides.flatMap(tiersOf).map((k) => [k, sc.briefs?.[k]]), nameOfUnit) },
   ];
@@ -288,7 +289,7 @@ function orderContext(): OrderContext {
 /** Lühike seisund üksuste nimekirjas ja omadustes. */
 function unitStatus(u: UnitView): string {
   const moving = (u.path?.length ?? 0) > 0;
-  const what = (u.supp ?? 0) >= PINNED ? 'st_pinned' : u.fire ? 'st_mission' : u.firing ? 'st_fire' : moving ? 'st_moving' : u.shelter ? 'st_shelter' : (u.dug ?? 0) >= 50 ? 'st_dug' : 'st_idle';
+  const what = (u.supp ?? 0) >= PINNED ? 'st_pinned' : u.fire ? 'st_mission' : u.firing ? 'st_fire' : moving ? 'st_moving' : u.shelter ? 'st_shelter' : (u.dug ?? 0) >= 100 ? 'st_dug' : 'st_idle';
   return t(what) + (u.auto ? ` · ${t('st_auto')}` : '');
 }
 
@@ -299,7 +300,7 @@ function selectUnits(ids: string[], add: boolean) {
   else for (const id of ids) gameSet.add(id);
   gameSel = gameSet.has(ids[0]) ? ids[0] : [...gameSet].at(-1) ?? null;
   // kaudtule sihtimine lõpeb, kui valitud pole ühtegi miinipildujat
-  if ((aim === 'he' || aim === 'smoke') && !selectedUnits().some(canFireAt)) aim = 'move';
+  if (isFireAim(aim) && !selectedUnits().some((u) => canAim(u, aim))) aim = 'move';
   renderLeft(); renderRight(); renderGame();
 }
 
@@ -524,7 +525,7 @@ function renderProps(body: HTMLElement) {
   // teise plaanikihi märk: oma üksuse asukohta, marsruuti ja tulereegleid tohib muuta, muud mitte
   if (canEdit(store.plan, f.layer)) return;
   const place = canPlace(store.plan, f);
-  body.querySelectorAll<HTMLInputElement>('input,select,button').forEach((x) => { if (!place || !['pPos', 'pRoute', 'pClr', 'pRoe'].includes(x.id)) x.disabled = true; });
+  body.querySelectorAll<HTMLInputElement>('input,select,button').forEach((x) => { if (!place || !['pPos', 'pRoute', 'pClr', 'pRoe', 'pDig'].includes(x.id)) x.disabled = true; });
   body.insertAdjacentHTML('afterbegin', `<p class="warnp">${esc(t(place ? 'opMove' : 'opLocked'))}</p>`);
 }
 
@@ -550,7 +551,14 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
           `<option value="${esc(node.id)}" ${node.id === f.org ? 'selected' : ''}>${'\u00a0\u00a0'.repeat(depth)}${esc(node.name)}</option>`).join('')}</select>` : ''}
       ${game ? `<label>${esc(t('routePoints'))}: ${f.route.length}</label><div class="row"><button id="pRoute">${esc(t('route'))}</button><button id="pClr" ${f.route.length ? '' : 'disabled'}>${esc(t('clearRoute'))}</button></div>
         <label>${esc(t('roe_free'))} / ${esc(t('roe_return'))} / ${esc(t('roe_hold'))}</label>
-        <select id="pRoe">${(['free', 'return', 'hold'] as Roe[]).map((r) => `<option value="${r}" ${r === f.roe ? 'selected' : ''}>${esc(t(('roe_' + r) as Key))}</option>`).join('')}</select>` : ''}
+        <select id="pRoe">${(['free', 'return', 'hold'] as Roe[]).map((r) => `<option value="${r}" ${r === f.roe ? 'selected' : ''}>${esc(t(('roe_' + r) as Key))}</option>`).join('')}</select>
+        ${UNITS[game].dismounted ? `<label>${esc(t('digPlan'))}</label>
+        <select id="pDig">${([1, 2, 3] as DigLevel[]).map((k) => `<option value="${k}" ${k === (f.dig ?? 1) ? 'selected' : ''}>${esc(t(`dig_${k}`))}</option>`).join('')}</select>
+        <label class="chk"><input type="checkbox" id="pDug" ${f.dugIn ? 'checked' : ''}> ${esc(t('digReady'))}</label>
+        <p class="small">${esc(digPlanText(f))}</p>` : ''}
+        <h3>${esc(t('drones'))}</h3>
+        <div class="row"><div><label>${esc(t('nFpv'))}</label><input type="number" id="pFpv" min="0" max="${MAX_DRONES}" value="${f.drones?.fpv ?? 0}"></div>
+        <div><label>${esc(t('nIsr'))}</label><input type="number" id="pIsr" min="0" max="${MAX_DRONES}" value="${f.drones?.isr ?? 0}"></div></div>` : ''}
       <h3>${esc(t('strength'))}: ${f.roster.length} ${esc(t('men'))}</h3>
       <div class="roster">${f.roster.map((r, i) => `<div class="row"><select data-ri="${i}">${(Object.keys(ROLES) as RoleKey[]).map((k) => `<option value="${k}" ${k === r ? 'selected' : ''}>${esc(nameOf(ROLES[k]))} (${ROLES[k].abbr})</option>`).join('')}</select><button data-rdel="${i}" aria-label="Eemalda">✕</button></div>`).join('')}</div>
       <div class="row" style="margin-top:6px"><button id="pAddMan">+ ${esc(t('l_ind'))}</button><button id="pDefRoster">↺</button></div>`;
@@ -576,6 +584,12 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
       $('pRoute').onclick = () => { tool = 'route'; renderLeft(); renderFlyout(); };
       $('pClr').onclick = () => upd((x: SymbolFeature) => (x.route = []));
       $<HTMLSelectElement>('pRoe').onchange = (ev) => upd((x: SymbolFeature) => (x.roe = (ev.target as HTMLSelectElement).value as Roe));
+      document.getElementById('pDig')?.addEventListener('change', (ev) => upd((x: SymbolFeature) => { x.dig = +(ev.target as HTMLSelectElement).value as DigLevel; }));
+      document.getElementById('pDug')?.addEventListener('change', (ev) => upd((x: SymbolFeature) => { if ((ev.target as HTMLInputElement).checked) x.dugIn = true; else delete x.dugIn; }));
+      for (const id of ['pFpv', 'pIsr']) $(id).onchange = () => upd((x: SymbolFeature) => {
+        const d = parseDrones({ fpv: $<HTMLInputElement>('pFpv').value, isr: $<HTMLInputElement>('pIsr').value });
+        if (d) x.drones = d; else delete x.drones;
+      });
     }
     body.querySelectorAll<HTMLSelectElement>('[data-ri]').forEach((s) => (s.onchange = () => upd((x: SymbolFeature) => (x.roster[+s.dataset.ri!] = s.value as RoleKey))));
     body.querySelectorAll<HTMLElement>('[data-rdel]').forEach((b) => (b.onclick = () => upd((x: SymbolFeature) => x.roster.splice(+b.dataset.rdel!, 1))));
@@ -691,6 +705,8 @@ function renderGamePanel(body: HTMLElement) {
       <button id="gArea" style="width:100%" ${busy || lock ? 'disabled' : ''}>${esc(t('setArea'))}</button>
       <p class="small">${p.area ? `✓ ${esc(t('areaReady'))} · ${n.filter((x) => x.f.aff === 'F').length} / ${n.filter((x) => x.f.aff === 'H').length}` : esc(t('needArea'))}</p>
       <label>${esc(t('duration'))}</label><input type="number" id="gDur" min="1" max="1440" ${dis} value="${p.durationMin}">
+      <label>${esc(t('digTime'))}</label><input type="number" id="gDig" min="0.5" max="12" step="0.5" ${dis} value="${p.digMin / 60}">
+      <p class="small">${esc(t('digTimeHelp'))}</p>
       <div class="row"><div><label>${esc(t('startTime'))}</label><input type="time" id="gStart" ${dis} value="${hhmm(p.startMin)}"></div>
       <div><label>${esc(t('month'))}</label><select id="gMonth" ${dis}>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i + 1 === p.month ? 'selected' : ''}>${esc(monthName(i))}</option>`).join('')}</select></div></div>
       <label>${esc(t('aiLevel'))}</label><select id="gLevel" ${dis}>${(['easy', 'normal', 'hard'] as AiLevel[]).map((k) => `<option value="${k}" ${k === p.aiLevel ? 'selected' : ''}>${esc(t(`ai_${k}`))}</option>`).join('')}</select>
@@ -708,6 +724,7 @@ function renderGamePanel(body: HTMLElement) {
       <h3>${esc(t('join'))}</h3>
       <div class="row"><input id="gCode" placeholder="${esc(t('joinCode'))}" maxlength="6" style="text-transform:uppercase"><button id="gJoin" style="flex:none">${esc(t('join'))}</button></div>`;
     $('gArea').onclick = setArea;
+    $<HTMLInputElement>('gDig').onchange = (e) => store.change((pl) => (pl.digMin = parseDigMin(60 * +(e.target as HTMLInputElement).value || undefined)));
     $<HTMLInputElement>('gDur').onchange = (e) => store.change((pl) => (pl.durationMin = Math.max(1, Math.min(1440, +(e.target as HTMLInputElement).value || 30))));
     $<HTMLInputElement>('gStart').onchange = (e) => {
       const [h, m] = (e.target as HTMLInputElement).value.split(':').map(Number);
@@ -771,6 +788,32 @@ function renderRadio() {
   el.innerHTML = last.map(reportRow).join('');
 }
 
+/** Aeg tundides ja minutites, näiteks "2 h 30 min". */
+const hoursText = (min: number) => { const m = Math.max(1, Math.round(min)), h = Math.floor(m / 60); return [h ? `${h} h` : '', m % 60 || !h ? `${m % 60} min` : ''].filter(Boolean).join(' '); };
+
+/** Kui suur osa kaevamise ajast on tehtud (protsentides). */
+const digDone = (u: UnitView) => { const m = session!.scenario.digMin, to = u.digTo ?? 1; return 100 * (1 - digLeft((u.dug ?? 0) / 100, to, m) / digLeft(0, to, m)); };
+
+/** Kaevumise seis: praegune tase ja millal soovitud tase valmis saab. */
+function digText(u: UnitView): string {
+  const dug = (u.dug ?? 0) / 100, to = u.digTo ?? 1, lvl = Math.floor(dug);
+  const now = `${t('dugLevel')}: ${t(lvl ? (`dig_${lvl}` as Key) : 'dug_0').toLowerCase()}`;
+  return dug >= to ? now : `${now}. ${t('digLeftT').replace('{lvl}', t(`dig_${to}`)).replace('{h}', hoursText(digLeft(dug, to, session!.scenario.digMin)))}`;
+}
+function droneText(u: UnitView): string {
+  const d = state!.view.drones.find((x) => x.from === u.id && x.kind === 'isr');
+  const isr = d ? t('isrAir').replace('{n}', String(d.left)).replace('{d}', String(d.drops)) : u.isrIn ? t('isrCharge').replace('{n}', String(Math.ceil(u.isrIn / 60))) : '';
+  return `FPV: ${u.drones!.fpv} · ${t('dr_isr')}: ${u.drones!.isr}${isr ? ` (${isr})` : ''}`;
+}
+
+/** Plaanis: millal kaevumine valmis saab, arvestamata teekonda. */
+function digPlanText(f: SymbolFeature): string {
+  if (f.dugIn) return '';
+  const p = store.plan, min = digMinutes(p.digMin)[(f.dig ?? 1) - 1], at = (p.startMin + Math.round(min)) % 1440;
+  const clock = `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
+  return t('digAfter').replace('{h}', hoursText(min)).replace('{t}', clock) + (min > p.durationMin ? ` ${t('digLate')}` : '');
+}
+
 function renderUnitInfo(body: HTMLElement) {
   const v = state?.view;
   const u = v?.units.find((x) => x.id === gameSel);
@@ -784,8 +827,9 @@ function renderUnitInfo(body: HTMLElement) {
     ${gameSet.size > 1 ? `<p class="small">${esc(t('selectedN').replace('{n}', String(gameSet.size)))}</p>` : ''}
     ${meter(t('hp'), u.hp, 'hp')}
     ${own ? `<p>${men(u)}/${u.strength} ${esc(t('men'))}</p>
-      ${meter(t('ammo'), u.ammo ?? 0, 'am')}${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), u.dug ?? 0, 'du') : ''}
+      ${meter(t('ammo'), u.ammo ?? 0, 'am')}${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
       <p class="small">${esc(t('task'))}: ${esc(unitStatus(u))}</p>
+      ${spec.dismounted ? `<p class="small">${esc(digText(u))}</p>` : ''}${u.drones ? `<p class="small">${esc(droneText(u))}</p>` : ''}
       <p class="small">${esc(t(`roe_${u.roe!}`))} · ${esc(t(`pace_${u.pace!}`))} · ${esc(t(`mode_${u.mode!}`))} · ${esc(t('smoke'))}: ${u.smoke}</p>` : ''}
     <p class="small">${esc(t('range'))}: ${spec.minRange ? `${spec.minRange}–` : ''}${spec.range} m${own ? ` · ${esc(t('vision'))}: ${Math.round(seeRange(spec.vision, lightAt(session.scenario, v.t), v.weather) / 10) * 10} m` : ''}</p>`);
 }
@@ -1452,7 +1496,8 @@ function playClick(e: MapMouseEvent, ll: LngLat) {
   if (document.getElementById('unitMenu')) return closeUnitMenu();
   const to = toLocal(session.scenario.bbox, ll[0], ll[1]);
   const sel = selectedUnits();
-  if (aim === 'he' || aim === 'smoke') return fireAt(sel, to, aim);
+  if (aim === 'fpv' || aim === 'isr') return flyTo(sel, to, aim);
+  if (isFireAim(aim)) return fireAt(sel, to, aim);
   const oe = e.originalEvent;
   const add = multiSelect || oe.ctrlKey || oe.metaKey;
   const fid = hit(e, ['sym']);
@@ -1465,6 +1510,17 @@ function playClick(e: MapMouseEvent, ll: LngLat) {
   const cx = sel.reduce((n, u) => n + u.x, 0) / sel.length, cy = sel.reduce((n, u) => n + u.y, 0) / sel.length;
   const k = Math.min(1, 150 / Math.max(1, ...sel.map((u) => Math.hypot(u.x - cx, u.y - cy))));
   for (const u of sel) session.order({ kind: 'move', unitId: u.id, to: [to[0] + (u.x - cx) * k, to[1] + (u.y - cy) * k], append: aim === 'waypoint' || oe.shiftKey });
+}
+
+/** Saadab droonid valitud kohta. Mitme üksuse korral läheb teele üks: lähim, kes ulatub. */
+function flyTo(sel: UnitView[], to: Pt, kind: 'fpv' | 'isr') {
+  const far = (u: UnitView) => Math.hypot(u.x - to[0], u.y - to[1]);
+  const busy = (u: UnitView) => state!.view.drones.some((d) => d.from === u.id && d.kind === kind && (kind === 'fpv' || d.back));
+  const u = sel.filter((x) => canAim(x, kind) && !busy(x) && far(x) <= DRONE_RANGE[kind] && (kind === 'fpv' || !x.isrIn)).sort((a, b) => far(a) - far(b))[0];
+  if (!u) return toast(t('outOfRange'));
+  session!.order({ kind, unitId: u.id, to });
+  aim = 'move';
+  renderLeft(); renderGame();
 }
 
 function fireAt(sel: UnitView[], to: Pt, shell: 'he' | 'smoke') {
@@ -1536,6 +1592,11 @@ function renderGame() {
       note: `−${Math.max(1, Math.round((v.t - c.t) / 60))} min`,
     });
   }
+  // droonid: oma droonid ja lähedal kuuldud vastase omad
+  for (const d of v.drones) {
+    list.push({ id: `drone:${d.id}`, key: 'uav', aff: affOf(d.side), echelon: '-', hq: false, pos: ll(d.x, d.y), designation: d.kind.toUpperCase(), roster: [], always: true,
+      note: d.kind === 'isr' && d.left !== undefined ? `${d.left} min` : undefined });
+  }
   setData(map, 'symbols', symbolFeatures(list, gameSet));
   // oma marsruudid
   setData(map, 'routes', v.units.filter((u) => (u.path?.length ?? 0) + (u.route?.length ?? 0) > 0).map((u) => ({
@@ -1548,6 +1609,7 @@ function renderGame() {
     const a = byId.get(s.from), c = byId.get(s.to);
     return a && c ? [{ type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: [ll(a.x, a.y), ll(c.x, c.y)] }, properties: { color: affColor(affOf(a.side)) } }] : [];
   });
+  for (const d of v.drones) if (d.kind === 'fpv' && d.to) shots.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ll(d.x, d.y), ll(d.to[0], d.to[1])] }, properties: { color: '#ff9d2e' } });
   for (const u of v.units) if (u.fire) shots.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ll(u.x, u.y), ll(u.fire.x, u.fire.y)] }, properties: { color: '#ff9d2e' } });
   setData(map, 'shots', shots);
   setData(map, 'blasts', v.blasts.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: ll(s.x, s.y) }, properties: { eta: s.eta } })));
@@ -1604,7 +1666,9 @@ function drawFog(light: number) {
     if (c?.key !== key) { c = { key, poly: viewPolygon(scn.terrain, u.x, u.y, r) }; viewCache.set(u.id, c); }
     return c;
   });
-  const shown = open ? 'all' : areas.map((a) => a.key).join();
+  // luuredrooni all on kaart avatud
+  const eyes = v.all ? [] : v.drones.filter((d) => d.side === v.side && d.kind === 'isr').map((d) => ({ x: Math.round(d.x / 25) * 25, y: Math.round(d.y / 25) * 25 }));
+  const shown = open ? 'all' : [...areas.map((a) => a.key), ...eyes.map((d) => `${d.x}/${d.y}`)].join();
   if (shown === fogShown) return;
   fogShown = shown;
   const ctx = fogCanvas.getContext('2d')!;
@@ -1621,6 +1685,7 @@ function drawFog(light: number) {
       for (const [x, y] of poly) ctx.lineTo(x * kx, y * ky);
       ctx.closePath(); ctx.fill();
     }
+    for (const d of eyes) { ctx.beginPath(); ctx.ellipse(d.x * kx, d.y * ky, ISR_SEE * kx, ISR_SEE * ky, 0, 0, Math.PI * 2); ctx.fill(); }
   }
   (map.getSource('fog') as any)?.play?.();
 }

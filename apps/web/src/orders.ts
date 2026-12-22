@@ -1,10 +1,12 @@
-import type { Mode, Order, Pace, Roe, Shell, UnitView } from '@tkm/engine';
+import type { DigLevel, Mode, Order, Pace, Roe, Shell, UnitView } from '@tkm/engine';
 import { UNITS, canSplit } from '@tkm/engine';
 import type { Key } from './i18n';
 import { t } from './i18n';
 
 /** Mida järgmine klõps kaardil teeb. */
-export type Aim = 'move' | 'waypoint' | Shell;
+export type Aim = 'move' | 'waypoint' | 'fpv' | 'isr' | Shell;
+/** Sihtimine, mis kehtib ainult ühe klõpsu ja sobivate üksuste kohta. */
+export const isFireAim = (a: Aim): a is 'fpv' | 'isr' | Shell => a !== 'move' && a !== 'waypoint';
 
 export interface OrderContext {
   /** Valitud üksused, mida mängija võib käsutada. */
@@ -20,7 +22,7 @@ export interface OrderContext {
  */
 export interface OrderDef {
   id: string;
-  group: 'mode' | 'move' | 'pace' | 'fire' | 'support' | 'team';
+  group: 'mode' | 'move' | 'pace' | 'fire' | 'support' | 'dig' | 'drone' | 'team';
   label: (c: OrderContext) => string;
   /** Kiirklahv (KeyboardEvent.code). */
   key: string;
@@ -33,7 +35,7 @@ export interface OrderDef {
 }
 
 export const ORDER_GROUPS: { id: OrderDef['group']; label: Key }[] = [
-  { id: 'move', label: 'og_move' }, { id: 'pace', label: 'og_pace' }, { id: 'mode', label: 'og_mode' }, { id: 'fire', label: 'og_fire' }, { id: 'support', label: 'og_support' }, { id: 'team', label: 'og_team' },
+  { id: 'move', label: 'og_move' }, { id: 'pace', label: 'og_pace' }, { id: 'mode', label: 'og_mode' }, { id: 'fire', label: 'og_fire' }, { id: 'support', label: 'og_support' }, { id: 'dig', label: 'og_dig' }, { id: 'drone', label: 'og_drone' }, { id: 'team', label: 'og_team' },
 ];
 
 const all = (c: OrderContext, f: (u: UnitView) => boolean) => c.units.length > 0 && c.units.every(f);
@@ -55,6 +57,17 @@ const mode = (m: Mode, key: string): OrderDef => ({
   id: 'mode-' + m, group: 'mode', key, label: () => t(`mode_${m}`), active: (c) => all(c, (u) => u.mode === m),
   run: (c) => each(c, (unitId) => ({ kind: 'mode', unitId, mode: m })),
 });
+const dig = (level: DigLevel, key: string): OrderDef => ({
+  id: 'dig-' + level, group: 'dig', key, label: () => t(`dig_${level}`), active: (c) => all(c, (u) => u.digTo === level),
+  visible: (c) => c.units.some((u) => UNITS[u.type].dismounted),
+  run: (c) => { for (const u of c.units) if (UNITS[u.type].dismounted) c.send({ kind: 'dig', unitId: u.id, level }); },
+});
+/** Üksus saab selle sihtimisega käsu täita: miinipilduja kaudtuli, droonidega üksus FPV või luuredroon. */
+export const canAim = (u: UnitView, a: Aim) => (a === 'fpv' || a === 'isr' ? (u.drones?.[a] ?? 0) > 0 : !isFireAim(a) || canFireAt(u));
+const drone = (k: 'fpv' | 'isr', label: Key, key: string): OrderDef => aimOrder(k, k, label, key, 'drone', {
+  label: (c) => `${t(label)} (${c.units.reduce((n, u) => n + (u.drones?.[k] ?? 0), 0)})`,
+  visible: (c) => c.units.some((u) => u.drones), enabled: (c) => c.units.some((u) => canAim(u, k)),
+});
 const indirect: Partial<OrderDef> = {
   visible: (c) => c.units.some(canFireAt), enabled: (c) => c.units.some((u) => canFireAt(u) && (u.ammo ?? 0) > 0),
 };
@@ -74,6 +87,10 @@ export const ORDERS: OrderDef[] = [
   },
   aimOrder('fire-he', 'he', 'fireHe', 'KeyT', 'support', indirect),
   aimOrder('fire-smoke', 'smoke', 'fireSmoke', 'KeyY', 'support', indirect),
+  dig(1, 'KeyK'), dig(2, 'KeyL'), dig(3, 'KeyO'),
+  drone('isr', 'droneIsr', 'KeyI'),
+  { id: 'drop', group: 'drone', key: 'KeyB', label: () => t('droneDrop'), visible: (c) => c.units.some((u) => u.drones?.isr), run: (c) => { for (const u of c.units) if (u.drones?.isr) c.send({ kind: 'drop', unitId: u.id }); } },
+  drone('fpv', 'droneFpv', 'KeyP'),
   // meeskonnad: jaga jagu kaheks või võta lähedal olevad osad kokku
   {
     id: 'split', group: 'team', key: 'KeyJ', label: () => t('teamSplit'), visible: (c) => c.units.some((u) => canSplit(u)),

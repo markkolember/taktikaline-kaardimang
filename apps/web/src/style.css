@@ -230,3 +230,6 @@ dialog.plans table { width: 100%; border-collapse: collapse; margin: 8px 0; }
 dialog.plans td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
 dialog.plans tr.cur td:first-child { color: var(--acc); font-weight: 600; }
 dialog.plans td:last-child { white-space: nowrap; text-align: right; }
+
+/* koosseisu read: ameti valik võtab ruumi, kustutusnupp jääb väikeseks */
+#left .roster .row button { flex: none; width: 34px; }
