@@ -1,0 +1,134 @@
+/**
+ * KIHT: FRONTEND. Struktuuri redaktor adminile. Töötab mustandiga brauseris: andmebaasi (tabel org) läheb kogu puu
+ * korraga alles nupust "Salvesta" (POST /api/org/import), kus server kontrollib õigust ja puu õigsust (validateOrg).
+ * Olemasolevate sõlmede id-d ei muutu, nii jäävad plaanide üksused oma ülema alla.
+ */
+import { CHILD_KINDS, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { api, errText } from './account';
+import { morph } from './morph';
+import { t, type Key } from './i18n';
+
+type Esc = (s: unknown) => string;
+const LEVELS: OrgKind[] = ['bn', 'coy', 'plt', 'sqd', 'pos'];
+/** Ametikohad, mida jao alla pakutakse. */
+const POSTS = ['Jaoülem', 'Jaoülema abi', 'Laskur', 'Kuulipildur', 'Granaadiheitja', 'Täpsuslaskur', 'Parameedik', 'Masinajuht', 'Sihtur', 'Rühmaülem', 'Kompaniiülem'];
+
+export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => void, toast: (s: string) => void, start: Side = 'b') {
+  let nodes: OrgNode[];
+  try { nodes = (await api<{ nodes: OrgNode[] }>('/api/org')).nodes; } catch (e) { return toast(errText(e)); }
+  let side = start, pick: string = side, dirty = false, sure = '', count = 1;
+  const past: OrgNode[][] = [], open = new Set<string>(nodes.filter((n) => n.kind === 'bn' || n.kind === 'coy').map((n) => n.id));
+
+  // --- Muudatused mustandis ---
+  const kids = (id: string | null) => nodes.filter((n) => n.parent === id && n.side === side).sort((a, b) => Number(a.kind !== 'pos') - Number(b.kind !== 'pos') || a.sort - b.sort || a.name.localeCompare(b.name, 'et', { numeric: true }));
+  const node = (id: string) => nodes.find((n) => n.id === id);
+  const below = (id: string): string[] => [id, ...nodes.filter((n) => n.parent === id).flatMap((n) => below(n.id))];
+  const change = (fn: () => void) => { past.push(structuredClone(nodes)); if (past.length > 50) past.shift(); fn(); dirty = true; };
+  const newId = () => { let id = ''; do id = `${side}.${Math.random().toString(36).slice(2, 8)}`; while (node(id)); return id; };
+  const lastSort = (parent: string) => Math.max(0, ...nodes.filter((n) => n.parent === parent).map((n) => n.sort));
+  /** Järgmine vaba nimi: "3. rühm" järel "4. rühm". */
+  const nextName = (parent: string, kind: OrgKind, like = '') => {
+    if (kind === 'pos') return like || (nodes.some((n) => n.parent === parent && n.lead) ? 'Laskur' : t(`lead_${node(parent)!.kind}` as Key));
+    const used = new Set(nodes.filter((n) => n.parent === parent && n.kind === kind).map((n) => parseInt(n.name, 10)));
+    let i = 1; while (used.has(i)) i++;
+    return /^\d+\./.test(like) ? like.replace(/^\d+/, String(i)) : like ? `${like} (${i})` : `${i}. ${t(`k_${kind}` as Key).toLowerCase()}`;
+  };
+  const add = (kind: OrgKind) => change(() => {
+    for (let i = 0; i < count; i++) {
+      const lead = kind === 'pos' && !nodes.some((n) => n.parent === pick && n.lead);
+      nodes.push({ id: newId(), side, parent: pick, kind, name: nextName(pick, kind).slice(0, 60), lead, sort: lead ? 0 : lastSort(pick) + 1 });
+    }
+    open.add(pick);
+  });
+  const copy = (n: OrgNode) => change(() => {
+    const clone = (from: OrgNode, parent: string, name: string, sort: number) => {
+      const id = newId(), under = nodes.filter((x) => x.parent === from.id);
+      nodes.push({ ...from, id, parent, name, sort, lead: from.lead && from.id !== n.id });
+      for (const k of under) clone(k, id, k.name, k.sort);
+      return id;
+    };
+    for (let i = 0; i < count; i++) pick = clone(n, n.parent!, nextName(n.parent!, n.kind, n.name).slice(0, 60), lastSort(n.parent!) + 1);
+  });
+  const step = (n: OrgNode, d: number) => {
+    const list = kids(n.parent).filter((x) => (x.kind === 'pos') === (n.kind === 'pos')), i = list.indexOf(n);
+    if (!list[i + d]) return;
+    change(() => { const ids = list.map((x) => x.id); [ids[i], ids[i + d]] = [ids[i + d], ids[i]]; ids.forEach((id, k) => (node(id)!.sort = k + 1)); });
+  };
+
+  // --- Vaade ---
+  const men = (id: string) => below(id).filter((x) => node(x)?.kind === 'pos').length;
+  const tree = (parent: string | null): string => {
+    const list = kids(parent);
+    return list.length ? `<ul>${list.map((n) => {
+      const has = nodes.some((x) => x.parent === n.id), isOpen = open.has(n.id);
+      return `<li><div class="orow k-${n.kind}${n.id === pick ? ' on' : ''}">${has ? `<button data-fold="${esc(n.id)}" aria-expanded="${isOpen}" aria-label="${esc(n.name)}">${isOpen ? '▾' : '▸'}</button>` : '<span class="nofold"></span>'}
+        <button data-n="${esc(n.id)}" class="nm">${esc(n.name)}${n.lead ? ' ★' : ''}</button>${n.kind === 'pos' ? '' : `<small>${esc(t(`k_${n.kind}` as Key))} · ${men(n.id)}</small>`}</div>${has && isOpen ? tree(n.id) : ''}</li>`;
+    }).join('')}</ul>` : '';
+  };
+  const tools = () => {
+    const n = node(pick);
+    if (!n) return `<p class="small">${esc(t('oePick'))}</p>`;
+    const parents = n.parent ? nodes.filter((x) => x.side === side && CHILD_KINDS[x.kind].includes(n.kind) && !below(n.id).includes(x.id)) : [];
+    const path = (x: OrgNode): string => (x.parent && node(x.parent)?.parent ? `${path(node(x.parent)!)} › ` : '') + x.name;
+    return `<label for="oeName">${esc(t(`k_${n.kind}` as Key))}: ${esc(t('oeName'))}</label><input id="oeName" maxlength="60" list="oePosts" value="${esc(n.name)}">
+      ${n.kind === 'pos' ? `<label class="chk"><input type="checkbox" id="oeLead" ${n.lead ? 'checked' : ''}> ${esc(t('isLeader'))}</label>` : ''}
+      ${CHILD_KINDS[n.kind].length ? `<label>${esc(t('addChild'))}</label><div class="acts">${CHILD_KINDS[n.kind].map((k) => `<button data-add="${k}">+ ${esc(t(`k_${k}` as Key))}</button>`).join('')}</div>` : ''}
+      <label for="oeCount">${esc(t('oeCount'))}</label><input id="oeCount" type="number" min="1" max="12" value="${count}">
+      ${n.parent ? `<div class="acts"><button data-do="copy">${esc(t('oeCopy'))}</button><button data-do="up" aria-label="${esc(t('oeUp'))}" title="${esc(t('oeUp'))}">↑</button><button data-do="down" aria-label="${esc(t('oeDown'))}" title="${esc(t('oeDown'))}">↓</button></div>
+      <label for="oeParent">${esc(t('oeUnder'))}</label><select id="oeParent">${parents.map((x) => `<option value="${esc(x.id)}" ${x.id === n.parent ? 'selected' : ''}>${esc(path(x))}</option>`).join('')}</select>
+      <div class="acts"><button data-do="del" class="danger">${esc(t(sure === 'del' ? 'deleteSure' : 'deleteNode'))}</button></div>` : ''}`;
+  };
+  const dlg = document.createElement('dialog');
+  dlg.className = 'plans orged';
+  const draw = () => morph(dlg, `<h2>${esc(t('oeTitle'))}</h2><p class="small">${esc(t('oeHelp'))}</p>
+    <div class="acts">${(['b', 'r'] as Side[]).map((s) => `<button data-s="${s}" class="${side === s ? 'on' : ''}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</button>`).join('')}<span class="grow"></span>
+      <button data-do="all">${esc(t('oeOpen'))}</button><button data-do="none">${esc(t('oeFold'))}</button><button data-do="undo" ${past.length ? '' : 'disabled'}>${esc(t('undo'))}</button></div>
+    <div class="cols"><div class="tree">${tree(null)}</div><div class="side">${tools()}</div></div>
+    <datalist id="oePosts">${node(pick)?.kind === 'pos' ? POSTS.map((x) => `<option value="${esc(x)}">`).join('') : ''}</datalist>
+    <div class="acts end"><button data-do="close">${esc(t(sure === 'close' ? 'oeDrop' : 'close'))}</button><button data-do="save" class="on" ${dirty ? '' : 'disabled'}>${esc(t('oeSave'))}</button></div>`);
+
+  // --- Klõpsud ja väljad ---
+  dlg.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button'), n = node(pick);
+    if (!b) return;
+    const act = b.dataset.do, was = sure;
+    sure = '';
+    if (b.dataset.fold) { if (!open.delete(b.dataset.fold)) open.add(b.dataset.fold); }
+    else if (b.dataset.n) pick = b.dataset.n;
+    else if (b.dataset.s) { side = b.dataset.s as Side; pick = side; }
+    else if (b.dataset.add) add(b.dataset.add as OrgKind);
+    else if (act === 'all') for (const x of nodes) open.add(x.id);
+    else if (act === 'none') { open.clear(); open.add('b'); open.add('r'); }
+    else if (act === 'undo') { nodes = past.pop() ?? nodes; if (!node(pick)) pick = side; }
+    else if (act === 'copy' && n?.parent) copy(n);
+    else if ((act === 'up' || act === 'down') && n) step(n, act === 'up' ? -1 : 1);
+    else if (act === 'del' && n?.parent) {
+      if (was !== 'del') sure = 'del';
+      else { const gone = new Set(below(n.id)); change(() => { nodes = nodes.filter((x) => !gone.has(x.id)); }); pick = n.parent; }
+    } else if (act === 'close') { if (dirty && was !== 'close') sure = 'close'; else return dlg.close(); }
+    else if (act === 'save') return void save();
+    draw();
+  });
+  dlg.addEventListener('change', (e) => {
+    const x = e.target as HTMLInputElement, n = node(pick);
+    if (!n) return;
+    if (x.id === 'oeName' && x.value.trim() && x.value.trim() !== n.name) change(() => { node(pick)!.name = x.value.trim(); });
+    if (x.id === 'oeCount') count = Math.max(1, Math.min(12, Math.round(+x.value) || 1));
+    // üksusel on üks ülem
+    if (x.id === 'oeLead') change(() => { for (const k of nodes) if (k.parent === n.parent && k.kind === 'pos') k.lead = k.id === n.id && x.checked; });
+    if (x.id === 'oeParent' && x.value !== n.parent) change(() => { const m = node(pick)!; m.sort = lastSort(x.value) + 1; m.parent = x.value; m.lead = false; open.add(x.value); });
+    draw();
+  });
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).matches('input')) { e.preventDefault(); (e.target as HTMLElement).blur(); } });
+  // Esc ei viska pooleli tööd ära
+  dlg.addEventListener('cancel', (e) => { if (dirty) { e.preventDefault(); sure = 'close'; draw(); } });
+  dlg.addEventListener('close', () => dlg.remove());
+  async function save() {
+    // server loeb puud järjest: ülemad enne alluvaid
+    const list = [...nodes].sort((a, b) => LEVELS.indexOf(a.kind) - LEVELS.indexOf(b.kind));
+    try { const r = await api<{ nodes: OrgNode[] }>('/api/org/import', { nodes: list }); onSaved(r.nodes); dlg.close(); toast(t('oeSaved')); } catch (e) { toast(errText(e)); }
+  }
+  document.body.appendChild(dlg);
+  draw();
+  dlg.showModal();
+}

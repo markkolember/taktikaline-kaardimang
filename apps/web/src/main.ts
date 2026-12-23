@@ -4,7 +4,7 @@ import type { GeoJSONSource, ImageSource, MapMouseEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
   CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, isWork, CLEAR, lightAt, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewshed, HIDDEN,
-  type AiLevel, type BriefTier, type DigLevel, type Doctrine, type OrgNode, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type TerrainGrid, type Viewshed,
+  type AiLevel, type BriefTier, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type TerrainGrid, type Viewshed,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
@@ -20,6 +20,7 @@ import {
   type BottomTab, type RelKey, type TopTab,
 } from './settings';
 import { quickFrame, quickPlanHtml, quickPlayHtml } from './quickbar';
+import { openOrgEditor } from './orgedit';
 import { panelClick, sectionsHtml, type Section } from './panels';
 import {
   applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, executionHtml, firesHtml, missionHtml, newFire, planLight, sideUnits, situationHtml,
@@ -583,9 +584,9 @@ function renderOrg(body: HTMLElement) {
     return kids.length ? `<ul>${kids.map((n) => { const sub = tree(n.id, s); return `<li>${sub ? `<details ${n.kind === 'sqd' || n.kind === 'plt' ? '' : 'open'}><summary>${esc(n.name)}</summary>${sub}</details>` : esc(n.name)}</li>`; }).join('')}</ul>` : '';
   };
   // tüüpüksused enne puud, sest puu on pikk
-  body.innerHTML = `<button id="oEdit" class="wide" ${mode === 'play' ? 'disabled' : ''}>${esc(t('orgEdit'))}</button>
+  body.innerHTML = `<button id="oEdit" class="wide" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t(currentUser()?.admin ? 'oeTitle' : 'switchRole'))}</button>
     ${session ? '' : forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force', admin: role?.kind === 'admin', saved: templates })}${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => `<h4 class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</h4><div class="orgt">${tree(null, s)}</div>`).join('')}`;
-  $('oEdit').onclick = () => showLobby();
+  $('oEdit').onclick = () => (currentUser()?.admin ? void openOrgEditor(esc, (n) => { setOrg(n); renderAll(); }, toast, side ?? 'b') : showLobby());
   if (!session) bindForces(body);
 }
 
@@ -601,6 +602,7 @@ function bindForces(body: HTMLElement) {
   on('fcKey', (v) => { const f = FORCES.find((x) => x.key === v)!; forcePick.key = f.key; if (forceSides().includes(f.side)) forcePick.side = f.side; });
   on('fcSide', (v) => { forcePick.side = v as Side; });
   on('fcSize', (v) => { forcePick.size = v as 'plt' | 'coy'; });
+  on('fcScheme', (v) => { forcePick.scheme = v as SchemeKey | ''; });
   on('fcCoy', (v) => { forcePick.coy = +v; });
   $('fcPlace').onclick = () => {
     if (!canEdit(store.plan, store.plan.activeLayer)) return toast(t('forceLocked'));
@@ -634,7 +636,7 @@ function placeForce(ll: LngLat) {
   const p0 = store.plan, list = forceFeatures(p0, forcePick, ll, p0.activeLayer), f = FORCES.find((x) => x.key === forcePick.key)!;
   store.change((p) => { p.features.push(...list); if (tiers().canWeather) p.doctrine = { ...p.doctrine, [forcePick.side]: f.doctrine }; });
   tool = 'select';
-  toast(t('forcePlaced').replace('{n}', String(list.length)));
+  toast(t('forcePlaced').replace('{n}', String(list.filter((x) => x.kind === 'symbol').length)));
   renderLeft(); renderRight();
 }
 

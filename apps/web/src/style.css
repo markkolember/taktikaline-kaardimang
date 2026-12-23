@@ -300,3 +300,13 @@ body.looking #radio { display: none; }
 dialog.games { width: min(560px, 94vw); } dialog.games .card { padding: 10px 12px; margin: 8px 0; } dialog.games .card.cur { border-color: var(--acc); }
 dialog.games .about { white-space: pre-wrap; font-size: 13px; margin: 6px 0; } dialog.games .acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 dialog.games summary { cursor: pointer; } .tag.off { border-color: var(--line); color: var(--dim); }
+
+/* struktuuri redaktor: puu vasakul, valitud üksuse muutmine paremal */
+dialog.orged { width: min(860px, 96vw); } .orged .acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; } .orged .grow { flex: 1; } .orged .acts.end { justify-content: flex-end; margin-bottom: 0; }
+.orged .cols { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 14px; align-items: start; }
+.orged .tree { height: 50vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: #0e1519; }
+.orged ul { list-style: none; margin: 0; padding-left: 18px; } .orged .tree > ul { padding-left: 0; }
+.orow { display: flex; align-items: center; border-radius: 6px; } .orow button { min-height: 30px; border: 0; background: none; padding: 2px 6px; } .orow [data-fold], .orow .nofold { flex: none; width: 28px; color: var(--dim); }
+.orow .nm { flex: 1; text-align: left; } .orow small { flex: none; color: var(--dim); font-size: 11px; padding-right: 8px; } .orow.k-pos .nm { font-size: 13px; color: var(--dim); }
+.orow:hover { background: var(--panel2); } .orow.on { background: var(--acc); } .orow.on button, .orow.on small { color: #1a1303; }
+@media (max-width: 700px) { .orged .cols { grid-template-columns: minmax(0, 1fr); } .orged .tree { height: 36vh; } .orow button { min-height: 38px; } }
