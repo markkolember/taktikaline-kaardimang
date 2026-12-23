@@ -19,6 +19,7 @@ import {
   BOTTOM_TABS, DEFAULT_SETTINGS, REL_KEYS, SIZE_MAX, SIZE_MIN, TOP_TABS, loadSettings, onSettingsSave, parseSettings, saveSettings, sizeFor, splitUnit,
   type BottomTab, type RelKey, type TopTab,
 } from './settings';
+import { quickFrame, quickPlanHtml, quickPlayHtml } from './quickbar';
 import { panelClick, sectionsHtml, type Section } from './panels';
 import {
   applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, executionHtml, firesHtml, missionHtml, newFire, planLight, sideUnits, situationHtml,
@@ -196,12 +197,14 @@ function planSections(): Section[] {
   ];
 }
 
+/** Aega juhib mängu looja; TOM-is saab lahingut peatada ainult admin. */
+const canPause = () => !!session?.isHost && !(session.tom && !state?.paused && !currentUser()?.admin);
+
 /** Mängu menüü: aeg, valitud üksus, käsud, üksused, tuletoetus, ettekanded ja kirjalik käsk. */
 function playSections(): Section[] {
   if (session instanceof ReplaySession) return replaySections(session);
   const own = commandedUnits(), c = orderContext(), host = session!.isHost, v = state?.view, off = host ? '' : 'disabled';
-  // TOM-is saab lahingut peatada ainult admin
-  const noPause = !host || (session!.tom && !state?.paused && !currentUser()?.admin) ? 'disabled' : '';
+  const noPause = canPause() ? '' : 'disabled';
   const sides: Side[] = v?.all && session!.role.kind === 'admin' ? ['b', 'r'] : [session!.side], sc = session!.scenario;
   const nameOfUnit = (id: string) => v?.units.find((u) => u.id === id)?.name || sc.units.find((u) => u.id === id)?.name || '–';
   const fires = sides.flatMap((x) => firesOf(sc, x));
@@ -240,36 +243,88 @@ function replaySections(s: ReplaySession): Section[] {
   ];
 }
 
+// --- Tööriista valik: samad funktsioonid on vasakul menüül ja kiirmenüül ---
+function setTool(x: Tool) {
+  const had = tool === 'force';
+  fly = null; placing = null; tool = x; draft = [];
+  renderLeft(); renderFlyout(); renderDraft();
+  if (had) renderRight();
+}
+function routeTool() {
+  const f = store.find(selected);
+  if (!f || f.kind !== 'symbol') return toast(t('nothingSelected'));
+  if (!canPlace(store.plan, f)) return toast(t('opLocked'));
+  setTool('route');
+}
+function tomReady() {
+  const net = session as NetSession;
+  sendDraft();
+  net.sendReady(!net.tom!.ready[net.side]);
+}
+
+// --- Kiirmenüü kaardi all (nupurea teeb quickbar.ts) ---
+function renderQuick() {
+  const el = $('quick'), s = inTom() ? session!.tom! : null;
+  el.hidden = s?.phase === 'wait' || session instanceof ReplaySession;
+  if (el.hidden) return;
+  const ready = s?.write ? { on: s.ready[session!.side], label: t(s.ready[session!.side] ? 'tomReadyOn' : s.phase === 'think' ? 'tomReadyThink' : 'tomReadyPlan') } : undefined;
+  const body = mode === 'play'
+    ? quickPlayHtml(orderContext(), { paused: state?.paused !== false, canPause: canPause() }, esc)
+    : quickPlanHtml({ tool, edit: !store.locked && s?.phase !== 'think', look: !!look, ready }, esc);
+  el.classList.toggle('shut', !ui.quick);
+  morph(el, quickFrame(ui.quick, body, esc));
+}
+$('quick').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (!b) return;
+  const q = b.dataset.q;
+  if (q === 'toggle') { ui.quick = !ui.quick; saveSettings(settings); return renderQuick(); }
+  if (q === 'look') return look || lookPicking ? closeLook() : openLook();
+  if (mode === 'play') {
+    if (b.dataset.o) runOrder(b.dataset.o);
+    if (q === 'pause') session?.control({ paused: !state?.paused });
+    if (q === 'all') selectUnits(commandedUnits().map((u) => u.id), false);
+    return;
+  }
+  // teine klõps samal nupul lõpetab tööriista
+  if (b.dataset.qg) { const g: Tool = `g:${b.dataset.qg as GraphicType}`; return setTool(tool === g ? 'select' : g); }
+  if (q === 'select' || q === 'symbol' || q === 'delete') return setTool(tool === q ? 'select' : q);
+  if (q === 'route') return tool === 'route' ? setTool('select') : routeTool();
+  if (q === 'undo') store.undo();
+  if (q === 'redo') store.redo();
+  if (q === 'ready') tomReady();
+});
+// hiireratas kerib pikka rida külgsuunas
+$('quick').addEventListener('wheel', (e) => {
+  const row = (e.target as HTMLElement).closest('.qrow');
+  if (row && !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { row.scrollLeft += e.deltaMode ? e.deltaY * 30 : e.deltaY; e.preventDefault(); }
+}, { passive: false });
+
 function renderLeft() {
   const el = $('left');
   if (mode === 'play' && !session) return;
   const list = mode === 'plan' ? planSections() : playSections();
   document.body.classList.toggle('pins-left', list.some((x) => ui.pins.includes(x.id)));
   morph(el, sectionsHtml(list, ui, { pin: t('pin') }, esc));
+  renderQuick();
   const props = document.getElementById('lprops');
   if (props) (mode === 'play' ? renderUnitInfo : renderProps)(props);
   if (mode === 'play') { const b = document.getElementById('gPause'); if (b) b.onclick = () => session?.control({ paused: !state?.paused }); return; }
   // planeerimise nupud (avatud osades)
   const on = (id: string, fn: () => void) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
-  const setTool = (x: Tool) => () => { const had = tool === 'force'; fly = null; placing = null; tool = x; draft = []; renderLeft(); renderFlyout(); renderDraft(); if (had) renderRight(); };
-  on('tSelect', setTool('select'));
-  on('tSymbol', setTool('symbol'));
-  on('tRoute', () => {
-    const f = store.find(selected);
-    if (!f || f.kind !== 'symbol') return toast(t('nothingSelected'));
-    if (!canPlace(store.plan, f)) return toast(t('opLocked'));
-    setTool('route')();
-  });
+  on('tSelect', () => setTool('select'));
+  on('tSymbol', () => setTool('symbol'));
+  on('tRoute', routeTool);
   for (const [id, k] of [['fTasks', 'tasks'], ['fWorks', 'works']] as const) on(id, () => {
     fly = fly === k ? null : k;
     if (tool === 'symbol') tool = 'select';
     renderLeft(); renderFlyout();
   });
-  on('tDelete', setTool('delete'));
-  for (const g of GRAPHIC_TYPES) on('g_' + g, setTool(`g:${g}`));
+  on('tDelete', () => setTool('delete'));
+  for (const g of GRAPHIC_TYPES) on('g_' + g, () => setTool(`g:${g}`));
   if (inTom()) {
     const net = session as NetSession, s = net.tom!;
-    on('tomReady', () => { sendDraft(); net.sendReady(!s.ready[net.side]); });
+    on('tomReady', tomReady);
     on('tomPause', () => net.control({ paused: !s.paused }));
   }
   on('aArea', () => { showTab('game'); renderRight(); setArea(); });
@@ -528,8 +583,8 @@ function renderOrg(body: HTMLElement) {
     return kids.length ? `<ul>${kids.map((n) => { const sub = tree(n.id, s); return `<li>${sub ? `<details ${n.kind === 'sqd' || n.kind === 'plt' ? '' : 'open'}><summary>${esc(n.name)}</summary>${sub}</details>` : esc(n.name)}</li>`; }).join('')}</ul>` : '';
   };
   // tüüpüksused enne puud, sest puu on pikk
-  body.innerHTML = `${session ? '' : forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force', admin: role?.kind === 'admin', saved: templates })}${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => `<h4 class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</h4><div class="orgt">${tree(null, s)}</div>`).join('')}
-    <button id="oEdit" ${mode === 'play' ? 'disabled' : ''}>${esc(t('orgEdit'))}</button>`;
+  body.innerHTML = `<button id="oEdit" class="wide" ${mode === 'play' ? 'disabled' : ''}>${esc(t('orgEdit'))}</button>
+    ${session ? '' : forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force', admin: role?.kind === 'admin', saved: templates })}${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => `<h4 class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</h4><div class="orgt">${tree(null, s)}</div>`).join('')}`;
   $('oEdit').onclick = () => showLobby();
   if (!session) bindForces(body);
 }
@@ -589,13 +644,12 @@ function renderFile(body: HTMLElement) {
   const b = (id: string, label: Key, ok = plan) => `<button id="${id}" ${ok ? '' : 'disabled'}>${esc(t(label))}</button>`;
   body.innerHTML = `<h4>${esc(t('opsT'))}</h4><p class="small">${esc(t('opsHelp'))}</p>
     ${op ? `<p><b>${esc(op.name)}</b> (${esc(t(`own_${op.as}`))})</p>` : ''}
-    <div class="col">${b('fOps', 'opsT')}${op ? b('fOpSave', 'opUpdate', plan && canSaveOp(store.plan)) + b('fOpLeave', 'opLeave') : ''}${adm ? b('fOpPub', 'opPublish') : ''}</div>
+    <div class="col">${b('fOps', 'opsT')}${op ? b('fOpSave', 'opUpdate', plan && canSaveOp(store.plan)) + b('fOpLeave', 'opLeave') : ''}</div>
     <h4>${esc(t('planGroup'))}</h4><div class="col">${b('fNew', 'newPlan')}${b('fSrvSave', 'srvSave')}${b('fSrvList', 'srvList')}${b('fSave', 'save')}${b('fOpen', 'open')}</div>
     <h4>${esc(t('fileGroup'))}</h4><div class="col">${b('fPng', 'exportPng', true)}${b('fPrint', 'print', true)}${b('fRes', 'results', true)}</div>`;
   const on = (id: string, fn: () => void) => { const x = document.getElementById(id); if (x) x.onclick = fn; };
   on('fOps', showOps);
   on('fOpSave', () => void saveOp(false));
-  on('fOpPub', () => void saveOp(true));
   on('fOpLeave', () => { store.change((p) => { delete p.op; for (const l of p.layers) delete l.owner; }); });
   on('fNew', () => { store.reset(emptyPlan()); selected = null; setServerPlan(null); });
   on('fSrvSave', () => void saveToServer(false));
@@ -791,6 +845,7 @@ function renderGamePanel(body: HTMLElement) {
     const p = store.plan;
     const n = gameUnits(p), lock = !tiers().canWeather, dis = lock ? 'disabled' : '';
     body.innerHTML = `
+      <button id="gGames" style="width:100%">${esc(t('opsT'))}…</button>
       <h3>${esc(t('area'))}</h3>
       <p class="small">${esc(t('areaHelp'))}</p>
       <button id="gArea" style="width:100%" ${busy || lock ? 'disabled' : ''}>${esc(t('setArea'))}</button>
@@ -828,6 +883,7 @@ function renderGamePanel(body: HTMLElement) {
     body.querySelectorAll<HTMLSelectElement>('[data-doc]').forEach((x) => (x.onchange = () => store.change((pl) => (pl.doctrine = { ...pl.doctrine, [x.dataset.doc!]: x.value as Doctrine }))));
     $<HTMLSelectElement>('gMode').onchange = (e) => store.change((pl) => (pl.defaultMode = (e.target as HTMLSelectElement).value as Mode));
     $<HTMLInputElement>('gFriendly').onchange = (e) => store.change((pl) => (pl.friendlyAi = (e.target as HTMLInputElement).checked));
+    $('gGames').onclick = () => void showOps();
     document.getElementById('tomOn')?.addEventListener('change', (e) => store.change((pl) => (pl.tom.on = (e.target as HTMLInputElement).checked)));
     body.querySelectorAll<HTMLInputElement>('[data-tom]').forEach((x) => (x.onchange = () => store.change((pl) => {
       pl.tom = { ...pl.tom, [x.dataset.tom!]: Math.max(+x.min, Math.min(+x.max, Math.round(+x.value || +x.min))) };
@@ -1339,31 +1395,55 @@ async function loadOp(id: number) {
 async function showOps() {
   let ops: OpMeta[];
   try { ops = await listOps(); } catch (e) { return toast(errText(e)); }
-  const adm = currentRole()?.kind === 'admin';
-  const dlg = dialog(`<h2>${esc(t('opsT'))}</h2><p class="small">${esc(t('opsHelp'))}</p>
-    ${ops.length ? `<table>${ops.map((o) => `<tr class="${o.id === store.plan.op?.id ? 'cur' : ''}"><td>${esc(o.name)}</td><td class="small">${esc(dateText(o.updated))}</td>
-      <td>${o.tom ? `<span class="tag">TOM</span> <button data-ta="${o.id}">${esc(t('tomVsAI'))}</button> <button data-th="${o.id}">${esc(t('tomHost'))}</button> ` : ''}${o.tom && !adm ? '' : `<button data-po="${o.id}">${esc(t('openBtn'))}</button>`}${adm ? ` <button data-pd="${o.id}">${esc(t('del'))}</button>` : ''}</td></tr>`).join('')}</table>` : `<p>${esc(t('opsEmpty'))}</p>`}${closeRow()}`);
-  for (const [k, kind] of [['ta', 'ai'], ['th', 'host']] as const) dlg.querySelectorAll<HTMLElement>(`[data-${k}]`).forEach((b) => (b.onclick = () => {
-    dlg.close();
-    void startOp(+b.dataset[k]!, kind, sideOfRole(currentRole()));
-  }));
-  dlg.querySelectorAll<HTMLElement>('[data-po]').forEach((b) => (b.onclick = async () => { try { await loadOp(+b.dataset.po!); dlg.close(); } catch (e) { toast(errText(e)); } }));
-  dlg.querySelectorAll<HTMLElement>('[data-pd]').forEach((b) => (b.onclick = async () => {
-    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('deleteSure'); return; }
-    try {
-      await api('/api/ops/delete', { id: +b.dataset.pd! });
-      if (store.plan.op?.id === +b.dataset.pd!) store.live((p) => { delete p.op; });
-      dlg.close(); void showOps();
-    } catch (e) { toast(errText(e)); }
-  }));
+  const adm = currentRole()?.kind === 'admin', p = store.plan;
+  const orgText = (o: OpMeta) => esc(t(o.org === 'same' ? 'gmOrgSame' : o.org === 'other' ? 'gmOrgOther' : 'gmOrgNone'));
+  const card = (o: OpMeta) => `<div class="card game${o.id === p.op?.id ? ' cur' : ''}"><b>${esc(o.name)}</b> ${o.tom ? '<span class="tag">TOM</span> ' : ''}${adm ? `<span class="tag${o.shared ? '' : ' off'}">${esc(t(o.shared ? 'gmShared' : 'gmDraft'))}</span> ` : ''}<span class="small">${esc(dateText(o.updated))}</span>
+    ${o.about ? `<p class="about">${esc(o.about)}</p>` : ''}
+    <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}${o.tom ? `<button data-ta="${o.id}">${esc(t('tomVsAI'))}</button><button data-th="${o.id}">${esc(t('tomHost'))}</button>` : ''}
+      ${adm ? `<button data-gs="${o.id}" data-on="${o.shared ? '' : '1'}">${esc(t(o.shared ? 'gmUnshare' : 'gmShare'))}</button>` : ''}</div>
+    ${adm ? `<details><summary class="small">${esc(t('gmEdit'))}</summary><label>${esc(t('gmName'))}</label><input data-gn maxlength="80" value="${esc(o.name)}"><label>${esc(t('gmAbout'))}</label><textarea data-gb rows="3" maxlength="1000">${esc(o.about)}</textarea>
+      <div class="acts"><button data-gm="${o.id}">${esc(t('saveBtn'))}</button><button data-pd="${o.id}">${esc(t('del'))}</button></div>
+      <p class="small">${orgText(o)}</p><div class="acts">${o.org === 'other' ? `<button data-go="${o.id}">${esc(t('gmOrgUse'))}</button>` : ''}${o.org === 'same' ? '' : `<button data-gk="${o.id}">${esc(t('gmOrgKeep'))}</button>`}</div></details>` : ''}</div>`;
+  const dlg = dialog(`<h2>${esc(t('opsT'))}</h2><p class="small">${esc(t(adm ? 'gmHelpAdmin' : 'opsHelp'))}</p>
+    ${adm ? `<details class="card" ${ops.length ? '' : 'open'}><summary><b>${esc(t('gmNew'))}</b></summary><label for="gmN">${esc(t('gmName'))}</label><input id="gmN" maxlength="80" value="${esc(p.name)}"><label for="gmA">${esc(t('gmAbout'))}</label><textarea id="gmA" rows="3" maxlength="1000"></textarea><div class="acts"><button id="gmAdd" class="on">${esc(t('gmCreate'))}</button></div></details>` : ''}
+    ${ops.map(card).join('') || `<p>${esc(t('opsEmpty'))}</p>`}${closeRow()}`);
+  dlg.classList.add('games');
+  const all = (sel: string, fn: (b: HTMLElement) => void) => dlg.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.onclick = () => fn(b)));
+  const again = () => { dlg.close(); void showOps(); };
+  const post = async (path: string, body: object) => { try { const r = await api(path, body); if (r.nodes) setOrg(r.nodes); again(); } catch (e) { toast(errText(e)); } };
+  // tagasivõtmatu tegevus küsib teist vajutust
+  const sure = (b: HTMLElement) => { if (b.dataset.sure) return true; b.dataset.sure = '1'; b.textContent = t('deleteSure'); return false; };
+  dlg.querySelector<HTMLElement>('#gmAdd')?.addEventListener('click', async () => {
+    const name = $<HTMLInputElement>('gmN').value.trim();
+    if (!name) return toast(t('err_noName'));
+    store.change((x) => (x.name = name));
+    if (await saveOp(true, $<HTMLTextAreaElement>('gmA').value)) { renderAll(); again(); }
+  });
+  for (const [k, kind] of [['ta', 'ai'], ['th', 'host']] as const) all(`[data-${k}]`, (b) => { dlg.close(); void startOp(+b.dataset[k]!, kind, sideOfRole(currentRole())); });
+  all('[data-po]', async (b) => { try { await loadOp(+b.dataset.po!); dlg.close(); } catch (e) { toast(errText(e)); } });
+  all('[data-gs]', (b) => void post('/api/ops/meta', { id: +b.dataset.gs!, shared: !!b.dataset.on }));
+  all('[data-gk]', (b) => { if (sure(b)) void post('/api/ops/meta', { id: +b.dataset.gk!, org: true }); });
+  all('[data-go]', (b) => { if (sure(b)) void post('/api/ops/org', { id: +b.dataset.go! }); });
+  all('[data-gm]', (b) => {
+    const box = b.closest('details')!, id = +b.dataset.gm!, name = box.querySelector<HTMLInputElement>('[data-gn]')!.value.trim();
+    // avatud mängu nimi muutub ka plaanis, muidu paneks järgmine salvestus vana nime tagasi
+    if (name && store.plan.op?.id === id) store.change((x) => { x.name = name; x.op!.name = name; });
+    void post('/api/ops/meta', { id, name, about: box.querySelector<HTMLTextAreaElement>('[data-gb]')!.value });
+  });
+  all('[data-pd]', async (b) => {
+    if (!sure(b)) return;
+    const id = +b.dataset.pd!;
+    if (store.plan.op?.id === id) store.live((x) => { delete x.op; });
+    void post('/api/ops/delete', { id });
+  });
 }
 
 /** Salvestab oma kihi: admin algplaani, pool oma plaani. Tagastab, kas õnnestus. */
-async function saveOp(asNew: boolean): Promise<boolean> {
+async function saveOp(asNew: boolean, about?: string): Promise<boolean> {
   const p = store.plan;
   if (!p.area) { toast(t('opNeedArea')); return false; }
   try {
-    const link = asNew || p.op!.as === 'a' ? await publishOp(p, asNew) : await saveSide(p);
+    const link = asNew || p.op!.as === 'a' ? await publishOp(p, asNew, about) : await saveSide(p);
     store.live((x) => { x.op = link; for (const l of x.layers) l.owner ??= 'a'; });
     toast(t('opSaved'));
     return true;
@@ -1427,6 +1507,7 @@ async function afterRole() {
         Object.assign(ui, n.ui);
         Object.assign(settings, n, { ui });
         applyBasemap(map, settings);
+        placePanels();
         renderAll();
       }
     } catch { /* jäävad brauseri seaded */ }
@@ -1545,7 +1626,7 @@ function enterTom() {
   for (const k of ['tom', 'sit', 'mis']) if (!ui.open.includes(k)) ui.open.push(k);
   const b = session.scenario.bbox;
   map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, duration: 600 });
-  if (isNarrow()) togglePanel('left', session.tom!.phase !== 'wait');
+  togglePanel('left', session.tom!.phase !== 'wait');
   renderAll();
 }
 
@@ -1575,6 +1656,8 @@ function onTom(e: TomEvent) {
     if (!tomPlanning(s.phase)) { if (mode === 'plan') { clearTimeout(draftTimer); draftTimer = 0; toast(t('tomLocked')); enterPlay(); } }
     else renderAll();
   } else if (inTom()) {
+    // olukord avanes: seda loetakse vasakust menüüst
+    if (s.phase !== e.before.phase && s.phase === 'think') togglePanel('left', true);
     if (s.phase !== e.before.phase && s.phase === 'plan') {
       if (store.plan.op?.stage === 'think') delete store.plan.op.stage;
       for (const k of ['tools', 'exe']) if (!ui.open.includes(k)) ui.open.push(k);
@@ -1682,7 +1765,7 @@ function renderScrub() {
  * kui nupp selle ajal välja vahetuks, ei annaks brauser klõpsu edasi.
  */
 let pressing = false, panelsStale = false;
-for (const id of ['left', 'right']) $(id).addEventListener('pointerdown', () => { pressing = true; });
+for (const id of ['left', 'right', 'quick']) $(id).addEventListener('pointerdown', () => { pressing = true; });
 for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => {
   if (!pressing) return;
   // klõps tuleb pärast nupu lahti laskmist
@@ -2159,18 +2242,42 @@ $('left').addEventListener('click', (e) => { if ((e.target as HTMLElement).close
 window.addEventListener('resize', () => renderLook());
 
 // ---------------------------------------------------------------- paneelid ja märkide suurus kaardil
-/** Väikesel ekraanil on paneelid kaardi peal ja neid saab peita. */
+/** Küljemenüü liigub servast sisse ja välja. Väikesel ekraanil on menüüd kaardi peal ja lahti on korraga üks. */
 function togglePanel(side: 'left' | 'right', open = document.body.classList.contains(`hide-${side}`)) {
   document.body.classList.toggle(`hide-${side}`, !open);
   if (open && isNarrow()) document.body.classList.add(`hide-${side === 'left' ? 'right' : 'left'}`);
+  renderHandles();
+}
+/** Sang menüü serval: klõps avab, klõps sulgeb. Laial ekraanil jääb valik kasutaja kontole meelde. */
+function renderHandles() {
+  for (const side of ['left', 'right'] as const) {
+    let b = document.getElementById(`h_${side}`) as HTMLButtonElement | null;
+    if (!b) {
+      b = document.createElement('button');
+      b.id = `h_${side}`; b.className = `handle side ${side}`;
+      b.setAttribute('aria-controls', side);
+      b.onclick = () => {
+        togglePanel(side);
+        if (isNarrow()) return;
+        ui.hidden = (['left', 'right'] as const).filter((x) => document.body.classList.contains(`hide-${x}`));
+        saveSettings(settings);
+      };
+      $('app').appendChild(b);
+    }
+    b.title = t(side === 'left' ? 'toggleLeft' : 'toggleRight');
+    b.setAttribute('aria-expanded', String(!document.body.classList.contains(`hide-${side}`)));
+    b.innerHTML = `<i></i><span>${esc(t(side === 'left' ? 'handleLeft' : 'handleRight'))}</span>`;
+  }
+}
+/** Laial ekraanil salvestatud olek, väikesel jääb esimesena näha kaart (planeerimisel ka vasak menüü). */
+function placePanels() {
+  for (const s of ['right', 'left'] as const) togglePanel(s, isNarrow() ? s === 'left' && mode === 'plan' : !ui.hidden.includes(s));
 }
 function renderMapButtons() {
   let el = document.getElementById('mapBtns');
   if (!el) { el = document.createElement('div'); el.id = 'mapBtns'; $('app').appendChild(el); }
   const b = (id: string, label: Key, text: string) => `<button id="${id}" title="${esc(t(label))}" aria-label="${esc(t(label))}">${text}</button>`;
-  el.innerHTML = b('mbLeft', 'toggleLeft', '☰') + b('mbSmall', 'smaller', 'A−') + b('mbBig', 'larger', 'A+') + b('mbLook', 'look', eyeIcon) + b('mbRight', 'toggleRight', '⚙');
-  $('mbLeft').onclick = () => togglePanel('left');
-  $('mbRight').onclick = () => togglePanel('right');
+  el.innerHTML = b('mbSmall', 'smaller', 'A−') + b('mbBig', 'larger', 'A+') + b('mbLook', 'look', eyeIcon);
   $('mbLook').onclick = () => (look || lookPicking ? closeLook() : openLook());
   const size = (d: number) => () => {
     settings.symbolSize = Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(settings.symbolSize * d)));
@@ -2183,15 +2290,16 @@ function renderMapButtons() {
 // ekraani kitsaks muutudes (või väikesel ekraanil alustades) jääb esimesena näha kaart
 let wasNarrow = false;
 function fitPanels() {
-  if (isNarrow() !== wasNarrow) for (const s of ['left', 'right'] as const) togglePanel(s, wasNarrow || (s === 'left' && mode === 'plan'));
+  if (isNarrow() !== wasNarrow) placePanels();
   wasNarrow = isNarrow();
 }
 window.addEventListener('resize', fitPanels);
-fitPanels();
+wasNarrow = isNarrow();
+placePanels();
 
 // ---------------------------------------------------------------- käivitus
 function renderAll() {
-  renderTop(); renderLeft(); renderFlyout(); renderRight(); renderMapButtons(); renderTimeline();
+  renderTop(); renderLeft(); renderFlyout(); renderRight(); renderMapButtons(); renderHandles(); renderTimeline();
   if (mode === 'plan') renderPlanMap(); else renderGame();
   renderTerrainOverlay(); renderTomBar(); renderScrub();
 }

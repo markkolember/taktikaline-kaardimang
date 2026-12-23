@@ -85,11 +85,40 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect((await tpl('apply', { id: 999, side: 'b' })).status).toBe(404);
     app.db.replaceOrg(before);
   });
+  it('nimega mäng: selgitus, kaasas olev struktuur ja kätteandmine; algseadistus ei muutu ise', async () => {
+    const adm = await login('looja', true), usr = await login('osaleja');
+    const post = (act: string, b: object, who = adm) => call(`/api/ops/${act}`, b, who);
+    const before = app.db.org(), row = async (who = adm) => (await call('/api/ops', undefined, who)).data.ops[0];
+    const { id } = (await post('publish', { name: 'Õppus', about: 'Loe enne läbi', data, scenario: serializeScenario(scenario) })).data.op;
+    expect(await row()).toMatchObject({ name: 'Õppus', about: 'Loe enne läbi', shared: false, org: 'same' });
+    // kätte andmata mängu osaleja ei näe, ei ava, ei muuda ega käivita
+    expect(await row(usr)).toBeUndefined();
+    expect((await post('get', { id, role: blue }, usr)).status).toBe(404);
+    expect((await post('side', { id, role: blue, data: sideData, part: part(700), rev: null }, usr)).status).toBe(404);
+    expect(() => app.rooms['opts'].loadOp!(id, false)).toThrow('noOp');
+    for (const act of ['meta', 'org']) expect((await post(act, { id, shared: true }, usr)).status).toBe(403);
+    // üldine struktuur muutub, mängu oma jääb samaks ka plaani uuesti salvestamisel
+    await call('/api/org/templates/apply', { key: 'motor', side: 'r' }, adm);
+    await post('publish', { id, name: 'Õppus', data, scenario: serializeScenario(scenario) });
+    expect(await row()).toMatchObject({ org: 'other', about: 'Loe enne läbi', shared: false });
+    expect((await post('org', { id })).data.nodes).toEqual(before);
+    await post('meta', { id, shared: true, name: 'Õppus 2' });
+    expect(await row(usr)).toMatchObject({ name: 'Õppus 2', about: 'Loe enne läbi' });
+    expect((await row(usr)).org).toBeUndefined();
+    expect((await post('get', { id, role: blue }, usr)).status).toBe(200);
+    // käivitatud mäng on koopia
+    const was = app.db.op(id)!, g = app.rooms['opts'].loadOp!(id, false);
+    g.scenario.units[0].x = 1;
+    expect(app.db.op(id)).toEqual(was);
+    await post('delete', { id });
+  });
   it('kaks plaanikihti: õigused, vastase osa peitmine, versioonid ja mäng', async () => {
     const boss = await login('boss', true), ann = await login('ann'), rob = await login('rob');
     expect((await call('/api/ops')).status).toBe(401);
     expect((await call('/api/ops/publish', { name: 'Op', data, scenario: serializeScenario(scenario) }, ann)).status).toBe(403);
     const op = (await call('/api/ops/publish', { name: 'Op', data, scenario: serializeScenario(scenario) }, boss)).data.op;
+    expect((await call('/api/ops', undefined, ann)).data.ops).toEqual([]);
+    expect((await call('/api/ops/meta', { id: op.id, shared: true }, boss)).status).toBe(200);
     expect((await call('/api/ops', undefined, ann)).data.ops).toMatchObject([{ id: op.id, name: 'Op' }]);
 
     const seen = await call('/api/ops/get', { id: op.id, role: blue }, ann);

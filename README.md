@@ -126,7 +126,9 @@ Salvestatakse kõik serveris peetud mängud (kaader iga 10 mänguaja sekundi jä
 
 ### Kihid ja väike ekraan
 
-**Seadistus** vahelehel saab valida, kas näidata jagusid, rühmasid, kompaniisid, kaitserajatisi, tegevusi, jooniseid ja eesmärke. Peidetud jaod koondatakse struktuuri järgi rühma märgiks ja peidetud rühmad kompanii märgiks; koondmärgil klõps valib kõik selle üksused. Nupud **A−** ja **A+** kaardil muudavad kõigi märkide suurust, suhtelist suurust (jao osad, jagu, rühm, kompanii) saab muuta eraldi. Kitsal ekraanil avanevad külgmenüüd nuppudest ☰ ja ⚙.
+**Seadistus** vahelehel saab valida, kas näidata jagusid, rühmasid, kompaniisid, kaitserajatisi, tegevusi, jooniseid ja eesmärke. Peidetud jaod koondatakse struktuuri järgi rühma märgiks ja peidetud rühmad kompanii märgiks; koondmärgil klõps valib kõik selle üksused. Nupud **A−** ja **A+** kaardil muudavad kõigi märkide suurust, suhtelist suurust (jao osad, jagu, rühm, kompanii) saab muuta eraldi. 
+
+**Liugmenüüd:** vasaku ja parema menüü serval on sang (**Käsud** ja **Seaded**): klõps avab, klõps sulgeb. Kitsal ekraanil on lahti korraga üks. **Kiirmenüü** kaardi all käib samamoodi oma sangast: mängus on seal valitud üksuse käsud (liikumine, käitumine, tuli, toetus), planeerimisel ja TOM-is marsruut, manöövrinooled, taktikalised tegevused, jooned ja kaitserajatised. Pikka rida saab kerida hiireratta või sõrmega. Menüüde olek on frontendis `settings.ui`, server salvestab selle kasutaja kontole (tabel `prefs`).
 
 ### Tingmärkide suurus ja üksuse tasemed
 
@@ -150,7 +152,7 @@ apps/web          veebiäpp: Vite, MapLibre GL, milsymbol
 - **Uus ametikoht:** lisa see `ROLES` objekti samas failis.
 - **Uus üksusetüüp mängus:** lisa see `packages/engine/src/units.ts` faili (kiirus maastiku kaupa, vaatlus- ja tuleulatus jne).
 - **Uus tüüpstruktuur või taktika:** struktuur `packages/engine/src/forces.ts`, taktika `doctrine.ts`. Enda mallid on andmebaasi tabelis `org_templates`.
-- **Uus käsk:** lisa `Order` tüüp failis `packages/engine/src/types.ts`, selle täitmine `applyOrder` funktsiooni failis `sim.ts`, kontroll serveris (`sanitizeOrder` failis `apps/server/src/rooms.ts`) ja kirje massiivi `ORDERS` failis `apps/web/src/orders.ts` (nupp, kiirklahv ja üksuse menüü tekivad sellest ise).
+- **Uus käsk:** lisa `Order` tüüp failis `packages/engine/src/types.ts`, selle täitmine `applyOrder` funktsiooni failis `sim.ts`, kontroll serveris (`sanitizeOrder` failis `apps/server/src/rooms.ts`) ja kirje massiivi `ORDERS` failis `apps/web/src/orders.ts` (nupp, kiirklahv, kiirmenüü ja üksuse menüü tekivad sellest ise).
 - **Uus menüü osa:** lisa kirje funktsiooni `planSections` või `playSections` failis `apps/web/src/main.ts`. Käsu väljad on failis `orderbook.ts`, nende kontroll failis `packages/engine/src/brief.ts`.
 - **Uus tegevuse tingmärk:** lisa kirje massiivi `TASKS` failis `apps/web/src/tasks.ts` (kuju kahe punkti järgi, nimi ja täht).
 - **Uus kaitserajatis:** mõju mängus failis `packages/engine/src/works.ts`, joonis failis `apps/web/src/geometry.ts`.

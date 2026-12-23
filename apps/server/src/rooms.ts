@@ -85,7 +85,7 @@ export interface RoomsOptions {
   /** Struktuuripuu (käsuõiguste arvutamiseks). */
   org?: () => OrgNode[];
   /** Operatsiooni stsenaarium andmebaasist. */
-  loadOp?: (id: number) => OpGame;
+  loadOp?: (id: number, admin: boolean) => OpGame;
   /** Mäng lõppes: tulemus andmebaasi. */
   onOver?: (name: string, data: object, code: string) => void;
   /** Seisvate ja aegunud mängude hoidla andmebaasis. */
@@ -333,7 +333,7 @@ export class Rooms {
   private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number }, role: Role, ai?: Side, keepH?: number) {
     const fromOp = 'op' in from;
     if (fromOp && !this.opts.loadOp) throw new Error('noOp');
-    const { scenario, tom }: OpGame = fromOp ? this.opts.loadOp!(Number(from.op)) : { scenario: parseScenario(from.scenario) };
+    const { scenario, tom }: OpGame = fromOp ? this.opts.loadOp!(Number(from.op), account.admin) : { scenario: parseScenario(from.scenario) };
     if (ai !== undefined && ((ai !== 'b' && ai !== 'r') || (role.kind === 'side' && role.side === ai))) throw new Error('badMessage');
     let code = '';
     do code = Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');

@@ -347,21 +347,28 @@ export class Api {
       }
 
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
-      if (route === 'GET /api/ops') { need(); return send(200, { ops: this.ops.list() }); }
+      if (route === 'GET /api/ops') return send(200, { ops: this.ops.list(need().admin) });
       if (path.startsWith('/api/ops/') && method === 'POST') {
         const u = need();
         const b = await body(req, 2 * PLAN_MAX);
         const act = path.slice('/api/ops/'.length);
-        if (act === 'publish' || act === 'delete') needAdmin();
+        if (['publish', 'delete', 'meta', 'org'].includes(act)) needAdmin();
         const name = String(b.name ?? '').trim().slice(0, 80) || 'Operatsioon';
         try {
           if (act === 'get') return send(200, this.ops.get(Number(b.id), u.admin, b.role));
-          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario) });
-          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u.username));
+          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000)) });
+          if (act === 'meta') { this.ops.meta(Number(b.id), b); return send(200, { ops: this.ops.list(true) }); }
+          if (act === 'org') {
+            const nodes = this.ops.orgOf(Number(b.id));
+            try { this.db.replaceOrg(validateOrg(nodes)); } catch { throw new HttpError(400, 'badOrg'); }
+            this.onOrgChange();
+            return send(200, { nodes: this.db.org() });
+          }
+          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u.username, u.admin));
           if (act === 'delete') return this.db.deleteOp(Number(b.id)) ? send(200, { ok: true }) : send(404, { error: 'noOp' });
         } catch (e) {
           const code = (e as Error).message;
-          const status = ({ noOp: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403 } as Record<string, number>)[code];
+          const status = ({ noOp: 404, noOpOrg: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403 } as Record<string, number>)[code];
           if (status) throw new HttpError(status, code);
           throw e;
         }

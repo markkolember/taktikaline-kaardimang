@@ -61,6 +61,7 @@ describe('taktikaline otsustusmäng', () => {
   it('olukord avaneb kellaga, etapid vahetuvad, plaan läheb lukku, elab üle taaskäivituse ja jõuab järelarutellu', async () => {
     const boss = await login('boss', true), ann = await login('ann'), rob = await login('rob'), eve = await login('eve');
     const op = (await call('/api/ops/publish', { name: 'TOM', data: plan, scenario: serializeScenario(scenario) }, boss)).data.op;
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
     // mängija näeb loendis, et see on TOM, aga olukorda ette lugeda ei saa
     expect((await call('/api/ops', undefined, ann)).data.ops).toMatchObject([{ id: op.id, tom: true }]);
     expect((await call('/api/ops/get', { id: op.id, role: blue }, ann)).data.error).toBe('tomOp');

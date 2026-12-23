@@ -300,6 +300,8 @@ export async function logout() {
 // ------------------------------------------------------------ rolli valik (ja admini haldus)
 let lobbySide: Side | 'admin' = 'b';
 let pick: string | null = null;
+/** Kasutaja valis poole ise: siis ei panda praegust rolli enam valiku peale tagasi. */
+let sideChosen = false;
 let adminData: { users: Me[]; registration: boolean; registrationLocked: boolean; mail: boolean; emailVerify: boolean } | null = null;
 
 /** Rolli valik. Kutsutakse pärast sisselogimist ja ülemise riba nupust "Vaheta rolli". */
@@ -307,7 +309,7 @@ export function showLobby(err = '') {
   const el = openGate();
   if (!me) return;
   const cur = role ?? savedRole();
-  if (!pick && cur?.kind === 'side') { lobbySide = cur.side; pick = cur.node; }
+  if (!pick && !sideChosen && cur?.kind === 'side') { lobbySide = cur.side; pick = cur.node; }
   if (lobbySide === 'admin' && !me.admin) lobbySide = 'b';
   const sideBtn = (s: Side | 'admin', label: string, cls: string) =>
     `<button type="button" data-side="${s}" class="${cls} ${lobbySide === s ? 'on' : ''}">${esc(label)}</button>`;
@@ -401,7 +403,7 @@ async function loadAdmin() {
 function bindLobby(el: HTMLElement) {
   const $ = (id: string) => document.getElementById(id);
   el.querySelectorAll<HTMLElement>('[data-side]').forEach((b) => (b.onclick = () => {
-    lobbySide = b.dataset.side as Side | 'admin'; pick = null; showLobby();
+    lobbySide = b.dataset.side as Side | 'admin'; pick = null; sideChosen = true; showLobby();
   }));
   el.querySelectorAll<HTMLElement>('[data-node]').forEach((b) => (b.onclick = (e) => {
     e.preventDefault(); // ära ava/sulge puud, kui klõpsatakse sõlme nimel
@@ -409,11 +411,11 @@ function bindLobby(el: HTMLElement) {
   }));
   $('lLogout')!.onclick = logout;
   const cancel = $('lCancel');
-  if (cancel) cancel.onclick = () => { closeGate(); };
+  if (cancel) cancel.onclick = () => { sideChosen = false; pick = null; closeGate(); };
   $('lGo')!.onclick = () => {
     const r: Role = lobbySide === 'admin' ? { kind: 'admin' } : { kind: 'side', side: lobbySide, node: pick! };
     if (!validRole(r)) return;
-    role = r;
+    role = r; sideChosen = false;
     try { localStorage.setItem(ROLE_KEY, JSON.stringify(r)); } catch { /* */ }
     closeGate();
     onReady();

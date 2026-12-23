@@ -140,6 +140,16 @@ export class Db {
         PRAGMA user_version = 6;
         COMMIT;`);
     }
+    // nimega mäng: selgitus, kaasasolev struktuur (mõlemad pooled) ja kas see on osalejatele kätte antud; varem avaldatud jäävad nähtavaks
+    if (v < 7) {
+      this.sql.exec(`
+        BEGIN;
+        ALTER TABLE ops ADD COLUMN about TEXT NOT NULL DEFAULT '';
+        ALTER TABLE ops ADD COLUMN org TEXT;
+        ALTER TABLE ops ADD COLUMN shared INTEGER NOT NULL DEFAULT 1;
+        PRAGMA user_version = 7;
+        COMMIT;`);
+    }
   }
 
   close() { this.sql.close(); }
@@ -283,15 +293,21 @@ export class Db {
 
   // ------------------------------------------------------------ operatsioonid (admini plaan ja poolte plaanid)
   /** `tom` näitab, et operatsioon on taktikalise otsustusmängu olukord. */
-  ops(): OpMeta[] {
-    return (this.sql.prepare("SELECT id, name, updated, json_extract(data, '$.tom.on') AS tom FROM ops ORDER BY updated DESC").all() as any[]).map((r) => ({ ...r, tom: !!r.tom }));
+  ops(): (OpMeta & { about: string; shared: boolean; org: string | null; tom: boolean })[] {
+    return (this.sql.prepare("SELECT id, name, updated, about, shared, org, json_extract(data, '$.tom.on') AS tom FROM ops ORDER BY updated DESC").all() as any[]).map((r) => ({ ...r, tom: !!r.tom, shared: !!r.shared }));
   }
-  op(id: number): (OpMeta & { data: string; scenario: string }) | null {
+  /** Mängu nimi, selgitus, struktuur või kätteandmine; plaani see ei muuda. */
+  setOp(id: number, x: { name?: string; about?: string; org?: string; shared?: boolean }) {
+    return this.sql.prepare('UPDATE ops SET name = COALESCE(?, name), about = COALESCE(?, about), org = COALESCE(?, org), shared = COALESCE(?, shared) WHERE id = ?')
+      .run(x.name ?? null, x.about ?? null, x.org ?? null, x.shared === undefined ? null : Number(x.shared), id).changes > 0;
+  }
+  op(id: number): (OpMeta & { data: string; scenario: string; about: string; org: string | null; shared: number }) | null {
     return (this.sql.prepare('SELECT * FROM ops WHERE id = ?').get(id) as any) ?? null;
   }
-  saveOp(id: number | null, name: string, data: string, scenario: string): OpMeta | null {
+  /** Uus mäng on esialgu ainult adminile näha ja saab kaasa praeguse struktuuri. Ülekirjutamine struktuuri ei muuda. */
+  saveOp(id: number | null, name: string, data: string, scenario: string, about = ''): OpMeta | null {
     const updated = Date.now();
-    if (id == null) id = Number(this.sql.prepare('INSERT INTO ops (name, data, scenario, updated) VALUES (?, ?, ?, ?)').run(name, data, scenario, updated).lastInsertRowid);
+    if (id == null) id = Number(this.sql.prepare('INSERT INTO ops (name, data, scenario, updated, about, org, shared) VALUES (?, ?, ?, ?, ?, ?, 0)').run(name, data, scenario, updated, about, JSON.stringify(this.org())).lastInsertRowid);
     else if (!this.sql.prepare('UPDATE ops SET name = ?, data = ?, scenario = ?, updated = ? WHERE id = ?').run(name, data, scenario, updated, id).changes) return null;
     return { id, name, updated };
   }

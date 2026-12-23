@@ -1,0 +1,50 @@
+/**
+ * KIHT: FRONTEND (ainult kuvamine). Andmebaasi otse ei kasuta: avatud või suletud olek on seadetes
+ * (settings.ui.quick), mille server salvestab kasutaja kontole (tabel prefs).
+ *
+ * Kiirmenüü kaardi all: pikk rida liikumise ja taktikaliste tegevuste nuppe. Mängus tulevad nupud loendist
+ * ORDERS (orders.ts), planeerimisel tööriistadest, tegevustest (tasks.ts) ja joonistest. Mida nupp teeb,
+ * otsustab main.ts: data-o = käsk üksusele, data-qg = joonistamise tööriist, data-q = muu tegevus.
+ */
+import type { GraphicType } from './plan';
+import { TASKS, taskSvg } from './tasks';
+import { ORDERS, ORDER_GROUPS, keyLabel, orderEnabled, type OrderContext } from './orders';
+import { nameOf } from './symbols';
+import { t, type Key } from './i18n';
+
+type Esc = (s: unknown) => string;
+const group = (title: string, body: string) => (body ? `<div class="qg" role="group" aria-label="${title}"><small>${title}</small><div>${body}</div></div>` : '');
+const button = (attr: string, label: string, o: { on?: boolean; off?: boolean; title?: string; icon?: string; key?: string } = {}) =>
+  `<button ${attr} class="${o.on ? 'on' : ''}" title="${o.title ?? label}" ${o.off ? 'disabled' : ''}>${o.icon ?? ''}<span>${label}</span>${o.key ? `<kbd>${o.key}</kbd>` : ''}</button>`;
+
+/** Raam: sang, mis avab ja sulgeb klõpsuga, ning keritav nupurida. */
+export const quickFrame = (open: boolean, body: string, esc: Esc) =>
+  `<button class="handle" data-q="toggle" aria-expanded="${open}" aria-controls="quickRow"><i></i>${esc(t('quick'))}</button>
+  <div class="qwrap"><div class="qrow" id="quickRow">${body}</div></div>`;
+
+/** Mängu ajal: kes on valitud ja kõik talle sobivad käsud. */
+export function quickPlayHtml(c: OrderContext, s: { paused: boolean; canPause: boolean }, esc: Esc): string {
+  const n = c.units.length, who = n > 1 ? t('selectedN').replace('{n}', String(n)) : n ? c.units[0].name : t('quickNone');
+  return group(esc(who), button('data-q="pause"', esc(t(s.paused ? 'resume' : 'pause')), { on: !s.paused, off: !s.canPause }) + button('data-q="all"', esc(t('selectAll'))))
+    + ORDER_GROUPS.map((g) => group(esc(t(g.label)), ORDERS.filter((o) => o.group === g.id && (o.visible?.(c) ?? true)).map((o) =>
+      button(`data-o="${o.id}"`, esc(o.label(c)), { on: !!o.active?.(c), off: !orderEnabled(o, c), key: esc(keyLabel(o.key)) })).join(''))).join('');
+}
+
+/** Planeerimisel. `edit` = kaarti tohib muuta (TOM-i lahtimõtlemise etapis ja vaatajal ei tohi); `ready` = TOM-i valmisoleku nupp. */
+export function quickPlanHtml(s: { tool: string; edit: boolean; look: boolean; ready?: { on: boolean; label: string } }, esc: Esc): string {
+  const act = (id: string, k: Key, tool = '') => button(`data-q="${id}"`, esc(t(k)), { on: !!tool && s.tool === tool });
+  const draw = (...list: GraphicType[]) => list.map((g) => button(`data-qg="${g}"`, esc(t(`g_${g}` as Key)), { on: s.tool === `g:${g}` })).join('');
+  const look = button('data-q="look"', esc(t('look')), { on: s.look });
+  const tom = s.ready ? group('TOM', button('data-q="ready"', esc(s.ready.label), { on: s.ready.on })) : '';
+  if (!s.edit) return tom + group(esc(t('quickView')), look);
+  return tom
+    + group(esc(t('og_move')), act('select', 'select', 'select') + act('route', 'route', 'route') + draw('attack', 'axis'))
+    + group(esc(t('tasksGroup')), TASKS.map((k) => {
+      // ribal lühike nimi, sulgudes olev ingliskeelne vaste jääb vihjesse
+      const full = nameOf(k);
+      return button(`data-qg="${k.key}"`, esc(full.replace(/ \(.*\)$/, '')), { on: s.tool === `g:${k.key}`, title: esc(full), icon: taskSvg(k) });
+    }).join(''))
+    + group(esc(t('quickLines')), draw('objective', 'phase', 'boundary', 'area'))
+    + group(esc(t('worksGroup')), draw('strongpoint', 'trench', 'minefield', 'wire', 'atditch'))
+    + group(esc(t('sec_tools')), act('symbol', 'addSymbol', 'symbol') + act('delete', 'del', 'delete') + act('undo', 'undo') + act('redo', 'redo') + look);
+}

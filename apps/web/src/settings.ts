@@ -38,8 +38,8 @@ export interface Settings {
   showTerrain: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
-  /** Menüüde olek: avatud ja kinnitatud osad, parema serva valitud lehed, ajagraafik. */
-  ui: { open: string[]; pins: string[]; top: TopTab | ''; bottom: BottomTab | ''; timeline: boolean };
+  /** Menüüde olek: avatud ja kinnitatud osad, parema serva valitud lehed, ajagraafik, kinni lükatud küljemenüüd, kiirmenüü. */
+  ui: { open: string[]; pins: string[]; top: TopTab | ''; bottom: BottomTab | ''; timeline: boolean; hidden: string[]; quick: boolean };
 }
 /** Parema serva ülemised (vähemtähtsad) ja alumised (seadistus) lehed. */
 export const TOP_TABS = ['org', 'layers', 'file'] as const;
@@ -55,7 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overlays: [],
   opacity: {},
   showTerrain: false,
-  ui: { open: ['props', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true },
+  ui: { open: ['props', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
     { key: 'pair', abbr: 'LP', label: 'l_pair', size: 2, minZoom: 17.3, enabled: true, echelon: '-' },
@@ -86,7 +86,7 @@ export function parseSettings(s: any): Settings {
       for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
       const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).slice(0, 40) : def), u = s.ui ?? {};
       const ui: Settings['ui'] = {
-        open: strs(u.open, d.ui.open), pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false,
+        open: strs(u.open, d.ui.open), pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false,
         top: TOP_TABS.includes(u.top) ? u.top : '', bottom: BOTTOM_TABS.includes(u.bottom) ? u.bottom : u.bottom === '' ? '' : d.ui.bottom,
       };
       return { ...d, ...s, overlays, levels, rel, show, ui };
