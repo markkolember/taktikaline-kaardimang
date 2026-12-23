@@ -4,7 +4,7 @@ import type { GeoJSONSource, ImageSource, MapMouseEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
   CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, isWork, CLEAR, lightAt, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewshed, HIDDEN,
-  type AiLevel, type BriefTier, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type TerrainGrid, type Viewshed,
+  type AiLevel, type BriefTier, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type TerrainGrid, type Viewshed,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
@@ -21,6 +21,9 @@ import {
 } from './settings';
 import { quickFrame, quickPlanHtml, quickPlayHtml } from './quickbar';
 import { openOrgEditor } from './orgedit';
+import { openTacticEditor } from './tacticedit';
+import { renderAdvice } from './adviser';
+import { applyRelief, loadOwnMaps } from './relief';
 import { panelClick, sectionsHtml, type Section } from './panels';
 import {
   applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, executionHtml, firesHtml, missionHtml, newFire, planLight, sideUnits, situationHtml,
@@ -28,7 +31,7 @@ import {
 } from './orderbook';
 import { timelineHtml } from './timeline';
 import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpMeta } from './ops';
-import { forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
+import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { ReplaySession, compareHtml, damageListHtml, loadReplay, scrubHtml, watchHtml, type Who } from './aar';
 import { SHOW_KEYS, mergeUnits, tierOf, type ShowKey } from './aggregate';
@@ -247,6 +250,7 @@ function replaySections(s: ReplaySession): Section[] {
 // --- Tööriista valik: samad funktsioonid on vasakul menüül ja kiirmenüül ---
 function setTool(x: Tool) {
   const had = tool === 'force';
+  if (x !== 'force') tacticPick = null;
   fly = null; placing = null; tool = x; draft = [];
   renderLeft(); renderFlyout(); renderDraft();
   if (had) renderRight();
@@ -585,8 +589,11 @@ function renderOrg(body: HTMLElement) {
   };
   // tüüpüksused enne puud, sest puu on pikk
   body.innerHTML = `<button id="oEdit" class="wide" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t(currentUser()?.admin ? 'oeTitle' : 'switchRole'))}</button>
-    ${session ? '' : forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force', admin: role?.kind === 'admin', saved: templates })}${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => `<h4 class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</h4><div class="orgt">${tree(null, s)}</div>`).join('')}`;
+    ${role?.kind === 'admin' && !session ? `<button id="oTac" class="wide" ${mode === 'play' ? 'disabled' : ''}>${esc(t('tacTitle'))}</button>${tacticPick ? `<p class="small">${esc(t('tacClick').replace('{t}', tacticPick.tactic.name))}</p>` : ''}` : ''}
+    ${session ? '' : forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force' && !tacticPick, admin: role?.kind === 'admin', saved: templates })}${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => `<h4 class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</h4><div class="orgt">${tree(null, s)}</div>`).join('')}`;
   $('oEdit').onclick = () => (currentUser()?.admin ? void openOrgEditor(esc, (n) => { setOrg(n); renderAll(); }, toast, side ?? 'b') : showLobby());
+  const tac = document.getElementById('oTac');
+  if (tac) tac.onclick = openTactics;
   if (!session) bindForces(body);
 }
 
@@ -606,7 +613,7 @@ function bindForces(body: HTMLElement) {
   on('fcCoy', (v) => { forcePick.coy = +v; });
   $('fcPlace').onclick = () => {
     if (!canEdit(store.plan, store.plan.activeLayer)) return toast(t('forceLocked'));
-    tool = tool === 'force' ? 'select' : 'force'; fly = null; placing = null; draft = [];
+    tool = tool === 'force' && !tacticPick ? 'select' : 'force'; tacticPick = null; fly = null; placing = null; draft = [];
     if (tool === 'force' && isNarrow()) togglePanel('right', false);
     renderLeft(); renderFlyout(); renderDraft(); renderRight();
   };
@@ -632,7 +639,34 @@ async function tplCall(act: string, data?: object, done = '') {
 }
 
 /** Paneb valitud tüüpüksused klõpsatud kohta. Arvuti taktika läheb kaasa, kui mängu seadeid tohib muuta. */
+// --- Taktikalehed (tacticedit.ts): kolonn ja lahingurivi ---
+/** Leht, mille kolonn pannakse järgmise klõpsuga kaardile. */
+let tacticPick: { tactic: Tactic; side: Side } | null = null;
+const openTactics = () => void openTacticEditor({ esc, toast, org: orgNodes(), sides: forceSides(), place: (tactic, side) => {
+  if (!canEdit(store.plan, store.plan.activeLayer)) return toast(t('forceLocked'));
+  if (!store.plan.area) return toast(t('needArea'));
+  tacticPick = { tactic, side }; tool = 'force'; fly = null; placing = null; draft = [];
+  if (isNarrow()) togglePanel('right', false);
+  toast(t('tacClick').replace('{t}', tactic.name));
+  renderLeft(); renderFlyout(); renderDraft(); renderRight();
+} });
+
+/** Kolonn kaardile. Sama poole varasem kolonn asendatakse ja leht läheb mänguga koopiana kaasa. */
+function placeColumn(ll: LngLat) {
+  const { tactic, side } = tacticPick!, p0 = store.plan, b = p0.area?.bbox;
+  if (!b || ll[0] < b[0] || ll[0] > b[2] || ll[1] < b[1] || ll[1] > b[3]) return toast(t('tacOutside'));
+  const aff = side === 'b' ? 'F' : 'H', r = columnFeatures(p0, tactic, side, ll, p0.activeLayer), goal = p0.features.some((f) => f.kind === 'graphic' && f.gtype === 'objective');
+  store.change((p) => {
+    p.features = [...p.features.filter((f) => !(f.kind === 'symbol' && f.el && f.aff === aff && canEdit(p, f.layer))), ...r.features];
+    p.doctrine = { ...p.doctrine, [side]: 'custom' }; p.tactics = { ...p.tactics, [side]: tactic };
+  });
+  tacticPick = null; tool = 'select';
+  toast([t('forcePlaced').replace('{n}', String(r.features.length)), r.fit < 1 ? t('tacShort') : '', goal ? '' : t('tacNoGoal')].filter(Boolean).join(' '));
+  renderLeft(); renderRight();
+}
+
 function placeForce(ll: LngLat) {
+  if (tacticPick) return placeColumn(ll);
   const p0 = store.plan, list = forceFeatures(p0, forcePick, ll, p0.activeLayer), f = FORCES.find((x) => x.key === forcePick.key)!;
   store.change((p) => { p.features.push(...list); if (tiers().canWeather) p.doctrine = { ...p.doctrine, [forcePick.side]: f.doctrine }; });
   tool = 'select';
@@ -800,6 +834,9 @@ function renderConfig(body: HTMLElement) {
     ${OVERLAYS.slice().reverse().map((o) => `<label><input type="checkbox" data-ov="${o.id}" ${s.overlays.includes(o.id) ? 'checked' : ''}> ${esc(nameOf(o))}</label>
       ${s.overlays.includes(o.id) ? `<input type="range" data-op="${o.id}" min="0.1" max="1" step="0.05" value="${s.opacity[o.id] ?? o.opacity ?? 1}" style="width:100%" aria-label="${esc(t('opacity'))}" title="${esc(t('opacity'))}">` : ''}`).join('')}
     <label><input type="checkbox" id="cTer" ${s.showTerrain ? 'checked' : ''}> ${esc(t('showTerrain'))}</label>
+    <label><input type="checkbox" id="c3d" ${s.relief ? 'checked' : ''}> ${esc(t('relief'))}</label>
+    ${s.relief ? `<label>${esc(t('exag'))}: <b id="cExV">${s.exag}×</b></label><input type="range" id="cEx" min="1" max="6" step="0.5" value="${s.exag}" style="width:100%" aria-label="${esc(t('exag'))}">` : ''}
+    <label><input type="checkbox" id="cAss" ${s.assist ? 'checked' : ''}> ${esc(t('assistOn'))}</label>
     <h3>${esc(t('showLayers'))}</h3>
     ${SHOW_KEYS.map((k) => `<label class="chk"><input type="checkbox" data-sh="${k}" ${s.show[k] ? 'checked' : ''}> ${esc(t(`show_${k}`))}</label>`).join('')}
     <p class="small">${esc(t('showHelp'))}</p>
@@ -827,6 +864,10 @@ function renderConfig(body: HTMLElement) {
     renderRight();
   }));
   body.querySelectorAll<HTMLInputElement>('[data-op]').forEach((c) => (c.oninput = () => { s.opacity[c.dataset.op!] = +c.value; saveSettings(s); applyBasemap(map, s); }));
+  $<HTMLInputElement>('c3d').onchange = () => $('mb3d').click();
+  const ex = document.getElementById('cEx') as HTMLInputElement | null;
+  if (ex) ex.oninput = () => { s.exag = +ex.value; $('cExV').textContent = `${s.exag}×`; saveSettings(s); applyRelief(map, s, false); };
+  $<HTMLInputElement>('cAss').onchange = (e) => { s.assist = (e.target as HTMLInputElement).checked; saveSettings(s); renderAdvisor(); };
   $<HTMLInputElement>('cTer').onchange = (e) => { s.showTerrain = (e.target as HTMLInputElement).checked; changed(); };
   $<HTMLInputElement>('cSize').oninput = (e) => { s.symbolSize = +(e.target as HTMLInputElement).value; $('cSizeV').textContent = String(s.symbolSize); changed(); };
   body.querySelectorAll<HTMLInputElement>('[data-sh]').forEach((c) => (c.onchange = () => { s.show[c.dataset.sh as ShowKey] = c.checked; changed(); }));
@@ -851,6 +892,7 @@ function renderGamePanel(body: HTMLElement) {
       <h3>${esc(t('area'))}</h3>
       <p class="small">${esc(t('areaHelp'))}</p>
       <button id="gArea" style="width:100%" ${busy || lock ? 'disabled' : ''}>${esc(t('setArea'))}</button>
+      ${p.area ? `<button id="gScan" style="width:100%;margin-top:6px" ${busy || lock ? 'disabled' : ''}>${esc(t('rescan'))}</button><p class="small">${esc(t('rescanHelp'))}</p>` : ''}
       <p class="small">${p.area ? `✓ ${esc(t('areaReady'))} · ${n.filter((x) => x.f.aff === 'F').length} / ${n.filter((x) => x.f.aff === 'H').length}` : esc(t('needArea'))}</p>
       <label>${esc(t('duration'))}</label><input type="number" id="gDur" min="1" max="1440" ${dis} value="${p.durationMin}">
       <label>${esc(t('digTime'))}</label><input type="number" id="gDig" min="0.5" max="12" step="0.5" ${dis} value="${p.digMin / 60}">
@@ -858,7 +900,7 @@ function renderGamePanel(body: HTMLElement) {
       <div class="row"><div><label>${esc(t('startTime'))}</label><input type="time" id="gStart" ${dis} value="${hhmm(p.startMin)}"></div>
       <div><label>${esc(t('month'))}</label><select id="gMonth" ${dis}>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i + 1 === p.month ? 'selected' : ''}>${esc(monthName(i))}</option>`).join('')}</select></div></div>
       <label>${esc(t('aiLevel'))}</label><select id="gLevel" ${dis}>${(['easy', 'normal', 'hard'] as AiLevel[]).map((k) => `<option value="${k}" ${k === p.aiLevel ? 'selected' : ''}>${esc(t(`ai_${k}`))}</option>`).join('')}</select>
-      <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => store.plan.op === undefined || store.plan.op.as === 'a' || store.plan.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(t(`doc_${k}`))}</option>`).join('')}</select></div>`).join('')}</div>
+      <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => store.plan.op === undefined || store.plan.op.as === 'a' || store.plan.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.filter((k) => k !== 'custom' || p.tactics?.[x]).map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(k === 'custom' ? `${t('doc_custom')}: ${p.tactics![x]!.name}` : t(`doc_${k}`))}</option>`).join('')}</select>${p.doctrine?.[x] === 'custom' && p.tactics?.[x] ? `<select data-sty="${x}" ${dis} aria-label="${esc(t('tacStyle'))}">${(['book', 'free'] as const).map((k) => `<option value="${k}" ${k === p.tactics![x]!.style ? 'selected' : ''}>${esc(t(`style_${k}`))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>
       <label>${esc(t('defaultMode'))}</label><select id="gMode" ${dis}>${MODES.map((k) => `<option value="${k}" ${k === p.defaultMode ? 'selected' : ''}>${esc(t(`mode_${k}`))}</option>`).join('')}</select>
       <label class="chk"><input type="checkbox" id="gFriendly" ${dis} ${p.friendlyAi ? 'checked' : ''}> ${esc(t('friendlyAi'))}</label>
       ${currentRole()?.kind === 'admin' && !lock ? tomSettingsHtml(p) : ''}
@@ -874,6 +916,7 @@ function renderGamePanel(body: HTMLElement) {
       <h3>${esc(t('join'))}</h3>
       <div class="row"><input id="gCode" placeholder="${esc(t('joinCode'))}" maxlength="6" value="${esc(sessionStorage.getItem('tkm-code') ?? '')}" style="text-transform:uppercase"><button id="gJoin" style="flex:none">${esc(t('join'))}</button></div>`;
     $('gArea').onclick = setArea;
+    document.getElementById('gScan')?.addEventListener('click', () => void readArea(store.plan.area!.bbox));
     $<HTMLInputElement>('gDig').onchange = (e) => store.change((pl) => (pl.digMin = parseDigMin(60 * +(e.target as HTMLInputElement).value || undefined)));
     $<HTMLInputElement>('gDur').onchange = (e) => store.change((pl) => (pl.durationMin = Math.max(1, Math.min(1440, +(e.target as HTMLInputElement).value || 30))));
     $<HTMLInputElement>('gStart').onchange = (e) => {
@@ -883,6 +926,7 @@ function renderGamePanel(body: HTMLElement) {
     $<HTMLSelectElement>('gMonth').onchange = (e) => store.change((pl) => (pl.month = +(e.target as HTMLSelectElement).value));
     $<HTMLSelectElement>('gLevel').onchange = (e) => store.change((pl) => (pl.aiLevel = (e.target as HTMLSelectElement).value as AiLevel));
     body.querySelectorAll<HTMLSelectElement>('[data-doc]').forEach((x) => (x.onchange = () => store.change((pl) => (pl.doctrine = { ...pl.doctrine, [x.dataset.doc!]: x.value as Doctrine }))));
+    body.querySelectorAll<HTMLSelectElement>('[data-sty]').forEach((x) => (x.onchange = () => store.change((pl) => { const s = x.dataset.sty as Side; pl.tactics = { ...pl.tactics, [s]: { ...pl.tactics![s]!, style: x.value as Tactic['style'] } }; })));
     $<HTMLSelectElement>('gMode').onchange = (e) => store.change((pl) => (pl.defaultMode = (e.target as HTMLSelectElement).value as Mode));
     $<HTMLInputElement>('gFriendly').onchange = (e) => store.change((pl) => (pl.friendlyAi = (e.target as HTMLInputElement).checked));
     $('gGames').onclick = () => void showOps();
@@ -930,6 +974,7 @@ function gotoReport(n: number) {
 /** Viimased ettekanded kaardi nurgas nagu raadiosõnumid. */
 let radioShown = '';
 function renderRadio() {
+  renderAdvisor();
   let el = document.getElementById('radio');
   if (mode !== 'play' || !session || !state) { el?.remove(); radioShown = ''; return; }
   const last = reports.filter((e) => state!.view.t - e.t < 90).slice(-(isNarrow() ? 2 : 4));
@@ -943,6 +988,14 @@ function renderRadio() {
   }
   radioShown = key;
   el.innerHTML = last.map(reportRow).join('');
+}
+
+/** Abilise vihjed mängu ajal (adviser.ts); järelarutelus ja admini vaates neid ei ole. */
+function renderAdvisor() {
+  const live = mode === 'play' && !!session && !(session instanceof ReplaySession);
+  renderAdvice({ on: live && settings.assist, list: live ? state?.advice ?? [] : [], t: state?.view.t ?? 0, code: session?.scenario.id ?? '', esc,
+    pick: (id) => { const u = state?.view.units.find((k) => k.id === id); if (!u) return; selectUnits([id], false); const at = toLngLat(session!.scenario.bbox, u.x, u.y); map.easeTo({ center: at }); },
+    off: () => { settings.assist = false; saveSettings(settings); renderAdvisor(); toast(t('assistOffDone')); } });
 }
 
 /** Aeg tundides ja minutites, näiteks "2 h 30 min". */
@@ -1275,7 +1328,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? store.redo() : store.undo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo(); }
   else if (e.key === 'Enter') { if (tool === 'route') { tool = 'select'; renderLeft(); renderDraft(); } else finishDraft(); }
-  else if (e.key === 'Escape') { draft = []; const had = tool === 'force'; tool = 'select'; fly = null; placing = null; renderLeft(); renderFlyout(); renderDraft(); if (had) renderRight(); }
+  else if (e.key === 'Escape') { draft = []; const had = tool === 'force'; tool = 'select'; tacticPick = null; fly = null; placing = null; renderLeft(); renderFlyout(); renderDraft(); if (had) renderRight(); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
     const id = selected, f = store.find(id);
     if (f && !canEdit(store.plan, f.layer)) return toast(t('opLocked'));
@@ -1538,10 +1591,17 @@ function exportPng() {
 }
 
 async function setArea() {
+  // kallutatud vaate servad ulatuvad silmapiirini: ala võetakse pealtvaates
+  if (map.getPitch() > 1 || map.getBearing()) map.jumpTo({ pitch: 0, bearing: 0 });
   const b = map.getBounds();
   const bbox: [number, number, number, number] = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   const w = (bbox[2] - bbox[0]) * 111320 * Math.cos((((bbox[1] + bbox[3]) / 2) * Math.PI) / 180), h = (bbox[3] - bbox[1]) * 110540;
   if (w > MAX_AREA_M || h > MAX_AREA_M) return toast(t('areaTooBig'));
+  await readArea(bbox);
+}
+
+/** Loeb ala maastiku, teed ja kõrgused; üksused ja joonised jäävad alles. */
+async function readArea(bbox: [number, number, number, number]) {
   busy = t('scanning'); renderTop(); renderRight();
   const res = await scanTerrain(bbox);
   busy = ''; renderTop();
@@ -2279,7 +2339,9 @@ function renderMapButtons() {
   let el = document.getElementById('mapBtns');
   if (!el) { el = document.createElement('div'); el.id = 'mapBtns'; $('app').appendChild(el); }
   const b = (id: string, label: Key, text: string) => `<button id="${id}" title="${esc(t(label))}" aria-label="${esc(t(label))}">${text}</button>`;
-  el.innerHTML = b('mbSmall', 'smaller', 'A−') + b('mbBig', 'larger', 'A+') + b('mbLook', 'look', eyeIcon);
+  el.innerHTML = b('mbSmall', 'smaller', 'A−') + b('mbBig', 'larger', 'A+') + b('mbLook', 'look', eyeIcon) + b('mb3d', 'relief', '3D');
+  $('mb3d').classList.toggle('on', settings.relief);
+  $('mb3d').onclick = () => { settings.relief = !settings.relief; saveSettings(settings); applyRelief(map, settings, true); renderMapButtons(); if (settings.relief) toast(t('reliefHelp')); if (document.getElementById('rb_config')) renderRight(); };
   $('mbLook').onclick = () => (look || lookPicking ? closeLook() : openLook());
   const size = (d: number) => () => {
     settings.symbolSize = Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(settings.symbolSize * d)));
@@ -2315,11 +2377,20 @@ store.onChange(() => {
 map.on('load', () => {
   const b = store.plan.area?.bbox;
   if (b) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, duration: 0 });
+  applyRelief(map, settings, settings.relief);
   renderAll();
 });
 renderAll();
 // Sisselogimine ja rolli valik katavad äpi, kuni kasutaja on sisse loginud ja rolli valinud.
-startAccount(() => { renderAll(); void afterRole(); });
+startAccount(() => { renderAll(); void afterRole().then(ownMaps); });
+
+/** Enda kaardid serverist: lisatakse aluskaartide valikusse ja kõrgusmudel 3D-vaatesse. */
+async function ownMaps() {
+  if (!map.loaded()) await new Promise((r) => map.once('idle', r));
+  if (await loadOwnMaps(map)) applyBasemap(map, settings);
+  applyRelief(map, settings, settings.relief && map.getPitch() < 1);
+  if (document.getElementById('rb_config')) renderRight();
+}
 
 // kursori kuju
 map.on('mousemove', (e) => {

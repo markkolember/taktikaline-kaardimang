@@ -1,3 +1,4 @@
+import type { Advice } from '@tkm/engine';
 import type { Order, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
 import type { ScenarioFile } from '@tkm/engine';
 
@@ -40,5 +41,5 @@ export type ServerMsg =
   /** TOM: kaaslane muutis poole plaani. */
   | { t: 'sidePlan'; side: Side; data: any }
   | { t: 'cmd'; cmd: string[] }
-  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean }
+  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean; /** Abilise vihjed sellele mängijale. */ advice?: Advice[] }
   | { t: 'error'; message: string };

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  JUMP_MINUTES, MODES, SPEEDS, TICK, allUnits, applyOrder, commandable, createGame, jump, newRecorder, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, step, tomPlanning, viewAll, viewFor,
+  JUMP_MINUTES, MODES, SPEEDS, TICK, advise, allUnits, applyOrder, commandable, createGame, jump, newRecorder, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, step, tomPlanning, viewAll, viewFor,
   type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
@@ -514,11 +514,12 @@ export class Rooms {
     const views = new Map<string, string>();
     for (const p of room.players) {
       if (p.ws.readyState !== WebSocket.OPEN) continue;
-      const k = (p.role.kind === 'admin' ? 'a' : p.role.side) + p.seen;
+      const advice = p.role.kind === 'side' ? advise(room.game, p.role.side, p.cmd) : [];
+      const k = (p.role.kind === 'admin' ? 'a' : p.role.side) + p.seen + JSON.stringify(advice);
       let msg = views.get(k);
       if (!msg) {
         const view = p.role.kind === 'admin' ? viewAll(room.game, p.seen) : viewFor(room.game, p.role.side, p.seen);
-        msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(room.jumpTo !== null ? { jumping: true } : {}) });
+        msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(advice.length ? { advice } : {}), ...(room.jumpTo !== null ? { jumping: true } : {}) });
         views.set(k, msg);
       }
       p.seen = room.game.eventN;

@@ -1,6 +1,6 @@
 import type { Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Weather } from './types.js';
 import { otherSide } from './types.js';
-import { CONCEAL, COVER, Terrain, terrainAt } from './terrain.js';
+import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
 import { findPath } from './path.js';
 import { lightAt } from './light.js';
@@ -9,6 +9,8 @@ import { seeRange, smokeDrift, smokeFactor, startWeather, weatherMove, windSprea
 import { firesOf } from './brief.js';
 import { lineOfSight, spotRange, throughSmoke } from './sight.js';
 import { discover, isWork, knows, obstacleAt, onMines, shelterAt } from './works.js';
+import { trackFights } from './advisor.js';
+import { heightAt } from './elevation.js';
 import { runAI, thinkInterval } from './ai.js';
 import { assessDamage, digIn, hitTotal, hurt, noteBlast, noteDamage, protection, type Hits } from './damage.js';
 import { DRONE_HEARD, ISR_SEE, flyDrones, launch, orderDrop } from './drones.js';
@@ -301,6 +303,7 @@ export function step(g: GameState, dt = TICK) {
   indirectFire(g, vis, dmg);
   applyDamage(g, dt, dmg, vis);
   assessDamage(g);
+  trackFights(g);
   holdObjectives(g, dt);
 
   if (g.ai.length || g.auto.length || g.units.some((u) => u.mode !== 'manual')) {
@@ -358,15 +361,15 @@ function move(g: GameState, dt: number) {
     if (isArmor(u)) u.face = Math.atan2(u.path[0][1] - u.y, u.path[0][0] - u.x);
     const spec = UNITS[u.type];
     let left = spec.speed * dt * PACE[u.pace].speed * (u.hp < 40 ? 0.7 : 1) * (1 - 0.7 * (u.supp / 100)) * obstacleAt(g, u)
-      * (u.type === 'boat' ? 1 : weatherMove(g.weather, terrainAt(ter, u.x, u.y) === Terrain.road));
+      * (u.type === 'boat' ? 1 : weatherMove(g.weather, isRoad(terrainAt(ter, u.x, u.y)) && terrainAt(ter, u.x, u.y) !== Terrain.track));
     while (left > 0 && u.path.length) {
       const [tx, ty] = u.path[0];
       const here = terrainAt(ter, u.x, u.y);
       const mul = Math.max(0.05, spec.terrainSpeed[here] || 0.05);
       const d = Math.hypot(tx - u.x, ty - u.y);
-      const can = left * mul;
+      const can = left * mul * climb(ter, u, tx, ty, d);
       if (d <= can) {
-        u.x = tx; u.y = ty; u.path.shift(); left -= d / mul;
+        u.x = tx; u.y = ty; u.path.shift(); left -= d / (can / left);
       } else {
         const nx = u.x + ((tx - u.x) / d) * can, ny = u.y + ((ty - u.y) / d) * can;
         // metsa paigutatud sõiduk saab sealt aeglaselt välja, aga mujalt metsa ei sõida
@@ -377,6 +380,13 @@ function move(g: GameState, dt: number) {
     }
     if (moving && !u.path.length && !u.route.length) say(g, u, 'arrived', 30);
   }
+}
+
+/** Ülesmäge minnakse aeglasemalt: 10% tõusul umbes veerandi võrra. Tõus loetakse järgmise 50 meetri pealt. */
+function climb(ter: Scenario['terrain'], u: Unit, tx: number, ty: number, d: number): number {
+  if (!ter.elev || d < 5 || u.type === 'boat') return 1;
+  const k = Math.min(1, 50 / d), up = heightAt(ter, u.x + (tx - u.x) * k, u.y + (ty - u.y) * k) - heightAt(ter, u.x, u.y);
+  return Math.max(0.4, 1 - 2.5 * Math.max(0, up / (d * k)));
 }
 
 function updateContacts(g: GameState, vis: Record<Side, Set<string>>) {

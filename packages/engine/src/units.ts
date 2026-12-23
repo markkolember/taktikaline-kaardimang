@@ -8,10 +8,10 @@ export interface UnitSpec {
   /** Põhikiirus m/s lagedal maal (paadil vees). */
   speed: number;
   /**
-   * Kiiruse kordaja iga maastikuklassi kohta: lage, mets, soo, vesi, asula, tee. 0 = ei pääse.
+   * Kiiruse kordaja iga maastikuklassi kohta: lage, mets, soo, vesi, asula, suur tee, väike tee, kruusatee, metsarada. 0 = ei pääse.
    * Sõidukid metsa ega sohu ei pääse, ainult teed mööda sealt läbi.
    */
-  terrainSpeed: [number, number, number, number, number, number];
+  terrainSpeed: readonly number[];
   /** Vaatlusulatus meetrites. */
   vision: number;
   /** Tuleulatus meetrites. */
@@ -44,7 +44,7 @@ export interface UnitSpec {
   dismounted: boolean;
 }
 
-export const UNITS: Record<UnitType, UnitSpec> = {
+const SPECS: Record<UnitType, UnitSpec> = {
   inf: {
     name: 'Jalaväejagu', speed: 1.4, terrainSpeed: [1, 0.7, 0.45, 0, 0.85, 1.1],
     vision: 700, range: 450, minRange: 0, firepower: 0.35, armored: false, sidc: 'SFGPUCI----B---', strength: 8, dismounted: true, indirect: false, ammoTime: 900,
@@ -104,6 +104,23 @@ export const UNITS: Record<UnitType, UnitSpec> = {
     role: 'rec', anti: 0.7, tough: 1, seats: 0,
   },
 
+  tank: {
+    name: 'Tank', speed: 9, terrainSpeed: [0.85, 0, 0, 0, 0.55, 1.5],
+    vision: 1300, range: 2200, minRange: 0, firepower: 0.9, armored: true, sidc: 'SFGPUCA--------', strength: 3, dismounted: false, indirect: false, ammoTime: 700,
+    role: 'afv', anti: 2, tough: 0.35, seats: 0,
+  },
+  // pioneerid läbivad miinivälja ja tõkkeid (works.ts)
+  eng: {
+    name: 'Pioneerijagu', speed: 1.4, terrainSpeed: [1, 0.7, 0.45, 0, 0.85, 1.1],
+    vision: 600, range: 350, minRange: 0, firepower: 0.25, armored: false, sidc: 'SFGPUCE----B---', strength: 7, dismounted: true, indirect: false, ammoTime: 700,
+    role: 'inf', anti: 0.35, tough: 1, seats: 0,
+  },
+  mor81: {
+    name: '81 mm miinipildujad', speed: 1.3, terrainSpeed: [1, 0.65, 0.4, 0, 0.8, 1.1],
+    vision: 500, range: 2400, minRange: 150, firepower: 0.25, armored: false, sidc: 'SFGPUCFML--B---', strength: 6, dismounted: true, indirect: true, ammoTime: 200,
+    role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 4, rounds: 8, blast: 45, dmg: 6, spread: 30, flight: 18, safe: 120 },
+  },
+
   // --- Iseliikuv kaudtuli ---
   nona: {
     name: '2S9 Nona', speed: 8, terrainSpeed: [0.9, 0, 0, 0.25, 0.6, 1.6],
@@ -121,6 +138,11 @@ export const UNITS: Record<UnitType, UnitSpec> = {
     role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 1, rounds: 20, blast: 80, dmg: 10, spread: 130, flight: 30, safe: 400 },
   },
 };
+
+/** Väiksemate teede kiirus suure tee suhtes: väike asfalt, kruus ja metsarada. Jalavägi käib igal teel sama kiiresti. */
+const LESSER_ROADS = [0.9, 0.75, 0.5];
+export const UNITS = Object.fromEntries(Object.entries(SPECS).map(([k, s]) =>
+  [k, { ...s, terrainSpeed: [...s.terrainSpeed, ...LESSER_ROADS.map((f) => s.terrainSpeed[5] * (s.dismounted ? 1 : f))] }])) as unknown as Record<UnitType, UnitSpec>;
 
 export const UNIT_TYPES = Object.keys(UNITS) as UnitType[];
 

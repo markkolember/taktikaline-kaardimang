@@ -160,7 +160,7 @@ body.hide-left .handle.left i { transform: rotate(-45deg); } body.hide-right .ha
 body.hide-left.pins-left #left, body.hide-right.pins-right #right { position: absolute; top: 0; bottom: auto; max-height: 100%; z-index: 5; box-shadow: 0 2px 14px rgba(0,0,0,.45); }
 body.hide-left.pins-left #left { left: 0; } body.hide-right.pins-right #right { right: 0; overflow-y: auto; }
 body.hide-left.pins-left #left .sec:not(.pin), body.hide-right.pins-right #right .sec:not(.pin), body.hide-right.pins-right #right .tabs { display: none; }
-#oEdit.wide { width: 100%; margin-bottom: 6px; }
+#oEdit.wide, #oTac.wide { width: 100%; margin-bottom: 6px; }
 body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 #unitMenu { position: absolute; z-index: 8; width: min(360px, calc(100% - 8px)); max-height: calc(100% - 8px); overflow-y: auto; background: var(--panel); border: 1px solid var(--acc); border-radius: 8px; padding: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 #unitMenu .tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -310,3 +310,19 @@ dialog.orged { width: min(860px, 96vw); } .orged .acts { display: flex; flex-wra
 .orow .nm { flex: 1; text-align: left; } .orow small { flex: none; color: var(--dim); font-size: 11px; padding-right: 8px; } .orow.k-pos .nm { font-size: 13px; color: var(--dim); }
 .orow:hover { background: var(--panel2); } .orow.on { background: var(--acc); } .orow.on button, .orow.on small { color: #1a1303; }
 @media (max-width: 700px) { .orged .cols { grid-template-columns: minmax(0, 1fr); } .orged .tree { height: 36vh; } .orow button { min-height: 38px; } }
+
+/* taktikalehed: kolonni joonis, elemendid ja lahingurivi */
+dialog.tactic { width: min(960px, 97vw); max-height: 92vh; } .tactic h4 { margin: 12px 0 4px; } .tactic .row { align-items: center; } .tactic label.f { display: block; margin: 8px 0 2px; flex: 1; } .tactic textarea, .tactic input[type=range] { width: 100%; resize: vertical; display: block; }
+.tactic .acts select { width: auto; max-width: 260px; } .tactic svg { display: block; width: 100%; height: auto; } .tactic svg text { font-size: 11px; fill: var(--dim); } .tactic .strip { background: #0e1519; border-radius: 8px; margin-bottom: 8px; }
+.tactic .cols { grid-template-columns: minmax(0, 1fr) 360px; } .tactic .cols.half { grid-template-columns: 1fr 1fr; } .tactic .tree { height: auto; max-height: 56vh; } .tactic .front { max-width: 420px; margin: 0 auto; background: #0e1519; border-radius: 8px; }
+.erow button { display: block; width: 100%; height: auto; text-align: left; padding: 8px; margin-bottom: 4px; } .erow small, .styles small { display: block; font-weight: 400; color: var(--dim); white-space: normal; } .erow.on button { border-color: var(--acc); box-shadow: inset 3px 0 0 var(--acc); }
+.tactic .styles { flex-wrap: nowrap; } .styles button { flex: 1; height: auto; text-align: left; padding: 8px 10px; } .styles button.on small { color: #3a2c08; }
+.ur { margin-bottom: 4px; } .ur select { flex: 1; min-width: 0; } .ur input { flex: none; width: 58px; } .ur button { flex: none; width: 34px; padding: 0; } .rd { margin: 3px 0; } .rd span, .ln span { flex: 1; } .rd button { flex: none; padding: 2px 8px; font-size: 12px; } .ln { margin: 3px 0; } .ln button { flex: none; width: 38px; } .ends { display: flex; justify-content: space-between; color: var(--dim); }
+@media (max-width: 760px) { .tactic .cols, .tactic .cols.half { grid-template-columns: minmax(0, 1fr); } .tactic .styles { flex-wrap: wrap; } .styles button { flex-basis: 100%; } .rd button { min-height: 36px; } }
+
+/* abilise vihjed */
+#advice { position: absolute; right: 56px; top: 10px; z-index: 5; width: min(330px, calc(100% - 72px)); background: rgba(18,25,29,.94); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; cursor: default; }
+#advice header { display: flex; align-items: center; justify-content: space-between; } #advice header button { border: 0; background: none; padding: 2px 8px; }
+.adv { display: flex; gap: 6px; align-items: center; border-left: 3px solid var(--acc); padding-left: 8px; margin: 6px 0; } .adv.warn { border-color: #e2604f; } .adv .tx { flex: 1; height: auto; border: 0; background: none; text-align: left; white-space: normal; padding: 2px 0; font-size: 13px; color: var(--ink); opacity: 1; } .adv [data-ok] { flex: none; }
+@media (max-width: 900px) { #advice .adv:nth-of-type(n+2) { display: none; } }
+@media print { #advice { display: none; } }

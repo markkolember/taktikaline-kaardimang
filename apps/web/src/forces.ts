@@ -1,6 +1,6 @@
 import {
-  FORCES, SCHEMES, Terrain, applyScheme, schemeOf, UNITS, bboxSize, canEnter, decodeTerrain, forceOf, forcePack, terrainAt, toLngLat, toLocal,
-  type ForceKey, type ForceSize, type Pt, type SchemeKey, type SchemeResult, type Side, type TerrainGrid, type UnitType,
+  FORCES, SCHEMES, Terrain, applyScheme, layColumn, schemeOf, UNITS, bboxSize, canEnter, decodeTerrain, forceOf, forcePack, terrainAt, toLngLat, toLocal,
+  type ForceKey, type ForceSize, type Pt, type SchemeKey, type SchemeResult, type Side, type Tactic, type TerrainGrid, type UnitType,
 } from '@tkm/engine';
 import { t } from './i18n';
 import { nearestCell } from './tom';
@@ -43,8 +43,17 @@ export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan:
 /** Koht, kuhu üksus päriselt pääseb: masin teele või lagedale, jalavägi kuivale maale. */
 function fit(g: TerrainGrid | null, type: UnitType, p: Pt): Pt {
   if (!g) return p;
-  const ok = [Terrain.open, Terrain.road, Terrain.town, Terrain.forest].filter((c) => canEnter(type, c));
+  const ok = [Terrain.open, Terrain.road, Terrain.smallRoad, Terrain.gravel, Terrain.track, Terrain.town, Terrain.forest].filter((c) => canEnter(type, c));
   return ok.includes(terrainAt(g, p[0], p[1]) as (typeof ok)[number]) ? p : nearestCell(g, p, ok, 400);
+}
+
+/** Eesmärkide keskpunktid mänguala meetrites, lähim punktile `o` ees. */
+function goalPoints(plan: Plan, bbox: [number, number, number, number], o: Pt): Pt[] {
+  return plan.features.flatMap((x): Pt[] => {
+    if (x.kind !== 'graphic' || x.gtype !== 'objective' || !x.coords.length) return [];
+    const n = x.coords.length;
+    return [toLocal(bbox, x.coords.reduce((s, c) => s + c[0], 0) / n, x.coords.reduce((s, c) => s + c[1], 0) / n)];
+  }).sort((a, b) => Math.hypot(a[0] - o[0], a[1] - o[1]) - Math.hypot(b[0] - o[0], b[1] - o[1]));
 }
 
 /**
@@ -55,11 +64,7 @@ export function forceFeatures(plan: Plan, pick: ForcePick, at: LngLat, layer: st
   const f = forceOf(pick.key)!, area = plan.area;
   const bbox = area?.bbox ?? [at[0] - 0.1, at[1] - 0.05, at[0] + 0.1, at[1] + 0.05] as [number, number, number, number];
   const { width, height } = bboxSize(bbox), g = area ? decodeTerrain(area.terrain) : null, o = toLocal(bbox, at[0], at[1]);
-  const goals = plan.features.flatMap((x): Pt[] => {
-    if (x.kind !== 'graphic' || x.gtype !== 'objective' || !x.coords.length) return [];
-    const n = x.coords.length;
-    return [toLocal(bbox, x.coords.reduce((s, c) => s + c[0], 0) / n, x.coords.reduce((s, c) => s + c[1], 0) / n)];
-  }).sort((a, b) => Math.hypot(a[0] - o[0], a[1] - o[1]) - Math.hypot(b[0] - o[0], b[1] - o[1]));
+  const goals = goalPoints(plan, bbox, o);
   // kaitses ja puhkusel vaadatakse vastase üksuste poole, kui neid kaardil on
   const scheme = schemeOf(pick.scheme), foes = plan.features.filter((x): x is SymbolFeature => x.kind === 'symbol' && x.aff === (pick.side === 'b' ? 'H' : 'F')).map((x) => toLocal(bbox, x.pos[0], x.pos[1]));
   const foe: Pt | null = scheme?.face === 'foe' && foes.length ? [foes.reduce((s, p) => s + p[0], 0) / foes.length, foes.reduce((s, p) => s + p[1], 0) / foes.length] : null;
@@ -80,6 +85,23 @@ export function forceFeatures(plan: Plan, pick: ForcePick, at: LngLat, layer: st
       ...(p.dig ? { dig: p.dig } : {}),
     };
   })];
+}
+
+/**
+ * Taktikalehe kolonn: pea klõpsatud kohas, ülejäänud mööda teed selle taga, eesmärgist eemale. `fit` < 1 tähendab, et mänguala on
+ * lühike ja vahed on alguses kokku surutud.
+ */
+export function columnFeatures(plan: Plan, tactic: Tactic, side: Side, at: LngLat, layer: string): { features: SymbolFeature[]; fit: number } {
+  const { bbox, terrain } = plan.area!, { width, height } = bboxSize(bbox), g = decodeTerrain(terrain), o = toLocal(bbox, at[0], at[1]);
+  const goal = goalPoints(plan, bbox, o)[0] ?? [width / 2, height / 2], r = layColumn({ width, height, terrain: g }, tactic, o, goal);
+  return { fit: r.fit, features: r.units.map((u): SymbolFeature => {
+    const key = GAME_KEY[u.type], e = entry(key), roster = [...(e.roster ?? [])] as RoleKey[], [x, y] = fit(g, u.type, [u.x, u.y]);
+    while (u.men && roster.length < u.men) roster.push('rifle');
+    return {
+      id: uid(), kind: 'symbol', layer, key, aff: side === 'b' ? 'F' : 'H', echelon: e.echelon ?? 'B', hq: false, pos: toLngLat(bbox, x, y), designation: u.des, higher: '',
+      info: tactic.march.find((m) => m.id === u.el)?.name ?? '', roster: u.men ? roster.slice(0, u.men) : roster, route: [], roe: 'free', el: u.el, ...(u.org ? { org: u.org } : {}),
+    };
+  }) };
 }
 
 /** Masina peal ja kõrval: lühike rida üksuse andmetes. */

@@ -1,6 +1,6 @@
 import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, WEATHER_MODES, parseBriefs, parseTom, parseWeather,
-  parseDoctrine, type Scenario,
+  parseDoctrine, parseTactics, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type WeatherMode,
   DEFAULT_DIG_MIN, parseDigMin, parseDrones, type DigLevel, type DroneKit, type TerrainFile,
 } from '@tkm/engine';
@@ -35,6 +35,8 @@ export interface SymbolFeature {
   drones?: DroneKit;
   /** Struktuurisõlm, mille alla üksus mängus kuulub (määrab, kes seda käsutab). */
   org?: string;
+  /** Taktikalehe element, kuhu üksus kuulub. */
+  el?: string;
   /** Millise üksusena märk mängus osaleb ('none' = ainult kaardil). Puudub = kataloogi vaikeväärtus. */
   game?: UnitType | 'none';
 }
@@ -103,6 +105,8 @@ export interface Plan {
   aiLevel: AiLevel;
   /** Kumma poole arvuti millise taktika järgi tegutseb. */
   doctrine?: Scenario['doctrine'];
+  /** Taktikalehe koopia poole kohta (ainult admini plaanis). */
+  tactics?: Scenario['tactics'];
   /** Oma poole juhita üksusi juhib arvuti. */
   friendlyAi: boolean;
   /** Millise käitumisega mängijate üksused alustavad. */
@@ -229,6 +233,7 @@ export function validatePlan(raw: any): Plan {
         roe: ['free', 'return', 'hold'].includes(f.roe) ? f.roe : 'free',
         ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}),
         ...(parseDrones(f.drones) ? { drones: parseDrones(f.drones) } : {}),
+        ...(typeof f.el === 'string' && f.el ? { el: f.el.slice(0, 24) } : {}),
         ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
         ...(typeof f.app6 === 'string' && /^\d{12}$/.test(f.app6) ? { app6: f.app6 } : {}),
         ...(f.game === 'none' || (typeof f.game === 'string' && f.game in UNITS) ? { game: f.game } : {}),
@@ -249,7 +254,7 @@ export function validatePlan(raw: any): Plan {
     startMin: Number.isFinite(raw.startMin) ? raw.startMin : GAME_DEFAULTS.startMin,
     month: Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,
-    doctrine: parseDoctrine(raw.doctrine),
+    doctrine: parseDoctrine(raw.doctrine), tactics: parseTactics(raw.tactics),
     friendlyAi: raw.friendlyAi !== false,
     defaultMode: MODES.includes(raw.defaultMode) ? raw.defaultMode : GAME_DEFAULTS.defaultMode,
     weatherMode: WEATHER_MODES.includes(raw.weatherMode) ? raw.weatherMode : 'fixed', weather: parseWeather(raw.weather), briefs: parseBriefs(raw.briefs)!, tom: parseTom(raw.tom),

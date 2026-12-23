@@ -4,9 +4,9 @@ import { UNITS } from './units.js';
 
 /**
  * Teeotsing A* abil maastikuruudustikul. Kulu = aeg, nii et soomuk eelistab teed ja
- * jalavägi võib minna läbi metsa. Tagastab punktid ilma alguspunktita, või null kui sinna ei pääse.
+ * jalavägi võib minna läbi metsa. `mult` on lahtri lisakulu (vähemalt 1), millega saab eelistada teeliike või varjet. Tagastab punktid ilma alguspunktita, või null kui sinna ei pääse.
  */
-export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNodes = 200_000): Pt[] | null {
+export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNodes = 200_000, mult?: Float32Array): Pt[] | null {
   const spd = UNITS[type].terrainSpeed;
   const start = cellAt(g, from[0], from[1]);
   let goal = cellAt(g, to[0], to[1]);
@@ -46,7 +46,7 @@ export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNo
       if (closed[j] || (!ok(j) && (ok(i) || g.data[j] !== stuck))) continue;
       // diagonaalis ei lõika nurki läbi takistuse
       if (dx && dy && ok(i) && (!ok(y * g.w + nx) || !ok(ny * g.w + x))) continue;
-      const step = (dx && dy ? Math.SQRT2 : 1) * 2 / (speedAt(i) + speedAt(j));
+      const step = (dx && dy ? Math.SQRT2 : 1) * 2 / (speedAt(i) + speedAt(j)) * (mult ? (mult[i] + mult[j]) / 2 : 1);
       const c = cost[i] + step;
       if (c < cost[j]) {
         cost[j] = c;

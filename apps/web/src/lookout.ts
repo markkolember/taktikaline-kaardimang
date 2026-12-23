@@ -57,6 +57,7 @@ export function lookText(o: Lookout, dir: number): string {
 type Rgb = [number, number, number];
 const GROUND: Record<number, Rgb> = {
   [Terrain.open]: [150, 168, 92], [Terrain.forest]: [86, 104, 62], [Terrain.swamp]: [140, 132, 84], [Terrain.water]: [86, 140, 178], [Terrain.town]: [160, 148, 134], [Terrain.road]: [150, 146, 138],
+  [Terrain.smallRoad]: [150, 146, 138], [Terrain.gravel]: [170, 150, 118], [Terrain.track]: [120, 112, 84],
 };
 const TREE: Rgb = [34, 74, 44], HOUSE: Rgb = [138, 84, 70], SKY: Rgb = [196, 214, 224], SMOKE: Rgb = [226, 228, 230];
 /** Kõrgust venitatakse, sest Eesti maastik on muidu peaaegu sirge joon: pikslit ühe kraadi kohta. */

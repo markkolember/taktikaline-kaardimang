@@ -49,11 +49,11 @@ function terrainText(p: Plan): string {
   if (!p.area) return t('needArea');
   const key = p.area.terrain.rle.length + p.area.terrain.rle.slice(0, 60) + lang();
   if (key !== terKey) {
-    const d = decodeTerrain(p.area.terrain).data, n = [0, 0, 0, 0, 0, 0];
+    const d = decodeTerrain(p.area.terrain).data, n = Array<number>(9).fill(0);
     for (const c of d) n[c]++;
     const names: [number, Key][] = [[Terrain.open, 'tr_open'], [Terrain.forest, 'tr_forest'], [Terrain.swamp, 'tr_swamp'], [Terrain.water, 'tr_water'], [Terrain.town, 'tr_town']];
     // teed loetakse lageda maa hulka
-    n[Terrain.open] += n[Terrain.road];
+    n[Terrain.open] += n.slice(Terrain.road).reduce((a, b) => a + b, 0);
     terText = names.filter(([c]) => n[c] / d.length >= 0.005).map(([c, k]) => `${t(k)} ${Math.round((100 * n[c]) / d.length)}%`).join(' · ');
     terKey = key;
   }

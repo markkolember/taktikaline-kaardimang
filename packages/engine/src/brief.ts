@@ -57,7 +57,7 @@ export const firesOf = (sc: Pick<Scenario, 'briefs'>, s: Side): FireTask[] => ti
 export function scenarioForSide(sc: Scenario, side: Side): Scenario {
   const mine = tiersOf(side);
   return {
-    ...sc, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined,
+    ...sc, tactics: undefined, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined,
     units: sc.units.filter((u) => u.side === side), graphics: sc.graphics?.filter((w) => w.color === side || w.color === 'k'),
     briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).filter(([k]) => mine.includes(k as BriefTier))),
   };

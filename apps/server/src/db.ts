@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { CHILD_KINDS, defaultOrg, orgToSide, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { CHILD_KINDS, defaultOrg, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
 
 export interface User {
   id: number;
@@ -150,6 +150,14 @@ export class Db {
         PRAGMA user_version = 7;
         COMMIT;`);
     }
+    // admini taktikalehed: liikumiskorraldus ja lahingurivistus (kuju ja kontroll: mängumootori tactics.ts)
+    if (v < 8) {
+      this.sql.exec(`
+        BEGIN;
+        CREATE TABLE tactics (id INTEGER PRIMARY KEY, name TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL);
+        PRAGMA user_version = 8;
+        COMMIT;`);
+    }
   }
 
   close() { this.sql.close(); }
@@ -271,6 +279,18 @@ export class Db {
     return r ? JSON.parse(r.nodes) : null;
   }
   deleteOrgTemplate(id: number) { return this.sql.prepare('DELETE FROM org_templates WHERE id = ?').run(id).changes > 0; }
+
+  // ------------------------------------------------------------ taktikalehed
+  tactics(): { id: number; units: number; tactic: Tactic }[] {
+    return (this.sql.prepare('SELECT id, data FROM tactics ORDER BY name, id').all() as { id: number; data: string }[])
+      .map((r) => { const tactic = JSON.parse(r.data) as Tactic; return { id: r.id, units: tacticUnits(tactic), tactic }; });
+  }
+  /** Uus leht (id puudub) või olemasoleva muutmine. Tagastab lehe numbri või null, kui sellist lehte pole. */
+  saveTactic(id: number | null, x: Tactic): number | null {
+    if (id == null) return Number(this.sql.prepare('INSERT INTO tactics (name, data, updated) VALUES (?, ?, ?)').run(x.name, JSON.stringify(x), Date.now()).lastInsertRowid);
+    return this.sql.prepare('UPDATE tactics SET name = ?, data = ?, updated = ? WHERE id = ?').run(x.name, JSON.stringify(x), Date.now(), id).changes ? id : null;
+  }
+  deleteTactic(id: number) { return this.sql.prepare('DELETE FROM tactics WHERE id = ?').run(id).changes > 0; }
 
   // ------------------------------------------------------------ plaanid (konto kaupa)
   plans(owner: number): PlanMeta[] {

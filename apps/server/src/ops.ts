@@ -24,6 +24,8 @@ export function planForSide(data: any, side: Side) {
     ...data, features,
     // tühjaks jäänud kihi nimi võiks vastase plaani reeta
     layers: (data.layers ?? []).filter((l: any) => used.has(l.id) || open(l)),
+    // taktikalehte näeb ainult admin
+    tactics: undefined,
     // arvuti taktika on poole enda teada
     doctrine: data.doctrine?.[side] ? { [side]: data.doctrine[side] } : undefined,
     briefs: Object.fromEntries(Object.entries(data.briefs ?? {}).filter(([k]) => tiersOf(side).includes(k as 'b'))),

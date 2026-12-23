@@ -7,7 +7,9 @@ const PORT = Number(process.env.PORT) || 8787;
 const here = fileURLToPath(new URL('.', import.meta.url));
 // Mängude seis ja andmebaas (kontod, struktuur) on siin, et kõik jääks alles ka pärast serveri taaskäivitust.
 const DATA_DIR = process.env.DATA_DIR || resolve(here, '../../../data');
-const app = createApp({ dataDir: DATA_DIR, webDir: resolve(here, '../../web/dist') });
+// Enda kaardid on andmekausta kõrval, et andmete varukoopiad neid ei paljundaks.
+const MAPS_DIR = process.env.MAPS_DIR || resolve(DATA_DIR, '../kaardimang-kaardid');
+const app = createApp({ dataDir: DATA_DIR, mapsDir: MAPS_DIR, webDir: resolve(here, '../../web/dist') });
 
 const shutdown = () => { app.close(); process.exit(0); };
 process.on('SIGTERM', shutdown);

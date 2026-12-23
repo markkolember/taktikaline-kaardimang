@@ -36,6 +36,11 @@ export interface Settings {
   /** Pealiskihtide läbipaistmatus 0–1 kihi id järgi (puudub = kihi vaikeväärtus). */
   opacity: Record<string, number>;
   showTerrain: boolean;
+  /** 3D-vaade: maapind kõrguste järgi ja kui mitu korda kõrgusi võimendatakse. */
+  relief: boolean;
+  exag: number;
+  /** Abilise vihjed mängu ajal. */
+  assist: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
   /** Menüüde olek: avatud ja kinnitatud osad, parema serva valitud lehed, ajagraafik, kinni lükatud küljemenüüd, kiirmenüü. */
@@ -55,6 +60,9 @@ export const DEFAULT_SETTINGS: Settings = {
   overlays: [],
   opacity: {},
   showTerrain: false,
+  relief: false,
+  exag: 2,
+  assist: true,
   ui: { open: ['props', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
@@ -105,7 +113,7 @@ export function onSettingsSave(fn: (s: Settings) => void) { onSave = fn; }
 /** Tingmärgi suurus pikslites antud liigi jaoks. */
 export const sizeFor = (s: Settings, k: RelKey | UnitTier) => Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX * 2, s.symbolSize * s.rel[k])));
 
-const VEHICLES: UnitType[] = ['pasi', 'cv90', 'sisu', 'mtlb', 'bmd2', 'brdm', 'nona', 'spg', 'mlrs'];
+const VEHICLES: UnitType[] = ['pasi', 'cv90', 'sisu', 'mtlb', 'bmd2', 'brdm', 'nona', 'spg', 'mlrs', 'tank'];
 
 export interface DisplaySymbol {
   pos: LngLat;

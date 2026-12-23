@@ -7,6 +7,7 @@ import { Db } from './db.js';
 import { Sessions, sameOrigin } from './auth.js';
 import { Api } from './api.js';
 import { WeatherSource } from './weather.js';
+import { MapFiles } from './maps.js';
 import type { Mailer } from './mail.js';
 
 const MIME: Record<string, string> = {
@@ -26,6 +27,8 @@ export interface AppOptions {
   /** Kokku ehitatud veebiäpi kaust. */
   webDir: string;
   rooms?: Omit<RoomsOptions, 'dataDir' | 'org' | 'loadOp' | 'onOver' | 'store' | 'replay'>;
+  /** Enda kaartide kaust (MBTiles), vt maps.ts. */
+  mapsDir?: string;
   /** E-kirjade saatja (vaikimisi keskkonnamuutujast MAIL_CMD, vt mail.ts). */
   mailer?: Mailer;
   /** Ilmaandmete allikas (testides asendatav). */
@@ -40,7 +43,7 @@ export interface AppOptions {
 export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Rooms; close: () => void } {
   const db = new Db(opts.dataDir);
   const sessions = new Sessions(opts.dataDir, db);
-  const api = new Api(db, sessions, opts.mailer, opts.weather);
+  const api = new Api(db, sessions, opts.mailer, opts.weather, new MapFiles(opts.mapsDir ?? null));
   const rooms = new Rooms({ ...opts.rooms, dataDir: opts.dataDir === ':memory:' ? undefined : opts.dataDir, org: () => db.org(),
     loadOp: (id, admin) => api.ops.game(id, admin), onOver: (name, data, code) => db.addResult(name, data, code),
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
@@ -91,6 +94,6 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     });
   });
 
-  const close = () => { rooms.saveNow(); rooms.close(); wss.close(); http.close(); http.closeAllConnections(); db.close(); };
+  const close = () => { rooms.saveNow(); rooms.close(); wss.close(); http.close(); http.closeAllConnections(); api.maps.close(); db.close(); };
   return { http, db, rooms, close };
 }

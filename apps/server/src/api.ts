@@ -1,13 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { ORG_KINDS, forceOf, forceOrg, orgToSide, validateOrg, type OrgKind } from '@tkm/engine';
+import { ORG_KINDS, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, type OrgKind } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
 } from './auth.js';
 import { Ops } from './ops.js';
 import { WeatherSource } from './weather.js';
+import { MapFiles } from './maps.js';
 import { createMailer, publicUrl, type Mailer } from './mail.js';
 
 /** Mida brauser kontost näeb (parooli räsi ei lähe kunagi välja). */
@@ -18,6 +19,7 @@ export const ALERT_TEXT = 'ANDMEKANAL KOMPROMITEERITUD';
 
 /** Kõige rohkem salvestatud struktuurimalle. */
 const TEMPLATES_MAX = 50;
+const TACTICS_MAX = 100;
 /** Ühe plaani suurim maht (JSON) ja plaanide arv konto kohta. */
 const PLAN_MAX = 2 * 1024 * 1024, PLANS_PER_USER = 200;
 
@@ -53,7 +55,7 @@ export class Api {
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
   onOrgChange: () => void = () => {};
 
-  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource()) {
+  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly maps = new MapFiles(null)) {
     this.ops = new Ops(db, () => db.org());
     // ühendus ei tohi vahendaja (Cloudflare) jaoks liiga kauaks vaikseks jääda
     setInterval(() => { for (const s of this.streams) s.res.write(': ok\n\n'); }, 45_000).unref();
@@ -317,6 +319,36 @@ export class Api {
           this.onOrgChange();
           return send(200, { nodes: this.db.org() });
         }
+      }
+
+      // ------------------------------------------------ taktikalehed (ainult admin)
+      if (route === 'GET /api/tactics') { needAdmin(); return send(200, { tactics: this.db.tactics() }); }
+      if (route === 'POST /api/tactics/save') {
+        needAdmin();
+        const b = await body(req), id = Number.isInteger(b.id) ? (b.id as number) : null;
+        let x;
+        try { x = parseTactic(b.tactic); } catch (e) { throw new HttpError(400, (e as Error).message === 'bigTactic' ? 'bigTactic' : 'badTactic'); }
+        if (id == null && this.db.tactics().length >= TACTICS_MAX) throw new HttpError(400, 'tooManyTemplates');
+        const saved = this.db.saveTactic(id, x);
+        if (saved == null) throw new HttpError(404, 'noTactic');
+        return send(200, { id: saved, tactics: this.db.tactics() });
+      }
+      if (route === 'POST /api/tactics/delete') {
+        needAdmin();
+        if (!this.db.deleteTactic(Number((await body(req)).id))) throw new HttpError(404, 'noTactic');
+        return send(200, { tactics: this.db.tactics() });
+      }
+
+      // ------------------------------------------------ enda kaardid serveri kaustast: ainult sisselogitud kasutajale (maps.ts)
+      if (route === 'GET /api/maps') { need(); return send(200, { maps: this.maps.list() }); }
+      if (path.startsWith('/api/maps/') && method === 'GET') {
+        need();
+        const m = /^\/api\/maps\/([^/]+)\/(\d+)\/(\d+)\/(\d+)$/.exec(path), tile = m && this.maps.tile(m[1], +m[2], +m[3], +m[4]);
+        // brauser ei tohi kaarti kettale jätta
+        res.setHeader('cache-control', 'private, no-store');
+        if (!tile) { res.writeHead(204).end(); return; }
+        res.writeHead(200, { 'content-type': tile.type }).end(tile.data);
+        return;
       }
 
       // ------------------------------------------------ plaanid: iga kasutaja näeb ainult oma plaane

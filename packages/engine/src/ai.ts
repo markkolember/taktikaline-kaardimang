@@ -2,6 +2,7 @@ import type { AiLevel, Contact, GameState, Objective, Order, Side, Unit } from '
 import { UNITS } from './units.js';
 import { CONTROL_RADIUS, PINNED, applyOrder, dist, random } from './sim.js';
 import { droneAI } from './drones.js';
+import { runColumns } from './column.js';
 import { commitSecond, followPoint, ride, staffFor, wingPoint } from './doctrine.js';
 import { CONCEAL, Terrain, terrainAt } from './terrain.js';
 
@@ -41,6 +42,9 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
   const staff = staffFor(g, side);
   if (staff) commitSecond(g, side, staff);
 
+  // admini taktikalehe järgi liikuvad üksused; tagasi tuleb nende nimekiri, kellele käsk on juba antud
+  const column = runColumns(g, side, units.filter(led), known, seen, order);
+
   for (const u of units) {
     const spec = UNITS[u.type];
     const busy = u.path.length > 0 || u.route.length > 0;
@@ -63,6 +67,7 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       continue;
     }
 
+    if (column.has(u.id)) continue;
     if (led(u) && ride(g, u, goals, units, known, order)) continue;
     // tühi veok lahingusse ei lähe
     if (spec.role === 'truck' && !u.cargo?.length) continue;

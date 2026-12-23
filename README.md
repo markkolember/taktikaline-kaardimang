@@ -175,3 +175,10 @@ npm run typecheck
 - Maapinna kõrgused: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), Eestis EU-DEM. Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
 - Ilmavaatlused: Keskkonnaagentuur, [ilmateenistus.ee](https://www.ilmateenistus.ee).
 - Tingmärgid: [milsymbol](https://github.com/spatialillusions/milsymbol) (MIT).
+
+## Taktikalehed, abiline, 3D ja enda kaardid
+
+- **Taktikalehed** (admin, menüü Struktuur): kolonni ja lahingurivi redaktor, vt `docs/vastane.md`.
+- **Abiline**: vihjed mängu ajal (`packages/engine/src/advisor.ts`). Reeglid serveris, välist teenust ei ole. Abiline kasutab ainult seda, mida mängija pool teab.
+- **3D-kaart**: nupp 3D kaardi ääres. Ülesmäge liigutakse mängus aeglasemalt.
+- **Enda kaardid**: MBTiles failid kaustas `MAPS_DIR` (vaikimisi andmekausta kõrval `kaardimang-kaardid`), väljaspool koodi ja andmete varukoopiat. Ruute saab ainult sisselogitud kasutaja. GeoTIFF-ist teeb faili `tools/kaart-import.sh korgus|kaart <fail.tif>` (võrguta konteineris). Kõrgusmudel, mille nimi algab `korgus`, asendab avalikke kõrgusi.
