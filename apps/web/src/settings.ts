@@ -36,6 +36,12 @@ export interface Settings {
   /** Pealiskihtide läbipaistmatus 0–1 kihi id järgi (puudub = kihi vaikeväärtus). */
   opacity: Record<string, number>;
   showTerrain: boolean;
+  /** 3D-vaade: kallutatav kaart maastiku kõrgustega. */
+  view3d: boolean;
+  /** 3D maastiku kõrguste võimendus (1 = tegelik). */
+  exag: number;
+  /** 3D-vaates hooned kõrgustega (OpenStreetMap). */
+  buildings3d: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
   /** Menüüde olek: avatud ja kinnitatud osad, parema serva valitud lehed, ajagraafik. */
@@ -55,6 +61,9 @@ export const DEFAULT_SETTINGS: Settings = {
   overlays: [],
   opacity: {},
   showTerrain: false,
+  view3d: false,
+  exag: 1.5,
+  buildings3d: true,
   ui: { open: ['props', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },

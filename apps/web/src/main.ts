@@ -35,7 +35,7 @@ import { ORDERS, ORDER_GROUPS, canAim, canFireAt, isFireAim, keyLabel, orderEnab
 import { morph } from './morph';
 import { damageHtml, reportLevel, reportText } from './reports';
 import { COLORS, bboxRing, graphicToGeoJSON } from './geometry';
-import { applyBasemap, circle, createMap, ensureImage, setData, setLight } from './mapview';
+import { View3dControl, apply3d, applyBasemap, circle, createMap, ensureImage, setData, setLight } from './mapview';
 import { BASEMAPS, OVERLAYS } from './maplayers';
 import { loadElevation } from './elevation';
 import { FOV, TURN, areaImage, drawSketch, eyeIcon, lookArea, lookBoxHtml, seenShare, type Lookout } from './lookout';
@@ -54,6 +54,14 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 const store = new PlanStore();
 const settings = loadSettings();
 const map = createMap($('map'), settings);
+// 3D nupp kaardil: sama lüliti mis seadete paneelis
+const view3dCtl = new View3dControl(() => settings.view3d, () => {
+  settings.view3d = !settings.view3d;
+  saveSettings(settings);
+  apply3d(map, settings);
+  renderRight();
+}, t('view3dHelp'));
+map.addControl(view3dCtl, 'top-right');
 
 type Tool = 'select' | 'force' | 'symbol' | 'route' | 'delete' | `g:${GraphicType}`;
 let mode: 'plan' | 'play' = 'plan';
@@ -744,6 +752,12 @@ function renderConfig(body: HTMLElement) {
     ${OVERLAYS.slice().reverse().map((o) => `<label><input type="checkbox" data-ov="${o.id}" ${s.overlays.includes(o.id) ? 'checked' : ''}> ${esc(nameOf(o))}</label>
       ${s.overlays.includes(o.id) ? `<input type="range" data-op="${o.id}" min="0.1" max="1" step="0.05" value="${s.opacity[o.id] ?? o.opacity ?? 1}" style="width:100%" aria-label="${esc(t('opacity'))}" title="${esc(t('opacity'))}">` : ''}`).join('')}
     <label><input type="checkbox" id="cTer" ${s.showTerrain ? 'checked' : ''}> ${esc(t('showTerrain'))}</label>
+    <h3>${esc(t('view3d'))}</h3>
+    <label><input type="checkbox" id="c3d" ${s.view3d ? 'checked' : ''}> ${esc(t('view3dOn'))}</label>
+    ${s.view3d ? `<label>${esc(t('exag'))}: <b id="cExagV">${s.exag}×</b></label>
+    <input type="range" id="cExag" min="1" max="4" step="0.25" value="${s.exag}" style="width:100%" aria-label="${esc(t('exag'))}">
+    <label><input type="checkbox" id="cBld" ${s.buildings3d ? 'checked' : ''}> ${esc(t('buildings3d'))}</label>` : ''}
+    <p class="small">${esc(t('view3dHelp'))}</p>
     <h3>${esc(t('showLayers'))}</h3>
     ${SHOW_KEYS.map((k) => `<label class="chk"><input type="checkbox" data-sh="${k}" ${s.show[k] ? 'checked' : ''}> ${esc(t(`show_${k}`))}</label>`).join('')}
     <p class="small">${esc(t('showHelp'))}</p>
@@ -772,6 +786,13 @@ function renderConfig(body: HTMLElement) {
   }));
   body.querySelectorAll<HTMLInputElement>('[data-op]').forEach((c) => (c.oninput = () => { s.opacity[c.dataset.op!] = +c.value; saveSettings(s); applyBasemap(map, s); }));
   $<HTMLInputElement>('cTer').onchange = (e) => { s.showTerrain = (e.target as HTMLInputElement).checked; changed(); };
+  // 3D-vaate seaded
+  const set3d = () => { saveSettings(s); apply3d(map, s); view3dCtl.sync(); };
+  $<HTMLInputElement>('c3d').onchange = (e) => { s.view3d = (e.target as HTMLInputElement).checked; set3d(); renderRight(); };
+  const exag = body.querySelector<HTMLInputElement>('#cExag');
+  if (exag) exag.oninput = () => { s.exag = +exag.value; $('cExagV').textContent = `${s.exag}×`; set3d(); };
+  const bld = body.querySelector<HTMLInputElement>('#cBld');
+  if (bld) bld.onchange = () => { s.buildings3d = bld.checked; set3d(); };
   $<HTMLInputElement>('cSize').oninput = (e) => { s.symbolSize = +(e.target as HTMLInputElement).value; $('cSizeV').textContent = String(s.symbolSize); changed(); };
   body.querySelectorAll<HTMLInputElement>('[data-sh]').forEach((c) => (c.onchange = () => { s.show[c.dataset.sh as ShowKey] = c.checked; changed(); }));
   body.querySelectorAll<HTMLInputElement>('[data-rel]').forEach((c) => (c.oninput = () => {
@@ -1427,6 +1448,8 @@ async function afterRole() {
         Object.assign(ui, n.ui);
         Object.assign(settings, n, { ui });
         applyBasemap(map, settings);
+        apply3d(map, settings);
+        view3dCtl.sync();
         renderAll();
       }
     } catch { /* jäävad brauseri seaded */ }

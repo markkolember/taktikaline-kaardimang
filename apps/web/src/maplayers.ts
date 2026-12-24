@@ -42,6 +42,8 @@ export const BASEMAPS: MapLayerDef[] = [
   { id: 'topo', et: 'Topograafiline (põhikaart reljeefiga)', en: 'Topographic (basic map with relief)', source: lest('epk_vv', 6, 14), under: 'kaart' },
   { id: 'topo_v', et: 'Põhikaart', en: 'Basic map', source: lest('epk_v', 6, 14), under: 'kaart' },
   { id: 'topo_mv', et: 'Põhikaart mustvalge', en: 'Basic map, black and white', source: lest('epk_mv', 6, 14), under: 'hallkaart' },
+  // varuvariant, kui Maa-ameti teenus ei vasta (satelliidi- ja aerofotod, Eestis harvem uuendatud)
+  { id: 'esri', et: 'Satelliidipilt (Esri, varuvariant)', en: 'Satellite (Esri, fallback)', source: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19, attribution: 'Esri, Maxar, Earthstar Geographics' } },
   { id: 'osm', et: 'OpenStreetMap', en: 'OpenStreetMap', source: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: ATTR_OSM } },
 ];
 
