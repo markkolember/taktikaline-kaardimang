@@ -26,6 +26,7 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 #top input { max-width: 260px; }
 #top .grow { flex: 1; } #top button { white-space: nowrap; flex: none; }
 #top select { width: auto; }
+#clockBtn b { font-size: 16px; font-variant-numeric: tabular-nums; } #clockBtn small { color: var(--dim); } #clockBtn * { pointer-events: none; }
 
 #app { flex: 1; display: flex; min-height: 0; position: relative; overflow: clip; }
 #map { flex: 1; position: relative; }
@@ -100,7 +101,12 @@ blockquote { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--blue)
 .tick { position: absolute; top: 1px; padding-left: 3px; border-left: 1px solid rgba(128,128,128,.8); color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; line-height: 16px; }
 .bar { position: absolute; top: 1px; height: 16px; line-height: 16px; padding: 0 4px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #0b1216; background: #9fb8c4; }
 .own .bar { background: var(--blue); } .set .bar { background: var(--acc); } .fire .bar { background: #ff9d2e; }
-.tl-now { position: absolute; left: 94px; right: 10px; top: 4px; bottom: 4px; pointer-events: none; } .tl-now i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
+.tl-box { position: relative; }
+.tl-row.day .small { margin: 1px 0 2px; font-size: 11px; }
+.tl-row.day .win { position: absolute; top: 0; bottom: 0; border: 2px solid var(--acc); border-radius: 3px; box-sizing: border-box; }
+.tl-row.day .sun { position: absolute; top: 0; bottom: 0; width: 1px; background: #ff9d2e; } .tl-row.day .sun.dawn, .tl-row.day .sun.dusk { background: #7fa8d8; }
+.tl-row.day .nowd { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
+.tl-now { position: absolute; left: 84px; right: 0; top: 0; bottom: 0; pointer-events: none; } .tl-now i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
 .opnow { font-size: 12px; color: var(--acc); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud div { white-space: nowrap; } .hud .wx { font-weight: 500; font-size: 12px; line-height: 21px; }
 @media (max-width: 1300px) { .hud .wx { display: none; } }

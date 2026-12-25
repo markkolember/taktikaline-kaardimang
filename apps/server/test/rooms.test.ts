@@ -218,11 +218,11 @@ describe('mäng arvuti vastu serveris', () => {
     a.send({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad, ai: 'r' });
     const { code } = (await a.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
     const enemy = () => { const m = a.inbox.filter((x) => x.t === 'state').at(-1) as Extract<ServerMsg, { t: 'state' }>; return m.view.units.find((u) => u.side === 'r'); };
-    a.send({ t: 'control', reveal: true });
+    a.send({ t: 'control', vision: 'all' });
     await new Promise((r) => setTimeout(r, 100));
     expect(enemy()).toBeUndefined();
     d.send({ t: 'join', code, role: { kind: 'admin' } });
-    d.send({ t: 'control', reveal: true });
+    d.send({ t: 'control', vision: 'all' });
     await a.wait((m) => m.t === 'state' && !!m.view.noFog);
     expect(enemy()).toMatchObject({ id: 'r1' });
     expect(enemy()!.path).toBeUndefined(); // vastase käske ei näidata

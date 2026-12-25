@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { emptyBrief, flatTerrain, serializeScenario, type Scenario } from '@tkm/engine';
+import { drawConditions, emptyBrief, flatTerrain, localMin, parseTom, serializeScenario, type Scenario } from '@tkm/engine';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/auth.js';
 
@@ -158,6 +158,65 @@ describe('taktikaline otsustusmäng', () => {
     expect(frames.map((f: any) => f.t)).toEqual([...frames.map((f: any) => f.t)].sort((x: number, y: number) => x - y));
     a2.ws.close(); b2.ws.close();
   }, 20_000);
+
+  it('juhuslik ilm ja kellaaeg selguvad kella käivitamisel ja kehtivad nii plaanis kui ka lahingus', async () => {
+    const boss = await login('boss', true), tl = [{ id: 't', start: 645, end: 660, text: 'x', who: '', indirect: false }];
+    const bf = { ab: { ...briefs.ab, timeline: tl } }, data = { ...plan, startMin: 600, briefs: bf, tom: { ...plan.tom, weather: 'random', clock: 'random' } };
+    const id = (await call('/api/ops/publish', { name: 'TOM2', data, scenario: serializeScenario({ ...scenario, startMin: 600, briefs: bf }) }, boss)).data.op.id;
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      const a = await client(boss);
+      a.send({ t: 'create', op: id, role: blue, ai: 'r' });
+      expect((await a.until((m) => m.t === 'joined')).tom.set).toMatchObject({ weather: 'random', clock: 'random' });
+      a.send({ t: 'control', paused: false });
+      const p = (await a.until((m) => m.t === 'tomPlan')).data, sc = (await a.until((m) => m.t === 'scenario')).scenario, tom = room().tom;
+      expect(p.startMin % 15).toBe(0);
+      expect(p).toMatchObject({ startMin: sc.startMin, weather: sc.weather, weatherMode: 'fixed' });
+      expect(p.briefs.ab.timeline[0]).toMatchObject({ start: p.startMin + 45, end: p.startMin + 60 });
+      a.send({ t: 'ready', ready: true });
+      await a.until((m) => m.t === 'tom' && m.tom.phase === 'plan');
+      a.send({ t: 'ready', ready: true });
+      await a.until((m) => m.t === 'state' && m.view.t > 0);
+      const g = [...(app.rooms as any).rooms.values()].find((r: any) => r.tom === tom).game;
+      expect(g).toMatchObject({ weather: sc.weather, scenario: { startMin: sc.startMin } });
+      seen.add(JSON.stringify([sc.startMin, sc.weather]));
+      a.ws.close();
+    }
+    expect(seen.size).toBeGreaterThan(3);
+    // algolukord ise ei muutu
+    expect(JSON.parse(app.db.op(id)!.data).startMin).toBe(600);
+  }, 20_000);
+
+  it('planeerimine ja käsud on järelarutelus ning lahingu saab enne aega lõpetada', async () => {
+    const boss = await login('boss', true), id = app.db.ops().find((o) => o.name === 'TOM')!.id, a = await client(boss);
+    a.send({ t: 'create', op: id, role: blue, ai: 'r' });
+    const { code } = await a.until((m) => m.t === 'joined');
+    a.send({ t: 'control', paused: false });
+    await a.until((m) => m.t === 'tomPlan');
+    a.send(draft({}, 'b1', 'mõtlen'));
+    a.send({ t: 'ready', ready: true });
+    await a.until((m) => m.t === 'tom' && m.tom.phase === 'plan');
+    a.send(draft({ x: 500 }, 'b1', 'mõtlen'));
+    a.send({ t: 'ready', ready: true });
+    await a.until((m) => m.t === 'state' && m.view.t > 0);
+    a.send({ t: 'order', order: { kind: 'move', unitId: 'b1', to: [900, 900] } });
+    await pause();
+    a.send({ t: 'control', end: true });
+    expect((await a.until((m) => m.t === 'state' && m.view.over)).view.over.reason).toBe('ended');
+    const { head, frames } = (await call('/api/aar', { code }, boss)).data;
+    const acts = head.plan.filter((p: any) => p.side === 'b').flatMap((p: any) => p.acts);
+    expect(acts).toEqual(expect.arrayContaining([{ k: 'start' }, { k: 'text', f: 'concept', text: 'mõtlen' }, { k: 'move', name: 'Sinine', m: 200 }, { k: 'ready' }]));
+    expect(frames.flatMap((f: any) => f.o ?? [])).toMatchObject([{ by: 'boss', side: 'b', o: { kind: 'move', to: [900, 900] } }]);
+    a.ws.close();
+  }, 20_000);
+
+  it('päris kohalik kellaaeg on Eesti aeg', () => {
+    expect(localMin(new Date('2026-12-25T10:05:00Z'))).toBe(12 * 60 + 5);
+    expect(localMin(new Date('2026-07-01T22:30:00Z'))).toBe(90);
+    const set = parseTom({ on: true, clock: 'real' });
+    expect(drawConditions(set, scenario, plan, Math.random, () => 777)).toMatchObject({ scenario: { startMin: 777 }, plan: { startMin: 777 } });
+    expect(drawConditions(parseTom({ on: true }), scenario, plan)).toEqual({ scenario, plan });
+  });
 
   it('arvuti vastu algab järgmine etapp kohe, kui mängija on valmis', async () => {
     const boss = await login('boss', true);

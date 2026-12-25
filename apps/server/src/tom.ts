@@ -1,5 +1,5 @@
 import {
-  ORG_KINDS, commandNode, hiddenScenario, limitPart, mergeSide, parseBrief, parseTom, type OrgNode, type Role, type Scenario, type Side, type SidePart, type TomPhase, type TomSettings,
+  ORG_KINDS, commandNode, hiddenScenario, limitPart, mergeSide, parseBrief, parseTom, type OrgNode, type PlanStep, type Role, type Scenario, type Side, type SidePart, type TomPhase, type TomSettings,
 } from '@tkm/engine';
 import type { TomStatus } from './protocol.js';
 import { planForSide } from './ops.js';
@@ -19,14 +19,16 @@ export interface Tom {
   plan: any;
   sides: Partial<Record<Side, { data: any; part: SidePart }>>;
   ready: Record<Side, boolean>;
+  /** Planeerimise käik järelarutelu jaoks. */
+  log: PlanStep[];
 }
 
-export const newTom = (set: TomSettings, plan: any): Tom => ({ phase: 'wait', set, left: set.thinkMin * 60_000, used: 0, plan, sides: {}, ready: { b: false, r: false } });
+export const newTom = (set: TomSettings, plan: any): Tom => ({ phase: 'wait', set, left: set.thinkMin * 60_000, used: 0, plan, sides: {}, ready: { b: false, r: false }, log: [] });
 
 /** Serveri enda salvestatud seis. */
 export function parseTomState(raw: any): Tom | null {
   if (!raw || !['wait', 'think', 'plan', 'play', 'done'].includes(raw.phase)) return null;
-  return { ...newTom(parseTom(raw.set), raw.plan ?? null), phase: raw.phase, left: Number(raw.left) || 0, used: Number(raw.used) || 0, sides: raw.sides ?? {}, ready: { b: !!raw.ready?.b, r: !!raw.ready?.r } };
+  return { ...newTom(parseTom(raw.set), raw.plan ?? null), phase: raw.phase, left: Number(raw.left) || 0, used: Number(raw.used) || 0, sides: raw.sides ?? {}, ready: { b: !!raw.ready?.b, r: !!raw.ready?.r }, log: Array.isArray(raw.log) ? raw.log : [] };
 }
 
 // --- Etapid ---

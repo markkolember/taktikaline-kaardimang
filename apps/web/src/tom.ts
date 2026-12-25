@@ -16,13 +16,20 @@ const fill = (k: Key, v: Record<string, string | number>) => t(k).replace(/\{(\w
 
 // --- Seaded paremal all: admin märgib plaani TOM-i olukorraks ja määrab ajad ---
 
+const pick = (k: 'weather' | 'clock', label: Key, opts: [string, Key][], cur: string) =>
+  `<label class="f">${esc(t(label))}<select data-tomsel="${k}">${opts.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(t(l))}</option>`).join('')}</select></label>`;
+/** Ootamise ekraanil: mis selgub alles kella käivitamisel. */
+const drawNote = (s: TomStatus) => [s.set.weather === 'random' ? t('tomNoteWeather') : '', s.set.clock === 'random' ? t('tomNoteTime') : s.set.clock === 'real' ? t('tomNoteReal') : ''].filter(Boolean).join(' ');
 export const tomSettingsHtml = (p: Plan) => `<h3>${esc(t('tomTitle'))}</h3>
   <label class="chk"><input type="checkbox" id="tomOn" ${p.tom.on ? 'checked' : ''}> ${esc(t('tomOn'))}</label>
   <p class="small">${esc(t('tomHelp'))}</p>
   ${p.tom.on ? `<div class="two">
     <label class="f">${esc(t('tomThinkMin'))}<input type="number" data-tom="thinkMin" min="1" max="600" value="${p.tom.thinkMin}"></label>
     <label class="f">${esc(t('tomPlanMin'))}<input type="number" data-tom="planMin" min="1" max="600" value="${p.tom.planMin}"></label></div>
-    <label class="f">${esc(t('tomMoveM'))}<input type="number" data-tom="moveM" min="0" max="50000" step="50" value="${p.tom.moveM}"></label>` : ''}
+    <label class="f">${esc(t('tomMoveM'))}<input type="number" data-tom="moveM" min="0" max="50000" step="50" value="${p.tom.moveM}"></label>
+    <div class="two">${pick('weather', 'weather', [['plan', 'tomByPlan'], ['random', 'tomRandom']], p.tom.weather)}
+    ${pick('clock', 'tomClock', [['plan', 'tomByPlan'], ['random', 'tomRandom'], ['real', 'tomReal']], p.tom.clock)}</div>
+    ${p.tom.weather !== 'plan' || p.tom.clock !== 'plan' ? `<p class="small">${esc(t('tomDrawHelp'))}</p>` : ''}` : ''}
   <button id="tomSample" style="width:100%;margin-top:6px">${esc(t('tomSample'))}</button>`;
 
 // --- Etapi riba kaardi kohal ja ootamise ekraan ---
@@ -30,7 +37,7 @@ export const tomSettingsHtml = (p: Plan) => `<h3>${esc(t('tomTitle'))}</h3>
 export const tomBarHtml = (s: TomStatus) => `<b>${esc(phaseName(s))}</b><span class="t">${mmss(leftNow(s))}</span>${s.paused ? `<em>${esc(t('pause'))}</em>` : ''}`;
 
 export const tomWaitHtml = (s: TomStatus, code: string, host: boolean) => `<div><p class="small">${esc(t('tomTitle'))}</p><h2>${esc(s.name)}</h2>
-  <ol class="tomsteps"><li><b>${s.set.thinkMin} min</b> ${esc(t('tom_think'))}</li><li><b>${s.set.planMin} min</b> ${esc(t('tom_plan'))}</li><li>${esc(t('tomLocks'))}</li></ol>
+  <ol class="tomsteps"><li><b>${s.set.thinkMin} min</b> ${esc(t('tom_think'))}</li><li><b>${s.set.planMin} min</b> ${esc(t('tom_plan'))}</li><li>${esc(t('tomLocks'))}</li></ol>${drawNote(s) ? `<p class="small">${esc(drawNote(s))}</p>` : ''}
   <p class="small">${esc(t('joinCode'))}: <b>${esc(code)}</b></p><p>${esc(t(host ? 'tomWaitHost' : 'tomWaitOther'))}</p>
   <div class="row">${host ? `<button id="tomStart" class="on">${esc(t('tomStart'))}</button>` : ''}<button id="tomLeave">${esc(t('quit'))}</button></div></div>`;
 

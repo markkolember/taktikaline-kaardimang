@@ -1,6 +1,6 @@
 import {
-  TICK, UNITS, advise, allUnits, applyOrder, bboxSize, commandable, createGame, decodeTerrain, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
-  type Advice, type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType,
+  TICK, UNITS, advise, allUnits, applyOrder, bboxSize, commandable, createGame, decodeTerrain, endGame, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
+  type Advice, type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import type { TomPhase, TomSettings } from '@tkm/engine';
 import type { GraphicFeature, Plan, SymbolFeature } from './plan';
@@ -32,7 +32,7 @@ export interface Session {
   onState: (m: StateMsg) => void;
   onInfo: (kind: 'peers' | 'error' | 'reconnecting' | 'reconnected', text?: string, peers?: Peers) => void;
   order(o: Order): void;
-  control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }): void;
+  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number }): void;
   close(): void;
 }
 
@@ -100,7 +100,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: decodeTerrain(plan.area.terrain), units, objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin,
     startMin: plan.startMin, month: plan.month, aiLevel: plan.aiLevel, doctrine: plan.doctrine, tactics: plan.tactics, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
-    weatherMode: plan.weatherMode, weather: plan.weather,
+    vision: plan.vision, weatherMode: plan.weatherMode, weather: plan.weather,
     briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),
     seed: Math.floor(Math.random() * 2 ** 31),
   };
@@ -163,11 +163,12 @@ export class LocalSession implements Session {
     if (applyOrder(this.g, this.side, o) && (o.kind === 'split' || o.kind === 'merge')) this.cmd = this.rights();
     this.emit();
   }
-  control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }) {
+  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number }) {
     if (c.paused !== undefined) { this.paused = c.paused; this.jumpTo = null; }
     if (c.jump) this.jumpTo = this.g.t + c.jump * 60;
     if (c.speed !== undefined) this.speed = c.speed;
-    if (c.reveal !== undefined) this.g.reveal = c.reveal;
+    if (c.vision) this.g.vision = c.vision;
+    if (c.end) { endGame(this.g); this.paused = true; this.jumpTo = null; }
     this.emit();
   }
   close() { clearInterval(this.timer); }
@@ -293,7 +294,7 @@ export class NetSession implements Session {
   /** TOM: poole plaani mustand ja etapiga valmisolek. */
   sendPlan(p: { data: unknown; part: unknown }) { this.send({ t: 'plan', ...p }); }
   sendReady(ready: boolean) { this.send({ t: 'ready', ready }); }
-  control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }) { this.send({ t: 'control', ...c }); }
+  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number }) { this.send({ t: 'control', ...c }); }
   close() {
     this.closed = true;
     if (this.retry !== null) clearInterval(this.retry);

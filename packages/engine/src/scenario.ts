@@ -4,6 +4,7 @@ import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
 import { DEFAULT_MONTH, DEFAULT_START_MIN } from './light.js';
 import { UNIT_DEFAULTS } from './sim.js';
+import { VISIONS } from './types.js';
 import { WEATHER_MODES, parseWeather, startWeather } from './weather.js';
 import { parseDigMin } from './damage.js';
 import { parseDrones } from './drones.js';
@@ -102,6 +103,7 @@ export function parseScenario(raw: unknown): Scenario {
     tactics: parseTactics(f.tactics),
     friendlyAi: f.friendlyAi === true,
     defaultMode: MODES.includes(f.defaultMode!) ? f.defaultMode : 'manual',
+    vision: VISIONS.includes(f.vision!) ? f.vision : 'memory',
     weatherMode: WEATHER_MODES.includes(f.weatherMode!) ? f.weatherMode : 'fixed',
     weather: parseWeather(f.weather),
     briefs: parseBriefs(f.briefs),
@@ -129,11 +131,13 @@ export function parseGame(raw: unknown): GameState {
   const f = raw as GameFile;
   if (!f || f.version !== 1 || !Array.isArray(f.units)) throw new Error('Vigane mänguseis');
   const scenario = parseScenario(f.scenario);
-  const { version: _v, ...rest } = f;
+  const { version: _v, reveal, ...rest } = f as GameFile & { reveal?: boolean };
   // vanemates salvestustes puuduvad uuemad väljad ja sündmused olid valmis tekstid
   return {
     ...rest,
     scenario,
+    // vanemas salvestuses oli ainult udu sees või väljas
+    vision: f.vision ?? (reveal ? 'all' : scenario.vision),
     weather: f.weather ? parseWeather(f.weather) : startWeather(scenario),
     fired: Array.isArray(f.fired) ? f.fired.map(String) : [],
     units: f.units.map(fillUnit),

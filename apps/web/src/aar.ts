@@ -1,6 +1,6 @@
 import {
-  damageOf, firstSeen, fireOutcome, frameAt, keyEvents, parseScenario, planOutcome, replayView, trails,
-  type FireOutcome, type Pt, type Replay, type Role, type Scenario, type Side, type UnitOutcome,
+  damageOf, firstSeen, fireOutcome, frameAt, keyEvents, parseScenario, planAt, planOutcome, replayOrders, replayView, trails,
+  type FireOutcome, type OrderEntry, type PlanAct, type PlanStep, type Pt, type Replay, type Role, type Scenario, type Side, type UnitOutcome,
 } from '@tkm/engine';
 import { api } from './account';
 import { t, type Key } from './i18n';
@@ -12,6 +12,8 @@ import type { Session } from './session';
  * nii et kaart, udu ja märgid joonistatakse sama koodiga. Vahetada saab vaatajat: mõlemad pooled, sinine või punane.
  */
 export type Who = Side | 'all';
+/** Kui kaua üks planeerimise samm esitamisel ees on (sekundites). */
+const STEP_S = 1.5;
 export const AAR_SPEEDS = [5, 10, 30, 60, 120];
 
 export class ReplaySession implements Session {
@@ -25,6 +27,9 @@ export class ReplaySession implements Session {
   /** Mida kaardil lisaks näidata: planeeritud marsruudid ja tegelikud teekonnad. */
   show = { plan: true, trail: true };
   t = 0;
+  /** Planeerimise samm, mida parajasti vaadatakse; null = lahing. */
+  step: number | null = null;
+  private stepAcc = 0;
   private paused = true;
   private speed = 30;
   private timer: number;
@@ -47,16 +52,39 @@ export class ReplaySession implements Session {
     const now = performance.now(), dt = (now - this.last) / 1000;
     this.last = now;
     if (this.paused) return;
+    if (this.step !== null) {
+      // planeerimise sammud käivad ükshaaval, pärast viimast algab lahing
+      this.stepAcc += dt;
+      if (this.stepAcc >= STEP_S) { this.stepAcc = 0; this.nextStep(1); }
+      return;
+    }
     this.t = Math.min(this.end, this.t + dt * this.speed);
     if (this.t >= this.end) { this.paused = true; this.emit(); } else if (frameAt(this.replay, this.t) !== this.frame) this.emit();
   }
   emit() {
     this.frame = frameAt(this.replay, this.t);
-    this.onState({ view: replayView(this.replay, this.frame, this.who), paused: this.paused, speed: this.speed });
+    const view = replayView(this.replay, this.frame, this.who);
+    if (this.step !== null) {
+      const at = new Map(planAt(this.plan, this.step).map((u) => [u[0], u]));
+      for (const u of view.units) { const p = at.get(u.id); if (p) { u.x = p[1]; u.y = p[2]; } }
+      view.contacts = []; view.sounds = [];
+    }
+    this.onState({ view, paused: this.paused, speed: this.speed });
   }
-  seek(sec: number) { this.t = Math.max(0, Math.min(this.end, sec)); this.emit(); }
+  get plan(): PlanStep[] { return this.replay.plan ?? []; }
+  /** Näitab planeerimise sammu; null viib lahingu algusesse. */
+  showStep(i: number | null) { this.step = i === null || !this.plan.length ? null : Math.max(0, Math.min(this.plan.length - 1, i)); this.stepAcc = 0; this.t = 0; this.emit(); }
+  /** Järgmine samm, mida valitud vaataja näha tohib. */
+  private nextStep(dir: 1 | -1) {
+    let i = this.step! + dir;
+    while (i >= 0 && i < this.plan.length && !this.sides.includes(this.plan[i].side)) i += dir;
+    if (i >= this.plan.length) this.showStep(null); else if (i >= 0) this.showStep(i);
+  }
+  seek(sec: number) { this.step = null; this.t = Math.max(0, Math.min(this.end, sec)); this.emit(); }
   /** Eelmine või järgmine pöördepunkt. */
   jumpKey(dir: 1 | -1) {
+    if (this.step !== null) return this.nextStep(dir);
+    if (dir < 0 && this.t < 1 && this.plan.length) return this.showStep(this.plan.length - 1);
     const ts = keyEvents(this.replay, this.who).map((e) => e.t);
     const to = dir > 0 ? ts.find((x) => x > this.t + 1) ?? this.end : [...ts].reverse().find((x) => x < this.t - 1) ?? 0;
     this.seek(to);
@@ -75,7 +103,17 @@ export class ReplaySession implements Session {
 
   /** Pooled, mille plaani ja teekondi praegune vaade näitab. */
   get sides(): Side[] { return this.who === 'all' ? ['b', 'r'] : [this.who]; }
+  /** Viimase minuti käskude sihtkohad: joon üksuse juurest sinna, kuhu ta käsu sai. */
+  orderLines(): Pt[][] {
+    if (this.step !== null) return [];
+    const f = this.replay.frames[this.frame], at = new Map((f?.u ?? []).map((u) => [u[0], [u[1], u[2]] as Pt]));
+    return replayOrders(this.replay, this.who).flatMap((x) => (x.t <= f.t && f.t - x.t < 60 && 'to' in x.o && at.has(x.o.unitId) ? [[at.get(x.o.unitId)!, x.o.to]] : []));
+  }
   lines(): { side: Side; planned: Pt[][]; actual: Pt[][] }[] {
+    if (this.step !== null) {
+      const now = new Map(planAt(this.plan, this.step).map((u) => [u[0], u]));
+      return this.sides.map((side) => ({ side, actual: [], planned: this.scenario.units.flatMap((u) => { const p = u.side === side ? now.get(u.id) : undefined; return p?.[3].length ? [[[p[1], p[2]] as Pt, ...p[3]]] : []; }) }));
+    }
     const all = this.show.trail ? trails(this.replay, this.frame) : new Map<string, Pt[]>();
     const sideOf = new Map(this.replay.frames.flatMap((f) => (f.m ?? []).map((m) => [m.id, m.side] as const)));
     return this.sides.map((side) => ({
@@ -90,7 +128,7 @@ export class ReplaySession implements Session {
 /** Laeb salvestise serverist. Server annab selle ainult osalejale või adminile ja alles pärast mängu lõppu. */
 export async function loadReplay(code: string): Promise<ReplaySession> {
   const r = await api<any>('/api/aar', { code });
-  return new ReplaySession({ scenario: parseScenario(r.head.scenario), ai: r.head.ai ?? [], frames: r.frames, over: { winner: r.info.winner ?? null, reason: r.info.reason } }, r.name);
+  return new ReplaySession({ scenario: parseScenario(r.head.scenario), ai: r.head.ai ?? [], frames: r.frames, plan: r.head.plan ?? [], over: { winner: r.info.winner ?? null, reason: r.info.reason } }, r.name);
 }
 
 // --- Menüü: vaataja, võrdlus plaaniga ja pöördepunktid ---
@@ -139,10 +177,41 @@ export function damageListHtml(s: ReplaySession, clock: (sec: number) => string)
     <p class="small">${esc(t('dugLevel'))}: ${esc(t(d.dug >= 1 ? `dig_${Math.floor(d.dug)}` as Key : 'dug_0').toLowerCase())}</p></div>`).join('')}`;
 }
 
+// --- Mängija enda tegevus: planeerimise sammud ja lahingus antud käsud ---
+
+const fillText = (k: Key, v: object) => t(k).replace(/\{(\w+)\}/g, (_m, x) => String((v as Record<string, unknown>)[x] ?? ''));
+const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const actText = (a: PlanAct) => (a.k === 'text' ? `${t(`bt_${a.f}` as Key)}: ${a.text}` : fillText(`pa_${a.k}` as Key, a));
+export function planStepsHtml(s: ReplaySession): string {
+  return `${s.step !== null ? `<button data-step="end">${esc(t('aarToBattle'))}</button>` : ''}${s.plan.map((p, i) => (s.sides.includes(p.side) ? `<div class="card"><button class="lnk" data-step="${i}" ${s.step === i ? 'aria-current="step"' : ''}>${mmss(p.t)}</button>
+    <b class="s-${p.side}">${esc(p.by || t(p.side === 'b' ? 'sideB' : 'sideR'))}</b> <span class="small">${esc(t(`tom_${p.phase}` as Key))}</span>${p.acts.map((a) => `<p>${esc(actText(a)).replace(/\n/g, '<br>')}</p>`).join('')}</div>` : '')).join('')}`;
+}
+
+function orderText(x: OrderEntry, s: ReplaySession): string {
+  const o = x.o, f = s.replay.frames[frameAt(s.replay, x.t)]?.u.find((u) => u[0] === o.unitId);
+  const far = 'to' in o && f ? `, ${Math.round(Math.hypot(o.to[0] - f[1], o.to[1] - f[2]))} m` : '';
+  switch (o.kind) {
+    case 'move': return t(o.append ? 'waypoint' : 'move') + far;
+    case 'roe': return t(`roe_${o.roe}`);
+    case 'pace': return `${t('og_pace')}: ${t(`pace_${o.pace}`).toLowerCase()}`;
+    case 'mode': return `${t('og_mode')}: ${t(`mode_${o.mode}`).toLowerCase()}`;
+    case 'dig': return `${t('og_dig')}: ${t(`dig_${o.level}`).toLowerCase()}`;
+    case 'fire': return `${t('oFire')} (${t(o.shell === 'smoke' ? 'smoke' : 'shellHe').toLowerCase()})${far}`;
+    case 'fireTask': return `${t('oFireTask')}: ${(['ab', 'ar', 'b', 'r'] as const).flatMap((k) => s.scenario.briefs?.[k]?.fires ?? []).find((z) => z.id === o.task)?.name ?? ''}`;
+    case 'fpv': return t('droneFpv') + far;
+    case 'isr': return t('droneIsr') + far;
+    default: return t(({ drop: 'droneDrop', mount: 'mount', dismount: 'dismount', stop: 'stop', smoke: 'smoke', split: 'oSplit', merge: 'oMerge' } as const)[o.kind]);
+  }
+}
+export function ordersLogHtml(s: ReplaySession, clock: (sec: number) => string): string {
+  const list = replayOrders(s.replay, s.who);
+  return list.length ? list.map((x) => `<div class="card"><button class="lnk" data-at="${x.t}">${clock(x.t)}</button> <b class="s-${x.side}">${esc(x.name)}</b> <span class="small">${esc(x.by)}</span><p>${esc(orderText(x, s))}</p></div>`).join('') : `<p class="small">${esc(t('aarOrdersNone'))}</p>`;
+}
+
 /** Riba kaardi all: esita, eelmine ja järgmine pöördepunkt, kerimine. */
 export function scrubHtml(s: ReplaySession, paused: boolean, clock: (sec: number) => string): string {
   const pct = (x: number) => `${((x / Math.max(1, s.end)) * 100).toFixed(2)}%`;
   return `<button id="aarPlay" class="on">${esc(t(paused ? 'aarPlay' : 'pause'))}</button><button id="aarPrev" title="${esc(t('aarPrev'))}" aria-label="${esc(t('aarPrev'))}">|◂</button><button id="aarNext" title="${esc(t('aarNext'))}" aria-label="${esc(t('aarNext'))}">▸|</button>
     <div class="track"><div class="marks">${keyEvents(s.replay, s.who).map((e) => `<i class="${e.code === 'lost' ? 'bad' : e.code === 'captured' ? 'good' : ''}" style="left:${pct(e.t)}"></i>`).join('')}</div>
-    <input type="range" id="aarSeek" min="0" max="${s.end}" step="1" value="${Math.round(s.t)}" aria-label="${esc(t('aarSeek'))}"></div><b>${clock(s.t)}</b>`;
+    <input type="range" id="aarSeek" min="0" max="${s.end}" step="1" value="${Math.round(s.t)}" aria-label="${esc(t('aarSeek'))}"></div><b>${s.step !== null ? `${esc(t('aarPlanNow'))} ${mmss(s.plan[s.step].t)}` : clock(s.t)}</b>`;
 }

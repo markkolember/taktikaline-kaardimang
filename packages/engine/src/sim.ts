@@ -1,4 +1,4 @@
-import type { Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Weather } from './types.js';
+import type { Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
@@ -85,6 +85,7 @@ export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
   return {
     scenario,
     weather: startWeather(scenario),
+    vision: scenario.vision ?? 'memory',
     fired: [],
     t: 0,
     units: scenario.units.map((u) => ({
@@ -583,6 +584,14 @@ function checkOver(g: GameState) {
   if (g.over) report(g, 'over', { b: totalScore(g, 'b'), r: totalScore(g, 'r'), reason: g.over.reason });
 }
 
+/** Lõpetab lahingu enne aega (mängu juhi otsus): võidab see, kellel on praegu rohkem punkte. */
+export function endGame(g: GameState) {
+  if (g.over) return;
+  const b = totalScore(g, 'b'), r = totalScore(g, 'r');
+  g.over = { winner: b > r ? 'b' : r > b ? 'r' : null, reason: 'ended' };
+  report(g, 'over', { b, r, reason: 'ended' });
+}
+
 /** Ilmakaar 0–7 (põhi, kirre, ida ...). */
 function bearing(a: { x: number; y: number }, b: { x: number; y: number }): number {
   const deg = (Math.atan2(b.x - a.x, -(b.y - a.y)) * 180) / Math.PI;
@@ -650,6 +659,9 @@ export interface SideView {
   drones: { id: string; side: Side; kind: Drone['kind']; from?: string; x: number; y: number; to?: Pt; back?: boolean; left?: number; drops?: number }[];
   /** Mõlema poole kahjude loend, ainult pärast mängu lõppu. */
   damage?: DamageEntry[];
+  /** Kuuldud, aga nägemata vastane: ainult ligikaudne koht. */
+  sounds: Sound[];
+  vision: Vision;
   /** Vastase kaitserajatised, mille oma pool on leidnud. */
   works: Graphic[];
   /** Plahvatused, mis on praegu näha või kuulda, ja oma lendavad mürsud (`eta` sekundit maandumiseni). */
@@ -666,6 +678,29 @@ export interface SideView {
   noFog?: boolean;
   /** Kõik üksused on nähtavad täies detailis, udu pole (admini vaade ja lõppenud mäng). */
   all?: boolean;
+}
+
+// --- Kuulmine: mootor ja tulistamine on kuulda ka siis, kui vastast ei näe ---
+
+export interface Sound { kind: 'engine' | 'fire'; x: number; y: number }
+/** Kui kaugele kostab sõitev masin ja tulistamine vaikse ilmaga (meetrites). */
+export const HEAR = { engine: 800, fire: 2000 };
+/** Kuuldud koha täpsus: ruudu keskpunkt, sest kõrvaga täpset kohta ei määra. */
+const HEAR_GRID = 200;
+
+/** Vastase üksused, mida pool praegu kuuleb. `id` on ainult mootori jaoks, mängijale seda ei saadeta. */
+export function heardBy(g: GameState, side: Side): (Sound & { id: string })[] {
+  // tuul ja tugev sadu summutavad heli
+  const k = Math.max(0.4, 1 - g.weather.wind / 40 - g.weather.intensity * 0.08), own = g.units.filter((u) => u.side === side);
+  const mid = (v: number) => (Math.floor(v / HEAR_GRID) + 0.5) * HEAR_GRID;
+  return g.units.flatMap((u) => {
+    if (u.side === side) return [];
+    const engine = !UNITS[u.type].dismounted && !UNITS[u.type].indirect || UNITS[u.type].speed >= 4;
+    const kind = u.firing ? 'fire' as const : engine && u.path.length && u.supp < PINNED ? 'engine' as const : null;
+    if (!kind) return [];
+    const range = HEAR[kind] * k * (kind === 'engine' && u.pace === 'stealth' ? 0.5 : 1);
+    return own.some((o) => dist(o, u) <= range) ? [{ id: u.id, kind, x: mid(u.x), y: mid(u.y) }] : [];
+  });
 }
 
 function ownView(g: GameState, u: Unit): UnitView {
@@ -696,7 +731,7 @@ function summary(g: GameState, s: Side): SideSummary {
 function build(g: GameState, side: Side, eventsAfter: number, all: boolean): SideView {
   const seen = all ? null : visibleTo(g, side);
   const units = g.units
-    .filter((u) => !seen || g.reveal || u.side === side || seen.has(u.id))
+    .filter((u) => !seen || g.vision === 'all' || u.side === side || seen.has(u.id))
     .map((u): UnitView => (!seen || u.side === side ? ownView(g, u) : {
       // nime asemel ainult tüüp ja tugevus on ligikaudne, sest vaatleja täpset seisu ei tea
       id: u.id, side: u.side, type: u.type, name: '', x: u.x, y: u.y, hp: Math.ceil(u.hp / 25) * 25, firing: u.firing, strength: UNITS[u.type].strength,
@@ -709,11 +744,13 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean): Sid
     weather: g.weather,
     fired: all ? g.fired : g.fired.filter((id) => firesOf(g.scenario, side).some((f) => f.id === id)),
     units,
-    contacts: all ? [] : g.contacts[side].filter((c) => !ids.has(c.id)),
+    contacts: all || g.vision === 'live' ? [] : g.contacts[side].filter((c) => !ids.has(c.id)),
     drones: g.drones.filter((d) => all || d.side === side || g.units.some((u) => u.side === side && dist(u, d) <= DRONE_HEARD)).map((d) => (all || d.side === side
       ? { id: d.id, side: d.side, kind: d.kind, from: d.from, x: d.x, y: d.y, to: d.to, back: d.back, left: Math.max(0, Math.ceil((d.until - g.t) / 60)), drops: d.drops }
       : { id: d.id, side: d.side, kind: d.kind, x: d.x, y: d.y })),
-    works: (g.scenario.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || g.reveal || knows(g, side, w))),
+    sounds: all || g.vision === 'all' ? [] : heardBy(g, side).filter((x) => !ids.has(x.id)).map(({ kind, x, y }) => ({ kind, x, y })),
+    vision: g.vision ?? 'memory',
+    works: (g.scenario.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || g.vision === 'all' || knows(g, side, w))),
     control: { ...g.control },
     // vastase üksuste kaotust võib mängija punktide järgi aimata, täpset seisu mitte
     score: { b: totalScore(g, 'b'), r: totalScore(g, 'r') },
@@ -723,7 +760,7 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean): Sid
     events: g.events.filter((e) => e.n > eventsAfter && (all || !e.to || e.to === side)),
     over: g.over,
     ...(all ? { all: true } : {}),
-    ...(g.reveal ? { noFog: true } : {}),
+    ...(g.vision === 'all' ? { noFog: true } : {}),
     ...(g.over ? { damage: g.damage } : {}),
     ...(g.over ? { summary: { b: summary(g, 'b'), r: summary(g, 'r') } } : {}),
   };

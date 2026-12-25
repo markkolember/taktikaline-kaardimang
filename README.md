@@ -83,12 +83,19 @@ Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**
 - **Ilm** määratakse käsitsi, valitakse juhuslikult kuu järgi või loetakse Keskkonnaagentuuri vaatlustest ([ilmateenistus.ee](https://www.ilmateenistus.ee), aadressi saab muuta muutujaga `WEATHER_URL`). Udu piirab nähtavust, vihm ja lumi aeglustavad liikumist, tuul viib suitsu ja hajutab kaudtuld.
 - **Tuletoetus:** ülesande päästik on kellaaeg, vastane sihtkohas või käsk. Kellaaja ja vastase peale avab miinipilduja tule ise.
 - **Ajagraafik** kaardi all näitab valget ja pimedat aega, määratud, enda ja kaudseid tegevusi ning mängu ajal praegust hetke.
+- **Kella väli** ülemisel ribal näitab mängu aega või päris kohalikku kellaaega, klõps vahetab.
 - **Aeg mängus:** kiirus 1× kuni 30× ja ajahüpe 15 minutist 3 tunnini. Hüpe peatub olulise sündmuse peale. Aega juhivad mängu looja ja admin.
 - **Aegumine:** mängu loomisel valitakse, millal see aegub. Aegunud mängu avada ei saa, aga andmed jäävad alles. 7 päeva pärast aegumist küsitakse adminilt, kas mäng kustutada või pikendada. Server ise midagi ei kustuta.
 
+### Nähtavus
+
+Admin valib enne mängu või mängu ajal, mida mängijad vastasest näevad: **kõik**, **ainult praegu nähtav või kuuldav** (silmist kadunud vastane kaob ka kaardilt, aga tegutseb edasi) või **nähtav ja viimati nähtud koht** (jääb 15 minutiks). Sõitva masina mootorit kuuleb kuni 800 m ja tulistamist kuni 2 km kauguselt; tuul ja sadu vähendavad seda ning koht on ainult ligikaudne (200 m ruut). Reegel on mootoris `heardBy` (sim.ts).
+
+**Käsud vabas vormis:** vasakul on **Kõrgema üksuse käsk** ja **Minu üksuse käsk**. TOM-is kirjutab esimese admin, teise poole ülem. **Ajagraafiku** ööpäevariba näitab koidikut, päikesetõusu, loojangut ja pimenemist mänguala asukohas valitud kuul.
+
 ### Taktikaline otsustusmäng (TOM)
 
-1. **Admin** teeb olukorra nagu tavalise operatsiooni (üksused, eesmärgid, käsk mõlemale poolele) ja paneb paremal all **Mäng → See plaan on TOM-i olukord**. Seal saab muuta etappide pikkust (vaikimisi 15 ja 30 minutit) ja seda, kui kaugele tohib üksust algkohast nihutada (vaikimisi 300 m). **Ava näidisolukord (rühm)** annab valmis rühma rünnaku.
+1. **Admin** teeb olukorra nagu tavalise operatsiooni (üksused, eesmärgid, käsk mõlemale poolele) ja paneb paremal all **Mäng → See plaan on TOM-i olukord**. Seal saab muuta etappide pikkust (vaikimisi 15 ja 30 minutit) ja seda, kui kaugele tohib üksust algkohast nihutada (vaikimisi 300 m). **Ilm** võib olla plaani järgi või juhuslik ja **Kellaaeg** plaani järgi, juhuslik või päris kohalik (Eesti) aeg: need selguvad kella käivitamisel, on planeerimisel näha ja igas mängus uued. **Ava näidisolukord (rühm)** annab valmis rühma rünnaku.
 2. **Ootamine:** olukord on kõigi eest peidus, kuni mängu looja käivitab kella.
 3. **Ülesande lahtimõtlemine (15 min):** mängija loeb olukorda ja kirjutab, kaart on lukus.
 4. **Vastase analüüs, paiknemine ja manööver (30 min):** mängija paigutab üksused, paneb marsruudid, joonistab ja kirjutab käsu. Lõpus läheb plaan lukku ja algab lahing. Etapp lõpeb varem, kui mõlemad pooled on valmis (arvutivastane on alati valmis).
@@ -96,6 +103,8 @@ Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**
 Plaani kirjutab poole kõrgeim kohalolev ülem, teised näevad tema tööd. Admin, kes loob mängu teisele arvutile, on mängu juht: ta näeb mõlemat mustandit, aga ei kirjuta. Kell seisab, kui admin paneb pausi, ruum on tühi või server taaskäivitus. Kihi juures saab admin valida, kas seda näevad mõlemad pooled või ainult üks (näiteks teadaolev vastane).
 
 ### Järelarutelu
+
+Esitus hõlmab kogu mängu: TOM-i **planeerimise käiku** sammhaaval (kes, millal ja mida muutis) ning lahingut koos iga mängija antud **käskudega**. Lahingu saab enne aega lõpetada (**Mäng → Lõpeta lahing ja ava järelarutelu**), TOM-is teise mängija vastu ainult admin.
 
 Pärast lahingu lõppu avaneb **Järelarutelu** lõpuaknast või tulemuste loendist (paremal üleval **Fail → Tulemused**). Lahingut saab ajajoonel edasi ja tagasi kerida ning vaadata kolme moodi: mõlemad pooled, nagu tegelikult oli, või ainult see, mida üks pool sel hetkel nägi. Plaanitud marsruut on katkendjoon, tegelik teekond pidev. Vasakul on iga üksuse kohta plaan ja tegelikkus: millal jõudis kohale, suurim kõrvalekalle, millal hävis. **Kahjud** loetleb mõlema poole tabamused: aeg, põhjus, kaotus, ründaja (kui see on teada) ja kaevumise tase.
 

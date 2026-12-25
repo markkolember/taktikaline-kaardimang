@@ -63,7 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   relief: false,
   exag: 2,
   assist: true,
-  ui: { open: ['props', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true },
+  ui: { open: ['props', 'ord', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
     { key: 'pair', abbr: 'LP', label: 'l_pair', size: 2, minZoom: 17.3, enabled: true, echelon: '-' },

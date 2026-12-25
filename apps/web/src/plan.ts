@@ -1,7 +1,7 @@
 import {
-  CLEAR, MODES, TOM_DEFAULTS, UNITS, WEATHER_MODES, parseBriefs, parseTom, parseWeather,
+  CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseTom, parseWeather,
   parseDoctrine, parseTactics, type Scenario,
-  type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type WeatherMode,
+  type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
   DEFAULT_DIG_MIN, parseDigMin, parseDrones, type DigLevel, type DroneKit, type TerrainFile,
 } from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
@@ -111,6 +111,8 @@ export interface Plan {
   friendlyAi: boolean;
   /** Millise käitumisega mängijate üksused alustavad. */
   defaultMode: Mode;
+  /** Mida mängijad vastasest näevad (admini valik). */
+  vision: Vision;
   weatherMode: WeatherMode;
   weather: Weather;
   /** Viie punkti käsk kihtide kaupa (tuleülesannete koht on siin kraadides). */
@@ -120,7 +122,7 @@ export interface Plan {
   tom: TomSettings;
 }
 
-const GAME_DEFAULTS = { digMin: DEFAULT_DIG_MIN, startMin: 600, month: 6, aiLevel: 'normal' as AiLevel, friendlyAi: true, defaultMode: 'manual' as Mode };
+const GAME_DEFAULTS = { digMin: DEFAULT_DIG_MIN, startMin: 600, month: 6, aiLevel: 'normal' as AiLevel, friendlyAi: true, defaultMode: 'manual' as Mode, vision: 'memory' as Vision };
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -257,6 +259,7 @@ export function validatePlan(raw: any): Plan {
     doctrine: parseDoctrine(raw.doctrine), tactics: parseTactics(raw.tactics),
     friendlyAi: raw.friendlyAi !== false,
     defaultMode: MODES.includes(raw.defaultMode) ? raw.defaultMode : GAME_DEFAULTS.defaultMode,
+    vision: VISIONS.includes(raw.vision) ? raw.vision : 'memory',
     weatherMode: WEATHER_MODES.includes(raw.weatherMode) ? raw.weatherMode : 'fixed', weather: parseWeather(raw.weather), briefs: parseBriefs(raw.briefs)!, tom: parseTom(raw.tom),
     ...(raw.op && Number.isInteger(raw.op.id) && ['a', 'b', 'r'].includes(raw.op.as)
       ? { op: { id: raw.op.id, name: String(raw.op.name ?? '').slice(0, 80), as: raw.op.as, rev: Number.isFinite(raw.op.rev) ? raw.op.rev : null } } : {}),

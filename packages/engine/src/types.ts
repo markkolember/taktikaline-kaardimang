@@ -154,13 +154,20 @@ export interface TimelineItem { id: string; start: number; end: number; text: st
 export interface UnitTask { unit: string; what: string; with: string; why: string; end: string }
 /** Viie punkti käsk. */
 export interface Brief {
-  text: Partial<Record<'terrain' | 'enemy' | 'own' | 'mission' | 'intent' | 'concept' | 'coord' | 'support' | 'signal', string>>;
+  text: Partial<Record<'order' | 'terrain' | 'enemy' | 'own' | 'mission' | 'intent' | 'concept' | 'coord' | 'support' | 'signal', string>>;
   tasks: UnitTask[];
   fires: FireTask[];
   timeline: TimelineItem[];
 }
 /** Käsu kiht: admini antud siniste (ab) ja punaste (ar) käsk ning poolte enda plaan (b, r). */
 export type BriefTier = 'ab' | 'ar' | 'b' | 'r';
+
+/**
+ * Mida mängijad vastasest näevad (admini valik): 'all' kõik mõlemalt poolt, 'live' ainult see, mida oma üksused praegu näevad
+ * või kuulevad (silmist kadunud vastane kaob ka kaardilt, aga tegutseb edasi), 'memory' lisaks viimati nähtud koht.
+ */
+export type Vision = 'all' | 'live' | 'memory';
+export const VISIONS: Vision[] = ['all', 'live', 'memory'];
 
 export interface Scenario {
   id: string;
@@ -189,6 +196,8 @@ export interface Scenario {
   friendlyAi?: boolean;
   /** Käitumine, millega mängijate üksused alustavad. */
   defaultMode?: Mode;
+  /** Nähtavus mängu alguses; admin saab seda mängu ajal muuta. */
+  vision?: Vision;
   weatherMode?: WeatherMode;
   weather?: Weather;
   briefs?: Partial<Record<BriefTier, Brief>>;
@@ -384,12 +393,12 @@ export interface GameState {
   kills: Record<Side, number>;
   shots: Shot[];
   events: GameEvent[];
-  over: null | { winner: Side | null; reason: 'destroyed' | 'time' };
+  over: null | { winner: Side | null; reason: 'destroyed' | 'time' | 'ended' };
   rng: number;
   /** Pool(ed), mida juhib mängusisene arvutivastane. */
   ai: Side[];
-  /** Admini valik: mängijad näevad kõiki vastase üksusi ka siis, kui oma üksused neid ei näe. */
-  reveal?: boolean;
+  /** Admini valik, mida mängijad vastasest näevad. */
+  vision?: Vision;
   aiTimer: number;
   /** Arvuti staabi märkmed taktika järgimiseks (vt doctrine.ts). Mängijatele ei saadeta. */
   staff?: Partial<Record<Side, Staff>>;
