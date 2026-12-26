@@ -11,7 +11,7 @@ export const tierSide = (k: BriefTier): Side => (k === 'ab' || k === 'b' ? 'b' :
 
 /** Kõrgema üksuse lahinguplaani punktid. `tasks`, `timeline` ja `fires` näitavad, millised loendid punkti juurde kuuluvad. */
 export const ORDER_POINTS = [
-  { id: 'env', no: '0', texts: ['terrain', 'weather', 'civil'] },
+  { id: 'env', no: '0', texts: ['terrain', 'choke', 'weather', 'restrict', 'civil'] },
   { id: 'sit', no: '1', texts: ['enemy', 'enemyCoa', 'own', 'attach'] },
   { id: 'up', no: '2', texts: ['upAim', 'upKey', 'upEnd', 'mission', 'limits'] },
   { id: 'bat', no: '3', texts: ['intent', 'concept', 'reserve', 'info'], tasks: true },
@@ -22,9 +22,9 @@ export const ORDER_POINTS = [
 ] as const;
 export type PointId = (typeof ORDER_POINTS)[number]['id'];
 
-/** Lahenduskäik: KOOSTA (sina teed plaani) ja KIRJELDA (viis olulisimat järeldust). Ülesanded jagudele on käsu loendis `tasks`. */
+/** Lahenduskäik: KOOSTA (sina teed plaani) ja KIRJELDA (viis olulisimat järeldust, sihtmärgid HVT ja HPT ning droonide ISR ja FPV kasutus). Ülesanded jagudele on käsu loendis `tasks`. */
 export const SOLVE_MAKE = ['sEnemy', 'sKeyFoe', 'sKeyOwn', 'sPos', 'sHeavy', 'sKill', 'sEng', 'sFire', 'sNeeds'] as const;
-export const SOLVE_TELL = ['sC1', 'sC2', 'sC3', 'sC4', 'sC5'] as const;
+export const SOLVE_TELL = ['sC1', 'sC2', 'sC3', 'sC4', 'sC5', 'sHvt', 'sHpt', 'sIsr', 'sFpv'] as const;
 
 export type BriefText = 'order' | (typeof ORDER_POINTS)[number]['texts'][number] | (typeof SOLVE_MAKE)[number] | (typeof SOLVE_TELL)[number];
 /** Kõik käsu tekstiväljad: vabatekst, punktid 0–5 ja lahenduskäik. */
@@ -83,36 +83,41 @@ export function scenarioForSide(sc: Scenario, side: Side): Scenario {
   const mine = tiersOf(side);
   return {
     ...sc, tactics: undefined, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined,
-    units: sc.units.filter((u) => u.side === side), graphics: sc.graphics?.filter((w) => w.color === side || w.color === 'k'),
+    units: sc.units.filter((u) => u.side === side), ...(sc.reserve ? { reserve: sc.reserve.filter((u) => u.side === side) } : {}), graphics: sc.graphics?.filter((w) => (w.est ?? w.color) === side || w.color === 'k'),
     briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).filter(([k]) => mine.includes(k as BriefTier))),
   };
 }
 
 /** Osa, mille pool oma plaanist mängu annab: üksuste asukohad ja marsruudid, joonised ning käsk. */
-export interface SidePart { units: UnitPlan[]; graphics: Graphic[]; brief: Brief }
+export interface SidePart { units: UnitPlan[]; graphics: Graphic[]; brief: Brief; /** Üksused, mille pool pani enne mängu reservi. */ reserve?: string[] }
 
 /**
  * Paneb poole plaani admini plaani peale. Üksuste koosseisu määrab admin: pool saab muuta ainult nende
- * asukohta, marsruuti, tulereegleid ja kaevumise taset. Kui admin poolele üksusi ei andnud, tulevad kõik poole plaanist.
+ * asukohta, marsruuti, tulereegleid kaevumise taset, ajutist allutust ja seda, kas üksus on kaardil või reservis. Kui admin poolele üksusi ei andnud, tulevad kõik poole plaanist.
  */
 export function mergeSide(sc: Scenario, side: Side, part: SidePart): Scenario {
-  const given = sc.units.filter((u) => u.side === side);
+  const placed = sc.units.filter((u) => u.side === side), spare = (sc.reserve ?? []).filter((u) => u.side === side), given = [...placed, ...spare];
   const by = new Map(part.units.filter((u) => u.side === side).map((u) => [u.id, u]));
   const inside = (p: Pt): Pt => [Math.max(0, Math.min(sc.width, p[0])), Math.max(0, Math.min(sc.height, p[1]))];
-  const own = given.length
+  // reservi pandud üksus mängus ei osale; reservist tuleb kaardile see, mille pool on paigutanud. Päris tühjaks poolt jätta ei saa
+  const kept = new Set(part.reserve ?? []), off = (u: UnitPlan) => kept.has(u.id) || (spare.includes(u) && !by.has(u.id));
+  const empty = given.length > 0 && given.every(off);
+  const all = given.length
     ? given.map((u) => {
       const p = by.get(u.id);
       if (!p) return u;
       const [x, y] = inside([p.x, p.y]);
-      return { ...u, x, y, route: p.route.map(inside), roe: p.roe, dig: p.dig };
+      return { ...u, x, y, route: p.route.map(inside), roe: p.roe, dig: p.dig, task: p.task, att: p.att };
     })
     : [...by.values()];
+  const out = (u: UnitPlan) => { const g = given.find((x) => x.id === u.id); return !!g && (empty ? spare.includes(g) : off(g)); }, own = all.filter((u) => !out(u));
+  const reserve = [...(sc.reserve ?? []).filter((u) => u.side !== side), ...all.filter(out)];
   const others = sc.units.filter((u) => u.side !== side), taken = new Set(others.map((u) => u.id));
   const ids = new Set((sc.graphics ?? []).map((g) => g.id));
   return {
     ...sc,
-    units: [...others, ...own.filter((u) => !taken.has(u.id))],
-    graphics: [...(sc.graphics ?? []), ...part.graphics.filter((g) => !ids.has(g.id) && g.color === side)],
+    units: [...others, ...own.filter((u) => !taken.has(u.id))], reserve: reserve.length ? reserve : undefined,
+    graphics: [...(sc.graphics ?? []), ...part.graphics.filter((g) => !ids.has(g.id) && (g.est ?? g.color) === side)],
     briefs: { ...sc.briefs, [side]: part.brief },
   };
 }

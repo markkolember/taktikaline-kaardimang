@@ -70,6 +70,7 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 .sec .sb { padding: 2px 8px 10px; }
 .sec h4 { margin: 12px 0 4px; font-size: 12px; color: var(--acc); }
 .tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 4px 0; }
+.tools.wide { grid-template-columns: 1fr; }
 textarea { font: inherit; font-size: 13px; color: inherit; background: #0e1519; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; resize: vertical; }
 textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 label.f { margin: 6px 0 0; } label.f input, label.f select { margin-top: 2px; color: var(--ink); }
@@ -125,15 +126,26 @@ blockquote { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--blue)
 .rep.warn { border-left-color: var(--acc); } .rep.bad { border-left-color: var(--red); } .rep.good { border-left-color: #7bd88f; }
 .rep.side-b time { color: var(--blue); } .rep.side-r time { color: var(--red); }
 button.rep:hover { background: var(--panel2); }
-#radio { position: absolute; left: 8px; bottom: 34px; z-index: 4; width: min(340px, calc(100% - 16px)); pointer-events: none; }
-#radio .rep { background: rgba(18,25,29,.88); pointer-events: auto; }
+/* sündmuste logi: päis, kaotuste rida ja keritav loend */
+#radio { position: absolute; left: 8px; bottom: 34px; z-index: 4; width: min(340px, calc(100% - 16px)); background: rgba(18,25,29,.9); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
+#radio .rhead { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 2px; min-height: 0; font-size: 12px; font-weight: 700; } #radio .rhead i::before { content: '▸ '; font-style: normal; } #radio.open .rhead i::before { content: '▾ '; }
+#radio .rtally { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; padding: 0 2px 3px; } #radio .rtally .b { color: var(--blue); } #radio .rtally .r { color: var(--red); }
+#radio .rlist { overflow-y: auto; overscroll-behavior: contain; } #radio.open .rlist { max-height: 132px; }
+/* kompass kaardi ülanurgas, kaardi nuppude kõrval */
+#compass { position: absolute; left: 52px; top: 8px; z-index: 4; width: 96px; pointer-events: none; }
+#compass button { display: block; width: 96px; height: 96px; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; }
+#compass svg { width: 100%; height: 100%; } #compass circle { fill: rgba(255,255,255,.86); stroke: #12191d; stroke-width: 1; } #compass .hub { fill: #12191d; }
+#compass .scale path { stroke: #12191d; } #compass text { font: 700 9px sans-serif; fill: #12191d; text-anchor: middle; } #compass .n { fill: var(--red); } #compass .nt { fill: #b3261e; font-size: 11px; }
+#compass [hidden] { display: none; } #compass .cur path, #compass .mov path, #compass .wat path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#compass .cur path { stroke: #c98a00; stroke-width: 1.2; } #compass .mov path { stroke: #111; stroke-width: 3; } #compass .wat path { stroke: #1d6fe0; stroke-width: 3; stroke-dasharray: 5 4; } #compass .case { stroke: #fff !important; stroke-width: 5 !important; stroke-dasharray: none !important; opacity: .7; } #compass .cur .case { display: none; }
+#compass .read { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin-top: 3px; font-size: 11px; white-space: nowrap; } #compass .read span { background: rgba(255,255,255,.88); color: #111; border-radius: 3px; padding: 0 4px; } #compass .read .w { color: #0d56b8; } #compass .read .c { color: #7a5400; }
 .chk { display: flex; align-items: center; gap: 7px; color: var(--ink); font-size: 13px; }
 .rel > span { flex: 0 0 84px; font-size: 12px; } .rel > b { flex: 0 0 44px; text-align: right; font-size: 12px; }
 #mapBtns { position: absolute; left: calc(var(--left) + 8px); top: 8px; z-index: 6; display: flex; flex-direction: column; gap: 4px; }
 #mapBtns button { width: 36px; padding: 0; background: rgba(26,36,42,.94); font-weight: 700; }
-#flyout:not([hidden]) ~ #mapBtns { left: calc(var(--left) + 308px); }
+#flyout:not([hidden]):not(.atright) ~ #mapBtns { left: calc(var(--left) + 308px); }
 body.hide-left:not(.pins-left) #flyout { left: 0; }
-body.hide-left #mapBtns { left: 8px; } body.hide-left:not(.pins-left) #flyout:not([hidden]) ~ #mapBtns { left: 308px; }
+body.hide-left #mapBtns { left: 8px; } body.hide-left:not(.pins-left) #flyout:not([hidden]):not(.atright) ~ #mapBtns { left: 308px; }
 /* liugmenüüd: küljemenüü libiseb servast sisse ja välja, sang jääb serva külge */
 #left { transition: margin-left .22s ease, visibility .22s; } #right { transition: margin-right .22s ease, visibility .22s; }
 body.hide-left:not(.pins-left) #left { margin-left: calc(-1 * var(--left)); visibility: hidden; }
@@ -143,8 +155,8 @@ body.hide-right:not(.pins-right) #right { margin-right: calc(-1 * var(--right));
 .handle.side { position: absolute; top: 50%; transform: translateY(-50%); z-index: 6; width: 26px; height: 112px; padding: 0; flex-direction: column; transition: left .22s ease, right .22s ease; }
 .handle.side span { writing-mode: vertical-rl; }
 .handle.left { left: var(--left); border-left: 0; border-radius: 0 8px 8px 0; } .handle.right { right: var(--right); border-right: 0; border-radius: 8px 0 0 8px; }
-#flyout:not([hidden]) ~ .handle.left { left: calc(var(--left) + 300px); }
-body.hide-left:not(.pins-left) .handle.left { left: 0; } body.hide-left:not(.pins-left) #flyout:not([hidden]) ~ .handle.left { left: 300px; }
+#flyout:not([hidden]):not(.atright) ~ .handle.left { left: calc(var(--left) + 300px); }
+body.hide-left:not(.pins-left) .handle.left { left: 0; } body.hide-left:not(.pins-left) #flyout:not([hidden]):not(.atright) ~ .handle.left { left: 300px; }
 body.hide-right:not(.pins-right) .handle.right { right: 0; }
 .handle.left i { transform: rotate(135deg); } .handle.right i { transform: rotate(-45deg); }
 body.hide-left .handle.left i { transform: rotate(-45deg); } body.hide-right .handle.right i { transform: rotate(135deg); }
@@ -168,7 +180,7 @@ body.hide-left.pins-left #left { left: 0; } body.hide-right.pins-right #right { 
 body.hide-left.pins-left #left .sec:not(.pin), body.hide-right.pins-right #right .sec:not(.pin), body.hide-right.pins-right #right .tabs { display: none; }
 #oEdit.wide, #oTac.wide { width: 100%; margin-bottom: 6px; }
 body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
-#unitMenu { position: absolute; z-index: 8; width: min(360px, calc(100% - 8px)); max-height: calc(100% - 8px); overflow-y: auto; background: var(--panel); border: 1px solid var(--acc); border-radius: 8px; padding: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+#unitMenu { position: absolute; z-index: 10; width: min(360px, calc(100% - 8px)); max-height: calc(100% - 8px); overflow-y: auto; background: var(--panel); border: 1px solid var(--acc); border-radius: 8px; padding: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 #unitMenu .tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #unitMenu .grp { font-size: 11px; color: var(--dim); margin-top: 4px; }
 #unitMenu button { font-size: 12px; padding: 4px 6px; min-height: 32px; }
@@ -256,7 +268,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 .role-now { margin: 2px 0 6px; font-weight: 600; }
 
 @media print {
-  #top, #left, #right, .handle, #quick, #timeline, #aarbar, #tombar, #flyout, #mapBtns, #radio, .maplibregl-ctrl-top-right { display: none !important; }
+  #top, #left, #right, .handle, #quick, #timeline, #aarbar, #tombar, #flyout, #mapBtns, #radio, #compass, .maplibregl-ctrl-top-right { display: none !important; }
   #map { position: fixed; inset: 0; }
 }
 /* väike ekraan: kaart täidab kogu laiuse, paneelid avanevad selle peale nupust */
@@ -266,9 +278,11 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
   #left { left: 0; } #right { right: 0; }
   #flyout { width: min(300px, calc(100vw - var(--left))); z-index: 8; }
   body.hide-left:not(.pins-left) #flyout { width: 300px; bottom: auto; max-height: 50%; }
-  .handle.side { z-index: 9; width: 30px; } #flyout:not([hidden]) ~ .handle.left { left: var(--left); } body.hide-left:not(.pins-left) #flyout:not([hidden]) ~ .handle.left { left: 0; top: auto; bottom: 12px; transform: none; }
-  #flyout:not([hidden]) ~ #mapBtns { display: none; }
+  .handle.side { z-index: 9; width: 30px; } #flyout:not([hidden]):not(.atright) ~ .handle.left { left: var(--left); } body.hide-left:not(.pins-left) #flyout:not([hidden]):not(.atright) ~ .handle.left { left: 0; top: auto; bottom: 12px; transform: none; }
+  #flyout:not([hidden]):not(.atright) ~ #mapBtns { display: none; }
   #mapBtns { z-index: 9; }
+  #compass { left: 58px; top: 68px; width: 76px; } #compass button { width: 76px; height: 76px; }
+  #radio { left: 34px; width: calc(100% - 72px); max-width: 340px; } #radio.open .rlist { max-height: 96px; }
   #mapBtns button { width: 42px; min-height: 42px; }
   #top { overflow-x: auto; gap: 6px; padding: 4px 6px; }
   #top h1, #top label, #top .grow { display: none; }
@@ -356,3 +370,62 @@ dialog.tactic { width: min(960px, 97vw); max-height: 92vh; } .tactic h4 { margin
 #rtools[hidden], #rprops[hidden] { display: none; }
 #rprops #lprops { padding: 0 8px 8px; }
 body.hide-right.pins-right #rtop { display: none; }
+
+/* kellena mängin: vasaku menüü algus, jääb kerimisel nähtavale */
+.rolebar { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--panel); } .rolebar .rh { font-size: 13px; }
+.rolebar .rs { display: flex; gap: 4px; margin-top: 6px; } #left .rolebar .rs button { flex: 1; width: auto; justify-content: center; font-weight: 600; }
+#left .rolebar .rs .p-b.on { background: var(--blue); border-color: var(--blue); color: #06131f; } #left .rolebar .rs .p-r.on { background: var(--red); border-color: var(--red); color: #1c0605; }
+.rolebar select { width: 100%; } .rolebar p { margin: 6px 0 0; }
+body.hide-left.pins-left #left .rolebar { display: none; }
+/* üksuse varustus: masinad, relvad, laskekaugus ja mõju raadius */
+.kitr { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; margin: 3px 0; }
+.kitr summary { cursor: pointer; font-size: 12px; }
+.kitg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 4px; font-size: 11px; margin: 4px 0; }
+.kitg.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kitg span { color: var(--dim); } .kitg b { font-weight: 600; } .kitg input { width: 100%; min-width: 0; padding: 3px; }
+.kitrow { display: flex; gap: 4px; align-items: center; margin: 4px 0; } .kitrow input:first-child, .kitrow select { flex: 1; min-width: 0; }
+.kitrow input[type=number] { width: 62px; flex: none; } .kitrow button { flex: none; width: auto; }
+.kitbox { margin: 2px 0 4px; font-size: 12px; } .kitbox > summary { color: var(--acc); cursor: pointer; font-size: 11px; }
+.orged .side h4 { margin: 12px 0 2px; } .orged .side textarea { width: 100%; }
+.kitsum { margin-top: 8px; } .kitsum > summary { cursor: pointer; color: var(--acc); }
+.orged .side { max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+
+/* struktuur ja missioon: üksuste loend kerib omaette, et missiooni nupud jääksid nähtavale */
+.units.troops { max-height: 240px; overflow-y: auto; } .units.troops small { white-space: normal; }
+/* selgitused: i-täht kirje taga ja selle aken */
+.info { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 5px; border-radius: 50%; border: 1px solid var(--dim); color: var(--dim); font: italic 700 10px/1 Georgia, serif; cursor: help; vertical-align: middle; flex: none; user-select: none; }
+.info:hover, .info:focus { color: var(--acc); border-color: var(--acc); outline: none; }
+.infopop { position: fixed; z-index: 100; max-width: 300px; background: #0e1519; color: var(--ink); border: 1px solid var(--acc); border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+.sec header .info { align-self: center; margin: 0 2px; }
+
+/* Admin: käsu nupud (aktiivne sinine või punane, muidu taustaga sama värvi), silt kaardi kohal ja loendid */
+#left .side2 button { background: transparent; color: var(--ink); }
+#left .side2 button[data-bs$=b].on, #left .side2 .p-b.on { background: var(--blue); border-color: var(--blue); color: #06131f; }
+#left .side2 button[data-bs$=r].on, #left .side2 .p-r.on { background: var(--red); border-color: var(--red); color: #1c0605; }
+#whoami { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 310px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 12px; border-radius: 6px; font-size: 13px; font-weight: 700; pointer-events: none; background: var(--panel); color: var(--ink); }
+#whoami.adm { background: var(--acc); color: #201600; } #whoami.p-b { background: var(--blue); color: #06131f; } #whoami.p-r { background: var(--red); color: #1c0605; }
+@media (max-width: 900px) { #whoami { max-width: calc(100% - 110px); top: 40px; font-size: 11px; padding: 2px 8px; } }
+ul.how { margin: 2px 0 8px; padding-left: 18px; font-size: 12px; } ul.how li { margin: 2px 0; }
+
+/* 1. Olukord: vastane ja omad noolega, positsioonid ja kasutamata üksused */
+#left .sitside { justify-content: space-between; margin-top: 4px; border-left: 4px solid var(--blue); } #left .sitside.p-r { border-left-color: var(--red); } .sitside small { margin-left: auto; opacity: .7; } .sitside i { font-style: normal; font-size: 16px; }
+.sitbox { padding: 2px 0 6px 6px; } .srow { display: flex; gap: 4px; margin-bottom: 4px; align-items: center; } .srow .nm { flex: 1; font-size: 12px; } .srow > button { min-width: 0; }
+#left .srow .act { flex: none; width: auto; font-size: 11px; min-height: 30px; } .srow .u { display: flex; flex-direction: column; min-width: 0; } .srow small { opacity: .75; } .sitbox details summary { font-size: 12px; margin: 6px 0; cursor: pointer; }
+
+/* tingmärgi valik parema menüü kõrval */
+#flyout.atright { left: auto !important; right: var(--right); border-right: 0; border-left: 1px solid var(--line); box-shadow: -4px 0 16px rgba(0,0,0,.35); }
+body.hide-right:not(.pins-right) #flyout.atright { right: 0; }
+#flyout.atright:not([hidden]) ~ .handle.right { right: calc(var(--right) + 300px); } body.hide-right:not(.pins-right) #flyout.atright:not([hidden]) ~ .handle.right { right: 300px; }
+@media (max-width: 900px) {
+  #flyout.atright { width: min(300px, 82vw); top: auto; bottom: 0; max-height: 50%; }
+  #flyout.atright:not([hidden]) ~ .handle.right, body.hide-right:not(.pins-right) #flyout.atright:not([hidden]) ~ .handle.right { right: 0; top: 25%; }
+}
+/* üksuse menüü kaardil: pealkiri, kolm lehte ja nupud */
+#unitMenu header { display: flex; align-items: center; gap: 8px; } #unitMenu header b { flex: 1; } #unitMenu header button { flex: none; width: 32px; }
+#unitMenu .tabs { display: flex; gap: 4px; margin: 6px 0; } #unitMenu .tabs button { flex: 1; }
+#unitMenu .tools button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; } #unitMenu .tools span { min-width: 0; overflow-wrap: anywhere; } #unitMenu .tools svg { flex: none; width: 34px; height: auto; }
+#unitMenu .danger { color: var(--red); }
+/* kihtide läbipaistvus */
+.layerpop small { color: var(--dim); font-size: 11px; line-height: 1.3; } .lpop { display: flex; align-items: center; gap: 6px; padding: 0 0 4px 22px; } .layerpop .lpop input { flex: 1; min-width: 0; } .lpop output { width: 34px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.umname { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; } .umname input { flex: 1; min-width: 0; font-size: 16px; }
+.qrow i.foe { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--red); margin-right: 4px; }

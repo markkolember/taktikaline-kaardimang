@@ -1,5 +1,5 @@
 import {
-  ORG_KINDS, commandNode, hiddenScenario, limitPart, mergeSide, parseBrief, parseTom, type OrgNode, type PlanStep, type Role, type Scenario, type Side, type SidePart, type TomPhase, type TomSettings,
+  ORG_KINDS, commandNode, hiddenScenario, limitPart, mergeSide, parseBrief, parseTom, squadOf, type OrgNode, type PlanStep, type Role, type Scenario, type Side, type SidePart, type TomPhase, type TomSettings,
 } from '@tkm/engine';
 import type { TomStatus } from './protocol.js';
 import { planForSide } from './ops.js';
@@ -43,14 +43,14 @@ export function nextPhase(tom: Tom) {
 /** Enne kella käivitumist ei saadeta olukorda kellelegi. */
 export const openScenario = (tom: Tom, sc: Scenario) => (tom.phase === 'wait' ? hiddenScenario(sc) : sc);
 
-// --- Plaani kirjutaja: poole kõrgeim kohalolev ülem, teised näevad tema tööd ---
+// --- Plaani kirjutaja: poole kõrgeim kohalolev ülem (kui ühtegi ülemat pole, siis jao liige), teised näevad tema tööd ---
 
 interface Member { role: Role; account: { username: string } }
 export function writerOf<T extends Member>(players: Iterable<T>, side: Side, org: OrgNode[]): T | null {
   let best: T | null = null, rank = Infinity;
   for (const p of players) {
     if (p.role.kind !== 'side' || p.role.side !== side) continue;
-    const n = commandNode(org, p.role), r = n ? ORG_KINDS.indexOf(n.kind) : Infinity;
+    const n = commandNode(org, p.role), r = n ? ORG_KINDS.indexOf(n.kind) : squadOf(org, p.role) ? ORG_KINDS.length : Infinity;
     if (r < rank) { best = p; rank = r; }
   }
   return best;

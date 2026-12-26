@@ -73,3 +73,21 @@ describe('arvuti juhitava poole ülem ja raskusaste', () => {
     }
   });
 });
+
+// --- Kaudtuli: raskusaste ei muuda reeglit, et arvuti tellib tule ainult nähtud sihtmärgile ---
+describe('kaudtuli eri raskusastmetel', () => {
+  it('nägemata (ainult mäletatud) vastasele ei tulistata, nähtavale küll', () => {
+    for (const aiLevel of ['easy', 'normal', 'hard'] as AiLevel[]) {
+      const mortarShots = (blueX: number) => {
+        const g = createGame(scenario({ aiLevel, objectives: [], units: [unit('r1', 'r', 4000, 1500), unit('rm', 'r', 4600, 1500, 'mor'), unit('b1', 'b', blueX, 1500)] }), ['r']);
+        g.units.find((u) => u.id === 'b1')!.roe = 'hold';
+        g.contacts.r = [{ id: 'b1', type: 'inf', x: 3400, y: 1500, t: 0 }];
+        let fired = false;
+        for (let t = 0; t < 60; t++) { step(g, 1); fired ||= !!g.units.find((u) => u.id === 'rm')?.fire; }
+        return fired;
+      };
+      expect(mortarShots(300), aiLevel).toBe(false);
+      expect(mortarShots(3600), aiLevel).toBe(true);
+    }
+  });
+});

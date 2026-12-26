@@ -1,3 +1,4 @@
+import { kitDef, kitFromDef, type Kit } from './equipment.js';
 import type { Doctrine, Side, UnitType } from './types.js';
 import type { OrgKind, OrgNode } from './org.js';
 
@@ -11,7 +12,7 @@ export type ForceKey = 'motor' | 'airborne' | 'own';
 /** Üks üksus komplektis: `fwd` on kaugus ette (miinus = taga) ja `side` kõrvale, meetrites paigutuse keskpunktist. */
 export interface PackUnit { type: UnitType; des: string; org: string; fwd: number; lat: number; men?: number }
 
-interface Branch { kind: OrgKind; name: string; kids?: Branch[]; lead?: boolean }
+interface Branch { kind: OrgKind; name: string; kids?: Branch[]; lead?: boolean; kit?: Kit }
 export interface ForceTemplate {
   key: ForceKey;
   et: string; en: string;
@@ -25,12 +26,18 @@ export interface ForceTemplate {
 // --- Struktuuri ehituskivid ---
 
 const pos = (name: string, lead = false): Branch => ({ kind: 'pos', name, lead });
-const squad = (n: number, tail: string, crew: string[]): Branch => ({ kind: 'sqd', name: `${n}. jagu${tail}`, kids: [pos('Jaoülem', true), ...crew.map((c) => pos(c))] });
-const platoon = (name: string, kids: Branch[] = []): Branch => ({ kind: 'plt', name, kids: [pos('Rühmaülem', true), ...kids] });
+/** Varustus kataloogist: kit(['mtlb', 1], ['ak74', 5]). */
+const kit = (...rows: [string, number][]): Kit => {
+  const k: Kit = { veh: [], wpn: [], note: '' };
+  for (const [key, n] of rows) { const d = kitDef(key); if (d) k[d.kind].push(kitFromDef(d, n)); }
+  return k;
+};
+const squad = (n: number, tail: string, crew: string[], k?: Kit): Branch => ({ kind: 'sqd', name: `${n}. jagu${tail}`, kids: [pos('Jaoülem', true), ...crew.map((c) => pos(c))], ...(k ? { kit: k } : {}) });
+const platoon = (name: string, kids: Branch[] = [], k?: Kit): Branch => ({ kind: 'plt', name, kids: [pos('Rühmaülem', true), ...kids], ...(k ? { kit: k } : {}) });
 const company = (name: string, kids: Branch[]): Branch => ({ kind: 'coy', name, kids: [pos('Ülem', true), ...kids] });
 const three = <T>(f: (n: number) => T): T[] => [1, 2, 3].map(f);
-const line = (word: string, tail: string, crew: string[]) => (n: number) =>
-  company(`${n}. ${word}${tail}`, three((p) => platoon(`${p}. rühm`, three((s) => squad(s, tail, crew)))));
+const line = (word: string, tail: string, crew: string[], k?: Kit) => (n: number) =>
+  company(`${n}. ${word}${tail}`, three((p) => platoon(`${p}. rühm`, three((s) => squad(s, tail, crew, k)))));
 
 const MR_SQUAD = ['Kuulipildur', 'Granaadiheitja', 'Granaadiheitja abi', 'Vanemlaskur', 'Laskur', 'Täpsuslaskur', 'Masinajuht', 'Sihtur'];
 const VDV_SQUAD = ['Kuulipildur', 'Granaadiheitja', 'Granaadiheitja abi', 'Laskur', 'Masinajuht', 'Sihtur'];
@@ -45,10 +52,10 @@ export const FORCES: ForceTemplate[] = [
     aboutEt: 'Kolm kompaniid, umbes 31 MT-LB-d, 120 mm miinipildujad ja tankitõrje. Brigaadist juurde: luure, haubitsad ja BM-21. Taktika: tuleettevalmistus, kaks ešeloni, jalavägi tuleb maha umbes 400 m enne eesmärki.',
     aboutEn: 'Three companies, about 31 MT-LBs, 120 mm mortars and anti-tank. From the brigade: reconnaissance, howitzers and BM-21. Tactics: preparatory fire, two echelons, infantry dismounts about 400 m short of the objective.',
     tree: { kind: 'bn', name: 'Motolaskurpataljon (MT-LB)', kids: [
-      pos('Pataljoniülem', true), ...three(line('motolaskurkompanii', '', MR_SQUAD)),
-      company('Miinipildujapatarei (120 mm)', [platoon('1. tulerühm'), platoon('2. tulerühm')]),
-      company('Tankitõrjepatarei', [platoon('1. rühm'), platoon('2. rühm')]),
-      company('Luure (brigaadist)', [platoon('1. luurerühm (BRDM-2)')]),
+      pos('Pataljoniülem', true), ...three(line('motolaskurkompanii', '', MR_SQUAD, kit(['mtlb', 1], ['ak74', 5], ['pkm', 1], ['rpg7', 1], ['svd', 1], ['rpg26', 2], ['gren', 8]))),
+      company('Miinipildujapatarei (120 mm)', [platoon('1. tulerühm', [], kit(['kamaz', 4], ['mor120', 4])), platoon('2. tulerühm', [], kit(['kamaz', 4], ['mor120', 4]))]),
+      company('Tankitõrjepatarei', [platoon('1. rühm', [], kit(['mtlb', 3], ['kornet', 3])), platoon('2. rühm', [], kit(['mtlb', 3], ['kornet', 3]))]),
+      company('Luure (brigaadist)', [platoon('1. luurerühm (BRDM-2)', [], kit(['brdm2', 3], ['isr', 2]))]),
       company('Suurtükivägi (brigaadist)', [platoon('Haubitsapatarei (152 mm)'), platoon('Reaktiivpatarei (BM-21)')]),
     ] },
   },
@@ -58,10 +65,10 @@ export const FORCES: ForceTemplate[] = [
     aboutEt: 'Kolm kompaniid, igas kolm rühma kolme BMD-ga. Juurde antud: 2S9 Nona, tankitõrje ja luure. Taktika: lühike tuli, osa jõududest tuleb tiivalt, võetud eesmärk kaevatakse kohe kaitseks.',
     aboutEn: 'Three companies, each with three platoons of three BMDs. Attached: 2S9 Nona, anti-tank and reconnaissance. Tactics: short fires, part of the force comes from the flank, a taken objective is dug in at once.',
     tree: { kind: 'bn', name: 'Õhudessantpataljon (BMD-2)', kids: [
-      pos('Pataljoniülem', true), ...three(line('dessantkompanii', '', VDV_SQUAD)),
+      pos('Pataljoniülem', true), ...three(line('dessantkompanii', '', VDV_SQUAD, kit(['bmd2', 1], ['ak74', 4], ['pkm', 1], ['rpg7', 1], ['rpg26', 2], ['gren', 6]))),
       company('Iseliikuv suurtükipatarei (2S9 Nona)', [platoon('1. tulerühm'), platoon('2. tulerühm')]),
-      company('Tankitõrjepatarei (polgust)', [platoon('1. rühm')]),
-      company('Luure', [platoon('1. luurerühm (BRDM-2)')]),
+      company('Tankitõrjepatarei (polgust)', [platoon('1. rühm', [], kit(['btr82', 3], ['kornet', 3]))]),
+      company('Luure', [platoon('1. luurerühm (BRDM-2)', [], kit(['brdm2', 3], ['isr', 2]))]),
     ] },
   },
   {
@@ -71,9 +78,10 @@ export const FORCES: ForceTemplate[] = [
     aboutEn: 'A simple sample made for the game, not a real establishment: one company each on CV90, Pasi and Sisu trucks, plus mortars and self-propelled guns. Change it to your own.',
     tree: { kind: 'bn', name: 'Jalaväepataljon', kids: [
       pos('Pataljoniülem', true),
-      ...['CV90', 'Pasi', 'Sisu'].map((v, i) => company(`${i + 1}. kompanii (${v})`, three((p) => platoon(`${p}. rühm`, three((s) => squad(s, '', OWN_SQUAD)))))),
-      company('Tuletoetus', [platoon('Miinipildujarühm'), platoon('Liikursuurtükid')]),
-      company('Luure', [platoon('Luurerühm')]),
+      ...['CV90', 'Pasi', 'Sisu'].map((v, i) => company(`${i + 1}. kompanii (${v})`, three((p) => platoon(`${p}. rühm`, three((s) => squad(s, '', OWN_SQUAD,
+        kit([['cv90', 'pasi', 'sisu'][i], 1], ['rahe', 5], ['mag', 1], ['cg', 1], ['dmr', 1], ['at4', 2], ['gren', 8]))), kit(['jav', 1], ['mor60', 1]))))),
+      company('Tuletoetus', [platoon('Miinipildujarühm', [], kit(['sisu', 4], ['mor120', 4])), platoon('Liikursuurtükid')]),
+      company('Luure', [platoon('Luurerühm', [], kit(['car', 4], ['isr', 2], ['mag', 2]))]),
     ] },
   },
 ];
@@ -83,7 +91,7 @@ export const forceOf = (key: unknown) => FORCES.find((f) => f.key === key);
 export function forceOrg(f: ForceTemplate, side: Side): OrgNode[] {
   const out: OrgNode[] = [];
   const walk = (b: Branch, id: string, parent: string | null, sort: number) => {
-    out.push({ id, side, parent, kind: b.kind, name: b.name, lead: !!b.lead, sort });
+    out.push({ id, side, parent, kind: b.kind, name: b.name, lead: !!b.lead, sort, ...(b.kit ? { kit: structuredClone(b.kit) } : {}) });
     let unit = 0, place = 0;
     for (const k of b.kids ?? []) {
       // jao kohad on numbriga (r.1.1.1.2), teiste tasemete ülem on "u"

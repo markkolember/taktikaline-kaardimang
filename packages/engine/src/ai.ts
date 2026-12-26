@@ -1,4 +1,5 @@
 import type { AiLevel, Contact, GameState, Objective, Order, Side, Unit } from './types.js';
+import { callForFire } from './fires.js';
 import { UNITS } from './units.js';
 import { CONTROL_RADIUS, PINNED, applyOrder, dist, random } from './sim.js';
 import { droneAI } from './drones.js';
@@ -16,7 +17,7 @@ import { CONCEAL, Terrain, terrainAt } from './terrain.js';
  *  1. Pool jagab üksused eesmärkide vahel (valve juba hoitavale, põhijõud ühele rünnaku eesmärgile).
  *  2. Nõrk või laskemoonata üksus taandub algkohta, vajadusel suitsu varjus.
  *  3. Planeeritud marsruut tehakse lõpuni, kui vastane ei sega.
- *  4. Miinipilduja annab tuld teadaoleva vastase pihta, omadest ohutus kauguses.
+ *  4. Arvuti juhitava poole kaudtuli tuleb tuleplaanist või tulekutse peale (fires.ts). Mängija poole miinipilduja ootab plaani või käsku.
  *  5. Droonidega üksus saadab luuredrooni eesmärgi kohale ja FPV nähtava vastase pihta.
  *  6. Jalavägi sõidab pikema maa masina peal ja tuleb enne eesmärki maha. Valitud taktika (motolaskurid, õhudessant)
  *     lisab tuleettevalmistuse, teise ešeloni ja tiivalt mineku (doctrine.ts).
@@ -92,9 +93,14 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
         const a = random(g) * Math.PI * 2;
         if (order({ kind: 'move', unitId: u.id, to: coverNear(g, u, u.x + Math.cos(a) * 300, u.y + Math.sin(a) * 300, 100) })) continue;
       }
-      const target = u.roe === 'hold' ? null : fireTarget(g, side, u, known);
+      // oma poole juhtimata miinipilduja ootab tuleplaani või käsku, tulekutseid teeb ainult arvuti juhitava poole ülem
+      const target = g.ai.includes(side) && u.roe !== 'hold' ? callForFire(g, side, u, seen) : null;
       if (target) {
-        if (order({ kind: 'fire', unitId: u.id, to: [target.x, target.y], shell: 'he' }) && staff && !spec.dismounted) staff.shot.push(u.id);
+        if (order({ kind: 'fire', unitId: u.id, to: [target.x, target.y], shell: 'he' })) {
+          u.fire!.auto = true;
+          u.said.call = g.t;
+          if (staff && !spec.dismounted) staff.shot.push(u.id);
+        }
         continue;
       }
       // tuleettevalmistus eesmärgile, mis pole veel oma käes
@@ -231,20 +237,6 @@ function assignGoals(g: GameState, side: Side, units: Unit[], known: Contact[], 
     out.set(u.id, UNITS[u.type].role === 'rec' && pool.length > 1 ? pool[1] : pool[0]);
   }
   return out;
-}
-
-/** Kaudtule siht: kõige rohkem teadaolevaid vastaseid koos, aga mitte omade lähedal. */
-function fireTarget(g: GameState, side: Side, u: Unit, known: Contact[]): Contact | null {
-  const spec = UNITS[u.type];
-  let best: Contact | null = null, score = 0;
-  for (const c of known) {
-    const d = dist(u, c);
-    if (d > spec.range || d < spec.minRange) continue;
-    if (g.units.some((f) => f.side === side && dist(f, c) < spec.gun!.safe)) continue;
-    const s = known.filter((x) => dist(x, c) < 100).length * (UNITS[c.type].armored ? 0.5 : 1) - (g.t - c.t) / 300;
-    if (s > score) { score = s; best = c; }
-  }
-  return best;
 }
 
 const avg = (list: Unit[], k: 'x' | 'y') => list.reduce((n, u) => n + u[k], 0) / list.length;

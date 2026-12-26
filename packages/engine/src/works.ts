@@ -39,7 +39,7 @@ const isAreaWork = (gtype: string) => gtype === 'strongpoint' || gtype === 'mine
 const near = (w: Graphic, x: number, y: number, r: number) =>
   isAreaWork(w.gtype) ? inside(x, y, w.pts) || distToLine(x, y, [...w.pts, w.pts[0]]) <= r : distToLine(x, y, w.pts) <= r;
 
-const worksOf = (g: GameState) => (g.scenario.graphics ?? []).filter((w) => isWork(w.gtype) && w.pts.length > 0);
+const worksOf = (g: GameState) => (g.scenario.graphics ?? []).filter((w) => !w.est && isWork(w.gtype) && w.pts.length > 0);
 
 /** Kahju kordaja rajatise varjes (1 = varjet pole). Kaevikut saab kasutada kumbki pool. */
 export function shelterAt(g: GameState, u: Unit): number {

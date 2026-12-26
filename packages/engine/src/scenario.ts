@@ -4,6 +4,7 @@ import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
 import { DEFAULT_MONTH, DEFAULT_START_MIN } from './light.js';
 import { UNIT_DEFAULTS } from './sim.js';
+import { parseMission } from './mission.js';
 import { VISIONS } from './types.js';
 import { WEATHER_MODES, parseWeather, startWeather } from './weather.js';
 import { parseDigMin } from './damage.js';
@@ -49,8 +50,10 @@ function parseUnit(u: UnitPlan): UnitPlan {
     strength: isNum(u.strength) ? Math.max(1, Math.min(200, Math.round(u.strength!))) : UNITS[u.type as UnitType].strength,
     ...(typeof u.el === 'string' && u.el ? { el: str(u.el, 24) } : {}),
     ...(typeof u.org === 'string' && u.org ? { org: str(u.org, 64) } : {}),
+    ...(typeof u.att === 'string' && u.att ? { att: str(u.att, 64) } : {}),
     ...(u.look && typeof u.look === 'object' ? { look: parseLook(u.look) } : {}),
     ...(u.dig === 2 || u.dig === 3 ? { dig: u.dig } : {}),
+    ...(parseMission(u.task) ? { task: parseMission(u.task) } : {}),
     ...(u.dugIn === true ? { dugIn: true } : {}),
     ...(parseDrones(u.drones) ? { drones: parseDrones(u.drones) } : {}),
     ...(Array.isArray(u.roster) ? { roster: u.roster.slice(0, 60).map((r) => str(r, 16)) } : {}),
@@ -63,6 +66,7 @@ export const parseDoctrine = (v: any): Scenario['doctrine'] =>
 
 const parseGraphics = (raw: unknown): Graphic[] => (Array.isArray(raw) ? raw : []).slice(0, 300).map((w) => ({
   id: str(w?.id, 64), gtype: str(w?.gtype, 24), color: w?.color === 'b' || w?.color === 'r' ? w.color : 'k', label: str(w?.label, 60),
+  ...((w?.est === 'b' && w?.color === 'r') || (w?.est === 'r' && w?.color === 'b') ? { est: w.est as Side } : {}),
   pts: (Array.isArray(w?.pts) ? w.pts : []).slice(0, 500).map(pt),
 }));
 
@@ -70,7 +74,8 @@ const parseGraphics = (raw: unknown): Graphic[] => (Array.isArray(raw) ? raw : [
 export function parseSidePart(raw: unknown): SidePart {
   const p = raw as SidePart;
   if (!p || !Array.isArray(p.units) || p.units.length > 200) throw new Error('Vigane plaani osa');
-  return { units: p.units.map(parseUnit), graphics: parseGraphics(p.graphics), brief: parseBrief(p.brief) };
+  return { units: p.units.map(parseUnit), graphics: parseGraphics(p.graphics), brief: parseBrief(p.brief),
+    ...(Array.isArray(p.reserve) ? { reserve: p.reserve.slice(0, 200).map((id) => str(id, 64)) } : {}) };
 }
 
 /**
@@ -109,6 +114,7 @@ export function parseScenario(raw: unknown): Scenario {
     briefs: parseBriefs(f.briefs),
     graphics: parseGraphics(f.graphics),
     units: f.units.map(parseUnit),
+    ...(Array.isArray(f.reserve) && f.reserve.length ? { reserve: f.reserve.slice(0, 200).map(parseUnit) } : {}),
     objectives: f.objectives.map((o) => {
       if (!isNum(o.x) || !isNum(o.y)) throw new Error('Vigane eesmärk');
       return { id: str(o.id, 64), name: str(o.name, 60), x: o.x, y: o.y, value: isNum(o.value) ? Math.max(0, Math.min(100, o.value)) : 10 };

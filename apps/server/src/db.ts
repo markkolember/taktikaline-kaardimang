@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { CHILD_KINDS, defaultOrg, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { CHILD_KINDS, defaultOrg, parseKit, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
 
 export interface User {
   id: number;
@@ -158,6 +158,23 @@ export class Db {
         PRAGMA user_version = 8;
         COMMIT;`);
     }
+    // üksuse varustus: masinad, relvad, laskekaugus ja mõju (JSON, kuju: mängumootori equipment.ts); lahingpaar (teise ametikoha id)
+    if (v < 9) {
+      this.sql.exec(`
+        BEGIN;
+        ALTER TABLE org ADD COLUMN kit TEXT;
+        ALTER TABLE org ADD COLUMN pair TEXT;
+        PRAGMA user_version = 9;
+        COMMIT;`);
+    }
+    // salvestatud olukorrad: mängu seis ühel hetkel (sama kuju mis pooleli mängul), millest saab uue mängu alustada
+    if (v < 10) {
+      this.sql.exec(`
+        BEGIN;
+        CREATE TABLE snaps (id INTEGER PRIMARY KEY, owner INTEGER NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+        PRAGMA user_version = 10;
+        COMMIT;`);
+    }
   }
 
   close() { this.sql.close(); }
@@ -216,7 +233,7 @@ export class Db {
   // ------------------------------------------------------------ struktuuripuu
   org(): OrgNode[] {
     return (this.sql.prepare('SELECT * FROM org ORDER BY side, sort, name, id').all() as any[])
-      .map((r) => ({ id: r.id, side: r.side as Side, parent: r.parent, kind: r.kind as OrgKind, name: r.name, lead: !!r.lead, sort: r.sort }));
+      .map((r) => { const kit = r.kit ? parseKit(JSON.parse(r.kit)) : undefined; return { id: r.id, side: r.side as Side, parent: r.parent, kind: r.kind as OrgKind, name: r.name, lead: !!r.lead, sort: r.sort, ...(kit ? { kit } : {}), ...(r.pair ? { pair: r.pair } : {}) }; });
   }
 
   addOrg(parentId: string, kind: OrgKind, name: string, lead: boolean): OrgNode {
@@ -248,7 +265,7 @@ export class Db {
 
   /** Asendab kogu struktuuripuu (failist import). Sõlmed peavad olema kontrollitud (validateOrg). */
   replaceOrg(nodes: OrgNode[]) {
-    const ins = this.sql.prepare('INSERT INTO org (id, side, parent, kind, name, lead, sort) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const ins = this.sql.prepare('INSERT INTO org (id, side, parent, kind, name, lead, sort, kit, pair) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     // ülemad enne alluvaid (võõrvõti)
     const done = new Set<string>(), ordered: OrgNode[] = [];
     while (ordered.length < nodes.length) {
@@ -259,7 +276,7 @@ export class Db {
     this.sql.exec('BEGIN');
     try {
       this.sql.exec('DELETE FROM org');
-      for (const n of ordered) ins.run(n.id, n.side, n.parent, n.kind, n.name, n.lead ? 1 : 0, n.sort);
+      for (const n of ordered) ins.run(n.id, n.side, n.parent, n.kind, n.name, n.lead ? 1 : 0, n.sort, n.kit ? JSON.stringify(n.kit) : null, n.pair ?? null);
       this.sql.exec('COMMIT');
     } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
   }
@@ -273,6 +290,15 @@ export class Db {
   saveOrgTemplate(name: string, side: Side) {
     const nodes = this.org().filter((n) => n.side === side);
     this.sql.prepare('INSERT INTO org_templates (name, nodes, updated) VALUES (?, ?, ?)').run(name, JSON.stringify(orgToSide(nodes, 'b')), Date.now());
+  }
+  /** Salvestab malli otse sõlmedest (redaktorist). id = olemasoleva malli ülekirjutamine. Sõlmed on juba kontrollitud. */
+  putOrgTemplate(id: number | null, name: string, nodes: OrgNode[]): boolean {
+    const data = JSON.stringify(orgToSide(nodes, 'b'));
+    if (id == null) { this.sql.prepare('INSERT INTO org_templates (name, nodes, updated) VALUES (?, ?, ?)').run(name, data, Date.now()); return true; }
+    return this.sql.prepare('UPDATE org_templates SET name = ?, nodes = ?, updated = ? WHERE id = ?').run(name, data, Date.now(), id).changes > 0;
+  }
+  orgTemplateName(id: number): string | null {
+    return (this.sql.prepare('SELECT name FROM org_templates WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? null;
   }
   orgTemplate(id: number): OrgNode[] | null {
     const r = this.sql.prepare('SELECT nodes FROM org_templates WHERE id = ?').get(id) as { nodes: string } | undefined;
@@ -310,6 +336,21 @@ export class Db {
     return { id, name, updated: now, size: data.length };
   }
   deletePlan(owner: number, id: number) { return this.sql.prepare('DELETE FROM plans WHERE owner = ? AND id = ?').run(owner, id).changes > 0; }
+
+  // ------------------------------------------------------------ salvestatud olukorrad
+  /** Oma salvestatud olukorrad; admin näeb kõigi omi. */
+  snaps(owner: number, admin: boolean): { id: number; name: string; minutes: number; at: number; by: string; tom: boolean }[] {
+    return (this.sql.prepare(`SELECT s.id, s.name, s.minutes, s.at, COALESCE(u.username, '') AS by, json_extract(s.data, '$.tom.phase') AS tom FROM snaps s LEFT JOIN users u ON u.id = s.owner
+      WHERE s.owner = ? OR ? ORDER BY s.at DESC LIMIT 200`).all(owner, admin ? 1 : 0) as any[]).map((r) => ({ ...r, tom: !!r.tom }));
+  }
+  addSnap(owner: number, name: string, minutes: number, data: string) {
+    if ((this.sql.prepare('SELECT COUNT(*) AS n FROM snaps WHERE owner = ?').get(owner) as { n: number }).n >= 100) throw new Error('snapFull');
+    this.sql.prepare('INSERT INTO snaps (owner, name, minutes, at, data) VALUES (?, ?, ?, ?, ?)').run(owner, name, minutes, Date.now(), data);
+  }
+  snap(id: number, owner: number, admin: boolean): string | null {
+    return (this.sql.prepare('SELECT data FROM snaps WHERE id = ? AND (owner = ? OR ?)').get(id, owner, admin ? 1 : 0) as { data: string } | undefined)?.data ?? null;
+  }
+  deleteSnap(id: number, owner: number, admin: boolean) { return this.sql.prepare('DELETE FROM snaps WHERE id = ? AND (owner = ? OR ?)').run(id, owner, admin ? 1 : 0).changes > 0; }
 
   // ------------------------------------------------------------ operatsioonid (admini plaan ja poolte plaanid)
   /** `tom` näitab, et operatsioon on taktikalise otsustusmängu olukord. */

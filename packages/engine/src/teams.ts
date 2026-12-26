@@ -1,4 +1,4 @@
-import type { GameState, Pt, Unit, UnitType } from './types.js';
+import type { GameState, Order, Pt, Side, Unit, UnitType } from './types.js';
 import { UNITS, canEnter } from './units.js';
 import { terrainAt } from './terrain.js';
 import { allUnits } from './transport.js';
@@ -37,6 +37,12 @@ export function beside(g: GameState, u: Unit): Pt {
 /** Jagab üksuse kaheks. Esimene pool jätkab senist käsku, teine jääb kohale ja ootab oma käsku. */
 export function splitUnit(g: GameState, u: Unit): Unit | null {
   if (!canSplit(u)) return null;
+  const slots = u.part?.slots ?? Array.from({ length: u.strength! }, (_, i) => i);
+  return detach(g, u, slots.slice(Math.ceil(slots.length / 2)));
+}
+
+/** Eraldab üksusest antud võitlejad omaette meeskonnaks. Ülejäänud jätkavad senist käsku. */
+function detach(g: GameState, u: Unit, away: number[]): Unit | null {
   const n = u.strength!;
   const part = u.part ?? { of: u.id, name: u.name, letter: 'A', slots: Array.from({ length: n }, (_, i) => i), whole: n };
   // ka masina peal olevad meeskonnad loevad, et tähed ja id-d ei korduks
@@ -45,21 +51,45 @@ export function splitUnit(g: GameState, u: Unit): Unit | null {
   if (!letter) return null;
   let k = 2;
   while (allUnits(g).some((x) => x.id === `${part.of}~${k}`)) k++;
-  const half = Math.ceil(n / 2), [x, y] = beside(g, u);
+  const stay = part.slots.filter((i) => !away.includes(i)), [x, y] = beside(g, u);
+  if (!away.length || !stay.length || stay.length + away.length !== n) return null;
   const other: Unit = {
-    ...u, id: `${part.of}~${k}`, name: `${part.name} ${letter}`, x, y, strength: n - half, smoke: Math.floor(u.smoke / 2),
-    part: { ...part, letter, slots: part.slots.slice(half) },
+    ...u, id: `${part.of}~${k}`, name: `${part.name} ${letter}`, x, y, strength: away.length, smoke: Math.floor(u.smoke / 2),
+    part: { ...part, letter, slots: away },
     // droonid jäävad esimesele meeskonnale
-    drones: undefined, route: [], path: [], fire: null, firing: false, attackedBy: [...u.attackedBy], home: [u.home[0], u.home[1]], said: { ...u.said },
+    drones: undefined, mission: undefined, posts: undefined, looks: undefined, route: [], path: [], fire: null, firing: false, attackedBy: [...u.attackedBy], home: [u.home[0], u.home[1]], said: { ...u.said },
   };
-  u.part = { ...part, slots: part.slots.slice(0, half) };
+  delete u.posts; delete u.looks;
+  u.part = { ...part, slots: stay };
   u.name = `${part.name} ${u.part.letter}`;
-  u.strength = half;
+  u.strength = stay.length;
   u.smoke -= other.smoke;
   // kohe oma jao kõrvale, et nimekirjas oleksid meeskonnad koos
   g.units.splice(g.units.indexOf(u) + 1, 0, other);
   if (g.auto.includes(u.id)) g.auto.push(other.id);
   return other;
+}
+
+/** Käsud, mida saab anda jao osale. Droonid, kaudtuli ja masinad kuuluvad tervele üksusele. */
+export const PART_ORDERS: Order['kind'][] = ['mission', 'move', 'stop', 'mode', 'pace', 'roe', 'dig', 'smoke'];
+
+/**
+ * Kui käsk on antud ainult osale jaost, leiab selle osa või eraldab ta omaette üksuseks ja tagastab käsu otse sellele.
+ * Tagastab null, kui neid võitlejaid koos enam ei ole või jagu ei saa jagada.
+ */
+export function resolvePart(g: GameState, side: Side, order: Order): Order | null {
+  const { slots, ...o } = order;
+  if (!slots) return order;
+  const u = g.units.find((x) => x.id === o.unitId && x.side === side);
+  if (!u || !PART_ORDERS.includes(o.kind)) return null;
+  const want = [...new Set(slots)].sort((a, b) => a - b), all = (x: Unit) => x.part?.slots ?? Array.from({ length: x.strength! }, (_, i) => i);
+  // jagu võis vahepeal juba jaguneda (näiteks mitu käsku järjest), seega otsitakse sama jao kõigi osade seast
+  const kin = g.units.find((x) => x.side === side && rootOf(x) === rootOf(u) && want.every((i) => all(x).includes(i)));
+  if (!kin || !want.length) return null;
+  if (all(kin).length === want.length) return { ...o, unitId: kin.id };
+  if (!UNITS[kin.type].dismounted || UNITS[kin.type].indirect) return null;
+  const part = detach(g, kin, want);
+  return part && { ...o, unitId: part.id };
 }
 
 /** Ühendab sama jao lähedal olevad meeskonnad. Kaotused, laskemoon ja mahasurumine jagunevad võitlejate arvu järgi. */
@@ -80,7 +110,7 @@ export function mergeTeams(g: GameState, u: Unit): Unit | null {
   for (const d of g.drones) if (near.some((x) => x.id === d.from)) d.from = keep.id;
   // ühinetakse käsu saanud meeskonna juures ja jätkatakse tema teekonda
   Object.assign(keep, {
-    x: u.x, y: u.y, path: u.path, route: u.route, pace: u.pace, roe: u.roe, mode: u.mode, digTo: u.digTo, manualUntil: u.manualUntil,
+    x: u.x, y: u.y, path: u.path, route: u.route, pace: u.pace, roe: u.roe, mode: u.mode, digTo: u.digTo, mission: u.mission, manualUntil: u.manualUntil,
     hp, ammo, supp, dug, strength: total, hitAt: Math.max(...near.map((x) => x.hitAt)),
     smoke: smokeCap(near.reduce((n, x) => n + x.smoke, 0)), attackedBy: [...new Set(near.flatMap((x) => x.attackedBy))],
   });
@@ -89,6 +119,7 @@ export function mergeTeams(g: GameState, u: Unit): Unit | null {
     keep.part = { of, name, letter, slots, whole };
     keep.name = `${name} ${letter}`;
   }
+  delete keep.posts; delete keep.looks;
   const gone = new Set(near.filter((x) => x !== keep).map((x) => x.id));
   g.units = g.units.filter((x) => !gone.has(x.id));
   g.auto = g.auto.filter((id) => !gone.has(id));

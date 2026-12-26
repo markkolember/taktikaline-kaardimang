@@ -3,7 +3,7 @@
  * lingiga ning pärast sisselogimist rolli valik struktuuripuust (pool + pataljon / kompanii / rühm / jagu /
  * ametikoht) või admin. Admin saab siin struktuuri ja kontosid muuta.
  */
-import { CHILD_KINDS, commandNode, type OrgKind, type OrgNode, type Role, type Side } from '@tkm/engine';
+import { CHILD_KINDS, commandNode, squadOf, type OrgKind, type OrgNode, type Role, type Side } from '@tkm/engine';
 import { t, type Key } from './i18n';
 
 export interface Me { id: number; username: string; email: string | null; admin: boolean; pwDefault?: boolean; verified?: boolean }
@@ -54,6 +54,14 @@ export function setOrg(nodes: OrgNode[]) {
 const ROLE_KEY = 'tkm-role';
 function savedRole(): Role | null {
   try { return JSON.parse(localStorage.getItem(ROLE_KEY) || 'null'); } catch { return null; }
+}
+
+/** Rolli vahetus vasaku menüü algusest (rolepick.ts), ilma rolli valiku aknata. */
+export function setRole(r: Role) {
+  if (!validRole(r)) return;
+  role = r; pick = null; sideChosen = false;
+  try { localStorage.setItem(ROLE_KEY, JSON.stringify(r)); } catch { /* */ }
+  onReady();
 }
 
 export function sideOfRole(r: Role | null): Side { return r?.kind === 'side' ? r.side : 'b'; }
@@ -347,9 +355,9 @@ export function showLobby(err = '') {
   if (lobbySide === 'admin' && !adminData) loadAdmin();
 }
 
-function describe(n: OrgNode): string {
+export function describe(n: OrgNode): string {
   const cmd = commandNode(org, { kind: 'side', side: n.side, node: n.id });
-  return cmd ? `${t('youCommand')}: ${pathOf(cmd.id).map((x) => x.name).join(' › ')}` : t('observerOnly');
+  return cmd ? `${t('youCommand')}: ${pathOf(cmd.id).map((x) => x.name).join(' › ')}` : t(squadOf(org, { kind: 'side', side: n.side, node: n.id }) ? 'squadMember' : 'observerOnly');
 }
 
 function treeHtml(side: Side, parent: string | null): string {

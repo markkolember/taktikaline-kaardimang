@@ -65,7 +65,7 @@ export function advise(g: GameState, side: Side, mine: Set<string>): Advice[] {
     if (spec.dismounted && still && u.dug < 1 && foe && foe.d < 1500 && cls === Terrain.open) add('openGround', false, u, { dist: round(foe.d) });
     if (u.ammo < 30) add('ammoLow', false, u, { ammo: Math.round(u.ammo) });
     if (u.roe === 'hold' && foe && foe.d < Math.min(600, spec.range)) add('holdFire', true, u, { type: foe.c.type, dist: round(foe.d) });
-    if (spec.indirect && !u.fire && still && u.ammo > 20 && u.roe !== 'free') {
+    if (spec.indirect && !u.fire && still && u.ammo > 20 && u.roe !== 'hold') {
       const target = near(u, known.filter((c) => { const d = dist(u, c); return g.t - c.t < 60 && d <= spec.range && d >= spec.minRange && !all.some((x) => dist(x, c) < spec.gun!.safe); }));
       if (target) add('ownFires', false, u, { type: target.c.type, dist: round(target.d) });
     }

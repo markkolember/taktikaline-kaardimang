@@ -7,6 +7,7 @@ import {
   Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
 } from './auth.js';
 import { Ops } from './ops.js';
+import type { OpenGame } from './rooms.js';
 import { WeatherSource } from './weather.js';
 import { MapFiles } from './maps.js';
 import { Ollama } from './ollama.js';
@@ -54,6 +55,8 @@ export class Api {
   private streams = new Set<{ res: ServerResponse; user: number }>();
   readonly ops: Ops;
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
+  /** Käimasolevad mängud, mille saab valmis mängude loendist valida (rooms.ts). */
+  openGames: () => OpenGame[] = () => [];
   onOrgChange: () => void = () => {};
 
   constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly maps = new MapFiles(null), readonly ollama = new Ollama()) {
@@ -306,6 +309,25 @@ export class Api {
           if (!this.db.deleteOrgTemplate(Number(b.id))) throw new HttpError(404, 'noTemplate');
           return send(200, { templates: this.db.orgTemplates() });
         }
+        // malli avamine redaktoris: valmis tüüp (key) või enda salvestatud (id), alati siniste id-dega
+        if (act === 'get') {
+          const f = forceOf(b.key), nodes = f ? forceOrg(f, 'b') : this.db.orgTemplate(Number(b.id));
+          if (!nodes) throw new HttpError(404, 'noTemplate');
+          return send(200, { nodes, name: f ? f.et : this.db.orgTemplateName(Number(b.id)) });
+        }
+        // malli salvestamine redaktorist: sõlmed kaasas, id puudub = uus mall, id = olemasoleva muutmine
+        if (act === 'put') {
+          const name = String(b.name ?? '').trim().slice(0, 60), id = b.id == null ? null : Number(b.id);
+          if (!name) throw new HttpError(400, 'noName');
+          if (id == null && this.db.orgTemplates().length >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
+          let nodes;
+          try {
+            const own = orgToSide(validateOrg([...(Array.isArray(b.nodes) ? b.nodes : []).filter((n: any) => n?.side === 'b'), { id: 'r', side: 'r', parent: null, kind: 'bn', name: '-' }]).filter((n) => n.side === 'b'), 'b');
+            nodes = own;
+          } catch { throw new HttpError(400, 'badOrg'); }
+          if (!this.db.putOrgTemplate(id, name, nodes)) throw new HttpError(404, 'noTemplate');
+          return send(200, { templates: this.db.orgTemplates() });
+        }
         if (!side) throw new HttpError(400, 'badRequest');
         if (act === 'save') {
           const name = String(b.name ?? '').trim().slice(0, 60);
@@ -383,7 +405,7 @@ export class Api {
       }
 
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
-      if (route === 'GET /api/ops') return send(200, { ops: this.ops.list(need().admin) });
+      if (route === 'GET /api/ops') { const ops = this.ops.list(need().admin), seen = new Set(ops.map((o) => o.id)); return send(200, { ops, open: this.openGames().filter((g) => seen.has(g.op)) }); }
       if (path.startsWith('/api/ops/') && method === 'POST') {
         const u = need();
         const b = await body(req, 2 * PLAN_MAX);
@@ -423,6 +445,13 @@ export class Api {
 
       // ------------------------------------------------ mängude tulemused ja kasutaja vaate seaded
       if (route === 'GET /api/results') { const u = need(); return send(200, { results: this.db.results(u.id, u.admin) }); }
+      // salvestatud olukorrad: loend ja kustutamine; salvestamine ja avamine käib mänguühenduse kaudu (rooms.ts)
+      if (route === 'GET /api/snaps') { const u = need(); return send(200, { snaps: this.db.snaps(u.id, u.admin) }); }
+      if (route === 'POST /api/snaps/delete') {
+        const u = need();
+        if (!this.db.deleteSnap(Number((await body(req)).id), u.id, u.admin)) throw new HttpError(404, 'noSnap');
+        return send(200, { ok: true });
+      }
       // järelarutelu: mõlema poole vaated, seega alles pärast mängu lõppu ja ainult osalejatele ning adminile
       if (route === 'POST /api/aar') {
         const u = need(), code = String((await body(req)).code ?? ''), r = this.db.resultOf(code);
