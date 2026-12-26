@@ -1,3 +1,4 @@
+import { initMgrsGrid } from './mgrsgrid';
 import { kitTableHtml } from './kitview';
 import { LayerPicker } from './layerpicker';
 import './style.css';
@@ -63,8 +64,10 @@ const store = new PlanStore();
 const settings = loadSettings();
 const map = createMap($('map'), settings);
 /** Kaardikihtide nupp üleval paremal, suuminuppudest vasakul (Markko soov). */
+/** Uuendab MGRS-võrku pärast sisse/välja lülitamist (määratakse kaardi laadimisel). */
+let refreshGrid = () => {};
 const layerPicker = new LayerPicker(() => settings, (v) => {
-  settings.basemap = v.basemap; settings.overlays = v.overlays;
+  settings.basemap = v.basemap; settings.overlays = v.overlays; settings.mgrs = v.mgrs; refreshGrid();
   saveSettings(settings); applyBasemap(map, settings); renderPlanMap(); renderGame(); renderTerrainOverlay();
   layerPicker.render();
   if (document.getElementById('cBase')) renderRight();
@@ -956,6 +959,7 @@ function renderConfig(body: HTMLElement) {
     <label>${esc(t('overlays'))}</label>
     ${OVERLAYS.slice().reverse().map((o) => `<label><input type="checkbox" data-ov="${o.id}" ${s.overlays.includes(o.id) ? 'checked' : ''}> ${esc(nameOf(o))}</label>
       ${s.overlays.includes(o.id) ? `<input type="range" data-op="${o.id}" min="0.1" max="1" step="0.05" value="${s.opacity[o.id] ?? o.opacity ?? 1}" style="width:100%" aria-label="${esc(t('opacity'))}" title="${esc(t('opacity'))}">` : ''}`).join('')}
+    <label><input type="checkbox" id="cMgrs" ${s.mgrs ? 'checked' : ''}> ${esc(t('mgrsGrid'))}</label>
     <label><input type="checkbox" id="cTer" ${s.showTerrain ? 'checked' : ''}> ${esc(t('showTerrain'))}</label>
     <label><input type="checkbox" id="c3d" ${s.relief ? 'checked' : ''}> ${esc(t('relief'))}</label>
     ${s.relief ? `<label>${esc(t('exag'))}: <b id="cExV">${s.exag}×</b></label><input type="range" id="cEx" min="1" max="6" step="0.5" value="${s.exag}" style="width:100%" aria-label="${esc(t('exag'))}">` : ''}
@@ -989,6 +993,7 @@ function renderConfig(body: HTMLElement) {
   }));
   body.querySelectorAll<HTMLInputElement>('[data-op]').forEach((c) => (c.oninput = () => { s.opacity[c.dataset.op!] = +c.value; saveSettings(s); applyBasemap(map, s); }));
   $<HTMLInputElement>('c3d').onchange = () => $('mb3d').click();
+  $<HTMLInputElement>('cMgrs').onchange = (e) => { s.mgrs = (e.target as HTMLInputElement).checked; saveSettings(s); refreshGrid(); layerPicker.render(); };
   const ex = document.getElementById('cEx') as HTMLInputElement | null;
   if (ex) ex.oninput = () => { s.exag = +ex.value; $('cExV').textContent = `${s.exag}×`; saveSettings(s); applyRelief(map, s, false); };
   const bld = document.getElementById('cBld') as HTMLInputElement | null;
@@ -2510,6 +2515,7 @@ store.onChange(() => {
 });
 
 map.on('load', () => {
+  refreshGrid = initMgrsGrid(map, () => settings.mgrs, 'night');
   const b = store.plan.area?.bbox;
   if (b) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, duration: 0 });
   applyRelief(map, settings, settings.relief);
