@@ -4,11 +4,11 @@ import { kitTableHtml } from './kitview';
 import { LayerPicker } from './layerpicker';
 import './style.css';
 import type { Feature } from 'geojson';
-import type { GeoJSONSource, ImageSource, MapMouseEvent } from 'maplibre-gl';
+import type { GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, tierSide, isWork, CLEAR, VISIONS, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewshed, HIDDEN,
-  type AiLevel, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid, type Viewshed,
+  CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, tierSide, isWork, CLEAR, VISIONS, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  type AiLevel, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
@@ -48,7 +48,8 @@ import { COLORS, bboxRing, graphicToGeoJSON } from './geometry';
 import { applyBasemap, circle, createMap, ensureImage, setData, setLight } from './mapview';
 import { BASEMAPS, OVERLAYS } from './maplayers';
 import { loadElevation } from './elevation';
-import { FOV, TURN, areaImage, drawSketch, eyeIcon, lookArea, lookBoxHtml, seenShare, type Lookout } from './lookout';
+import { FogLayer, GridLayer } from './gridlayer';
+import { FOV, TURN, areaGrid, drawSketch, eyeIcon, lookArea, lookBoxHtml, seenShare, type Lookout } from './lookout';
 import { MAX_AREA_M, scanTerrain, terrainCanvas } from './terrainScan';
 import {
   GAME_KEY, LocalSession, NetSession, gameTypeOf, gameUnits, scenarioFromPlan, type Peers, type Session, type StateMsg, type TomEvent,
@@ -2114,22 +2115,13 @@ function fireAt(sel: UnitView[], to: Pt, shell: 'he' | 'smoke') {
   renderLeft(); renderGame();
 }
 
-let fogCanvas: HTMLCanvasElement | null = null;
+// --- Nähtavuse udu (gridlayer.ts): luuakse mängu alguses, muutub ainult siis, kui mõne üksuse vaade muutub ---
+let fog: FogLayer | null = null;
 function setupFog() {
   removeFog();
-  fogShown = ''; viewCache.clear();
-  if (!session) return;
-  const g = session.scenario.terrain, b = session.scenario.bbox;
-  fogCanvas = document.createElement('canvas');
-  fogCanvas.width = Math.min(1024, g.w); fogCanvas.height = Math.round(fogCanvas.width * (g.h / g.w));
-  map.addSource('fog', { type: 'canvas', canvas: fogCanvas, coordinates: [[b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]], animate: true });
-  map.addLayer({ id: 'fog', type: 'raster', source: 'fog', paint: { 'raster-opacity': 1, 'raster-fade-duration': 0 } }, 'smoke');
+  if (session) fog = new FogLayer(map, session.scenario.terrain, session.scenario.bbox, 'smoke');
 }
-function removeFog() {
-  if (map.getLayer('fog')) map.removeLayer('fog');
-  if (map.getSource('fog')) map.removeSource('fog');
-  fogCanvas = null;
-}
+function removeFog() { fog?.remove(); fog = null; }
 
 /** Üksuse tingmärk plaanist (look) või mängu tüübi järgi. Nähtud vastasel on ainult tüübi märk. */
 function lookOf(u: UnitView) {
@@ -2239,44 +2231,12 @@ function selectedOrInfo(): UnitView[] {
   return v.units.filter((u) => (gameSet.has(u.id) || u.id === gameSel) && (u.side === v.side || v.all));
 }
 
-/** Nähtav ala üksuse kaupa: arvutatakse uuesti alles siis, kui üksus liigub teise ruutu või valgus muutub. */
-const viewCache = new Map<string, { key: string; view: Viewshed }>();
-let fogShown = '';
+/** Annab udule vaatlejad: oma üksused nägemisulatusega valguse ja ilma järgi ning luuredroonid. */
 function drawFog(light: number) {
-  if (!fogCanvas || !session || !state) return;
-  const v = state.view, scn = session.scenario, cell = scn.terrain.cell;
-  const own = v.all ? [] : v.units.filter((u) => u.side === v.side);
-  const open = !!v.all || !!v.noFog;
-  const areas = own.map((u) => {
-    const r = Math.round(seeRange(UNITS[u.type].vision, light, v.weather) / 25) * 25;
-    const key = `${scn.id}|${Math.floor(u.x / cell)}|${Math.floor(u.y / cell)}|${r}`;
-    let c = viewCache.get(u.id);
-    if (c?.key !== key) { c = { key, view: viewshed(scn.terrain, u.x, u.y, r) }; viewCache.set(u.id, c); }
-    return c;
-  });
-  // luuredrooni all on kaart avatud
-  const eyes = v.all ? [] : v.drones.filter((d) => d.side === v.side && d.kind === 'isr').map((d) => ({ x: Math.round(d.x / 25) * 25, y: Math.round(d.y / 25) * 25 }));
-  const shown = open ? 'all' : [...areas.map((a) => a.key), ...eyes.map((d) => `${d.x}/${d.y}`)].join();
-  if (shown === fogShown) return;
-  fogShown = shown;
-  const ctx = fogCanvas.getContext('2d')!;
-  const kx = fogCanvas.width / scn.width, ky = fogCanvas.height / scn.height;
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
-  if (!open) {
-    ctx.fillStyle = 'rgba(8,12,16,0.5)';
-    ctx.fillRect(0, 0, fogCanvas.width, fogCanvas.height);
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = '#000';
-    // järjestikused nähtavad ruudud ühe ribana
-    for (const { view } of areas) for (let j = 0; j < view.h; j++) for (let i = 0; i < view.w; i++) {
-      const from = i;
-      while (i < view.w && view.data[j * view.w + i] !== HIDDEN && view.data[j * view.w + i] !== 255) i++;
-      if (i > from) ctx.fillRect(Math.floor((view.cx + from) * cell * kx), Math.floor((view.cy + j) * cell * ky), Math.ceil((i - from) * cell * kx), Math.ceil(cell * ky));
-    }
-    for (const d of eyes) { ctx.beginPath(); ctx.ellipse(d.x * kx, d.y * ky, ISR_SEE * kx, ISR_SEE * ky, 0, 0, Math.PI * 2); ctx.fill(); }
-  }
-  (map.getSource('fog') as any)?.play?.();
+  if (!fog || !state) return;
+  const v = state.view, mine = <T extends { side: Side }>(l: T[]) => l.filter((x) => x.side === v.side);
+  fog.update(mine(v.units).map((u) => ({ id: u.id, x: u.x, y: u.y, r: Math.round(seeRange(UNITS[u.type].vision, light, v.weather) / 25) * 25 })),
+    mine(v.drones).filter((d) => d.kind === 'isr').map((d) => ({ x: d.x, y: d.y, r: ISR_SEE })), !!v.all || !!v.noFog);
 }
 
 function renderHud(light: number) {
@@ -2292,6 +2252,8 @@ function renderHud(light: number) {
 let look: { unit?: string; pt?: LngLat } | null = null;
 /** Järgmine klõps kaardil valib vaatluskoha. */
 let lookPicking = false;
+/** Nähtava ala kiht kaardil ja mänguala, mille jaoks see tehti. */
+let lookLayer: (GridLayer & { area: string }) | null = null;
 let lookDir = 0, lookKey = '', lookImgKey = '', lookShare = 0;
 /** Plaani maastik lahti pakituna, et seda iga joonistamisega uuesti ei loetaks. */
 let planGrid: { key: string; grid: TerrainGrid } | null = null;
@@ -2401,11 +2363,10 @@ function renderLook() {
   let box = document.getElementById('lookbox');
   document.body.classList.toggle('looking', !!o);
   document.getElementById('mbLook')?.classList.toggle('on', !!o);
-  if (map.getLayer('fog')) map.setLayoutProperty('fog', 'visibility', o ? 'none' : 'visible');
+  fog?.hide(!!o);
   if (!o) {
     look = null; box?.remove(); setData(map, 'look', []);
-    if (map.getLayer('lookimg')) map.removeLayer('lookimg');
-    if (map.getSource('lookimg')) map.removeSource('lookimg');
+    lookLayer?.remove(); lookLayer = null;
     return;
   }
   const c = o.grid.cell, r25 = (v: number) => Math.round(v / 25);
@@ -2416,15 +2377,11 @@ function renderLook() {
   const ll = (x: number, y: number) => toLngLat(o.bbox, x, y);
   if (imgKey !== lookImgKey) {
     lookImgKey = imgKey;
-    const v = lookArea(o), [w, n] = ll(v.cx * c, v.cy * c), [e, s] = ll((v.cx + v.w) * c, (v.cy + v.h) * c);
+    const v = lookArea(o), area = `${o.bbox}|${o.grid.w}|${o.grid.h}`;
     lookShare = seenShare(v);
-    const img = { url: areaImage(v), coordinates: [[w, n], [e, n], [e, s], [w, s]] as [LngLat, LngLat, LngLat, LngLat] };
-    const src = map.getSource('lookimg') as ImageSource | undefined;
-    if (src) src.updateImage(img);
-    else {
-      map.addSource('lookimg', { type: 'image', ...img });
-      map.addLayer({ id: 'lookimg', type: 'raster', source: 'lookimg', paint: { 'raster-opacity': 1, 'raster-fade-duration': 0 } }, 'area-line');
-    }
+    const first = lookLayer?.area !== area;
+    if (first) { lookLayer?.remove(); lookLayer = Object.assign(new GridLayer(map, 'lookimg', o.grid, o.bbox, 'area-line', [0, 0, 0, 0]), { area }); }
+    lookLayer!.show(areaGrid(o.grid, v), first);
   }
   const ray = (a: number): Feature => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [ll(o.x, o.y), ll(o.x + Math.sin(a) * 500, o.y - Math.cos(a) * 500)] } });
   setData(map, 'look', [ray(lookDir - FOV / 2), ray(lookDir + FOV / 2), { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: ll(o.x, o.y) } }]);

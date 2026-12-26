@@ -21,6 +21,8 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
     attributionControl: { compact: true },
     canvasContextAttributes: { preserveDrawingBuffer: true },
     doubleClickZoom: false,
+    // tingmärgid ei hajutata sisse ega välja: mängus muutuvad need mitu korda sekundis ja hajutamine jääks lõputult käima
+    fadeDuration: 0,
     style: {
       version: 8,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
@@ -129,9 +131,15 @@ function addOverlayLayers(map: MLMap) {
   map.addLayer({ id: 'handles', type: 'circle', source: 'handles', paint: { 'circle-radius': 6, 'circle-color': '#fff', 'circle-stroke-color': '#f2b631', 'circle-stroke-width': 2.5 } });
 }
 
+/** Mis igas allikas praegu on. Mängus tuleb uus seis mitu korda sekundis, aga enamik kihte ei muutu: siis kaarti uuesti ei joonistata. */
+const shownData = new Map<SourceId, string>();
 export function setData(map: MLMap, id: SourceId, features: Feature[]) {
   const src = map.getSource(id) as GeoJSONSource | undefined;
-  src?.setData({ type: 'FeatureCollection', features });
+  if (!src) return;
+  const key = JSON.stringify(features);
+  if (shownData.get(id) === key) return;
+  shownData.set(id, key);
+  src.setData({ type: 'FeatureCollection', features });
 }
 
 /** Valgus 0–1 mängus; planeerimisel 1. */
