@@ -1,5 +1,5 @@
 import type { Advice } from '@tkm/engine';
-import type { Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
+import type { Eye, Fix, Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
 import type { ScenarioFile } from '@tkm/engine';
 
 /** Brauser -> server. Roll valitakse pärast sisselogimist (pool + struktuuri sõlm või admin). */
@@ -8,14 +8,20 @@ export type ClientMsg =
   | { t: 'create'; scenario: ScenarioFile; role: Role; ai?: Side; keepH?: number }
   /** Mäng ühisest operatsioonist: stsenaariumi paneb kokku server, vastuseks tuleb 'joined'. */
   | { t: 'create'; op: number; role: Role; ai?: Side; keepH?: number }
+  /** Mäng salvestatud olukorrast: tekib uus mäng uue koodiga, salvestatud olukord jääb alles. */
+  | { t: 'create'; snap: number; role: Role; keepH?: number }
   | { t: 'join'; code: string; role: Role }
   | { t: 'order'; order: Order }
   /** TOM: poole plaani mustand (`data` kaardi jaoks, `part` mängu jaoks). Saadetakse iga muudatuse järel, seega on serveris alati viimane seis. */
   | { t: 'plan'; data: any; part: unknown }
   /** TOM: pool on etapiga valmis. Kui kõik on valmis, algab järgmine etapp kohe. */
   | { t: 'ready'; ready: boolean }
+  /** Salvestab mängu hetkeseisu nimega (mängu looja või admin). Vastus on 'saved'. */
+  | { t: 'snapshot'; name: string }
+  /** Admini korrektuur ühele üksusele, ainult pausi ajal. */
+  | { t: 'fix'; fix: Fix }
   /** `vision` (mida mängijad vastasest näevad) tohib muuta ainult admin-konto. `end` lõpetab lahingu enne aega. */
-  | { t: 'control'; paused?: boolean; speed?: number; vision?: Vision; end?: boolean; /** Ajahüpe minutites. */ jump?: number };
+  | { t: 'control'; paused?: boolean; speed?: number; vision?: Vision; end?: boolean; /** Ajahüpe minutites. */ jump?: number; /** Admini enda vaade. */ eye?: Eye; /** TOM: admin alustab järgmist etappi enne aja lõppu. */ next?: boolean };
 
 /** Mitu mängijat on kummalgi poolel ja mitu admini jälgib. */
 export interface Peers { b: number; r: number; a: number; ai?: Side }
@@ -40,6 +46,9 @@ export type ServerMsg =
   | { t: 'tomPlan'; data: any; sides: Partial<Record<Side, any>> }
   /** TOM: kaaslane muutis poole plaani. */
   | { t: 'sidePlan'; side: Side; data: any }
+  /** Admini vaade muutus: stsenaarium selles ulatuses, mida uues vaates näha tohib. */
+  | { t: 'scene'; scenario: ScenarioFile; cmd: string[] }
+  | { t: 'saved'; name: string }
   | { t: 'cmd'; cmd: string[] }
-  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean; /** Abilise vihjed sellele mängijale. */ advice?: Advice[] }
+  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean; /** Abilise vihjed sellele mängijale. */ advice?: Advice[]; /** Ainult admin-kontole: tema enda vaade. */ eye?: Eye }
   | { t: 'error'; message: string };

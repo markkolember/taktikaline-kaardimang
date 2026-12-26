@@ -22,9 +22,9 @@ export const ORDER_POINTS = [
 ] as const;
 export type PointId = (typeof ORDER_POINTS)[number]['id'];
 
-/** Lahenduskäik: KOOSTA (sina teed plaani) ja KIRJELDA (viis olulisimat järeldust). Ülesanded jagudele on käsu loendis `tasks`. */
+/** Lahenduskäik: KOOSTA (sina teed plaani) ja KIRJELDA (viis olulisimat järeldust, sihtmärgid HVT ja HPT ning droonide ISR ja FPV kasutus). Ülesanded jagudele on käsu loendis `tasks`. */
 export const SOLVE_MAKE = ['sEnemy', 'sKeyFoe', 'sKeyOwn', 'sPos', 'sHeavy', 'sKill', 'sEng', 'sFire', 'sNeeds'] as const;
-export const SOLVE_TELL = ['sC1', 'sC2', 'sC3', 'sC4', 'sC5'] as const;
+export const SOLVE_TELL = ['sC1', 'sC2', 'sC3', 'sC4', 'sC5', 'sHvt', 'sHpt', 'sIsr', 'sFpv'] as const;
 
 export type BriefText = 'order' | (typeof ORDER_POINTS)[number]['texts'][number] | (typeof SOLVE_MAKE)[number] | (typeof SOLVE_TELL)[number];
 /** Kõik käsu tekstiväljad: vabatekst, punktid 0–5 ja lahenduskäik. */

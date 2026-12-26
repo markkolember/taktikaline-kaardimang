@@ -47,6 +47,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
   const rooms = new Rooms({ ...opts.rooms, dataDir: opts.dataDir === ':memory:' ? undefined : opts.dataDir, org: () => db.org(),
     loadOp: (id, admin) => api.ops.game(id, admin), onOver: (name, data, code) => db.addResult(name, data, code),
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
+    snaps: { put: (...a) => db.addSnap(...a), get: (...a) => db.snap(...a) },
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
   api.onOrgChange = () => rooms.refreshCommands();
   const WEB = opts.webDir;

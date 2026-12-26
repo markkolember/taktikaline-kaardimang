@@ -388,3 +388,84 @@ describe('aegumistähtaeg', () => {
     r.close();
   });
 });
+
+// --- Admini töövahendid: enda vaade, korrektuurid pausi ajal, järgmine etapp ja salvestatud olukorrad ---
+describe('admini vaade, korrektuurid ja salvestatud olukorrad', () => {
+  const setup = () => {
+    const saved: { owner: number; name: string; data: string }[] = [];
+    const r = new Rooms({ tickMs: 5, sendEvery: 1, org, snaps: { put: (owner, name, _m, data) => { saved.push({ owner, name, data }); }, get: (id, owner, admin) => (saved[id] && (admin || saved[id].owner === owner) ? saved[id].data : null) } });
+    const player = (acc: typeof ALICE) => {
+      const out: any[] = [], ws = { readyState: WebSocket.OPEN, send: (d: string) => out.push(JSON.parse(d)) } as unknown as WebSocket;
+      return { out, say: (m: object) => r.handle(ws, JSON.stringify(m), acc), last: (t: string) => out.filter((m) => m.t === t).at(-1), leave: () => r.leave(ws) };
+    };
+    return { r, player, saved };
+  };
+  const adminRole = { kind: 'admin' };
+
+  it('admin näeb arvuti vastu mängides mõlemat poolt ja saab valida, mida ta ise näeb', () => {
+    const { r, player } = setup(), a = player(ADMIN);
+    a.say({ t: 'create', scenario: serializeScenario({ ...scenario, friendlyAi: true }), role: adminRole, ai: 'r' });
+    expect(a.last('state').view.units.map((u: any) => u.id).sort()).toEqual(['b1', 'b2', 'r1']);
+    expect(a.last('state').eye).toEqual({ vision: 'all', side: 'b' });
+    // oma poolt juhib admin ise, mitte arvuti
+    expect(a.last('state').view.units.some((u: any) => u.side === 'b' && u.auto)).toBe(false);
+    a.say({ t: 'control', eye: { vision: 'seen', side: 'r' } });
+    expect(a.last('state').view.units.map((u: any) => u.id)).toEqual(['r1']);
+    expect(a.last('scene').scenario.graphics ?? []).toEqual([]);
+    a.say({ t: 'control', eye: { vision: 'all', side: 'b' } });
+    expect(a.last('scene').scenario.units).toHaveLength(3);
+    r.close();
+  });
+
+  it('mängija ei saa admini vaadet, korrektuuri ega järgmist etappi', () => {
+    const { r, player } = setup(), a = player(ALICE);
+    a.say({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad });
+    a.say({ t: 'control', eye: { vision: 'all', side: 'r' } });
+    expect(JSON.stringify(a.out)).not.toMatch(/Punane|"r1"/);
+    expect(a.last('state').eye).toBeUndefined();
+    a.say({ t: 'fix', fix: { unitId: 'b1', hp: 50 } });
+    expect(a.last('error').message).toBe('adminOnly');
+    a.say({ t: 'control', next: true });
+    expect(a.out.at(-1).message).toBe('adminOnly');
+    r.close();
+  });
+
+  it('korrektuure saab teha ainult pausi ajal ja pärast seda mäng jätkub', () => {
+    const { r, player } = setup(), a = player(ADMIN);
+    a.say({ t: 'create', scenario: serializeScenario(scenario), role: adminRole });
+    a.say({ t: 'control', paused: false });
+    a.say({ t: 'fix', fix: { unitId: 'b1', hp: 50 } });
+    expect(a.last('error').message).toBe('fixPause');
+    a.say({ t: 'control', paused: true });
+    a.say({ t: 'fix', fix: { unitId: 'b1', hp: 50, to: [900, 99999] } });
+    expect(a.last('state').view.units.find((u: any) => u.id === 'b1')).toMatchObject({ hp: 50, x: 900, y: 3000 });
+    a.say({ t: 'fix', fix: { unitId: 'b2', out: true } });
+    expect(a.last('state').view.units.map((u: any) => u.id)).toEqual(['b1', 'r1']);
+    // viimast üksust ei saa välja võtta: siis oleks lahing läbi
+    a.say({ t: 'fix', fix: { unitId: 'r1', out: true } });
+    expect(a.last('error').message).toBe('badFix');
+    a.say({ t: 'control', paused: false });
+    expect(a.last('state').paused).toBe(false);
+    r.close();
+  });
+
+  it('salvestatud olukorrast saab korduvalt uue mängu, võõras seda ei ava', () => {
+    const { r, player, saved } = setup(), a = player(ALICE), b = player(BOB);
+    a.say({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad, ai: 'r' });
+    const code = a.last('created').code;
+    a.say({ t: 'snapshot', name: ' ' });
+    expect(a.last('error').message).toBe('noName');
+    a.say({ t: 'snapshot', name: 'Enne rünnakut' });
+    expect(a.last('saved')).toEqual({ t: 'saved', name: 'Enne rünnakut' });
+    expect(saved).toHaveLength(1);
+    b.say({ t: 'create', snap: 0, role: blueSquad });
+    expect(b.last('error').message).toBe('noSnap');
+    a.say({ t: 'create', snap: 0, role: blueSquad });
+    expect(a.last('joined').code).not.toBe(code);
+    expect(a.last('joined').host).toBe(true);
+    expect(JSON.stringify(a.out)).not.toMatch(/Punane/);
+    a.say({ t: 'create', snap: 0, role: blueSquad });
+    expect(r.size).toBe(3);
+    r.close();
+  });
+});

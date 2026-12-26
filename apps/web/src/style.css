@@ -383,3 +383,12 @@ body.hide-left.pins-left #left .rolebar { display: none; }
 .info:hover, .info:focus { color: var(--acc); border-color: var(--acc); outline: none; }
 .infopop { position: fixed; z-index: 100; max-width: 300px; background: #0e1519; color: var(--ink); border: 1px solid var(--acc); border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 .sec header .info { align-self: center; margin: 0 2px; }
+
+/* Admin: käsu nupud (aktiivne sinine või punane, muidu taustaga sama värvi), silt kaardi kohal ja loendid */
+#left .side2 button { background: transparent; color: var(--ink); }
+#left .side2 button[data-bs$=b].on, #left .side2 .p-b.on { background: var(--blue); border-color: var(--blue); color: #06131f; }
+#left .side2 button[data-bs$=r].on, #left .side2 .p-r.on { background: var(--red); border-color: var(--red); color: #1c0605; }
+#whoami { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 110px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 12px; border-radius: 6px; font-size: 13px; font-weight: 700; pointer-events: none; background: var(--panel); color: var(--ink); }
+#whoami.adm { background: var(--acc); color: #201600; } #whoami.p-b { background: var(--blue); color: #06131f; } #whoami.p-r { background: var(--red); color: #1c0605; }
+@media (max-width: 700px) { #whoami { top: 40px; font-size: 11px; padding: 2px 8px; } }
+ul.how { margin: 2px 0 8px; padding-left: 18px; font-size: 12px; } ul.how li { margin: 2px 0; }

@@ -438,6 +438,13 @@ export class Api {
 
       // ------------------------------------------------ mängude tulemused ja kasutaja vaate seaded
       if (route === 'GET /api/results') { const u = need(); return send(200, { results: this.db.results(u.id, u.admin) }); }
+      // salvestatud olukorrad: loend ja kustutamine; salvestamine ja avamine käib mänguühenduse kaudu (rooms.ts)
+      if (route === 'GET /api/snaps') { const u = need(); return send(200, { snaps: this.db.snaps(u.id, u.admin) }); }
+      if (route === 'POST /api/snaps/delete') {
+        const u = need();
+        if (!this.db.deleteSnap(Number((await body(req)).id), u.id, u.admin)) throw new HttpError(404, 'noSnap');
+        return send(200, { ok: true });
+      }
       // järelarutelu: mõlema poole vaated, seega alles pärast mängu lõppu ja ainult osalejatele ning adminile
       if (route === 'POST /api/aar') {
         const u = need(), code = String((await body(req)).code ?? ''), r = this.db.resultOf(code);
