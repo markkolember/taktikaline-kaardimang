@@ -124,10 +124,23 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
     return out;
   }
 
+  // tiibmanööver: kaarjas rünnakunool (punktide vahel sujuv kõver ümber vastase tiiva)
+  if (g.gtype === 'flank' && m.length > 2) m.splice(0, m.length, ...smooth(m));
   const total = polyLen(m);
   const end = m[m.length - 1], prev = m[m.length - 2];
   const dir = norm(prev, end), nrm: M = [-dir[1], dir[0]];
-  if (g.gtype === 'attack') {
+  // kõrvalsuund (toetav rünnak): peenike joon ja lahtine noolepea, et see eristuks peasuunast ja rünnakunoolest
+  if (g.gtype === 'supatk') {
+    const head = Math.min(total * 0.2, 90), w = head * 0.55;
+    const b: M = [end[0] - dir[0] * head, end[1] - dir[1] * head];
+    const out = [
+      f({ type: 'LineString', coordinates: m.map(P.from) }, { ...base, role: 'line', width: 2, dash: 0 }),
+      f({ type: 'LineString', coordinates: [[b[0] + nrm[0] * w, b[1] + nrm[1] * w] as M, end, [b[0] - nrm[0] * w, b[1] - nrm[1] * w] as M].map(P.from) }, { ...base, role: 'line', width: 2, dash: 0 }),
+    ];
+    if (g.label) out.push(f({ type: 'Point', coordinates: P.from(m[Math.floor(m.length / 2)]) }, { ...base, role: 'label', text: g.label, size: 12 }));
+    return out;
+  }
+  if (g.gtype === 'attack' || g.gtype === 'flank') {
     const head = Math.min(total * 0.25, 120), w = head * 0.6;
     const base2: M = [end[0] - dir[0] * head, end[1] - dir[1] * head];
     const shaft = [...m.slice(0, -1), base2].map(P.from);
@@ -153,6 +166,19 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
     f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 2.5, dash: 0 }),
   ];
   if (g.label) out.push(f({ type: 'Point', coordinates: P.from(m[0]) }, { ...base, role: 'label', text: g.label, size: 13 }));
+  return out;
+}
+
+/** Sujuv kõver läbi punktide (Catmull-Rom), tiibmanöövri noole jaoks. */
+function smooth(pts: M[], steps = 8): M[] {
+  const out: M[] = [pts[0]];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map((j) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)) as M);
+    }
+  }
   return out;
 }
 

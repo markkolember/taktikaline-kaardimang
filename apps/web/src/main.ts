@@ -1,3 +1,4 @@
+import { LayerPicker } from './layerpicker';
 import './style.css';
 import type { Feature } from 'geojson';
 import type { GeoJSONSource, ImageSource, MapMouseEvent } from 'maplibre-gl';
@@ -59,6 +60,14 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 const store = new PlanStore();
 const settings = loadSettings();
 const map = createMap($('map'), settings);
+/** Kaardikihtide nupp üleval paremal, suuminuppudest vasakul (Markko soov). */
+const layerPicker = new LayerPicker(() => settings, (v) => {
+  settings.basemap = v.basemap; settings.overlays = v.overlays;
+  saveSettings(settings); applyBasemap(map, settings); renderPlanMap(); renderGame(); renderTerrainOverlay();
+  layerPicker.render();
+  if (document.getElementById('cBase')) renderRight();
+});
+map.addControl(layerPicker, 'top-right');
 
 type Tool = 'select' | 'force' | 'symbol' | 'route' | 'delete' | `g:${GraphicType}`;
 let mode: 'plan' | 'play' = 'plan';
@@ -211,7 +220,7 @@ function planSections(): Section[] {
     ...(store.find(selected) ? [{ id: 'props', title: t('sec_props'), body: '<div id="lprops" data-keep></div>' }] : []),
     sit,
     { id: 'mis', title: t('sec_mis'), body: `${who}${missionHtml(p, tr)}<div class="tools">${draw('objective')}</div>` },
-    { id: 'exe', title: t('sec_exe'), body: `${who}<div class="tools">${draw('attack', 'axis')}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}</div>${executionHtml(p, tr, units)}` },
+    { id: 'exe', title: t('sec_exe'), body: `${who}<div class="tools">${draw('attack', 'axis', 'supatk', 'flank')}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}</div>${executionHtml(p, tr, units)}` },
     { id: 'coo', title: t('sec_coo'), body: `${who}<div class="tools">${draw('phase', 'boundary', 'area')}${btn('fWorks', `${t('worksGroup')} ▸`, fly === 'works')}</div>${coordinationHtml(p, tr)}` },
     { id: 'fir', title: t('sec_fir'), body: who + firesHtml(p, tr, units, placing) },
   ];
@@ -880,7 +889,7 @@ function renderConfig(body: HTMLElement) {
       <td><input type="number" data-lz="${i}" value="${l.minZoom}" min="10" max="22" step="0.1" title="${esc(t('fromZoom'))}" aria-label="${esc(t('fromZoom'))}"></td>
     </tr>`).join('')}</tbody></table>
     <p class="small">☐ · ${esc(t('label'))} · ${esc(t('men'))} · ${esc(t('fromZoom'))}</p>`;
-  const changed = () => { saveSettings(s); applyBasemap(map, s); renderPlanMap(); renderGame(); renderTerrainOverlay(); };
+  const changed = () => { saveSettings(s); applyBasemap(map, s); renderPlanMap(); renderGame(); renderTerrainOverlay(); layerPicker.render(); };
   $<HTMLSelectElement>('cBase').onchange = (e) => { s.basemap = (e.target as HTMLSelectElement).value; changed(); };
   body.querySelectorAll<HTMLInputElement>('[data-ov]').forEach((c) => (c.onchange = () => {
     s.overlays = s.overlays.filter((x) => x !== c.dataset.ov);
