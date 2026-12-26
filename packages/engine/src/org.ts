@@ -1,8 +1,14 @@
 import type { Side, Unit, UnitPlan } from './types.js';
+import { parseKit, type Kit } from './equipment.js';
 
-/** Struktuuri tase: pataljon, kompanii, rühm, jagu või ametikoht (jaoülem, laskur jne). */
-export type OrgKind = 'bn' | 'coy' | 'plt' | 'sqd' | 'pos';
-export const ORG_KINDS: OrgKind[] = ['bn', 'coy', 'plt', 'sqd', 'pos'];
+/**
+ * Struktuuri tase: brigaad, pataljon, kompanii, rühm, jagu, pooljagu või ametikoht (jaoülem, laskur jne).
+ * Lahingpaar ei ole tase: see on kahe sama jao või pooljao ametikoha seos (väli pair).
+ */
+export type OrgKind = 'bde' | 'bn' | 'coy' | 'plt' | 'sqd' | 'half' | 'pos';
+export const ORG_KINDS: OrgKind[] = ['bde', 'bn', 'coy', 'plt', 'sqd', 'half', 'pos'];
+/** Puu juur võib olla brigaad või pataljon. */
+export const ROOT_KINDS: OrgKind[] = ['bde', 'bn'];
 
 /** Üks sõlm struktuuripuus. Kumbki pool (sinine, punane) on eraldi puu. */
 export interface OrgNode {
@@ -15,6 +21,10 @@ export interface OrgNode {
   /** Ametikoht on oma üksuse ülem (näiteks jaoülem juhib kogu jagu). */
   lead: boolean;
   sort: number;
+  /** Üksuse masinad, relvad ja nende võimekuse kirjeldus (ametikohal puudub). */
+  kit?: Kit;
+  /** Lahingpaar: sama jao teise ametikoha id. Seos on mõlemal pool sama. */
+  pair?: string;
 }
 
 /** Kelle rollis mängija mängu tuleb. Admin näeb ja juhib kõiki. */
@@ -22,7 +32,7 @@ export type Role = { kind: 'admin' } | { kind: 'side'; side: Side; node: string 
 
 /** Milline tase võib millise all olla. */
 export const CHILD_KINDS: Record<OrgKind, OrgKind[]> = {
-  bn: ['coy', 'pos'], coy: ['plt', 'pos'], plt: ['sqd', 'pos'], sqd: ['pos'], pos: [],
+  bde: ['bn', 'coy', 'pos'], bn: ['coy', 'pos'], coy: ['plt', 'pos'], plt: ['sqd', 'pos'], sqd: ['half', 'pos'], half: ['pos'], pos: [],
 };
 
 /**
@@ -106,7 +116,7 @@ export function parseRole(raw: unknown): Role | null {
 /** Sama struktuur teisele poolele: id algab poole tähega ("b.1.2" -> "r.1.2"). */
 export function orgToSide(nodes: OrgNode[], side: Side): OrgNode[] {
   const move = (id: string) => (/^[br](\.|$)/.test(id) ? side + id.slice(1) : `${side}.${id}`);
-  return nodes.map((n) => ({ ...n, side, id: n.parent ? move(n.id) : side, parent: n.parent && (nodes.find((p) => p.id === n.parent)?.parent ? move(n.parent) : side) }));
+  return nodes.map((n) => ({ ...n, side, id: n.parent ? move(n.id) : side, parent: n.parent && (nodes.find((p) => p.id === n.parent)?.parent ? move(n.parent) : side), ...(n.pair ? { pair: move(n.pair) } : {}) }));
 }
 
 /**
@@ -123,18 +133,50 @@ export function validateOrg(raw: unknown): OrgNode[] {
     const name = String(r.name ?? '').trim().slice(0, 60);
     if (!side || !kind || !name) throw new Error('badOrg');
     const parent = r.parent == null || r.parent === '' ? null : String(r.parent);
-    return { id, side, parent, kind, name, lead: kind === 'pos' && !!r.lead, sort: Number.isFinite(+r.sort) ? Math.round(+r.sort) : i };
+    const kit = kind === 'pos' ? undefined : parseKit(r.kit);
+    const pair = kind === 'pos' && typeof r.pair === 'string' && r.pair && r.pair !== id ? r.pair : undefined;
+    return { id, side, parent, kind, name, lead: kind === 'pos' && !!r.lead, sort: Number.isFinite(+r.sort) ? Math.round(+r.sort) : i, ...(kit ? { kit } : {}), ...(pair ? { pair } : {}) };
   });
   const byId = new Map(nodes.map((n) => [n.id, n]));
   if (byId.size !== nodes.length) throw new Error('badOrg');
   for (const side of ['b', 'r'] as Side[]) {
     const roots = nodes.filter((n) => n.side === side && !n.parent);
-    if (roots.length !== 1 || roots[0].id !== side || roots[0].kind !== 'bn') throw new Error('badOrg');
+    if (roots.length !== 1 || roots[0].id !== side || !ROOT_KINDS.includes(roots[0].kind)) throw new Error('badOrg');
   }
   for (const n of nodes) {
     if (!n.parent) continue;
     const p = byId.get(n.parent);
     if (!p || p.side !== n.side || !CHILD_KINDS[p.kind].includes(n.kind)) throw new Error('badOrg');
   }
+  // lahingpaar kehtib ainult siis, kui mõlemad on sama jao (või pooljao) ametikohad ja viitavad teineteisele; muidu jäetakse välja
+  for (const n of nodes) {
+    if (!n.pair) continue;
+    const o = byId.get(n.pair), sq = n.parent ? byId.get(n.parent) : undefined;
+    if (!o || o.pair !== n.id || o.parent !== n.parent || (sq?.kind !== 'sqd' && sq?.kind !== 'half')) delete n.pair;
+  }
   return nodes;
+}
+
+/** Seob kaks sama jao ametikohta lahingpaariks (vanad paarid lahutatakse). b = null lahutab a paarist. */
+export function setPair(nodes: OrgNode[], a: string, b: string | null): OrgNode[] {
+  const drop = new Set([a, b ?? '', ...nodes.filter((n) => n.id === a || n.id === b).map((n) => n.pair ?? '')]);
+  return nodes.map((n) => {
+    if (n.id === a && b) return { ...n, pair: b };
+    if (n.id === b) return { ...n, pair: a };
+    if (drop.has(n.id) || (n.pair && drop.has(n.pair))) { const { pair: _, ...rest } = n; return rest; }
+    return n;
+  });
+}
+
+/**
+ * Lisab poole pataljoni kohale brigaadi. Brigaad saab juure id (pool), senine pataljon uue id ja jääb brigaadi alla,
+ * nii et kõik alluvad jäävad oma kohale. Kui juur on juba brigaad, tagastab puu muutmata.
+ */
+export function addBrigade(nodes: OrgNode[], side: Side, name: string, newId: string): OrgNode[] {
+  const root = nodes.find((n) => n.side === side && n.parent === null);
+  if (!root || root.kind !== 'bn') return nodes;
+  return [
+    { id: side, side, parent: null, kind: 'bde', name, lead: false, sort: 0 },
+    ...nodes.map((n) => (n.id === root.id ? { ...n, id: newId, parent: side, sort: 1 } : n.parent === root.id ? { ...n, parent: newId } : n)),
+  ];
 }

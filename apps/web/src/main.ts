@@ -1,3 +1,4 @@
+import { kitTableHtml } from './kitview';
 import { LayerPicker } from './layerpicker';
 import './style.css';
 import type { Feature } from 'geojson';
@@ -701,7 +702,9 @@ function renderOrg(body: HTMLElement) {
   const nodes = orgNodes(), role = currentRole(), side = role?.kind === 'side' ? role.side : null;
   const tree = (parent: string | null, s: Side): string => {
     const kids = nodes.filter((n) => n.side === s && n.parent === parent && n.kind !== 'pos').sort((a, b) => a.sort - b.sort);
-    return kids.length ? `<ul>${kids.map((n) => { const sub = tree(n.id, s); return `<li>${sub ? `<details ${n.kind === 'sqd' || n.kind === 'plt' ? '' : 'open'}><summary>${esc(n.name)}</summary>${sub}</details>` : esc(n.name)}</li>`; }).join('')}</ul>` : '';
+    // varustus (masinad, relvad, kaugused ja mõju) on kõigile näha oma poole üksuste juures
+    const kit = (n: OrgNode) => (n.kit ? `<details class="kitbox"><summary>${esc(t('kitTitle'))}</summary>${kitTableHtml(n.kit, esc)}</details>` : '');
+    return kids.length ? `<ul>${kids.map((n) => { const sub = tree(n.id, s); return `<li>${sub ? `<details ${n.kind === 'sqd' || n.kind === 'half' || n.kind === 'plt' ? '' : 'open'}><summary>${esc(n.name)}</summary>${kit(n)}${sub}</details>` : esc(n.name) + kit(n)}</li>`; }).join('')}</ul>` : '';
   };
   // tüüpüksused enne puud, sest puu on pikk
   body.innerHTML = `<button id="oEdit" class="wide" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t(currentUser()?.admin ? 'oeTitle' : 'switchRole'))}</button>
@@ -739,6 +742,10 @@ function bindForces(body: HTMLElement) {
   $('fcOrg').onclick = () => void tplCall('apply', { key: forcePick.key, side: forcePick.side }, t('forceOrgDone'));
   $('fcSave').onclick = () => void tplCall('save', { name: $<HTMLInputElement>('fcName').value, side: forcePick.side }, t('templateSaved'));
   body.querySelectorAll<HTMLElement>('[data-tpl]').forEach((b) => (b.onclick = () => void tplCall('apply', { id: +b.dataset.tpl!, side: forcePick.side }, t('forceOrgDone'))));
+  // tüüpstruktuuri muutmine: salvestamise järel loetakse mallide nimekiri uuesti
+  const reload = () => void tplCall('', undefined);
+  $('fcTplEdit').onclick = () => { const f = FORCES.find((x) => x.key === forcePick.key)!; void openOrgEditor(esc, reload, toast, 'b', { id: null, key: f.key, name: `${nameOf(f)} (${t('tplCopy')})`.slice(0, 60) }); };
+  body.querySelectorAll<HTMLElement>('[data-tpledit]').forEach((b) => (b.onclick = () => void openOrgEditor(esc, reload, toast, 'b', { id: +b.dataset.tpledit!, name: b.dataset.name ?? '' })));
   body.querySelectorAll<HTMLElement>('[data-tpldel]').forEach((b) => (b.onclick = () => {
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('deleteSure'); return; }
     void tplCall('delete', { id: +b.dataset.tpldel! });

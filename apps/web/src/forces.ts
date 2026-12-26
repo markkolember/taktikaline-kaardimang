@@ -31,10 +31,10 @@ export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan:
     ${forcePick.scheme ? `<p class="small">${esc((({ aboutEt: et, aboutEn: en }) => nameOf({ et, en }))(schemeOf(forcePick.scheme)!))}</p>` : ''}
     <button id="fcPlace" class="${o.placing ? 'on' : ''}" ${dis} style="width:100%;margin-top:6px">${esc(t(o.placing ? 'forceClick' : 'forcePlace'))}</button>
     <p class="small">${esc(t('forceHelp'))}</p>
-    ${o.admin ? `<button id="fcOrg" ${dis} style="width:100%">${esc(t('forceOrg').replace('{s}', t(forcePick.side === 'b' ? 'sideB' : 'sideR')))}</button>
+    ${o.admin ? `<button id="fcTplEdit" style="width:100%">${esc(t('tplEditBuiltin'))}</button><button id="fcOrg" ${dis} style="width:100%">${esc(t('forceOrg').replace('{s}', t(forcePick.side === 'b' ? 'sideB' : 'sideR')))}</button>
       <p class="small">${esc(t('forceOrgHelp'))}</p>
       <h4>${esc(t('myTemplates'))}</h4>
-      ${(o.saved ?? []).map((x) => `<div class="item tpl"><span style="flex:1">${esc(x.name)} <small>(${x.units})</small></span><button data-tpl="${x.id}" ${dis}>${esc(t('useBtn'))}</button><button data-tpldel="${x.id}" ${dis} aria-label="${esc(t('del'))}">✕</button></div>`).join('') || `<p class="small">${esc(t('noTemplates'))}</p>`}
+      ${(o.saved ?? []).map((x) => `<div class="item tpl"><span style="flex:1">${esc(x.name)} <small>(${x.units})</small></span><button data-tpledit="${x.id}" data-name="${esc(x.name)}">${esc(t('tplEdit'))}</button><button data-tpl="${x.id}" ${dis}>${esc(t('useBtn'))}</button><button data-tpldel="${x.id}" ${dis} aria-label="${esc(t('del'))}">✕</button></div>`).join('') || `<p class="small">${esc(t('noTemplates'))}</p>`}
       <div class="row"><input id="fcName" maxlength="60" placeholder="${esc(t('label'))}" ${dis}><button id="fcSave" ${dis} style="flex:none">${esc(t('saveTemplate'))}</button></div>` : ''}`;
 }
 

@@ -69,4 +69,37 @@ describe('plaanid serveris', () => {
     expect(ok.data.nodes.map((n: any) => n.id).sort()).toEqual(['b', 'b.1', 'b.1.u', 'r']);
     expect(ok.data.nodes.find((n: any) => n.id === 'b.1.u').lead).toBe(true);
   });
+
+  it('brigaad juurena ja üksuse varustus jäävad andmebaasi alles', async () => {
+    const admin = await login('ylem2', true);
+    const kit = { veh: [{ key: 'pasi', name: 'Pasi', n: 1, cap: 'veab jao', rng: [0, 800, 1500], eff: [0, 0, 0, 0] }], wpn: [{ name: 'Oma relv', n: 3, cap: '', eff: [5, null, null, null] }], note: 'märkus' };
+    const nodes = [
+      { id: 'b', side: 'b', parent: null, kind: 'bde', name: '1. brigaad' },
+      { id: 'b.bn', side: 'b', parent: 'b', kind: 'bn', name: '1. pataljon' },
+      { id: 'b.1', side: 'b', parent: 'b.bn', kind: 'coy', name: 'A kompanii', kit },
+      { id: 'r', side: 'r', parent: null, kind: 'bn', name: 'Vastane' },
+    ];
+    const ok = await call('/api/org/import', { nodes }, admin);
+    expect(ok.status).toBe(200);
+    const back = (await call('/api/org', undefined, admin)).data.nodes;
+    expect(back.find((n: any) => n.id === 'b').kind).toBe('bde');
+    expect(back.find((n: any) => n.id === 'b.1').kit).toEqual(kit);
+  });
+
+  it('tüüpstruktuuri muutmine: valmis tüüp avaneb koopiana, mall salvestub sõlmedest ja üle', async () => {
+    const admin = await login('ylem3', true);
+    const got = await call('/api/org/templates/get', { key: 'motor' }, admin);
+    expect(got.status).toBe(200);
+    expect(got.data.nodes[0].id).toBe('b');
+    expect(got.data.nodes.some((n: any) => n.kit?.veh?.[0]?.key === 'mtlb')).toBe(true);
+    const nodes = got.data.nodes.slice(0, 5);
+    const put = await call('/api/org/templates/put', { id: null, name: 'Minu MT-LB', nodes }, admin);
+    expect(put.status).toBe(200);
+    const id = put.data.templates.find((x: any) => x.name === 'Minu MT-LB').id;
+    const again = await call('/api/org/templates/put', { id, name: 'Minu MT-LB 2', nodes: nodes.slice(0, 3) }, admin);
+    expect(again.data.templates.find((x: any) => x.id === id).name).toBe('Minu MT-LB 2');
+    expect((await call('/api/org/templates/get', { id }, admin)).data.nodes).toHaveLength(3);
+    expect((await call('/api/org/templates/put', { id: 9999, name: 'x', nodes }, admin)).status).toBe(404);
+    expect((await call('/api/org/templates/put', { name: 'x', nodes: [{ id: 'b', side: 'b', parent: null, kind: 'sqd', name: 'vale' }] }, admin)).data.error).toBe('badOrg');
+  });
 });
