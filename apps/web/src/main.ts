@@ -33,6 +33,7 @@ import { tagNear } from './unittag';
 import { renderCompass, type CompassInfo } from './compass';
 import { renderEventLog } from './eventlog';
 import { bubbleImage, placeNoise, playNoises, wakeAudio, type Noise, type NoiseKind } from './sounds';
+import { renderAnalysis, type Situation } from './analysis';
 import { quickFrame, quickPlanHtml, quickPlayHtml } from './quickbar';
 import { openOrgEditor } from './orgedit';
 import { pickRole, roleBarHtml } from './rolepick';
@@ -85,9 +86,10 @@ const map = createMap($('map'), settings);
 /** Uuendab MGRS-võrku pärast sisse/välja lülitamist (määratakse kaardi laadimisel). */
 let refreshGrid = () => {};
 const layerPicker = new LayerPicker(() => settings, (v) => {
-  settings.bases = v.bases; settings.overlays = v.overlays; settings.opacity = v.opacity; settings.mgrs = v.mgrs; settings.showTerrain = v.showTerrain; refreshGrid();
+  settings.bases = v.bases; settings.overlays = v.overlays; settings.opacity = v.opacity; settings.mgrs = v.mgrs; const more = v.analysis.some((k) => k.startsWith('foe') && !settings.analysis.includes(k)); settings.analysis = v.analysis; settings.showTerrain = v.showTerrain; refreshGrid();
   saveSettings(settings); applyBasemap(map, settings); renderPlanMap(); renderGame(); renderTerrainOverlay();
   layerPicker.render();
+  if (more && !situation()?.foes.length) toast(t('an_noFoe'));
 }, (v) => { settings.opacity = v.opacity; applyBasemap(map, settings); });
 map.addControl(layerPicker, 'top-right');
 
@@ -1426,6 +1428,27 @@ function renderRadio() {
   }, esc);
 }
 
+/** Mida analüüs (analysis.ts) teab: mängus ainult nähtud, viimati nähtud ja kuuldud vastane, plaanis kaardil olevad märgid. */
+function situation(): Situation | null {
+  if (mode === 'play' && session && state) {
+    const v = state.view, scn = session.scenario, known = (u: { x: number; y: number; type: UnitType }) => ({ x: u.x, y: u.y, type: u.type });
+    return {
+      side: v.side, area: scn.id, grid: scn.terrain, ll: (x, y) => toLngLat(scn.bbox, x, y), goals: scn.objectives.map((o): Pt => [o.x, o.y]),
+      foes: [...v.units.filter((u) => u.side !== v.side), ...v.contacts].map(known),
+      own: v.units.filter((u) => u.side === v.side).map((u) => ({ ...known(u), route: [...(u.path ?? []), ...(u.route ?? [])] })),
+    };
+  }
+  const p = store.plan, a = p.area, side = planSide();
+  if (mode !== 'plan' || !a) return null;
+  const at = (q: LngLat) => toLocal(a.bbox, q[0], q[1]), list = (x: Side) => sideUnits(p, x).flatMap((u) => { const f = store.find(u.id); const [px, py] = at(u.pos); return u.type && u.type in UNITS && f?.kind === 'symbol' ? [{ x: px, y: py, type: u.type as UnitType, route: f.route.map(at) }] : []; });
+  const { key: area, grid } = planTerrain(a);
+  return {
+    side, area, grid, ll: (x, y) => toLngLat(a.bbox, x, y), foes: list(otherSide(side)), own: list(side),
+    goals: p.features.flatMap((f) => (f.kind === 'graphic' && f.gtype === 'objective' && f.coords.length ? [at([f.coords.reduce((n, c) => n + c[0], 0) / f.coords.length, f.coords.reduce((n, c) => n + c[1], 0) / f.coords.length])] : [])),
+  };
+}
+const drawAnalysis = () => renderAnalysis(map, settings.analysis, settings.analysis.length ? situation() : null, () => { renderPlanMap(); renderGame(); });
+
 /** Nähtava masina eelmine koht ja millal ta viimati liikus (vastase käske brauser ei tea). */
 let moved = new Map<string, { x: number; y: number; at: number }>();
 /** Lahingu helid (sounds.ts). Kuulaja on valitud üksus, muidu kaardi keskkoht; kaugust mõõdetakse lähimast oma üksusest. */
@@ -1650,6 +1673,7 @@ function renderPlanMap() {
   renderDraft();
   renderLook();
   drawCompass();
+  drawAnalysis();
 }
 
 /** Tuletoetuse sihtkohad kaardil. */
@@ -2763,6 +2787,7 @@ function renderGame() {
   drawFog(light);
   renderLook();
   drawCompass();
+  drawAnalysis();
   renderHud(light);
   renderRadio();
   renderTimeline();
@@ -2811,6 +2836,11 @@ let lookLayer: (GridLayer & { area: string }) | null = null;
 let lookDir = 0, lookKey = '', lookImgKey = '', lookShare = 0;
 /** Plaani maastik lahti pakituna, et seda iga joonistamisega uuesti ei loetaks. */
 let planGrid: { key: string; grid: TerrainGrid } | null = null;
+function planTerrain(a: GameArea) {
+  const key = a.terrain.rle.length + a.terrain.rle.slice(0, 60) + (a.terrain.elev?.length ?? 0) + a.bbox.join();
+  if (planGrid?.key !== key) planGrid = { key, grid: decodeTerrain(a.terrain) };
+  return planGrid;
+}
 /** Mängualad, mille puuduvaid kõrgusi on juba proovitud laadida. */
 const elevTried = new Set<string>();
 
@@ -2893,14 +2923,12 @@ function lookout(): (Lookout & { bbox: [number, number, number, number]; aim?: P
   if (!p.area || (look.unit && f?.kind !== 'symbol')) return null;
   const bbox = p.area.bbox, pos = f?.kind === 'symbol' ? f.pos : look.pt!, type = f?.kind === 'symbol' ? gameTypeOf(f) : null;
   if (pos[0] < bbox[0] || pos[0] > bbox[2] || pos[1] < bbox[1] || pos[1] > bbox[3]) return null;
-  const key = p.area.terrain.rle.length + p.area.terrain.rle.slice(0, 60) + (p.area.terrain.elev?.length ?? 0) + bbox.join();
-  if (planGrid?.key !== key) planGrid = { key, grid: decodeTerrain(p.area.terrain) };
   const at = (ll: LngLat) => { const [x, y] = toLocal(bbox, ll[0], ll[1]); return { x, y }; };
   const { x, y } = at(pos);
   const vis = p.features.filter((k) => layerVisible(k.layer) && !(k.kind === 'symbol' && k.reserve));
   const objs = vis.flatMap((k) => (k.kind === 'graphic' && k.gtype === 'objective' && k.coords.length ? [{ ...at([0, 1].map((i) => k.coords.reduce((n, c) => n + c[i] / k.coords.length, 0)) as LngLat), name: `OBJ ${k.label}`, color: '#f2b631' }] : []));
   const nameOfSymbol = (k: SymbolFeature) => [k.designation, k.app6 ? '' : nameOf(entry(k.key))].filter(Boolean).join(' ');
-  return { bbox, grid: planGrid.grid, x, y, name: (f?.kind === 'symbol' && nameOfSymbol(f)) || t('lookPoint'), vision: UNITS[type ?? 'inf'].vision, light: lightAt(planLight(p), 0),
+  return { bbox, grid: planTerrain(p.area).grid, x, y, name: (f?.kind === 'symbol' && nameOfSymbol(f)) || t('lookPoint'), vision: UNITS[type ?? 'inf'].vision, light: lightAt(planLight(p), 0),
     // juhuslikku ilma enne mängu algust ei tea, siis arvestatakse selge ilmaga
     weather: p.weatherMode === 'random' ? CLEAR : parseWeather(p.weather), smokes: [],
     marks: [...vis.flatMap((k) => (k.kind === 'symbol' && k !== f ? [{ ...at(k.pos), name: nameOfSymbol(k), color: affColor(k.aff) }] : [])), ...objs],

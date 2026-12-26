@@ -9,7 +9,7 @@ import { registerLest } from './lest';
 import { addHeads } from './soldierview';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
-export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'look', 'watch'] as const;
+export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'look', 'watch', 'analysis'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 /** Nihe kahest arvulisest omadusest. Massiivi omaduseks panna ei saa: MapLibre muudab selle paani uuesti lugedes
@@ -80,6 +80,15 @@ function addOverlayLayers(map: MLMap) {
 
   // mänguala piir
   map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#f2b631', 'line-width': 2, 'line-dasharray': [4, 3] } });
+
+  // olukorra analüüs (analysis.ts): poolläbipaistev, et päris joonised jääksid selle peale loetavaks
+  map.addLayer({ id: 'an-fill', type: 'fill', source: 'analysis', filter: ['==', ['get', 'role'], 'fill'], paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.12 } });
+  for (const dash of [0, 1]) map.addLayer({ id: `an-line${dash}`, type: 'line', source: 'analysis', filter: ['all', ['==', ['get', 'role'], 'line'], ['==', ['get', 'dash'], dash]], paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-opacity': 0.75, ...(dash ? { 'line-dasharray': [3, 2] } : {}) } });
+  map.addLayer({
+    id: 'an-label', type: 'symbol', source: 'analysis', filter: ['==', ['get', 'role'], 'label'],
+    layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-allow-overlap': true },
+    paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
+  });
 
   // taktikalised joonised
   map.addLayer({ id: 'g-fill', type: 'fill', source: 'graphics', filter: ['==', ['get', 'role'], 'fill'], paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'opacity'] } });

@@ -31,3 +31,4 @@ export * from './equipment.js';
 export * from './tom.js';
 export * from './planlog.js';
 export * from './replay.js';
+export * from './analysis.js';

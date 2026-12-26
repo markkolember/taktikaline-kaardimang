@@ -1,3 +1,4 @@
+import { ANALYSIS_KEYS, type AnalysisKey } from './analysis';
 import type { Key } from './i18n';
 import { partSlots, soldiers, type OrgNode, type Stance, type UnitType } from '@tkm/engine';
 import { ROLES, entry, roleSidc, unitSidc, type Aff, type RoleKey } from './symbols';
@@ -40,6 +41,8 @@ export interface Settings {
   overlays: string[];
   /** Pealiskihtide läbipaistmatus 0–1 kihi id järgi (puudub = kihi vaikeväärtus). */
   opacity: Record<string, number>;
+  /** Olukorra analüüsi kihid (analysis.ts). */
+  analysis: AnalysisKey[];
   showTerrain: boolean;
   /** 3D-vaade: maapind kõrguste järgi ja kui mitu korda kõrgusi võimendatakse. */
   relief: boolean;
@@ -74,6 +77,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bases: ['topo'],
   overlays: [],
   opacity: {},
+  analysis: [],
   showTerrain: false,
   relief: false,
   exag: 2,
@@ -120,7 +124,7 @@ export function parseSettings(s: any): Settings {
         open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : [...new Set([...strs(u.open, d.ui.open), 'env', 'troops', 'adm', 'sol', 'own'])], news: UI_NEWS, pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false, log: u.log !== false,
         top: TOP_TABS.includes(u.top) ? u.top : '', bottom: BOTTOM_TABS.includes(u.bottom) ? u.bottom : u.bottom === '' ? '' : d.ui.bottom,
       };
-      return { ...d, ...s, overlays, bases: bases.length ? bases : d.bases, levels, rel, show, showE, who, ui };
+      return { ...d, ...s, overlays, analysis: ANALYSIS_KEYS.filter((k) => Array.isArray(s.analysis) && s.analysis.includes(k)), bases: bases.length ? bases : d.bases, levels, rel, show, showE, who, ui };
     }
   } catch { /* */ }
   return structuredClone(DEFAULT_SETTINGS);

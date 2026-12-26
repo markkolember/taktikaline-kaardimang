@@ -4,6 +4,7 @@
  */
 import type { IControl } from 'maplibre-gl';
 import { BASEMAPS, OVERLAYS, type MapLayerDef } from './maplayers';
+import { ANALYSIS_KEYS, type AnalysisKey } from './analysis';
 import { t } from './i18n';
 import { info } from './help';
 import { nameOf } from './symbols';
@@ -11,7 +12,7 @@ import { nameOf } from './symbols';
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Zm-7.6 8.2L2 12.4l10 5 10-5-2.4-1.2L12 15l-7.6-3.8Zm0 4L2 16.4l10 5 10-5-2.4-1.2L12 19l-7.6-3.8Z" fill="currentColor"/></svg>';
 
-export interface LayerState { bases: string[]; overlays: string[]; opacity: Record<string, number>; mgrs: boolean; showTerrain: boolean }
+export interface LayerState { bases: string[]; overlays: string[]; opacity: Record<string, number>; analysis: AnalysisKey[]; mgrs: boolean; showTerrain: boolean }
 
 export class LayerPicker implements IControl {
   private box = document.createElement('div');
@@ -53,6 +54,8 @@ export class LayerPicker implements IControl {
       ${BASEMAPS.slice().reverse().map((b) => row(b, s.bases.includes(b.id), 'data-lpb')).join('')}
       <b>${esc(t('overlays'))}${info('overlays')}</b>
       ${OVERLAYS.slice().reverse().map((o) => row(o, s.overlays.includes(o.id), 'data-lp')).join('')}
+      <b>${esc(t('an_title'))}${info('analysis')}</b><small>${esc(t('an_help'))}</small>
+      ${ANALYSIS_KEYS.map((k) => `<label><input type="checkbox" data-lpa="${k}" ${s.analysis.includes(k) ? 'checked' : ''}> ${esc(t(`an_${k}`))}</label>`).join('')}
       <b>${esc(t('gridGroup'))}${info('mgrs')}</b><label><input type="checkbox" id="lpMgrs" ${s.mgrs ? 'checked' : ''}> ${esc(t('mgrsGrid'))}</label>
       <label><input type="checkbox" id="lpTer" ${s.showTerrain ? 'checked' : ''}> ${esc(t('showTerrain'))}${info('showTerrain')}</label>`;
     this.pop.scrollTop = top;
@@ -71,6 +74,7 @@ export class LayerPicker implements IControl {
       this.set({ ...cur, bases, opacity });
     }));
     this.pop.querySelectorAll<HTMLInputElement>('[data-lp]').forEach((c) => (c.onchange = () => { const cur = this.get(); this.set({ ...cur, overlays: flip(cur.overlays, c.dataset.lp!, c.checked) }); }));
+    this.pop.querySelectorAll<HTMLInputElement>('[data-lpa]').forEach((c) => (c.onchange = () => { const cur = this.get(); this.set({ ...cur, analysis: ANALYSIS_KEYS.filter((k) => (k === c.dataset.lpa ? c.checked : cur.analysis.includes(k))) }); }));
     this.pop.querySelectorAll<HTMLInputElement>('[data-lpo]').forEach((c) => {
       const next = (): LayerState => ({ ...this.get(), opacity: { ...this.get().opacity, [c.dataset.lpo!]: 1 - +c.value / 100 } });
       c.oninput = () => { (c.nextElementSibling as HTMLElement).textContent = `${c.value}%`; this.live(next()); };
