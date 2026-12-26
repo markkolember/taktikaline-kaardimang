@@ -1,3 +1,4 @@
+import type { BriefText } from './brief.js';
 import type { ColumnState } from './column.js';
 import type { Tactic } from './tactics.js';
 
@@ -144,6 +145,8 @@ export interface FireTask {
   shell: Shell;
   rounds: number;
   trigger: FireTrigger;
+  /** Kõrgema üksuse ülesanne, millest see on kopeeritud: siis kehtib ainult koopia, et sama tuld ei lastaks kaks korda. */
+  of?: string;
   what: string;
   why: string;
   end: string;
@@ -152,9 +155,9 @@ export interface FireTask {
 export interface TimelineItem { id: string; start: number; end: number; text: string; who: string; indirect: boolean }
 /** Üksuse ülesanne käsus: mida, millega, miks ja lõppeesmärk. */
 export interface UnitTask { unit: string; what: string; with: string; why: string; end: string }
-/** Viie punkti käsk. */
+/** Käsk punktide 0–5 järgi (väljad ja punktid failis brief.ts) ning poole enda lahenduskäik. */
 export interface Brief {
-  text: Partial<Record<'order' | 'terrain' | 'enemy' | 'own' | 'mission' | 'intent' | 'concept' | 'coord' | 'support' | 'signal', string>>;
+  text: Partial<Record<BriefText, string>>;
   tasks: UnitTask[];
   fires: FireTask[];
   timeline: TimelineItem[];

@@ -41,12 +41,12 @@ export interface SymbolFeature {
   game?: UnitType | 'none';
 }
 
-type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'area' | 'objective' | 'text';
+type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'flank' | 'area' | 'objective' | 'text';
 /** Kaitserajatised: mõjutavad mängus varjet ja liikumist (mängumootori works.ts). */
 export type WorkGraphic = 'trench' | 'bunker' | 'strongpoint' | 'wire' | 'atditch' | 'minefield';
 /** Tegevuse tingmärgi võti failist tasks.ts (algab "t_"). */
 export type GraphicType = BaseGraphic | WorkGraphic | `t_${string}`;
-export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'area', 'objective', 'text'];
+export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'flank', 'area', 'objective', 'text'];
 export const WORK_GRAPHICS: WorkGraphic[] = ['trench', 'bunker', 'strongpoint', 'wire', 'atditch', 'minefield'];
 const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield'];
 export const isArea = (g: GraphicType) => AREAS.includes(g);

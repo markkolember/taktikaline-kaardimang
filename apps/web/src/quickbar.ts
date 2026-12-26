@@ -38,7 +38,7 @@ export function quickPlanHtml(s: { tool: string; edit: boolean; look: boolean; r
   const tom = s.ready ? group('TOM', button('data-q="ready"', esc(s.ready.label), { on: s.ready.on })) : '';
   if (!s.edit) return tom + group(esc(t('quickView')), look);
   return tom
-    + group(esc(t('og_move')), act('select', 'select', 'select') + act('route', 'route', 'route') + draw('attack', 'axis'))
+    + group(esc(t('og_move')), act('select', 'select', 'select') + act('route', 'route', 'route') + draw('attack', 'axis', 'supatk', 'flank'))
     + group(esc(t('tasksGroup')), TASKS.map((k) => {
       // ribal lühike nimi, sulgudes olev ingliskeelne vaste jääb vihjesse
       const full = nameOf(k);

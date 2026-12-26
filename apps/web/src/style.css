@@ -332,3 +332,27 @@ dialog.tactic { width: min(960px, 97vw); max-height: 92vh; } .tactic h4 { margin
 .adv { display: flex; gap: 6px; align-items: center; border-left: 3px solid var(--acc); padding-left: 8px; margin: 6px 0; } .adv.warn { border-color: #e2604f; } .adv .tx { flex: 1; height: auto; border: 0; background: none; text-align: left; white-space: normal; padding: 2px 0; font-size: 13px; color: var(--ink); opacity: 1; } .adv [data-ok] { flex: none; }
 @media (max-width: 900px) { #advice .adv:nth-of-type(n+2) { display: none; } }
 @media print { #advice { display: none; } }
+/* kaardikihtide nupp suuminuppudest vasakul; aken avaneb nupu alla */
+.maplibregl-ctrl-top-right { display: flex; flex-direction: row-reverse; align-items: flex-start; z-index: 5; }
+.maplibregl-ctrl-top-right .maplibregl-ctrl { clear: none; }
+.layerpick { position: relative; margin-right: 0 !important; }
+.layerpick > button { width: 29px; height: 29px; display: flex; align-items: center; justify-content: center; color: #333; }
+.layerpick > button.on { color: var(--acc); }
+.layerpop { position: absolute; right: 0; top: 34px; width: 240px; max-height: 70vh; overflow-y: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--line, #3a4a52); border-radius: 8px; padding: 8px 10px; box-shadow: 0 6px 24px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 3px; font-size: 13px; text-align: left; }
+.layerpop[hidden] { display: none; }
+.layerpop b { margin-top: 6px; color: var(--dim); font-size: 11px; text-transform: uppercase; }
+.layerpop label { display: flex; gap: 8px; align-items: center; justify-content: flex-start; cursor: pointer; margin: 0; padding: 2px 0; font-weight: 400; color: var(--ink); text-align: left; }
+.layerpop input { width: auto; height: auto; margin: 0; flex: none; }
+
+/* käsu kopeerimise nupud iga punkti alguses */
+.cpbar { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; } #left .cpbar button { flex: 1 1 auto; width: auto; font-size: 12px; text-align: center; } #left .tools span { min-width: 0; overflow-wrap: anywhere; } #left .side2 { flex-wrap: wrap; } #left .side2 button { flex: 1 1 40%; }
+.sb h5 { margin: 10px 0 2px; font-size: 12px; color: var(--acc); }
+/* parem serv üleval: tööriistad kiirvalikuna ja valitud üksus; struktuur ja kihid nende all, seaded all paremal */
+#right { justify-content: flex-start; } #right .zbot { margin-top: auto; }
+#rtop { flex: none; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--line); }
+#rtop .rph { font-size: 11px; color: var(--dim); text-transform: uppercase; padding: 6px 8px 2px; }
+#rtools .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 0 6px 6px; }
+#rtools .tools button { font-size: 12px; padding: 4px; min-height: 30px; }
+#rtools[hidden], #rprops[hidden] { display: none; }
+#rprops #lprops { padding: 0 8px 8px; }
+body.hide-right.pins-right #rtop { display: none; }
