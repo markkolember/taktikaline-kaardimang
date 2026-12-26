@@ -41,6 +41,8 @@ export interface Settings {
   exag: number;
   /** 3D-vaates hooned kõrgustega (Maa-amet serverist või OpenStreetMap). */
   buildings3d: boolean;
+  /** MGRS koordinaatvõrk kaardil. */
+  mgrs: boolean;
   /** Abilise vihjed mängu ajal. */
   assist: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
@@ -67,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   relief: false,
   exag: 2,
   buildings3d: true,
+  mgrs: false,
   assist: true,
   ui: { open: ['props', 'ord', 'env', 'troops', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true, news: 1 },
   levels: [
