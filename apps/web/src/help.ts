@@ -63,11 +63,16 @@ const H: Record<string, Txt> = {
   forces: { et: 'Tüüpüksused: vali tüüp, pool ja suurus ning klõpsa kaardil – rühm või kompanii koos toetusega tuleb kaardile rivisse.', en: 'Place a ready-made unit on the map.' },
 };
 
+/** Selgituse number (1, 2, …) faili järjekorras: Markko saab parandusi anda numbri järgi („i 12: …“). Uued lisa lõppu, et numbrid ei muutuks. */
+const NUM = new Map(Object.keys(H).map((k, i) => [k, i + 1]));
+export const helpNumber = (key: string) => NUM.get(key) ?? 0;
+
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 export const helpText = (key: string) => { const h = H[key]; return h ? (lang() === 'en' ? h.en : h.et) : ''; };
+const numbered = (key: string) => `i ${helpNumber(key)}. ${helpText(key)}`;
 /** i-nupp kirje taha. Span (mitte nupp), et see ei segaks nuppude klõpsukäsitlejaid. */
 export const info = (key: string) => {
-  const s = helpText(key);
+  const s = helpText(key) && numbered(key);
   return s ? `<span class="info" role="button" tabindex="0" data-info="${esc(key)}" title="${esc(s)}" aria-label="${esc(s)}">i</span>` : '';
 };
 
@@ -79,7 +84,9 @@ function show(el: HTMLElement) {
   if (was === key) return;
   pop = document.createElement('div');
   pop.className = 'infopop'; pop.dataset.key = key; pop.setAttribute('role', 'tooltip');
-  pop.textContent = helpText(key);
+  const no = document.createElement('b');
+  no.className = 'infono'; no.textContent = `i ${helpNumber(key)}`;
+  pop.append(no, document.createTextNode(helpText(key)));
   document.body.appendChild(pop);
   const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
   pop.style.left = `${Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2))}px`;
