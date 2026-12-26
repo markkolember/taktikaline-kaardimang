@@ -107,7 +107,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: decodeTerrain(plan.area.terrain), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin,
-    startMin: plan.startMin, month: plan.month, aiLevel: plan.aiLevel, doctrine: plan.doctrine, tactics: plan.tactics, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
+    startMin: plan.startMin, month: plan.month, date: plan.date, aiLevel: plan.aiLevel, doctrine: plan.doctrine, tactics: plan.tactics, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
     vision: plan.vision, weatherMode: plan.weatherMode, weather: plan.weather,
     briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),
     seed: Math.floor(Math.random() * 2 ** 31),

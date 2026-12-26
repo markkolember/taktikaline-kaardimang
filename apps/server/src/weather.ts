@@ -28,6 +28,20 @@ export function parseObservations(xml: string): Station[] {
   });
 }
 
+// --- Pilvisus: jaam annab selle sõnaga (näiteks "Few clouds"), mäng vajab protsenti ---
+
+export function cloudOf(phenomenon: string): number | undefined {
+  const p = phenomenon.toLowerCase();
+  if (/clear spells/.test(p)) return 75;
+  if (/clear/.test(p)) return 0;
+  if (/few clouds/.test(p)) return 25;
+  if (/variable/.test(p)) return 50;
+  if (/overcast|cloudy|fog/.test(p)) return 100;
+  if (/shower/.test(p)) return 70;
+  if (/thunder/.test(p)) return 90;
+  return undefined;
+}
+
 // --- Lähima jaama andmed mängu ilmaks. Iga väärtus võetakse lähimast jaamast, kus seda mõõdetakse. ---
 
 export function weatherAt(list: Station[], lon: number, lat: number): Weather | null {
@@ -40,7 +54,7 @@ export function weatherAt(list: Station[], lon: number, lat: number): Weather | 
   const precip = /snow/.test(ph) ? 'snow' : /shower|rain|sleet|hail|glaze/.test(ph) ? 'rain' : 'none';
   const intensity = precip === 'none' ? 0 : /heavy|hail/.test(ph) ? 3 : /moderate/.test(ph) ? 2 : 1;
   return parseWeather({
-    precip, intensity, temp: main.temp, wind: main.wind, windDir: dir ?? undefined, station: main.name,
+    precip, intensity, temp: main.temp, wind: main.wind, windDir: dir ?? undefined, station: main.name, cloud: cloudOf(ph),
     visibility: vis != null ? vis * 1000 : /^fog/.test(ph) ? 500 : /mist/.test(ph) ? 3000 : undefined,
   });
 }

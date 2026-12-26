@@ -3,7 +3,7 @@ import type { LngLat } from './plan';
 import type { Settings } from './settings';
 
 /** Kihid, mida saab kaardil eraldi näidata ja peita. */
-export const SHOW_KEYS = ['sqd', 'plt', 'coy', 'works', 'tasks', 'graphics', 'objectives'] as const;
+export const SHOW_KEYS = ['sqd', 'plt', 'coy', 'works', 'tasks', 'graphics', 'objectives', 'sky'] as const;
 export type ShowKey = (typeof SHOW_KEYS)[number];
 export type UnitTier = 'sqd' | 'plt' | 'coy';
 

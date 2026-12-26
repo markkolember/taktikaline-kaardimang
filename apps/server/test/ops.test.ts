@@ -7,7 +7,7 @@ import { flatTerrain, serializeScenario, type Scenario } from '@tkm/engine';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/auth.js';
 import { planForSide } from '../src/ops.js';
-import { WeatherSource, parseObservations, weatherAt } from '../src/weather.js';
+import { WeatherSource, cloudOf, parseObservations, weatherAt } from '../src/weather.js';
 
 // --- Testiserver ajutises kaustas, ilm tuleb näidisfailist ---
 const XML = `<?xml version="1.0"?><observations timestamp="1">
@@ -197,7 +197,9 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect(w).toMatchObject({ station: 'Tallinn-Harku', precip: 'snow', intensity: 2, visibility: 2500, temp: -3.2, windDir: 270 });
     await call('/api/weather', { lon: 27, lat: 57.8 }, a);
     expect(loads).toBe(1);
-    expect(weatherAt(parseObservations(XML), 27, 57.8)).toMatchObject({ station: 'Võru', precip: 'none' });
+    expect(weatherAt(parseObservations(XML), 27, 57.8)).toMatchObject({ station: 'Võru', precip: 'none', cloud: 0 });
+    expect(['Few clouds', 'Variable clouds', 'Cloudy with clear spells', 'Overcast', ''].map(cloudOf)).toEqual([25, 50, 75, 100, undefined]);
+    expect(w.cloud).toBeGreaterThanOrEqual(50);
     expect((await call('/api/weather', { lon: 0, lat: 0 }, a)).data.error).toBe('noWeather');
   });
 });
