@@ -42,7 +42,7 @@ export const BLAST_RADIUS = 70;
 const BLAST_DAMAGE = 9;
 /** Plahvatust näidatakse kaardil nii mitu sekundit. */
 const BLAST_SHOW = 4;
-/** Omadele nii lähedale miinipilduja ise tuld ei ava. */
+/** Omadele nii lähedale arvuti miinipildujaga tuld ei telli. */
 export const DANGER_CLOSE = 150;
 
 // --- Soomuk otsetule all: esikülg on tugevaim ja lähedal metsas või asulas on ta ilma oma jalaväeta haavatav ---
@@ -317,7 +317,7 @@ export function step(g: GameState, dt = TICK) {
   flyDrones(g, dt, vis, dmg);
   minefields(g, dt, dmg);
   directFire(g, dt, vis, dmg);
-  indirectFire(g, vis, dmg);
+  indirectFire(g, dmg);
   applyDamage(g, dt, dmg, vis);
   assessDamage(g);
   trackFights(g);
@@ -490,21 +490,13 @@ export function suppress(g: GameState, u: Unit, amount: number) {
   if (before < PINNED && u.supp >= PINNED) say(g, u, 'pinned', 90);
 }
 
-/** Miinipildujad: lasud, lendavad mürsud ja plahvatused. Mürsk teeb kahju kõigile, ka omadele. */
-function indirectFire(g: GameState, vis: Record<Side, Set<string>>, dmg: Hits) {
+/** Kaudtuli algab ainult käsu, tuleplaani või arvuti ülema tulekutse peale (fires.ts), mitte vaba tule reegli järgi.
+ * Miinipildujad: lasud, lendavad mürsud ja plahvatused. Mürsk teeb kahju kõigile, ka omadele. */
+function indirectFire(g: GameState, dmg: Hits) {
   const ter = g.scenario.terrain;
   for (const u of g.units) {
-    const spec = UNITS[u.type];
-    const gun = spec.gun;
+    const gun = UNITS[u.type].gun;
     if (!gun) continue;
-    // vaba tule korral avab ise tule nähtava vastase pihta, kui omad on ohutus kauguses
-    if (!u.fire && u.roe === 'free' && !u.path.length && u.ammo >= 10) {
-      const target = g.units
-        .filter((e) => e.side !== u.side && vis[u.side].has(e.id) && dist(u, e) <= spec.range && dist(u, e) >= spec.minRange)
-        .filter((e) => !g.units.some((f) => f.side === u.side && dist(f, e) < gun.safe))
-        .sort((a, b) => dist(u, a) - dist(u, b))[0];
-      if (target) u.fire = { x: target.x, y: target.y, shell: 'he', rounds: 3, next: g.t + 10, auto: true };
-    }
     const f = u.fire;
     if (!f || f.next > g.t || u.supp >= PINNED) continue;
     u.firing = true;

@@ -293,7 +293,7 @@ export interface FireMission {
   rounds: number;
   /** Järgmise lasu aeg. */
   next: number;
-  /** Üksus avas tule ise (vaba tuli), mitte käsu peale. */
+  /** Arvuti enda tulekutse (fires.ts): tuleplaani ülesanne tohib selle katkestada. */
   auto?: boolean;
 }
 

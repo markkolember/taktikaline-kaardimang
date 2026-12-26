@@ -137,7 +137,7 @@ Salvestatakse kõik serveris peetud mängud (kaader iga 10 mänguaja sekundi jä
 - **Droonid:** üksusele saab anda FPV-sid ja luuredroone. Luuredroon vaatleb ja võib teha kaks heidet, FPV ründab ühe korra. Tabamine sõltub tuulest, valgusest, maastikust ja liikumisest (`drones.ts`).
 - **Kahjude hindamine:** oma pool saab täpse ettekande, ründaja ainult hinnangu selle kohta, mida tema üksused või droonid nägid. Kogu loend (`GameState.damage`) avaneb mõlemale pärast mängu lõppu.
 - **Meeskonnad:** jalgsi jao saab jagada kaheks (J) ja osad veel kord kaheks, igale eraldi käske anda ning 100 m raadiuses jälle ühendada (U). Tulejõud, kaotused ja punktid jagunevad meeskonna suuruse järgi, nii et jagamine ei anna eelist juurde (`packages/engine/src/teams.ts`).
-- **Kaudtuli:** miinipilduja laseb valitud punkti kildmürsu või suitsu. Mürsk lendab 20 s, on täpsem, kui keegi omadest sihtkohta näeb, ja teeb kahju ka omadele.
+- **Kaudtuli:** miinipilduja laseb valitud punkti kildmürsu või suitsu. Mürsk lendab 20 s, on täpsem, kui keegi omadest sihtkohta näeb, ja teeb kahju ka omadele. Tuli algab ainult tuleplaani päästiku või käsu peale, tulereegel „Vaba tuli“ seda ei käivita. Arvuti juhitav pool tellib tule nähtava sihtmärgi pihta, mis ohustab tema üksusi või eesmärki.
 - **Käitumine** määratakse üksuse kaupa või kõigile korraga (**Vali kõik**): ainult käsud, enesekaitse (hoiab kohta, taandub suurte kaotustega), rünnak või luure. Mängija käsk täidetakse enne.
 - **Käsud otse üksusel:** paremklõps või pikk vajutus tingmärgil avab sama käsumenüü.
 - **Arvuti** juhib vastast ja soovi korral ka oma poole üksusi, mida ükski mängija ei juhi. Lahkunud mängija üksused võtab arvuti üle minuti pärast.
