@@ -1,3 +1,4 @@
+import { info } from './help';
 import type { Settings } from './settings';
 
 /**
@@ -12,7 +13,7 @@ export function sectionsHtml(list: Section[], ui: Settings['ui'], labels: { pin:
   return list.map((s) => {
     const pin = ui.pins.includes(s.id), open = pin || ui.open.includes(s.id);
     return `<section class="sec${open ? ' open' : ''}${pin ? ' pin' : ''}"><header>
-      <button class="sh" data-sec="${s.id}" aria-expanded="${open}">${esc(s.title)}</button>
+      <button class="sh" data-sec="${s.id}" aria-expanded="${open}">${esc(s.title)}</button>${info(`sec.${s.id}`)}
       <button class="pinb${pin ? ' on' : ''}" data-pin="${s.id}" aria-pressed="${pin}" title="${esc(labels.pin)}" aria-label="${esc(labels.pin)}">${PIN}</button></header>
       ${open ? `<div class="sb">${s.body}</div>` : ''}</section>`;
   }).join('');

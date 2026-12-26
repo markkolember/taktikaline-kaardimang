@@ -4,6 +4,7 @@
  */
 import { COVER_KEYS, KIT_CATALOG, KIT_LIMITS, type Kit, type KitItem, type KitKind, type Side } from '@tkm/engine';
 import { t, type Key } from './i18n';
+import { info } from './help';
 
 type Esc = (s: unknown) => string;
 const effText = (v: number | null | undefined) => (v === null || v === undefined ? '–' : v === 0 ? t('effHit') : `${v} m`);
@@ -32,17 +33,17 @@ export function kitEditHtml(k: Kit, side: Side, esc: Esc, open: Set<string>, pic
         <div class="kitrow"><input data-kit="${kind}" data-i="${i}" data-f="name" maxlength="${KIT_LIMITS.name}" value="${esc(it.name)}" aria-label="${esc(t('oeName'))}">
           <input type="number" min="1" max="${KIT_LIMITS.n}" data-kit="${kind}" data-i="${i}" data-f="n" value="${it.n}" aria-label="${esc(t('kitN'))}" title="${esc(t('kitN'))}">
           <button data-kitdel="${kind}" data-i="${i}" aria-label="${esc(t('del'))}" title="${esc(t('del'))}">✕</button></div>
-        <label>${esc(t('kitRng'))}</label>
+        <label>${esc(t('kitRng'))}${info('kitRng')}</label>
         <div class="kitg">${(['rngMin', 'rngOpt', 'rngMax'] as const).map((x) => `<span>${esc(t(x))}</span>`).join('')}${[0, 1, 2].map((j) => num(kind, i, `rng${j}`, it.rng?.[j])).join('')}</div>
-        <label>${esc(t('kitEff'))}</label>
+        <label>${esc(t('kitEff'))}${info('kitEff')}</label>
         <div class="kitg four">${COVER_KEYS.map((c) => `<span>${esc(t(`eff_${c}` as Key))}</span>`).join('')}${[0, 1, 2, 3].map((j) => num(kind, i, `eff${j}`, it.eff?.[j], '–')).join('')}</div>
         <p class="small">${esc(t('kitEffHelp'))}</p>
-        <label>${esc(t('kitCap'))}</label><textarea data-kit="${kind}" data-i="${i}" data-f="cap" maxlength="${KIT_LIMITS.cap}" rows="2">${esc(it.cap)}</textarea>
+        <label>${esc(t('kitCap'))}${info('kitCap')}</label><textarea data-kit="${kind}" data-i="${i}" data-f="cap" maxlength="${KIT_LIMITS.cap}" rows="2">${esc(it.cap)}</textarea>
       </details>`).join('')}
       ${items.length < KIT_LIMITS.items ? `<div class="kitrow"><select data-kitpick="${kind}" aria-label="${esc(t('kitAdd'))}"><option value="">${esc(t('kitOwn'))}</option>${cat.map((d) => `<option value="${d.key}" ${picked[kind] === d.key ? 'selected' : ''}>${esc(d.name)}${d.side && d.side !== side ? ` (${esc(t('kitFoe'))})` : ''}</option>`).join('')}</select>
         <button data-kitadd="${kind}">+ ${esc(t('kitAdd'))}</button></div>` : ''}`;
   };
-  return `${list('veh')}${list('wpn')}<label>${esc(t('kitNote'))}</label><textarea data-kit="note" data-f="note" maxlength="${KIT_LIMITS.note}" rows="2">${esc(k.note)}</textarea>
+  return `${list('veh')}${list('wpn')}<label>${esc(t('kitNote'))}${info('kitNote')}</label><textarea data-kit="note" data-f="note" maxlength="${KIT_LIMITS.note}" rows="2">${esc(k.note)}</textarea>
     <p class="small">${esc(t('kitApprox'))}</p>`;
 }
 

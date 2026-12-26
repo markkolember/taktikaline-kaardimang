@@ -1,3 +1,4 @@
+import { info, initHelp } from './help';
 import { initMgrsGrid } from './mgrsgrid';
 import { kitTableHtml } from './kitview';
 import { LayerPicker } from './layerpicker';
@@ -62,6 +63,7 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 
 const store = new PlanStore();
 const settings = loadSettings();
+initHelp();
 const map = createMap($('map'), settings);
 /** Kaardikihtide nupp üleval paremal, suuminuppudest vasakul (Markko soov). */
 /** Uuendab MGRS-võrku pärast sisse/välja lülitamist (määratakse kaardi laadimisel). */
@@ -650,13 +652,13 @@ function renderSide() {
     top = document.createElement('div'); top.id = 'rtop';
     top.addEventListener('click', playMenuClick);
     top.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-lookout]')) { if (look) closeLook(); else openLook(); } });
-    top.innerHTML = '<div id="rtools"></div><div id="rprops" hidden><div class="rph"></div><div id="lprops"></div></div>';
+    top.innerHTML = `<div id="rtools"></div><div id="rprops" hidden><div class="rph"></div>${info('sec.props')}<div id="lprops"></div></div>`;
   }
   if (top.parentElement !== right || right.firstElementChild !== top) right.prepend(top);
   const tr = mode === 'plan' ? tiers() : null, tl = $('rtools');
   tl.hidden = !tr;
   if (tr) {
-    const html = `<div class="rph">${esc(t('sec_tools'))}</div><div class="tools">${[
+    const html = `<div class="rph">${esc(t('sec_tools'))}${info('tools')}</div><div class="tools">${[
       btn('tSelect', t('select'), tool === 'select', ICON.select), btn('tSymbol', t('addSymbol'), tool === 'symbol', symbolSvg(sidcFor('inf', 'F', '-'), 12)),
       btn('tRoute', t('route'), tool === 'route'), btn('tDelete', t('del'), tool === 'delete'), btn('aUndo', t('undo')), btn('aRedo', t('redo')),
       btn('aArea', t('area'), false, ICON.dot, !tr.canWeather), btn('g_text', t('g_text'), tool === 'g:text'), lookButton()].join('')}</div>`;
@@ -954,21 +956,21 @@ function renderLayers(body: HTMLElement) {
 function renderConfig(body: HTMLElement) {
   const s = settings;
   body.innerHTML = `
-    <label>${esc(t('basemap'))}</label>
+    <label>${esc(t('basemap'))}${info('basemap')}</label>
     <select id="cBase">${BASEMAPS.map((b) => `<option value="${b.id}" ${b.id === s.basemap ? 'selected' : ''}>${esc(nameOf(b))}</option>`).join('')}</select>
-    <label>${esc(t('overlays'))}</label>
+    <label>${esc(t('overlays'))}${info('overlays')}</label>
     ${OVERLAYS.slice().reverse().map((o) => `<label><input type="checkbox" data-ov="${o.id}" ${s.overlays.includes(o.id) ? 'checked' : ''}> ${esc(nameOf(o))}</label>
       ${s.overlays.includes(o.id) ? `<input type="range" data-op="${o.id}" min="0.1" max="1" step="0.05" value="${s.opacity[o.id] ?? o.opacity ?? 1}" style="width:100%" aria-label="${esc(t('opacity'))}" title="${esc(t('opacity'))}">` : ''}`).join('')}
-    <label><input type="checkbox" id="cMgrs" ${s.mgrs ? 'checked' : ''}> ${esc(t('mgrsGrid'))}</label>
-    <label><input type="checkbox" id="cTer" ${s.showTerrain ? 'checked' : ''}> ${esc(t('showTerrain'))}</label>
-    <label><input type="checkbox" id="c3d" ${s.relief ? 'checked' : ''}> ${esc(t('relief'))}</label>
-    ${s.relief ? `<label>${esc(t('exag'))}: <b id="cExV">${s.exag}×</b></label><input type="range" id="cEx" min="1" max="6" step="0.5" value="${s.exag}" style="width:100%" aria-label="${esc(t('exag'))}">` : ''}
-    ${s.relief ? `<label><input type="checkbox" id="cBld" ${s.buildings3d ? 'checked' : ''}> ${esc(t('buildings3d'))}</label>` : ''}
-    <label><input type="checkbox" id="cAss" ${s.assist ? 'checked' : ''}> ${esc(t('assistOn'))}</label>
+    <label><input type="checkbox" id="cMgrs" ${s.mgrs ? 'checked' : ''}> ${esc(t('mgrsGrid'))}</label>${info('mgrs')}
+    <label><input type="checkbox" id="cTer" ${s.showTerrain ? 'checked' : ''}> ${esc(t('showTerrain'))}${info('showTerrain')}</label>
+    <label><input type="checkbox" id="c3d" ${s.relief ? 'checked' : ''}> ${esc(t('relief'))}${info('relief')}</label>
+    ${s.relief ? `<label>${esc(t('exag'))}: <b id="cExV">${s.exag}×</b>${info('exag')}</label><input type="range" id="cEx" min="1" max="6" step="0.5" value="${s.exag}" style="width:100%" aria-label="${esc(t('exag'))}">` : ''}
+    ${s.relief ? `<label><input type="checkbox" id="cBld" ${s.buildings3d ? 'checked' : ''}> ${esc(t('buildings3d'))}${info('buildings3d')}</label>` : ''}
+    <label><input type="checkbox" id="cAss" ${s.assist ? 'checked' : ''}> ${esc(t('assistOn'))}${info('assist')}</label>
     <h3>${esc(t('showLayers'))}</h3>
     ${SHOW_KEYS.map((k) => `<label class="chk"><input type="checkbox" data-sh="${k}" ${s.show[k] ? 'checked' : ''}> ${esc(t(`show_${k}`))}</label>`).join('')}
     <p class="small">${esc(t('showHelp'))}</p>
-    <h3>${esc(t('symbolSize'))}: <b id="cSizeV">${s.symbolSize}</b> px</h3>
+    <h3>${esc(t('symbolSize'))}: <b id="cSizeV">${s.symbolSize}</b> px${info('symbolSize')}</h3>
     <input type="range" id="cSize" min="${SIZE_MIN}" max="${SIZE_MAX}" step="1" value="${s.symbolSize}" style="width:100%" aria-label="${esc(t('symbolSize'))}">
     <label>${esc(t('relSize'))}</label>
     ${REL_KEYS.map((k) => `<div class="row rel"><span>${esc(t(`rel_${k}`))}</span><input type="range" data-rel="${k}" min="0.4" max="2.5" step="0.05" value="${s.rel[k]}" aria-label="${esc(t(`rel_${k}`))}"><b data-relv="${k}">${Math.round(s.rel[k] * 100)}%</b></div>`).join('')}
@@ -982,7 +984,7 @@ function renderConfig(body: HTMLElement) {
       <td><input type="number" data-ls="${i}" value="${l.size}" min="1" max="20" title="${esc(t('men'))}" aria-label="${esc(t('men'))}"></td>
       <td><input type="number" data-lz="${i}" value="${l.minZoom}" min="10" max="22" step="0.1" title="${esc(t('fromZoom'))}" aria-label="${esc(t('fromZoom'))}"></td>
     </tr>`).join('')}</tbody></table>
-    <p class="small">☐ · ${esc(t('label'))} · ${esc(t('men'))} · ${esc(t('fromZoom'))}</p>`;
+    <p class="small">☐ · ${esc(t('label'))} · ${esc(t('men'))} · ${esc(t('fromZoom'))}${info('levels')}</p>`;
   const changed = () => { saveSettings(s); applyBasemap(map, s); renderPlanMap(); renderGame(); renderTerrainOverlay(); layerPicker.render(); };
   $<HTMLSelectElement>('cBase').onchange = (e) => { s.basemap = (e.target as HTMLSelectElement).value; changed(); };
   body.querySelectorAll<HTMLInputElement>('[data-ov]').forEach((c) => (c.onchange = () => {
