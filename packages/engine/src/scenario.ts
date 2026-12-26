@@ -2,7 +2,7 @@ import type { GameState, Graphic, Scenario, Side, TerrainFile, Unit, UnitLook, U
 import { DOCTRINES, MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
-import { DEFAULT_MONTH, DEFAULT_START_MIN } from './light.js';
+import { DEFAULT_MONTH, parseDate, DEFAULT_START_MIN } from './light.js';
 import { UNIT_DEFAULTS } from './sim.js';
 import { VISIONS } from './types.js';
 import { WEATHER_MODES, parseWeather, startWeather } from './weather.js';
@@ -86,6 +86,7 @@ export function parseScenario(raw: unknown): Scenario {
   if (!t || !isNum(t.w) || !isNum(t.h) || !isNum(t.cell) || t.w * t.h > 1_000_000 || typeof t.rle !== 'string') throw new Error('Vigane maastik');
   if (!Array.isArray(f.units) || f.units.length > 200) throw new Error('Vigased üksused');
   if (!Array.isArray(f.objectives) || f.objectives.length > 50) throw new Error('Vigased eesmärgid');
+  const date = parseDate(f.date);
   return {
     id: str(f.id, 64),
     name: str(f.name, 100),
@@ -97,7 +98,8 @@ export function parseScenario(raw: unknown): Scenario {
     digMin: parseDigMin(f.digMin),
     seed: isNum(f.seed) ? f.seed >>> 0 : 1,
     startMin: isNum(f.startMin) ? Math.max(0, Math.min(1439, Math.round(f.startMin!))) : DEFAULT_START_MIN,
-    month: isNum(f.month) ? Math.max(1, Math.min(12, Math.round(f.month!))) : DEFAULT_MONTH,
+    ...(date ? { date } : {}),
+    month: date ? +date.slice(5, 7) : isNum(f.month) ? Math.max(1, Math.min(12, Math.round(f.month!))) : DEFAULT_MONTH,
     aiLevel: f.aiLevel === 'easy' || f.aiLevel === 'hard' ? f.aiLevel : 'normal',
     doctrine: parseDoctrine(f.doctrine),
     tactics: parseTactics(f.tactics),

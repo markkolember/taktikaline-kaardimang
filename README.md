@@ -81,6 +81,7 @@ Silma nupp kaardi vasakus servas (sama nupp on tööriistade, käskude ja üksus
 Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**). Sinine ja punane avavad selle, kirjutavad oma käsu, joonistavad oma kihtidele ja paigutavad oma üksused. Server saadab poolele ainult tema osa; vastase märke näeb siis, kui admin on nende kihi märkinud mõlemale nähtavaks. Mängu stsenaariumi paneb kokku server.
 
 - **Ilm** määratakse käsitsi, valitakse juhuslikult kuu järgi või loetakse Keskkonnaagentuuri vaatlustest ([ilmateenistus.ee](https://www.ilmateenistus.ee), aadressi saab muuta muutujaga `WEATHER_URL`). Udu piirab nähtavust, vihm ja lumi aeglustavad liikumist, tuul viib suitsu ja hajutab kaudtuld.
+- **Päike ja kuu** liiguvad kaardi serva mööda oma tegelikus ilmakaares mängu kella, kuupäeva ja koha järgi (`packages/engine/src/sky.ts`); kaarti pöörates või kallutades liiguvad need kaasa. Öösel on näha kuu õiges faasis; tuhm kuu tähendab, et see on silmapiiri all. Pilvi on ümber seda rohkem, mida suurem on pilvisus. Peita saab **Seadistus → Näita kaardil**. Pilvisus ja kuuvalgus mängu nähtavust ei muuda.
 - **Tuletoetus:** ülesande päästik on kellaaeg, vastane sihtkohas või käsk. Kellaaja ja vastase peale avab miinipilduja tule ise.
 - **Ajagraafik** kaardi all näitab valget ja pimedat aega, määratud, enda ja kaudseid tegevusi ning mängu ajal praegust hetke.
 - **Kella väli** ülemisel ribal näitab mängu aega või päris kohalikku kellaaega, klõps vahetab.

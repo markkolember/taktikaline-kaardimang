@@ -5,7 +5,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, ImageSource, MapMouseEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, tierSide, isWork, CLEAR, VISIONS, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewshed, HIDDEN,
+  CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, tierSide, isWork, CLEAR, VISIONS, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewshed, HIDDEN,
   type AiLevel, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid, type Viewshed,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
@@ -26,6 +26,7 @@ import { openOrgEditor } from './orgedit';
 import { openTacticEditor } from './tacticedit';
 import { renderAdvice } from './adviser';
 import { applyRelief, loadOwnMaps } from './relief';
+import { createSky, skyText } from './sky';
 import { panelClick, sectionsHtml, type Section } from './panels';
 import {
   applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, copyBarHtml, environmentHtml, executionHtml, firesHtml, hasPoint, orderTextHtml, newFire, planLight, pointHtml, pts, sideUnits, solutionHtml,
@@ -156,6 +157,12 @@ const ICON = {
 // ---------------------------------------------------------------- ülemine riba
 // --- Kella väli: mängu aeg või päris kohalik kellaaeg, klõps vahetab ---
 let realClock = localStorage.getItem('tkm-clock') === 'real';
+/** Mida taevas näidata: mängus mängu kell ja ilm, planeerimisel algusaeg. Enne TOM-i kella ja juhusliku ilma puhul pole vastav osa veel teada. */
+const sky = createSky(map, $('map'), () => {
+  if (!settings.show.sky || session?.tom?.phase === 'wait') return null;
+  if (mode === 'play') return session && state ? { sc: session.scenario, t: state.view.t, cloud: state.view.weather.cloud } : null;
+  return { sc: planLight(store.plan), t: 0, cloud: store.plan.weatherMode === 'random' ? 0 : store.plan.weather.cloud };
+});
 /** Mängus käiv aeg, planeerimisel lahingu algusaeg. Enne TOM-i kella käivitamist pole algusaeg veel teada. */
 const gameClock = () => (mode === 'play' && session && state ? clockAt(state.view.t) : session?.tom?.phase === 'wait' ? '--:--' : hhmm(store.plan.startMin));
 const clockHtml = () => `<small>${esc(t(realClock ? 'clockReal' : 'clockGame'))}</small> <b>${realClock ? hhmm(localMin()) : gameClock()}</b>`;
@@ -1024,7 +1031,7 @@ function renderGamePanel(body: HTMLElement) {
       <label>${esc(t('digTime'))}</label><input type="number" id="gDig" min="0.5" max="12" step="0.5" ${dis} value="${p.digMin / 60}">
       <p class="small">${esc(t('digTimeHelp'))}</p>
       <div class="row"><div><label>${esc(t('startTime'))}</label><input type="time" id="gStart" ${dis} value="${hhmm(p.startMin)}"></div>
-      <div><label>${esc(t('month'))}</label><select id="gMonth" ${dis}>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i + 1 === p.month ? 'selected' : ''}>${esc(monthName(i))}</option>`).join('')}</select></div></div>
+      <div><label for="gDate">${esc(t('gameDate'))}</label><input type="date" id="gDate" min="1900-01-01" max="2099-12-31" ${dis} value="${gameDate(p)}"></div></div>
       <label>${esc(t('aiLevel'))}</label><select id="gLevel" ${dis}>${(['easy', 'normal', 'hard'] as AiLevel[]).map((k) => `<option value="${k}" ${k === p.aiLevel ? 'selected' : ''}>${esc(t(`ai_${k}`))}</option>`).join('')}</select>
       <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => store.plan.op === undefined || store.plan.op.as === 'a' || store.plan.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.filter((k) => k !== 'custom' || p.tactics?.[x]).map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(k === 'custom' ? `${t('doc_custom')}: ${p.tactics![x]!.name}` : t(`doc_${k}`))}</option>`).join('')}</select>${p.doctrine?.[x] === 'custom' && p.tactics?.[x] ? `<select data-sty="${x}" ${dis} aria-label="${esc(t('tacStyle'))}">${(['book', 'free'] as const).map((k) => `<option value="${k}" ${k === p.tactics![x]!.style ? 'selected' : ''}>${esc(t(`style_${k}`))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>
       <label>${esc(t('defaultMode'))}</label><select id="gMode" ${dis}>${MODES.map((k) => `<option value="${k}" ${k === p.defaultMode ? 'selected' : ''}>${esc(t(`mode_${k}`))}</option>`).join('')}</select>
@@ -1050,7 +1057,10 @@ function renderGamePanel(body: HTMLElement) {
       const [h, m] = (e.target as HTMLInputElement).value.split(':').map(Number);
       if (Number.isFinite(h) && Number.isFinite(m)) store.change((pl) => (pl.startMin = h * 60 + m));
     };
-    $<HTMLSelectElement>('gMonth').onchange = (e) => store.change((pl) => (pl.month = +(e.target as HTMLSelectElement).value));
+    $<HTMLInputElement>('gDate').onchange = (e) => {
+      const d = parseDate((e.target as HTMLInputElement).value);
+      if (d) store.change((pl) => { pl.date = d; pl.month = +d.slice(5, 7); }); else renderRight();
+    };
     $<HTMLSelectElement>('gLevel').onchange = (e) => store.change((pl) => (pl.aiLevel = (e.target as HTMLSelectElement).value as AiLevel));
     body.querySelectorAll<HTMLSelectElement>('[data-doc]').forEach((x) => (x.onchange = () => store.change((pl) => (pl.doctrine = { ...pl.doctrine, [x.dataset.doc!]: x.value as Doctrine }))));
     body.querySelectorAll<HTMLSelectElement>('[data-sty]').forEach((x) => (x.onchange = () => store.change((pl) => { const s = x.dataset.sty as Side; pl.tactics = { ...pl.tactics, [s]: { ...pl.tactics![s]!, style: x.value as Tactic['style'] } }; })));
@@ -1081,7 +1091,7 @@ function renderGamePanel(body: HTMLElement) {
     ${currentUser()?.admin && v && !(session instanceof ReplaySession) ? `<label>${esc(t('visTitle'))}</label>${visionSelect('gVision', v.vision)}` : ''}
     ${canEnd() ? `<button id="gEnd" style="width:100%;margin-top:6px">${esc(t(endSure ? 'deleteSure' : 'endNow'))}</button>` : ''}
     <button id="gQuit" style="width:100%;margin-top:6px">${esc(t(session instanceof ReplaySession ? 'aarClose' : 'quit'))}</button>
-    ${v ? `<h3>${esc(t('weather'))}</h3><p class="small">${esc(weatherText(v.weather))}</p>` : ''}`);
+    ${v ? `<h3>${esc(t('weather'))}</h3><p class="small">${esc(weatherText(v.weather))}</p><p class="small">${esc(skyText(session.scenario, v.t))}</p>` : ''}`);
   const vis = document.getElementById('gVision') as HTMLSelectElement | null;
   if (vis) vis.onchange = () => session?.control({ vision: vis.value as Vision });
   const end = document.getElementById('gEnd');
@@ -1089,7 +1099,6 @@ function renderGamePanel(body: HTMLElement) {
   $('gQuit').onclick = quitGame;
 }
 
-const monthName = (i: number) => new Date(2024, i, 1).toLocaleString(lang() === 'en' ? 'en-GB' : 'et-EE', { month: 'long' });
 const clockAt = (sec: number) => hhmm(clockMin(session!.scenario, sec));
 
 /** Üks ettekanne nimekirjas. Kui sellel on asukoht, viib klõps kaardi sinna. */
@@ -1231,6 +1240,7 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
 
 function renderPlanMap() {
   if (!map.getSource('graphics') || mode !== 'plan') return;
+  sky.update();
   const p = store.plan;
   if (!app6 && p.features.some((f) => f.kind === 'symbol' && f.app6)) needApp6(() => { renderPlanMap(); renderRight(); });
   const vis = p.features.filter((f) => layerVisible(f.layer));
@@ -2149,6 +2159,7 @@ function renderGame() {
   const ll = (x: number, y: number) => toLngLat(b, x, y);
   const light = lightAt(scn, v.t);
   setLight(map, light);
+  sky.update();
   if (!app6 && scn.units.some((u) => u.look?.app6)) needApp6(() => { renderGame(); renderRight(); });
   // üksused ja viimati nähtud vastased
   const list: MapUnit[] = v.units.map((u) => {
@@ -2276,7 +2287,7 @@ function renderHud(light: number) {
   let el = document.getElementById('hud');
   if (!el) { el = document.createElement('div'); el.id = 'hud'; el.className = 'hud'; $('map').appendChild(el); }
   const v = state!.view;
-  const html = `<div>${clockAt(v.t)} <small>${esc(t(light > 0.95 ? 'day' : light > 0.05 ? 'dusk' : 'night'))}</small></div><div>${fmtTime(Math.max(0, v.duration - v.t))}${state!.paused ? ' · ' + esc(t('pause')) : ''}</div><div style="color:var(--blue)">${v.score.b}</div><div style="color:var(--red)">${v.score.r}</div><div>${state!.jumping ? '»' : `${state!.speed}×`}</div><div class="wx">${esc(weatherText(v.weather))}</div>`;
+  const html = `<div>${clockAt(v.t)} <small>${esc(t(light > 0.95 ? 'day' : light > 0.05 ? 'dusk' : 'night'))}</small></div><div>${fmtTime(Math.max(0, v.duration - v.t))}${state!.paused ? ' · ' + esc(t('pause')) : ''}</div><div style="color:var(--blue)">${v.score.b}</div><div style="color:var(--red)">${v.score.r}</div><div>${state!.jumping ? '»' : `${state!.speed}×`}</div><div class="wx">${esc(weatherText(v.weather, false))}</div>`;
   if (el.innerHTML !== html) el.innerHTML = html;
 }
 

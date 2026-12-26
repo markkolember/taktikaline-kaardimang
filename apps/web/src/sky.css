@@ -1,0 +1,7 @@
+/* päike ja kuu kaardi servas: menüüde ja nuppude all, klõpsud lähevad läbi kaardile */
+#sky { position: absolute; left: 0; top: 0; width: 72px; height: 72px; z-index: 1; pointer-events: none; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); }
+#sky[hidden] { display: none; }
+#sky svg { display: block; width: 100%; height: 100%; }
+/* kuu on silmapiiri all: näha on ainult suund */
+#sky.down { opacity: .5; }
+@media (max-width: 900px) { #sky { width: 54px; height: 54px; } }

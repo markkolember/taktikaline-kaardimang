@@ -57,7 +57,7 @@ export type BottomTab = (typeof BOTTOM_TABS)[number];
 export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
   rel: { part: 1, sqd: 1, plt: 1.15, coy: 1.3 },
-  show: { sqd: true, plt: true, coy: true, works: true, tasks: true, graphics: true, objectives: true },
+  show: { sqd: true, plt: true, coy: true, works: true, tasks: true, graphics: true, objectives: true, sky: true },
   basemap: 'topo',
   overlays: [],
   opacity: {},

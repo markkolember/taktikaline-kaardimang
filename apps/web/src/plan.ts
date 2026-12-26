@@ -1,5 +1,5 @@
 import {
-  CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseTom, parseWeather,
+  CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseDate, parseTom, parseWeather,
   parseDoctrine, parseTactics, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
   DEFAULT_DIG_MIN, parseDigMin, parseDrones, type DigLevel, type DroneKit, type TerrainFile,
@@ -102,6 +102,8 @@ export interface Plan {
   /** Mängu algus: kellaaeg minutites keskööst ja kuu 1–12 (määrab valguse). */
   startMin: number;
   month: number;
+  /** Mängu kuupäev (AAAA-KK-PP); vanemas plaanis on ainult kuu. */
+  date?: string;
   aiLevel: AiLevel;
   /** Kumma poole arvuti millise taktika järgi tegutseb. */
   doctrine?: Scenario['doctrine'];
@@ -247,6 +249,7 @@ export function validatePlan(raw: any): Plan {
       });
     }
   }
+  const date = parseDate(raw.date);
   return {
     version: 1, name: String(raw.name ?? 'Plaan').slice(0, 80), layers,
     activeLayer: ids.has(raw.activeLayer) ? raw.activeLayer : layers[0].id, features,
@@ -254,7 +257,7 @@ export function validatePlan(raw: any): Plan {
     durationMin: Number.isFinite(raw.durationMin) ? raw.durationMin : 30,
     digMin: parseDigMin(raw.digMin),
     startMin: Number.isFinite(raw.startMin) ? raw.startMin : GAME_DEFAULTS.startMin,
-    month: Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
+    ...(date ? { date } : {}), month: date ? +date.slice(5, 7) : Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,
     doctrine: parseDoctrine(raw.doctrine), tactics: parseTactics(raw.tactics),
     friendlyAi: raw.friendlyAi !== false,

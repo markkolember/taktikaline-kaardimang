@@ -1,8 +1,9 @@
 import {
-  BRIEF_TEXTS, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefMax, pointFilled, Terrain, UNITS, clockMin, decodeTerrain, emptyBrief, lightAt, sunTimes,
+  BRIEF_TEXTS, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefMax, pointFilled, Terrain, UNITS, clockMin, decodeTerrain, emptyBrief, lightAt, parseWeather, sunTimes,
   type Brief, type BriefText, type BriefTier, type FireTask, type PointId, type Side, type TimelineItem, type Weather, type WeatherMode,
 } from '@tkm/engine';
 import { lang, t, type Key } from './i18n';
+import { skyText } from './sky';
 import { gameUnits } from './session';
 import { uid, type LngLat, type Plan } from './plan';
 
@@ -20,11 +21,12 @@ export interface Tiers { edit: BriefTier; read: BriefTier; canEdit: boolean; can
 // --- Ilm: lühike kirjeldus ja vorm ---
 
 const DIRS = 8;
-export function weatherText(w: Weather): string {
+const cloudText = (c: number) => t(c < 10 ? 'cl_0' : c < 40 ? 'cl_1' : c < 65 ? 'cl_2' : c < 95 ? 'cl_3' : 'cl_4');
+export function weatherText(w: Weather, clouds = true): string {
   const sky = w.precip === 'none' ? (w.visibility <= 1000 ? t('wFog') : t('wDry')) : `${t(w.precip === 'rain' ? 'wRain' : 'wSnow')} ${t(`wInt${w.intensity}` as Key)}`;
   const vis = w.visibility >= 1000 ? `${(w.visibility / 1000).toLocaleString(lang() === 'en' ? 'en' : 'et', { maximumFractionDigits: 1 })} km` : `${w.visibility} m`;
   const dir = t(`dir_${Math.round(w.windDir / 45) % DIRS}` as Key);
-  return `${sky} · ${t('wVis')} ${vis} · ${t('wWind')} ${Math.round(w.wind)} m/s (${dir}) · ${Math.round(w.temp)} °C${w.snow ? ` · ${t('wCover')} ${w.snow} cm` : ''}`;
+  return `${sky}${clouds ? `, ${cloudText(w.cloud)}` : ''} · ${t('wVis')} ${vis} · ${t('wWind')} ${Math.round(w.wind)} m/s (${dir}) · ${Math.round(w.temp)} °C${w.snow ? ` · ${t('wCover')} ${w.snow} cm` : ''}`;
 }
 
 const opt = (v: string, label: string, cur: unknown) => `<option value="${esc(v)}" ${v === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
@@ -38,7 +40,7 @@ function weatherForm(p: Plan, can: boolean) {
     ${p.weatherMode === 'fixed' ? `<div class="two">
       <label class="f">${esc(t('wPrecip'))}<select data-w="precip" ${dis}>${opt('none', t('wDry'), w.precip)}${opt('rain', t('wRain'), w.precip)}${opt('snow', t('wSnow'), w.precip)}</select></label>
       <label class="f">${esc(t('wIntensity'))}<select data-w="intensity" ${dis || (w.precip === 'none' ? 'disabled' : '')}>${[1, 2, 3].map((i) => opt(String(i), t(`wInt${i}` as Key), w.intensity)).join('')}</select></label>
-      ${num('visibility', 'wVisM', 50, 50000, 50)}${num('temp', 'wTemp', -40, 40)}${num('wind', 'wWindS', 0, 40)}${num('windDir', 'wWindD', 0, 359, 5)}${num('snow', 'wSnowCm', 0, 150)}</div>` : ''}
+      ${num('visibility', 'wVisM', 50, 50000, 50)}${num('temp', 'wTemp', -40, 40)}${num('wind', 'wWindS', 0, 40)}${num('windDir', 'wWindD', 0, 359, 5)}${num('snow', 'wSnowCm', 0, 150)}${num('cloud', 'wCloudP', 0, 100, 5)}</div>` : ''}
     ${p.weatherMode === 'real' ? `<button data-b="weather" ${dis}>${esc(t('wFetch'))}</button>
       <p class="small">${w.station ? `${esc(t('wStation'))}: ${esc(w.station)}. ` : ''}${esc(t('wSource'))} <a href="https://www.ilmateenistus.ee" target="_blank" rel="noopener">ilmateenistus.ee</a></p>` : ''}`;
 }
@@ -65,7 +67,7 @@ export function daylightText(sc: LightInput): string {
   const { rise, set } = sunTimes(sc);
   return rise === undefined || set === undefined ? t(lightAt({ ...sc, startMin: 0 }, 43200) > 0.5 ? 'allDay' : 'allNight') : `${t('daylight')} ${hhmm(rise)}–${hhmm(set)}`;
 }
-export const planLight = (p: Plan): LightInput => ({ startMin: p.startMin, month: p.month, bbox: p.area?.bbox ?? [25, 58.5, 25.5, 59] });
+export const planLight = (p: Plan): LightInput => ({ startMin: p.startMin, month: p.month, date: p.date, bbox: p.area?.bbox ?? [25, 58.5, 25.5, 59] });
 
 // --- Tekstiväljad: ülemuse kihi tekst on välja kohal lugemiseks ---
 
@@ -80,7 +82,7 @@ function field(p: Plan, k: BriefText, tr: Tiers, rows = 2) {
 
 const fields = (p: Plan, id: PointId, tr: Tiers) => ORDER_POINTS.find((x) => x.id === id)!.texts.map((k) => field(p, k, tr)).join('');
 export const environmentHtml = (p: Plan, tr: Tiers) => `
-  <h4>${esc(t('environment'))}</h4><p class="small">${esc(terrainText(p))}</p><p class="small">${esc(t('startTime'))} ${hhmm(p.startMin)} · ${esc(daylightText(planLight(p)))}</p>
+  <h4>${esc(t('environment'))}</h4><p class="small">${esc(terrainText(p))}</p><p class="small">${esc(t('startTime'))} ${hhmm(p.startMin)} · ${esc(daylightText(planLight(p)))}</p><p class="small">${esc(skyText(planLight(p), 0))}</p>
   ${weatherForm(p, tr.canWeather)}
   ${fields(p, 'env', tr)}`;
 /** Punktid, kus on ainult tekst: olukord, kõrgema ülema tahe, tagamine ja side. */
@@ -205,6 +207,7 @@ export function applyField(el: HTMLInputElement, cur: BriefTier, change: (fn: (p
   else if (d.w) change((p) => {
     if (d.w === 'precip') p.weather = { ...p.weather, precip: v as Weather['precip'], intensity: v === 'none' ? 0 : p.weather.intensity || 1 };
     else if (Number.isFinite(+v)) p.weather = { ...p.weather, [d.w!]: Math.max(+(el.min || 1), Math.min(+(el.max || 3), +v)) };
+    p.weather = parseWeather(p.weather);
     delete p.weather.station;
   });
   else if (d.ut) change((p) => {

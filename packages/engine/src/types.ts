@@ -128,6 +128,8 @@ export interface Weather {
   temp: number;
   /** Lume paksus sentimeetrites. */
   snow: number;
+  /** Pilvisus protsentides: 0 selge, 100 lauspilves. */
+  cloud: number;
   /** Vaatlusjaam, kui andmed on päris vaatlusest. */
   station?: string;
 }
@@ -190,6 +192,8 @@ export interface Scenario {
   /** Mängu algusaeg minutites keskööst (kohalik aeg) ja kuu 1–12. Neist sõltub valgus. */
   startMin?: number;
   month?: number;
+  /** Mängu kuupäev (AAAA-KK-PP), kui see on määratud; `month` on siis sama kuu. */
+  date?: string;
   aiLevel?: AiLevel;
   /** Kumma poole arvuti millise taktika järgi tegutseb. Vastaspoolele seda ei saadeta. */
   doctrine?: Partial<Record<Side, Doctrine>>;
