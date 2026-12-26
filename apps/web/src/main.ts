@@ -789,7 +789,7 @@ $('left').addEventListener('click', (e) => {
   if (b.dataset.b) applyButton(b.dataset.b, b.dataset.id ?? '', tiers().edit, (fn) => store.change(fn));
 });
 
-// --- Kellena mängin: poole, ametikoha ja üksuse valik vasaku menüü alguses (rolepick.ts) ---
+// --- A. Mängija valik: poole, ametikoha ja üksuse valik vasaku menüü alguses (rolepick.ts) ---
 let roleBusy = false;
 async function changeRole(what: 'side' | 'post' | 'unit', value: string) {
   const cur = currentRole(), next = pickRole(orgNodes(), cur, what, value);
