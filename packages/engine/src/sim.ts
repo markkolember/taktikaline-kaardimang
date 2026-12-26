@@ -1,4 +1,5 @@
 import type { Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mission, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
+import { firstLook, lookAt, postSoldier, stepFormation, type Post } from './formation.js';
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
@@ -100,6 +101,7 @@ export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
       firing: false,
       attackedBy: [],
       home: [u.x, u.y],
+      watch: firstLook(u, scenario.objectives, scenario.width, scenario.height),
       digTo: u.dig ?? 1,
       dug: u.dugIn && UNITS[u.type].dismounted ? u.dig ?? 1 : 0,
       ...(u.drones ? { drones: { ...u.drones } } : {}),
@@ -209,6 +211,8 @@ export function applyOrder(g: GameState, side: Side, order: Order, byAi = false)
       say(g, whole ?? u, whole ? 'merge' : 'mergeFar');
       return !!whole;
     }
+    case 'post': return postSoldier(g, u, o.slot, o.to);
+    case 'look': return lookAt(u, o.to, o.slot);
     case 'roe': u.roe = o.roe; return true;
     case 'pace': u.pace = o.pace; return true;
     case 'smoke':
@@ -369,6 +373,7 @@ function move(g: GameState, dt: number) {
   for (const u of g.units) {
     const moving = u.path.length > 0 || u.route.length > 0;
     if (!u.path.length && u.route.length) setPath(g, u, u.route.shift()!);
+    stepFormation(u, dt);
     if (!u.path.length) {
       if (digIn(g, u, dt)) say(g, u, 'dugIn', 0, { dug: Math.floor(u.dug) });
       continue;
@@ -620,6 +625,10 @@ export function totalScore(g: GameState, s: Side): number {
 
 /** Üks üksus mängija vaates. Käske ja seisundi üksikasju näeb ainult oma poole üksustel. */
 export interface UnitView {
+  /** Ainult oma üksusel: vaatlussuund (tuhandikes) ja võitlejate kohad. Vastasele seda ei saadeta. */
+  watch?: number;
+  posts?: Record<number, Post>;
+  looks?: Record<number, number>;
   id: string;
   side: Side;
   type: Unit['type'];
@@ -729,6 +738,7 @@ function ownView(g: GameState, u: Unit): UnitView {
     fire: u.fire ? { x: u.fire.x, y: u.fire.y, shell: u.fire.shell, rounds: u.fire.rounds } : null,
     shelter: shelterAt(g, u) < 1,
     auto: u.manualUntil <= g.t && (g.ai.includes(u.side) || g.auto.includes(u.id)),
+    ...(u.watch !== undefined ? { watch: u.watch } : {}), ...(u.posts ? { posts: u.posts } : {}), ...(u.looks ? { looks: u.looks } : {}),
     ...(u.part ? { part: u.part } : {}),
     ...(u.mission ? { mission: { kind: u.mission.kind, to: u.mission.to, ...(u.mission.done ? { done: true } : {}) } } : {}),
     ...(u.cargo?.length ? { cargo: u.cargo.map((c) => ({ id: c.id, name: c.name, men: men(c) })) } : {}),

@@ -597,6 +597,11 @@ function sanitizeBody(o: Order): Order {
     return { kind: 'mission', unitId: id, mission, to: [o.to[0], o.to[1]] };
   }
   if (o?.kind === 'stop') return { kind: 'stop', unitId: id };
+  if (o?.kind === 'post' || o?.kind === 'look') {
+    const slot = o.slot, ok = Number.isInteger(slot) && slot! >= 0 && slot! < 200;
+    if (!Array.isArray(o.to) || !Number.isFinite(o.to[0]) || !Number.isFinite(o.to[1]) || ((o.kind === 'post' || slot !== undefined) && !ok)) throw new Error('badOrder');
+    return o.kind === 'post' ? { kind: 'post', unitId: id, slot: slot!, to: [o.to[0], o.to[1]] } : { kind: 'look', unitId: id, ...(ok ? { slot } : {}), to: [o.to[0], o.to[1]] };
+  }
   if (o?.kind === 'dig') {
     if (o.level !== 1 && o.level !== 2 && o.level !== 3) throw new Error('badOrder');
     return { kind: 'dig', unitId: id, level: o.level };

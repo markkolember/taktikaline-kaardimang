@@ -158,6 +158,7 @@ const et = {
   orderHelp: 'Vali üksus, siis klõpsa kaardil sihtkohta. Tõstuklahviga lisad vahepunkti, Ctrl-klõpsuga valid mitu üksust.',
   sideB: 'Sinine', sideR: 'Punane', hp: 'Tugevus',
   // mängu juhtimine
+  lookDir: 'Vaatlussuund', oPost: 'Võitleja uuele kohale', manFar: 'Üksik võitleja saab minna jaost kuni {m} m kaugusele. Terve jao liigutamiseks suumi välja või klõpsa võitlejal veel kaks korda.', manMoving: 'Jagu liigub. Võitlejaid saab paigutada siis, kui jagu on peatunud.', manHelp: 'Klõps kaardil saadab selle võitleja sinna. R ja siis klõps annab vaatlussuuna.',
   og_move: 'Liikumine', og_pace: 'Liikumisviis', og_fire: 'Tulereeglid', og_support: 'Toetus', og_dig: 'Kaevumine', dig_1: 'Kerge vari', dig_2: 'Kaevik', dig_3: 'Katvarjega kaevik', dug_0: 'puudub', digPlan: 'Kaevumine positsioonil', digReady: 'Valmis mängu alguseks', digAfter: 'Valmib umbes {h} pärast kohalejõudmist, {t} paiku.', digLate: 'Mängu ajal see valmis ei jõua.',
   digLeftT: '{lvl} valmib {h} pärast', digTime: 'Kaeviku valmimise aeg (tundi)', digTimeHelp: 'Kerge vari on valmis kolmandiku, katvarjega kaevik kahekordse ajaga.',
   og_drone: 'Droonid', drones: 'Droonid', droneIsr: 'Luuredroon', droneFpv: 'FPV rünnak', droneDrop: 'Heide droonilt', dr_isr: 'Luuredroon', dr_fpv: 'FPV-droon', nFpv: 'FPV (tk)', nIsr: 'Luuredroone', isrCharge: 'aku laeb {n} min', isrAir: 'õhus veel {n} min, heiteid {d}',
@@ -422,6 +423,7 @@ const en: Partial<Record<Key, string>> = {
   roe_return: 'Return fire', roe_hold: 'Hold fire', smoke: 'Smoke', myUnits: 'My units',
   orderHelp: 'Select a unit, then click the destination. Shift-click adds a waypoint, Ctrl-click selects several units.',
   sideB: 'Blue', sideR: 'Red', hp: 'Strength',
+  lookDir: 'Observation direction', oPost: 'Soldier moved', manFar: 'A single soldier can go up to {m} m from the squad. To move the squad, zoom out or click the soldier twice more.', manMoving: 'The squad is moving. Soldiers can be placed when it has stopped.', manHelp: 'Click the map to move this soldier. R, then a click sets the observation direction.',
   og_move: 'Movement', og_pace: 'Pace', og_fire: 'Rules of engagement', og_support: 'Support', og_dig: 'Digging in', dig_1: 'Hasty cover', dig_2: 'Trench', dig_3: 'Covered trench', dug_0: 'none', digPlan: 'Digging in at position', digReady: 'Ready at game start', digAfter: 'Ready about {h} after arrival, around {t}.', digLate: 'It will not be ready during the game.',
   digLeftT: '{lvl} ready in {h}', digTime: 'Time to dig a trench (hours)', digTimeHelp: 'Hasty cover takes a third of it, a covered trench twice as long.',
   og_drone: 'Drones', drones: 'Drones', droneIsr: 'Recon drone', droneFpv: 'FPV strike', droneDrop: 'Drop from drone', dr_isr: 'Recon drone', dr_fpv: 'FPV drone', nFpv: 'FPV (count)', nIsr: 'Recon drones', isrCharge: 'recharging {n} min', isrAir: '{n} min in the air, {d} drops',

@@ -201,7 +201,7 @@ function orderText(x: OrderEntry, s: ReplaySession): string {
     case 'fireTask': return `${t('oFireTask')}: ${(['ab', 'ar', 'b', 'r'] as const).flatMap((k) => s.scenario.briefs?.[k]?.fires ?? []).find((z) => z.id === o.task)?.name ?? ''}`;
     case 'fpv': return t('droneFpv') + far;
     case 'isr': return t('droneIsr') + far;
-    default: return t(({ drop: 'droneDrop', mount: 'mount', dismount: 'dismount', stop: 'stop', smoke: 'smoke', split: 'oSplit', merge: 'oMerge' } as const)[o.kind]);
+    default: return t(({ drop: 'droneDrop', mount: 'mount', dismount: 'dismount', stop: 'stop', smoke: 'smoke', post: 'oPost', look: 'lookDir', split: 'oSplit', merge: 'oMerge' } as const)[o.kind]);
   }
 }
 export function ordersLogHtml(s: ReplaySession, clock: (sec: number) => string): string {

@@ -10,6 +10,7 @@ export * from './brief.js';
 export * from './ordercopy.js';
 export * from './works.js';
 export * from './teams.js';
+export * from './formation.js';
 export * from './mission.js';
 export * from './transport.js';
 export * from './doctrine.js';

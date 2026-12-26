@@ -1,7 +1,8 @@
 import type { Key } from './i18n';
-import { partSlots, type OrgNode, type UnitType } from '@tkm/engine';
+import { partSlots, soldiers, type OrgNode, type Stance, type UnitType } from '@tkm/engine';
 import { ROLES, entry, roleSidc, unitSidc, type Aff, type RoleKey } from './symbols';
 import type { LngLat } from './plan';
+import { offset } from './soldierview';
 import { SHOW_KEYS, type ShowKey, type UnitTier } from './aggregate';
 
 /** Üks kuvatase: mitu meest ühe märgi kohta ja millisest suumist alates see tase on nähtav. */
@@ -131,6 +132,9 @@ export interface DisplaySymbol {
   whole: boolean;
   /** Millised võitlejad koosseisus see märk on (ainult osal). */
   slots?: number[];
+  /** Üksikvõitleja roll ja vaatlussuund (tuhandikes). */
+  role?: RoleKey;
+  look?: number;
 }
 
 /**
@@ -138,23 +142,30 @@ export interface DisplaySymbol {
  * iga tükk on üks märk. Üksikvõitlejal on tema ametikoha märk ja lühend.
  */
 export function splitUnit(
-  u: { key: string; app6?: string; aff: Aff; echelon: string; hq: boolean; pos: LngLat; designation: string; roster: RoleKey[]; slots?: number[]; org?: string },
-  zoom: number, s: Settings, alive = u.roster.length, org: OrgNode[] = [],
+  u: { key: string; app6?: string; aff: Aff; echelon: string; hq: boolean; pos: LngLat; designation: string; roster: RoleKey[]; slots?: number[]; org?: string; stance?: Stance },
+  zoom: number, s: Settings, alive = u.roster.length, org: OrgNode[] = [], open = true,
 ): DisplaySymbol[] {
   const whole: DisplaySymbol = { pos: u.pos, sidc: unitSidc(u), designation: u.designation, whole: true };
   const roster = u.roster.slice(0, Math.max(0, alive));
   // masina meeskonda ei jagata kaardil võitlejateks
   const game = entry(u.key).game;
   if (roster.length < 2 || (!u.app6 && game && VEHICLES.includes(game))) return [whole];
-  const level = s.levels.find((l) => l.enabled && zoom >= l.minZoom && l.size < roster.length);
+  // ekraani keskel olev üksus on suumi järgi lahti, teised ühe taseme võrra koondatumad (kõige rohkem terve üksus)
+  const levels = s.levels.filter((l) => l.enabled && l.size < roster.length), first = levels.findIndex((l) => zoom >= l.minZoom);
+  const level = first < 0 ? undefined : levels[first + (open ? 0 : 1)];
   if (!level) return [whole];
   // osad tulevad struktuurist: seotud lahingpaarid ja pooljaod jäävad kokku, üksikvõitlejad on paaride kaupa kõrvuti
   const all = u.slots ?? u.roster.map((_, i) => i), role = new Map(all.map((k, i) => [k, u.roster[i]])), left = all.slice(0, roster.length);
   const chunks = level.size === 1 ? partSlots(org, u.org, left, 2).flat().map((k) => [k]) : partSlots(org, u.org, left, level.size);
+  // üksikvõitlejad on oma tegelikul kohal maastikul
+  if (level.size === 1) return soldiers(u.stance ?? {}, chunks.flat()).map((m) => {
+    const r = role.get(m.slot)!;
+    return { pos: offset(u.pos, m.dx, m.dy), sidc: roleSidc(r, u.aff), designation: ROLES[r].abbr, whole: false, slots: [m.slot], role: r, look: m.look };
+  });
   // paigutus: märgid on üksteisest umbes kahe märgi laiuse kaugusel ekraanil, et need ei kattuks
   const mPerPx = (156543.03 * Math.cos((u.pos[1] * Math.PI) / 180)) / 2 ** zoom;
   const spacing = sizeFor(s, 'part') * 2.4 * mPerPx;
-  const wide = Math.ceil(Math.sqrt(chunks.length * 2)), cols = level.size === 1 ? wide + (wide % 2) : wide;
+  const cols = Math.ceil(Math.sqrt(chunks.length * 2));
   const lat = u.pos[1];
   const mx = 1 / (111320 * Math.cos((lat * Math.PI) / 180)), my = 1 / 111320;
   return chunks.map((c, i) => {

@@ -10,7 +10,7 @@ import * as mgrs from 'mgrs';
 import {
   CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, tierSide, isWork, CLEAR, VISIONS, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
-  MISSION_KINDS, PART_ORDERS, crewOf, partSlots, rootOf, type MissionKind, type Order,
+  MISSION_KINDS, PART_ORDERS, POST_RADIUS, milsTo, crewOf, partSlots, rootOf, type MissionKind, type Order, type Stance,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
@@ -42,6 +42,7 @@ import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publ
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { ReplaySession, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
+import { centreUnits, manImage, moveArrow, watchArrow } from './soldierview';
 import { SHOW_KEYS, mergeUnits, tierOf, type ShowKey } from './aggregate';
 import { TASKS, isTask, task, taskSvg } from './tasks';
 import { ORDERS, ORDER_GROUPS, canAim, canFireAt, isFireAim, keyLabel, orderEnabled, type Aim, type OrderContext } from './orders';
@@ -129,6 +130,8 @@ let reports: GameEvent[] = [];
 /** Struktuur ja missioon (troops.ts): valitud tase, jao osa, missioon, millele näidatakse sihtkohta, ja plaanis valitud üksused. */
 let troopLevel: TroopLevel = 'sqd';
 let part: { id: string; root: string; slots: number[] } | null = null;
+/** Üksikvõitleja, keda kõige lähemal suumil eraldi juhitakse. */
+let man: { id: string; slot: number } | null = null;
 let missionAim: MissionKind | null = null;
 let planTroops: string[] = [];
 let peers: Peers = { b: 0, r: 0, a: 0 };
@@ -529,7 +532,7 @@ function unitStatus(u: UnitView): string {
 
 /** Valib üksused. `add` lisab valikule või eemaldab sealt. */
 function selectUnits(ids: string[], add: boolean) {
-  part = null;
+  part = null; man = null;
   if (!add) gameSet = new Set(ids);
   else if (ids.every((id) => gameSet.has(id))) for (const id of ids) gameSet.delete(id);
   else for (const id of ids) gameSet.add(id);
@@ -1296,6 +1299,8 @@ function renderUnitInfo(body: HTMLElement) {
 interface MapUnit {
   id: string; key: string; app6?: string; aff: Aff; echelon: string; hq: boolean; pos: LngLat; designation: string; higher?: string; info?: string;
   roster: RoleKey[]; slots?: number[]; alive?: number; org?: string;
+  /** Oma üksuse vaatlussuund ja võitlejate kohad (mängus). */
+  stance?: Stance;
   /** Tekst märgi all (tugevus, seisund või kui kaua aega tagasi nähti). */
   note?: string;
   /** Läbipaistvus: viimati nähtud vastane on poolläbipaistev. */
@@ -1309,13 +1314,18 @@ let mergedMembers = new Map<string, string[]>();
 const SQUAD_ZOOM = 15;
 /** Jooned struktuuris seotud lahingpaaride vahel, kui üksikvõitlejad on kaardil näha. */
 let pairLinks: Feature[] = [];
+/** Vaatlussuunad: sinine punktiir igal lahti oleval võitlejal ja oma üksusel. */
+let watchLines: Feature[] = [];
+/** Sellest suumist lähemal on vaatlussuund kõigil oma üksustel, kaugemal ainult valitutel. */
+const WATCH_ZOOM = 15;
 
 function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
   const z = map.getZoom();
   const out: Feature[] = [];
-  mergedMembers = new Map(); pairLinks = [];
-  const add = (u: MapUnit, d: { pos: LngLat; sidc: string; designation: string; whole: boolean; slots?: number[] }, size: number, selected: boolean) => {
-    const img = symbolImage(d.sidc, size, d.whole ? { designation: d.designation, higher: u.higher, info: u.info } : { designation: d.designation });
+  mergedMembers = new Map(); pairLinks = []; watchLines = [];
+  const centre = centreUnits(map, list.filter((u) => u.roster.length > 1));
+  const add = (u: MapUnit, d: { pos: LngLat; sidc: string; designation: string; whole: boolean; slots?: number[]; role?: RoleKey }, size: number, selected: boolean) => {
+    const img = d.role ? manImage(d.role, u.aff, size) : symbolImage(d.sidc, size, d.whole ? { designation: d.designation, higher: u.higher, info: u.info } : { designation: d.designation });
     ensureImage(map, img);
     out.push({
       type: 'Feature', geometry: { type: 'Point', coordinates: d.pos },
@@ -1326,9 +1336,17 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
     });
   };
   const draw = (u: MapUnit) => {
-const parts = splitUnit(u, z, settings, u.alive, orgNodes());
-    const on = (d: { slots?: number[] }) => sel.has(u.id) && (!part || part.id !== u.id || !d.slots || d.slots.every((k) => part!.slots.includes(k)));
+    const parts = splitUnit(u, z, settings, u.alive, orgNodes(), centre.has(u.id));
+    const on = (d: { slots?: number[] }) => sel.has(u.id) && (man?.id === u.id && d.slots ? d.slots.includes(man.slot) : !part || part.id !== u.id || !d.slots || d.slots.every((k) => part!.slots.includes(k)));
     for (const d of parts) add(u, d, sizeFor(settings, d.whole ? tierOf(u.echelon) : 'part'), on(d));
+    const w = u.stance?.watch;
+    if (w !== undefined) {
+      if (parts[0].look !== undefined) for (const d of parts) watchLines.push(...watchArrow(d.pos, d.look!, z, sizeFor(settings, 'part') / 2 + 4, on(d) && man ? 60 : 22));
+      else if (z >= WATCH_ZOOM || sel.has(u.id)) watchLines.push(...watchArrow(u.pos, w, z, sizeFor(settings, tierOf(u.echelon)) * 0.9, 55));
+    }
+    // osadeks jagatud üksuse nimi ja seis jäävad märkide alla
+    if (!parts[0].whole) out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [u.pos[0], Math.min(...parts.map((d) => d.pos[1]))] },
+      properties: { fid: u.id, sel: 0, hp: [u.designation, u.note].filter(Boolean).join(' · '), hpo: [0, sizeFor(settings, 'part') / 11] } });
     if (parts[0].slots?.length !== 1) return;
     const crew = crewOf(orgNodes(), u.org), at = new Map(parts.map((d) => [d.slots![0], d.pos]));
     for (const [k, pos] of at) {
@@ -1356,6 +1374,9 @@ const parts = splitUnit(u, z, settings, u.alive, orgNodes());
   return out;
 }
 
+/** Plaanis vaatavad võitlejad sinna, kuhu üksus läheb. */
+const planStance = (s: SymbolFeature): Stance => ({ watch: milsTo((s.route[0][0] - s.pos[0]) * Math.cos((s.pos[1] * Math.PI) / 180), s.pos[1] - s.route[0][1]) });
+
 function renderPlanMap() {
   if (!map.getSource('graphics') || mode !== 'plan') return;
   const p = store.plan;
@@ -1366,11 +1387,15 @@ function renderPlanMap() {
   const tr = tiers();
   setData(map, 'graphics', [...graphics.filter((g) => settings.show[showKeyOf(g.gtype)]).flatMap((g) => graphicToGeoJSON(g, g.id === selected)),
     ...(settings.show.tasks ? [...fireMarks(firesOf(p, planSide())), ...missionMarks(symbols.flatMap((x) => (x.task && x.route.length ? [{ kind: x.task, to: x.route.at(-1)! }] : [])))] : [])]);
-  setData(map, 'symbols', symbolFeatures(symbols, new Set(selected && planTroops.includes(selected) ? planTroops : selected ? [selected] : [])));
+  // NATO kataloogi märgil pole koosseisu kaasas: siis kehtib selle relvaliigi tavaline koosseis
+  const crewed = symbols.map((s): MapUnit => ({ ...s, roster: s.roster.length ? s.roster : [...(entry(GAME_KEY[gameTypeOf(s) ?? 'inf']).roster ?? [])].filter(() => !!gameTypeOf(s)),
+    ...(s.route.length ? { stance: planStance(s) } : {}) }));
+  setData(map, 'symbols', symbolFeatures(crewed, new Set(selected && planTroops.includes(selected) ? planTroops : selected ? [selected] : [])));
   setData(map, 'routes', [...pairLinks, ...symbols.filter((s) => s.route.length).flatMap((s): Feature[] => [
-    { type: 'Feature', geometry: { type: 'LineString', coordinates: [s.pos, ...s.route] }, properties: { color: affColor(s.aff) } },
+    ...moveArrow([s.pos, ...s.route], s.aff === 'H' ? 'r' : 'k', s.id === selected),
     ...s.route.map((r) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: r }, properties: { color: affColor(s.aff) } })),
   ])]);
+  setData(map, 'watch', []);
   setData(map, 'area', p.area ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: bboxRing(p.area.bbox) }, properties: {} }] : []);
   const sel = store.find(selected);
   // TOM: kui kaugele valitud üksust algkohast nihutada tohib
@@ -1598,6 +1623,8 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// kaarti liigutades vahetub, milline üksus on ekraani keskel ja üksikvõitlejateni lahti
+map.on('moveend', () => { if (map.getZoom() >= Math.min(...settings.levels.filter((l) => l.enabled).map((l) => l.minZoom))) { renderPlanMap(); renderGame(); } });
 map.on('zoom', () => {
   const z = $('zoomNow');
   if (z) z.textContent = map.getZoom().toFixed(1);
@@ -2118,7 +2145,7 @@ function refreshPanels() {
 
 function enterPlay() {
   if (!session) return;
-  mode = 'play'; gameSel = null; gameSet = new Set(); aim = 'move'; multiSelect = false; part = null; missionAim = null; planTroops = []; reports = []; fly = null; state = null; selected = null; tool = 'select'; draft = [];
+  mode = 'play'; gameSel = null; gameSet = new Set(); aim = 'move'; multiSelect = false; part = null; man = null; missionAim = null; planTroops = []; reports = []; fly = null; state = null; selected = null; tool = 'select'; draft = [];
   session.onState = (m) => {
     const wasOver = state?.view.over, wasJump = state?.jumping;
     state = m;
@@ -2129,6 +2156,8 @@ function enterPlay() {
     else if (fresh.length) reports = [...reports, ...fresh].slice(-400);
     for (const id of gameSet) if (!m.view.units.some((u) => u.id === id)) gameSet.delete(id);
     if (gameSel && !m.view.units.some((u) => u.id === gameSel)) gameSel = [...gameSet].at(-1) ?? null;
+    const mu = man && m.view.units.find((x) => x.id === man!.id);
+    if (man && (!mu || !gameSet.has(man.id) || (mu.part && !mu.part.slots.includes(man.slot)))) man = null;
     // eraldunud jao osa sai omaette üksuseks: valik jääb sellele
     if (part) {
       const p = part, u = m.view.units.find((x) => rootOf(x) === p.root && x.part?.slots.join() === [...p.slots].sort((a, b) => a - b).join());
@@ -2180,7 +2209,7 @@ function quitGame() {
   closeUnitMenu();
   renderRadio();
   setLight(map, 1);
-  for (const s of ['smoke', 'shots', 'rings', 'blasts', 'sounds', 'trails'] as const) setData(map, s, []);
+  for (const s of ['smoke', 'watch', 'shots', 'rings', 'blasts', 'sounds', 'trails'] as const) setData(map, s, []);
   renderTomBar(); renderScrub();
   // pärast TOM-i tuleb kasutaja enda plaan tagasi
   store.temp = false; store.locked = false;
@@ -2210,14 +2239,40 @@ function showOver() {
   document.getElementById('bnAar')?.addEventListener('click', () => void openReplay(code));
 }
 
-/** Jao osa, mille märgil klõpsati. Väikseim juhitav osa on lahingpaar, seega üksikvõitleja annab oma paari. */
-function partAt(e: MapMouseEvent, u: UnitView): number[] | null {
-  const f = map.queryRenderedFeatures([[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]], { layers: ['sym'] }).find((x) => x.properties?.fid === u.id);
-  const slots = f?.properties?.slots ? String(f.properties.slots).split(',').map(Number) : null, all = lookOf(u).slots;
-  if (!slots || slots.length >= all.length) return null;
-  if (slots.length > 1) return slots;
-  const pair = partSlots(orgNodes(), lookOf(u).org, all, 2).find((p) => p.includes(slots[0]));
-  return pair && pair.length < all.length ? pair : null;
+/** Millised võitlejad on märgi all, millel klõpsati (tühi, kui see on terve üksuse märk). */
+function slotsAt(e: MapMouseEvent, id: string): number[] {
+  const f = map.queryRenderedFeatures([[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]], { layers: ['sym'] }).find((x) => x.properties?.fid === id);
+  return f?.properties?.slots ? String(f.properties.slots).split(',').map(Number) : [];
+}
+/**
+ * Klõps lahti oleva jao märgil. Üksikvõitlejal: esimene klõps valib tema, teine tema lahingpaari, kolmas terve jao.
+ * Suuremal osal (pooljagu, paar): esimene klõps valib jao, teine selle osa.
+ */
+function pickPart(u: UnitView, slots: number[], wasSel: boolean) {
+  const was = part?.id === u.id ? part.slots : null, wasMan = man?.id === u.id ? man.slot : null, all = lookOf(u).slots;
+  selectUnits([u.id], false);
+  const take = (list: number[] | undefined) => { if (list && list.length < all.length) part = { id: u.id, root: rootOf(u), slots: list }; };
+  if (slots.length === 1) {
+    if (was?.includes(slots[0])) { /* terve jagu */ }
+    else if (wasMan === slots[0]) take(partSlots(orgNodes(), lookOf(u).org, all, 2).find((p) => p.includes(slots[0])));
+    else { man = { id: u.id, slot: slots[0] }; if (!manTold) { manTold = true; toast(t('manHelp')); } }
+  } else if (wasSel && was?.join() !== slots.join()) take(slots);
+  renderLeft(); renderGame();
+}
+let manTold = false;
+/** Klõps kaardil, kui valitud on üks võitleja: ta läheb sinna, kui jagu seisab ja koht on jao lähedal. */
+function postMan(to: Pt) {
+  const u = state!.view.units.find((x) => x.id === man!.id);
+  if (!u) return;
+  if (u.path?.length || u.route?.length) return toast(t('manMoving'));
+  if (Math.hypot(to[0] - u.x, to[1] - u.y) > POST_RADIUS) return toast(t('manFar').replace('{m}', String(POST_RADIUS)));
+  session!.order({ kind: 'post', unitId: u.id, slot: man!.slot, to });
+}
+/** Klõps kaardil pärast käsku „Vaatlussuund“: valitud võitleja või kõik valitud üksused vaatavad sinna. */
+function lookTo(sel: UnitView[], to: Pt) {
+  for (const u of sel) session!.order({ kind: 'look', unitId: u.id, ...(man?.id === u.id ? { slot: man.slot } : {}), to });
+  aim = 'move';
+  renderLeft(); renderGame();
 }
 function playClick(e: MapMouseEvent, ll: LngLat) {
   if (!session || !state) return;
@@ -2231,6 +2286,7 @@ function playClick(e: MapMouseEvent, ll: LngLat) {
   }
   if (aim === 'fpv' || aim === 'isr') return flyTo(sel, to, aim);
   if (isFireAim(aim)) return fireAt(sel, to, aim);
+  if (aim === 'look' && sel.length) return lookTo(sel, to);
   const oe = e.originalEvent;
   const add = multiSelect || oe.ctrlKey || oe.metaKey;
   const fid = hit(e, ['sym']);
@@ -2239,13 +2295,12 @@ function playClick(e: MapMouseEvent, ll: LngLat) {
   if (group?.length) return selectUnits(group, add);
   const u0 = fid ? state.view.units.find((x) => x.id === fid) : null;
   if (u0 && fid) {
-    // juba valitud jao märgil klõpsates valitakse see osa: pooljagu või lahingpaar, teine klõps samal osal valib jälle terve jao
-    const slots = gameSet.size === 1 && gameSet.has(fid) && session.cmd.has(fid) && !add ? partAt(e, u0) : null, was = part?.slots.join();
-    selectUnits([fid], add && session.cmd.has(fid));
-    if (slots && slots.join() !== was) { part = { id: fid, root: rootOf(u0), slots }; renderLeft(); renderGame(); }
+    const slots = session.cmd.has(fid) && !add ? slotsAt(e, fid) : [];
+    if (slots.length) pickPart(u0, slots, gameSet.size === 1 && gameSet.has(fid)); else selectUnits([fid], add && session.cmd.has(fid));
     return;
   }
   if (!sel.length) return;
+  if (man) return postMan(to);
   // mitu üksust liigub sama paigutust hoides
   for (const [u, p] of spread(sel, to)) give({ kind: 'move', unitId: u.id, to: p, append: aim === 'waypoint' || oe.shiftKey });
 }
@@ -2313,6 +2368,7 @@ function renderGame() {
     return {
       id: u.id, ...look, aff: affOf(u.side), pos: ll(u.x, u.y), always: u.side !== v.side && !v.all,
       alive: Math.ceil((look.roster.length * Math.max(0, u.hp)) / 100),
+      stance: own ? u : undefined,
       note: own ? `${Math.round(u.hp)}%${(u.supp ?? 0) >= PINNED ? ` · ${t('st_pinned')}` : ''}` : undefined,
     };
   });
@@ -2334,11 +2390,10 @@ function renderGame() {
   const line = (l: Pt[], side: Side): Feature => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.map((p) => ll(p[0], p[1])) }, properties: { color: affColor(affOf(side)) } });
   setData(map, 'trails', lines.flatMap((x) => x.actual.map((l) => line(l, x.side))));
   // oma marsruudid
-  setData(map, 'routes', session instanceof ReplaySession ? [...lines.flatMap((x) => x.planned.map((l) => line(l, x.side))),
-    ...session.orderLines().map((l): Feature => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.map((p) => ll(p[0], p[1])) }, properties: { color: '#f2b631' } }))] : [...pairLinks, ...v.units.filter((u) => (u.path?.length ?? 0) + (u.route?.length ?? 0) > 0).map((u): Feature => ({
-    type: 'Feature', geometry: { type: 'LineString', coordinates: [ll(u.x, u.y), ...[...u.path!, ...u.route!].map((p) => ll(p[0], p[1]))] },
-    properties: { color: gameSet.has(u.id) ? '#f2b631' : affColor(affOf(u.side)) },
-  }))]);
+  setData(map, 'routes', [...pairLinks, ...(session instanceof ReplaySession ? [...lines.flatMap((x) => x.planned.map((l) => line(l, x.side))),
+    ...session.orderLines().map((l): Feature => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.map((p) => ll(p[0], p[1])) }, properties: { color: '#f2b631' } }))]
+    : v.units.filter((u) => (u.path?.length ?? 0) + (u.route?.length ?? 0) > 0).flatMap((u) => moveArrow([[u.x, u.y] as Pt, ...u.path!, ...u.route!].map((p) => ll(p[0], p[1])), affOf(u.side) === 'H' ? 'r' : 'k', gameSet.has(u.id))))]);
+  setData(map, 'watch', watchLines);
   // tulistamine
   const byId = new Map(v.units.map((u) => [u.id, u]));
   const shots: Feature[] = v.shots.flatMap((s) => {

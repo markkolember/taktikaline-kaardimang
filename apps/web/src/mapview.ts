@@ -1,13 +1,15 @@
 import maplibregl, { type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Feature } from 'geojson';
+import { COLORS } from './geometry';
 import type { Settings } from './settings';
 import type { SymbolImage } from './symbols';
 import { BASEMAPS, OVERLAYS } from './maplayers';
 import { registerLest } from './lest';
+import { addHeads } from './soldierview';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
-export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'look'] as const;
+export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'look', 'watch'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 export function createMap(container: HTMLElement, s: Settings): MLMap {
@@ -58,6 +60,7 @@ const empty = { type: 'FeatureCollection' as const, features: [] as Feature[] };
 const FONT = ['Noto Sans Bold'];
 
 function addOverlayLayers(map: MLMap) {
+  addHeads(map);
   for (const id of SOURCES) map.addSource(id, { type: 'geojson', data: empty });
 
   // öö: tumendab aluskaarti, aga mitte tingmärke
@@ -81,8 +84,18 @@ function addOverlayLayers(map: MLMap) {
   map.addLayer({ id: 'trails', type: 'line', source: 'trails', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-opacity': 0.55 } });
 
   // marsruudid
-  map.addLayer({ id: 'route-line', type: 'line', source: 'routes', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 } });
-  map.addLayer({ id: 'route-pt', type: 'circle', source: 'routes', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-color': ['get', 'color'], 'circle-radius': 4, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
+  map.addLayer({ id: 'route-line', type: 'line', source: 'routes', filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!', ['has', 'solid']]], paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 } });
+  // liikumissuund: täisjoon valge äärega (loetav ka ortofotol) ja nooleots
+  map.addLayer({ id: 'route-case', type: 'line', source: 'routes', filter: ['has', 'solid'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['+', ['get', 'solid'], 2.5], 'line-opacity': 0.75 } });
+  map.addLayer({ id: 'route-solid', type: 'line', source: 'routes', filter: ['has', 'solid'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'solid'] } });
+  map.addLayer({ id: 'route-pt', type: 'circle', source: 'routes', filter: ['all', ['==', ['geometry-type'], 'Point'], ['!', ['has', 'head']]], paint: { 'circle-color': ['get', 'color'], 'circle-radius': 4, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
+
+  // vaatlussuund: sinine punktiir
+  map.addLayer({ id: 'watch-line', type: 'line', source: 'watch', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': COLORS.b, 'line-width': 2.5, 'line-dasharray': [1.6, 1.2] } });
+  for (const src of ['routes', 'watch'] as const) map.addLayer({
+    id: `${src}-head`, type: 'symbol', source: src, filter: ['has', 'head'],
+    layout: { 'icon-image': ['get', 'head'], 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': src === 'watch' ? 0.6 : 1 },
+  });
 
   // mängu kihid: suits, nähtavus- ja tuleulatus, tulistamine
   map.addLayer({ id: 'smoke', type: 'fill', source: 'smoke', paint: { 'fill-color': '#e9ecef', 'fill-opacity': 0.75 } });
@@ -112,7 +125,7 @@ function addOverlayLayers(map: MLMap) {
     paint: { 'circle-radius': ['get', 'r'], 'circle-color': 'rgba(242,182,49,0.25)', 'circle-stroke-color': '#f2b631', 'circle-stroke-width': 2.5 },
   });
   map.addLayer({
-    id: 'sym', type: 'symbol', source: 'symbols',
+    id: 'sym', type: 'symbol', source: 'symbols', filter: ['has', 'icon'],
     layout: {
       'icon-image': ['get', 'icon'], 'icon-offset': ['get', 'off'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
       'symbol-sort-key': ['get', 'z'],
