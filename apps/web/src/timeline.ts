@@ -1,4 +1,4 @@
-import { lightAt, sunTimes, tiersOf, type Brief, type BriefTier, type Side } from '@tkm/engine';
+import { firesOf, lightAt, sunTimes, tiersOf, type Brief, type BriefTier, type Side } from '@tkm/engine';
 import { t } from './i18n';
 import { esc, hhmm, triggerText, type LightInput } from './orderbook';
 
@@ -43,8 +43,8 @@ export function timelineHtml(d: TimelineData): string {
   const start = d.sc.startMin ?? 600, [adm, own] = tiersOf(d.side).map((k) => d.briefs[k]);
   const items = (b: Brief | undefined, indirect: boolean): Bar[] => (b?.timeline ?? []).filter((x) => x.indirect === indirect).map((x) => ({
     start: x.start, end: Math.max(x.end, x.start + 1), text: x.text || '…', title: `${hhmm(x.start)}–${hhmm(x.end)} ${x.text}${x.who ? ` (${x.who})` : ''}` }));
-  const fires: Bar[] = [adm, own].flatMap((b) => (b?.fires ?? []).flatMap((f) => (f.trigger.kind === 'time'
-    ? [{ start: start + f.trigger.at, end: start + f.trigger.at + 2, text: f.name, title: `${f.name}: ${triggerText(f, start)}. ${f.what}` }] : [])));
+  const fires: Bar[] = firesOf(d, d.side).flatMap((f) => (f.trigger.kind === 'time'
+    ? [{ start: start + f.trigger.at, end: start + f.trigger.at + 2, text: f.name, title: `${f.name}: ${triggerText(f, start)}. ${f.what}` }] : []));
   const rows: [string, string, Bar[]][] = [
     ['set', t('tlSet'), items(adm, false)], ['own', t('tlOwn'), items(own, false)], ['ind', t('tlInd'), [...items(adm, true), ...items(own, true)]], ['fire', t('tlFire'), fires],
   ];

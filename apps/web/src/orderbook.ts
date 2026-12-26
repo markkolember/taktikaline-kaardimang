@@ -1,13 +1,14 @@
 import {
-  BRIEF_TEXTS, BRIEF_TIERS, briefMax, Terrain, UNITS, clockMin, decodeTerrain, emptyBrief, lightAt, sunTimes,
-  type Brief, type BriefText, type BriefTier, type FireTask, type Side, type TimelineItem, type Weather, type WeatherMode,
+  BRIEF_TEXTS, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefMax, pointFilled, Terrain, UNITS, clockMin, decodeTerrain, emptyBrief, lightAt, sunTimes,
+  type Brief, type BriefText, type BriefTier, type FireTask, type PointId, type Side, type TimelineItem, type Weather, type WeatherMode,
 } from '@tkm/engine';
 import { lang, t, type Key } from './i18n';
 import { gameUnits } from './session';
 import { uid, type LngLat, type Plan } from './plan';
 
 /**
- * Lahinguplaan viie punkti käsu järjekorras: olukord, ülesanne, tegevused, koordineerimine, tuletoetus.
+ * Kõrgema üksuse lahinguplaan punktide 0–5 järgi (keskkond, olukord, kõrgema ülema tahe, lahinguplaan, tagamine, side)
+ * ja mängija lahenduskäik (KOOSTA ja KIRJELDA).
  * Siin on ainult vormide sisu ja muutmine, kaardi ja menüü ühendab main.ts.
  */
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -68,17 +69,22 @@ export const planLight = (p: Plan): LightInput => ({ startMin: p.startMin, month
 
 // --- Tekstiväljad: ülemuse kihi tekst on välja kohal lugemiseks ---
 
-function field(p: Plan, k: BriefText, tr: Tiers, rows = 3) {
+function field(p: Plan, k: BriefText, tr: Tiers, rows = 2) {
   const up = p.briefs[tr.read]?.text[k];
   return `<label class="f">${esc(t(`bt_${k}`))}</label>
     ${up ? `<blockquote><b>${esc(t(`tier_${tr.read}`))}</b>${esc(up)}</blockquote>` : ''}
     <textarea data-bt="${k}" rows="${rows}" aria-label="${esc(t(`bt_${k}`))}" ${tr.canEdit ? '' : 'disabled'}>${esc(p.briefs[tr.edit]?.text[k] ?? '')}</textarea>`;
 }
 
-export const situationHtml = (p: Plan, tr: Tiers) => `
+// --- Punktid 0–2: keskkond, olukord ja kõrgema ülema tahe ---
+
+const fields = (p: Plan, id: PointId, tr: Tiers) => ORDER_POINTS.find((x) => x.id === id)!.texts.map((k) => field(p, k, tr)).join('');
+export const environmentHtml = (p: Plan, tr: Tiers) => `
   <h4>${esc(t('environment'))}</h4><p class="small">${esc(terrainText(p))}</p><p class="small">${esc(t('startTime'))} ${hhmm(p.startMin)} · ${esc(daylightText(planLight(p)))}</p>
   ${weatherForm(p, tr.canWeather)}
-  ${field(p, 'terrain', tr, 2)}${field(p, 'enemy', tr)}${field(p, 'own', tr)}`;
+  ${fields(p, 'env', tr)}`;
+/** Punktid, kus on ainult tekst: olukord, kõrgema ülema tahe, tagamine ja side. */
+export const pointHtml = (p: Plan, id: 'sit' | 'up' | 'sup' | 'sig', tr: Tiers) => fields(p, id, tr);
 /** Kõrgema üksuse käsk ja minu üksuse käsk vaba tekstina. `solo` = enda plaan, kus mõlemad tohib ise kirjutada. */
 export function orderTextHtml(p: Plan, adm: BriefTier, own: BriefTier, tr: Tiers, solo: boolean, name: (id: string) => string): string {
   const box = (k: BriefTier, title: Key, can: boolean, rows: number) => {
@@ -89,46 +95,44 @@ export function orderTextHtml(p: Plan, adm: BriefTier, own: BriefTier, tr: Tiers
   const may = (k: BriefTier) => tr.canEdit && (solo || tr.edit === k);
   // admini punktide kaupa kirjutatud käsk samas kohas lugemiseks
   const b = p.briefs[adm], rest = b && !may(adm) ? briefReadHtml([[adm, { ...b, text: { ...b.text, order: undefined } }]], name) : '';
-  return `${box(adm, 'ordHigher', may(adm), 8)}${rest && (b!.tasks.length || BRIEF_TEXTS.some((x) => x !== 'order' && b!.text[x])) ? rest : ''}${box(own, 'ordOwn', may(own), 10)}`;
+  return `${box(adm, 'ordHigher', may(adm), 8)}${rest && (b!.tasks.length || b!.timeline.length || BRIEF_TEXTS.some((x) => x !== 'order' && b!.text[x])) ? rest : ''}${box(own, 'ordOwn', may(own), 10)}`;
 }
-export const missionHtml = (p: Plan, tr: Tiers) => field(p, 'mission', tr, 4);
 
-// --- Tegevused üksuste kaupa ---
+// --- Punkt 3: lahinguplaan ja ülesanded üksuste kaupa ---
 
 export interface UnitName { id: string; name: string; type?: string; pos: LngLat }
 export const sideUnits = (p: Plan, side: Side): UnitName[] => gameUnits(p).filter(({ f }) => (f.aff === 'F') === (side === 'b'))
   .map(({ f, type }) => ({ id: f.id, name: [f.designation, t(`ut_${type}`)].filter(Boolean).join(' '), type, pos: f.pos }));
 
-export function executionHtml(p: Plan, tr: Tiers, units: UnitName[]) {
+export const executionHtml = (p: Plan, tr: Tiers, units: UnitName[]) => `${fields(p, 'bat', tr)}<h4>${esc(t('unitTasks'))}</h4>${tasksHtml(p, tr, units)}`;
+function tasksHtml(p: Plan, tr: Tiers, units: UnitName[]) {
   const dis = tr.canEdit ? '' : 'disabled', mine = p.briefs[tr.edit]?.tasks ?? [], up = p.briefs[tr.read]?.tasks ?? [];
   const line = (u: UnitName) => {
     const x = mine.find((k) => k.unit === u.id), a = up.find((k) => k.unit === u.id);
-    const inp = (k: 'what' | 'with' | 'why' | 'end') => `<label class="f">${esc(t(`task_${k}`))}<input data-ut="${esc(u.id)}" data-k="${k}" value="${esc(x?.[k] ?? '')}" ${dis}></label>`;
+    const inp = (k: 'what' | 'with' | 'why' | 'end') => `<label class="f">${esc(t(`task_${k}`))}<input data-ut="${esc(u.id)}" data-tier="${tr.edit}" data-k="${k}" value="${esc(x?.[k] ?? '')}" ${dis}></label>`;
     return `<details class="ut"><summary><b>${esc(u.name)}</b> <span>${esc(x?.what || a?.what || '–')}</span></summary>
       ${a ? `<blockquote><b>${esc(t(`tier_${tr.read}`))}</b>${esc(taskLine(a))}</blockquote>` : ''}${inp('what')}${inp('with')}${inp('why')}${inp('end')}</details>`;
   };
-  return `${field(p, 'intent', tr, 2)}${field(p, 'concept', tr)}<h4>${esc(t('unitTasks'))}</h4>
-    ${units.length ? units.map(line).join('') : `<p class="small">${esc(t('noOwnUnits'))}</p>`}`;
+  return units.length ? units.map(line).join('') : `<p class="small">${esc(t('noOwnUnits'))}</p>`;
 }
 const taskLine = (x: { what: string; with: string; why: string; end: string }) =>
   [x.what, x.with && `${t('task_with')}: ${x.with}`, x.why && `${t('task_why')}: ${x.why}`, x.end && `${t('task_end')}: ${x.end}`].filter(Boolean).join('. ');
 
-// --- Koordineerimine ja ajagraafiku tegevused ---
+// --- Punkt 3.1: ajagraafiku tegevused, etapijooned joonistatakse kaardile ---
 
 export function coordinationHtml(p: Plan, tr: Tiers) {
   const dis = tr.canEdit ? '' : 'disabled', items = [...(p.briefs[tr.edit]?.timeline ?? [])].sort((a, b) => a.start - b.start), up = p.briefs[tr.read]?.timeline ?? [];
-  return `${field(p, 'coord', tr)}<h4>${esc(t('timeline'))}</h4>
+  return `${fields(p, 'time', tr)}<h4>${esc(t('timeline'))}</h4>
     ${up.length ? `<blockquote><b>${esc(t(`tier_${tr.read}`))}</b>${up.map((x) => `<div>${hhmm(x.start)}–${hhmm(x.end)} ${esc(x.text)}</div>`).join('')}</blockquote>` : ''}
     ${items.map((x) => `<div class="card"><div class="row"><input type="time" data-tl="${esc(x.id)}" data-k="start" value="${hhmm(x.start)}" aria-label="${esc(t('tlStart'))}" ${dis}>
       <input type="time" data-tl="${esc(x.id)}" data-k="end" value="${hhmm(x.end)}" aria-label="${esc(t('tlEnd'))}" ${dis}><button data-b="tlDel" data-id="${esc(x.id)}" aria-label="${esc(t('del'))}" ${dis}>✕</button></div>
       <input data-tl="${esc(x.id)}" data-k="text" value="${esc(x.text)}" placeholder="${esc(t('tlText'))}" ${dis}>
       <input data-tl="${esc(x.id)}" data-k="who" value="${esc(x.who)}" placeholder="${esc(t('tlWho'))}" ${dis}>
       <label class="chk"><input type="checkbox" data-tl="${esc(x.id)}" data-k="indirect" ${x.indirect ? 'checked' : ''} ${dis}> ${esc(t('tlIndirect'))}</label></div>`).join('')}
-    <button data-b="tlAdd" ${dis}>+ ${esc(t('tlAdd'))}</button>
-    ${field(p, 'support', tr, 2)}${field(p, 'signal', tr, 2)}`;
+    <button data-b="tlAdd" ${dis}>+ ${esc(t('tlAdd'))}</button>`;
 }
 
-// --- Tuletoetus: päästik, kes, kus, millega, mida, miks ja lõppeesmärk ---
+// --- Punkt 3.2: tuletoetus: päästik, kes, kus, millega, mida, miks ja lõppeesmärk ---
 
 export const triggerText = (f: FireTask, startMin: number) => (f.trigger.kind === 'time' ? `${t('trig_time')} ${hhmm(startMin + f.trigger.at)}`
   : f.trigger.kind === 'enemy' ? t('trigEnemy').replace('{r}', String(f.trigger.r)) : t('trig_manual'));
@@ -162,6 +166,28 @@ export const newFire = (p: Plan, tier: BriefTier, unit: string, to: LngLat): Fir
   id: uid(), name: `T${1 + Math.max(0, ...Object.values(p.briefs).flatMap((b) => b.fires).map((f) => +(/^T(\d+)$/.exec(f.name)?.[1] ?? 0)))}`,
   unit, to, shell: 'he', rounds: 6, trigger: { kind: 'manual' }, what: '', why: '', end: '',
 });
+
+// --- Kopeerimise nupud: kogu käsk või üks punkt oma plaani või lõikelauale, kust saab selle kleepida ka teise plaani ---
+
+export interface CopyBar { mine: boolean; copy: boolean; paste: boolean }
+export const copyBarHtml = (id: PointId | 'all', c: CopyBar) => {
+  const b = (act: 'mine' | 'copy' | 'paste', label: Key) => (c[act] ? `<button data-cp="${act}" data-pt="${id}">${esc(t(label))}</button>` : '');
+  const s = b('mine', id === 'all' ? 'cpAllMine' : 'cpMine') + b('copy', id === 'all' ? 'cpAll' : 'cpCopy') + b('paste', id === 'all' ? 'cpPasteAll' : 'cpPaste');
+  return s && `<div class="cpbar">${s}</div>`;
+};
+export const pts = (id: PointId | 'all') => (id === 'all' ? 'all' as const : [id]);
+export const hasPoint = (b: Brief | undefined, id: PointId | 'all') => pointFilled(b, pts(id));
+
+// --- Lahenduskäik: mängija enda vastus kõrgema üksuse käsule. Seda näeb oma pool ja admin, vastane mitte ---
+
+/** `draw` on kaardile joonistamise nupud selle välja juures (positsioonid, koondtulealad, tõkked). */
+export function solutionHtml(p: Plan, own: BriefTier, tr: Tiers, can: boolean, units: UnitName[], draw: Partial<Record<BriefText, string>>): string {
+  const box = (k: BriefText, rows: number, label = t(`bt_${k}`)) => `<label class="f">${esc(label)}</label>
+    <textarea data-bt="${k}" data-tier="${own}" rows="${rows}" aria-label="${esc(label)}" ${can ? '' : 'disabled'}>${esc(p.briefs[own]?.text[k] ?? '')}</textarea>${draw[k] ? `<div class="tools">${draw[k]}</div>` : ''}`;
+  const tasks = `<h4>${esc(t('solveTasks'))}</h4>${tasksHtml(p, { ...tr, edit: own, read: own === 'b' ? 'ab' : 'ar', canEdit: can }, units)}`;
+  return `<h4>${esc(t('solveMake'))}</h4>${SOLVE_MAKE.map((k) => `${k === 'sPos' ? tasks : ''}${box(k, 2)}`).join('')}
+    <h4>${esc(t('solveTell'))}</h4><p class="small">${esc(t('solveTellHelp'))}</p>${SOLVE_TELL.map((k, i) => box(k, 1, `${t('solveNo')} ${i + 1}`)).join('')}`;
+}
 
 // --- Vormi muudatused plaani: tagastab, kas väli kuulus käsule ---
 
@@ -225,9 +251,13 @@ export function applyButton(b: string, id: string, tier: BriefTier, change: (fn:
 
 export function briefReadHtml(briefs: [BriefTier, Brief | undefined][], name: (id: string) => string): string {
   const out = briefs.filter(([, b]) => b).map(([k, b]) => {
-    const text = BRIEF_TEXTS.filter((x) => b!.text[x]).map((x) => `<p><b>${esc(t(`bt_${x}`))}</b><br>${esc(b!.text[x]).replace(/\n/g, '<br>')}</p>`).join('');
-    const tasks = b!.tasks.map((x) => `<p><b>${esc(name(x.unit))}</b><br>${esc(taskLine(x))}</p>`).join('');
-    return text || tasks ? `<h4>${esc(t(`tier_${k}`))}</h4>${text}${tasks}` : '';
+    const texts = (keys: readonly BriefText[]) => keys.filter((x) => b!.text[x]).map((x) => `<p><b>${esc(t(`bt_${x}`))}</b><br>${esc(b!.text[x]).replace(/\n/g, '<br>')}</p>`).join('');
+    const part = (title: string, body: string) => (body ? `<h5>${esc(title)}</h5>${body}` : '');
+    const body = texts(['order']) + ORDER_POINTS.map((x) => part(t(`sec_${x.id}`), texts(x.texts)
+      + ('tasks' in x ? b!.tasks.map((y) => `<p><b>${esc(name(y.unit))}</b><br>${esc(taskLine(y))}</p>`).join('') : '')
+      + ('timeline' in x ? b!.timeline.map((y) => `<p>${hhmm(y.start)}–${hhmm(y.end)} ${esc(y.text)}${y.who ? ` (${esc(y.who)})` : ''}</p>`).join('') : ''))).join('')
+      + part(t('sec_sol'), texts([...SOLVE_MAKE, ...SOLVE_TELL]));
+    return body ? `<h4>${esc(t(`tier_${k}`))}</h4>${body}` : '';
   }).join('');
   return out || `<p class="small">${esc(t('noBrief'))}</p>`;
 }
