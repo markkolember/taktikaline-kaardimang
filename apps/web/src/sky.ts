@@ -41,7 +41,10 @@ function cloudsSvg(cloud: number, night: boolean): string {
 // --- Koht kaardi servas ---
 
 /** Nupud ja kastid kaardi peal, mille alla pilt ei tohi jääda. */
-const BUSY = '#left, #right, #flyout, #mapBtns, .handle, .hud, #tombar, #lookbox, #radio .rep, #map .maplibregl-ctrl';
+const BUSY = '#left, #right, #flyout, #mapBtns, .handle, .hud, #whoami, #compass, #advice, #tombar, #lookbox, #radio, #map .maplibregl-ctrl';
+
+/** Kõrvalekalded õigest suunast proovimise järjekorras: 0, ±5 … ±60 kraadi. */
+const OFFSETS = [0, ...Array.from({ length: 12 }, (_, i) => [i + 1, -i - 1]).flat()].map((k) => (k * 5 * Math.PI) / 180);
 
 /**
  * Suund ekraanil arvestab kaardi pööret ja kallet: kaldu vaates lüheneb maapind vaatesuunas, nii et pilt
@@ -49,16 +52,21 @@ const BUSY = '#left, #right, #flyout, #mapBtns, .handle, .hud, #tombar, #lookbox
  */
 function place(map: MLMap, host: HTMLElement, size: number, az: number): [number, number] {
   const a = ((az - map.getBearing()) * Math.PI) / 180, box = host.getBoundingClientRect();
-  let dx = Math.sin(a), dy = -Math.cos(a) * Math.cos((map.getPitch() * Math.PI) / 180);
-  const len = Math.hypot(dx, dy); dx /= len; dy /= len;
+  const dir = Math.atan2(Math.sin(a), Math.cos(a) * Math.cos((map.getPitch() * Math.PI) / 180));
   const half = size / 2 + 4, cx = box.width / 2, cy = box.height / 2;
-  const edge = Math.max(0, Math.min((cx - half) / Math.abs(dx || 1e-9), (cy - half) / Math.abs(dy || 1e-9)));
   const busy = [...document.querySelectorAll(BUSY)].map((e) => ({ r: e.getBoundingClientRect(), on: getComputedStyle(e).visibility !== 'hidden' }))
     .filter(({ r, on }) => on && r.width && r.height).map(({ r }) => r);
-  for (let d = edge; d > edge * 0.35; d -= 4) {
-    const x = box.left + cx + dx * d, y = box.top + cy + dy * d;
-    if (!busy.some((r) => x + half > r.left && x - half < r.right && y + half > r.top && y - half < r.bottom)) return [cx + dx * d, cy + dy * d];
+  const free = (x: number, y: number) => !busy.some((r) => box.left + x + half > r.left && box.left + x - half < r.right && box.top + y + half > r.top && box.top + y - half < r.bottom);
+  const ray = (angle: number) => {
+    const dx = Math.sin(angle), dy = -Math.cos(angle);
+    return { dx, dy, edge: Math.max(0, Math.min((cx - half) / Math.abs(dx || 1e-9), (cy - half) / Math.abs(dy || 1e-9))) };
+  };
+  // väikesel ekraanil võib kogu joon olla nuppude all: siis lähim vaba koht kõrvalsuunas
+  for (const off of OFFSETS) {
+    const { dx, dy, edge } = ray(dir + off);
+    for (let d = edge; d > edge * 0.35; d -= 4) if (free(cx + dx * d, cy + dy * d)) return [cx + dx * d, cy + dy * d];
   }
+  const { dx, dy, edge } = ray(dir);
   return [cx + dx * edge, cy + dy * edge];
 }
 

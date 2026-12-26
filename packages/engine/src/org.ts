@@ -96,11 +96,66 @@ export function commandable(nodes: OrgNode[], role: Role, units: (UnitPlan | Uni
   return units
     .filter((u) => {
       if (u.side !== role.side) return false;
-      const c = chain(nodes, u.org);
+      // ajutiselt allutatud üksust käsutab uus ülem, tema tavaline ülem sel ajal mitte
+      const to = u.att ? chain(nodes, u.att) : [], c = to.length ? to : chain(nodes, u.org);
       const path = c.length && nodes.find((n) => n.id === c[c.length - 1])?.side === u.side ? c : [root];
       return path.includes(cmd.id);
     })
     .map((u) => u.id);
+}
+
+// --- Jao liige (näiteks kuulipildur): juhib jagu ainult siis, kui jaoülemat ei mängi keegi ---
+
+/** Jagu, mille liige roll on (ka pooljao kaudu ja pooljao ülemana). Jaoülemal, kõrgematel ülematel ja staabi kohtadel puudub. */
+export function squadOf(nodes: OrgNode[], role: Role): OrgNode | null {
+  if (role.kind !== 'side') return null;
+  const n = nodes.find((x) => x.id === role.node && x.side === role.side), up = n && nodes.find((x) => x.id === n.parent);
+  if (n?.kind !== 'pos' || !up) return null;
+  if (up.kind === 'half') return nodes.find((x) => x.id === up.parent && x.kind === 'sqd') ?? null;
+  return up.kind === 'sqd' && !n.lead ? up : null;
+}
+
+/** Ühe mängu kõigi mängijate käsuõigused korraga. Kui jaol ülemat ei ole, juhib seda esimesena liitunud jao liige. */
+export function commandSets(nodes: OrgNode[], roles: Role[], units: (UnitPlan | Unit)[]): string[][] {
+  const taken = new Set(roles.map((r) => commandNode(nodes, r)?.id));
+  return roles.map((r) => {
+    const sq = squadOf(nodes, r);
+    if (!sq || r.kind !== 'side' || taken.has(sq.id)) return commandable(nodes, r, units);
+    taken.add(sq.id);
+    return commandable(nodes, { kind: 'side', side: r.side, node: sq.id }, units);
+  });
+}
+
+// --- Jao osad struktuuri järgi: mitmes võitleja koosseisus kuulub millisesse pooljakku ja lahingpaari ---
+
+/** Jao ametikohad koosseisu järjekorras: number loendis on võitleja number jao koosseisus (TeamPart.slots). */
+export function crewOf(nodes: OrgNode[], squad: string | undefined): OrgNode[] {
+  if (!squad) return [];
+  return nodes.filter((n) => n.parent === squad).sort((a, b) => a.sort - b.sort).flatMap((n) => (n.kind === 'pos' ? [n] : n.kind === 'half' ? crewOf(nodes, n.id) : []));
+}
+
+/**
+ * Jagab jao võitlejad osadeks. `size` 1 = üksikvõitleja, 2 = lahingpaar, 4 = pooljagu. Struktuuris seotud lahingpaarid
+ * ja pooljaod jäävad kokku, ülejäänud võetakse järjest. `slots` on alles olevad võitlejad.
+ */
+export function partSlots(nodes: OrgNode[], squad: string | undefined, slots: number[], size: number): number[][] {
+  const crew = crewOf(nodes, squad), left = new Set(slots);
+  if (size === 4) {
+    const halves = nodes.filter((n) => n.kind === 'half' && n.parent === squad).map((n) => n.id);
+    if (halves.length) return [null, ...halves].map((h) => slots.filter((i) => (halves.includes(crew[i]?.parent ?? '') ? crew[i].parent : null) === h)).filter((x) => x.length);
+  }
+  // paarid koosseisu järjekorras: seotud võitleja oma paarilisega, sidumata järgmise sidumata võitlejaga
+  const mate = (i: number) => { const k = crew[i]?.pair ? crew.findIndex((n) => n.id === crew[i].pair) : -1; return left.has(k) ? k : -1; };
+  const pairs: number[][] = [];
+  let open: number[] | null = null;
+  for (const i of slots) {
+    if (!left.has(i)) continue;
+    const k = mate(i);
+    if (k >= 0) { pairs.push([i, k]); left.delete(k); } else if (open) { open.push(i); open = null; } else pairs.push((open = [i]));
+    left.delete(i);
+  }
+  const line = size === 1 ? slots : pairs.sort((a, b) => b.length - a.length || a[0] - b[0]).flat();
+  return Array.from({ length: Math.ceil(line.length / size) }, (_, i) => line.slice(i * size, (i + 1) * size));
 }
 
 /** Loeb ja kontrollib rolli (näiteks brauseri saadetud sõnumist). */

@@ -161,8 +161,8 @@ describe('taktikaline otsustusmäng', () => {
 
   it('juhuslik ilm ja kellaaeg selguvad kella käivitamisel ja kehtivad nii plaanis kui ka lahingus', async () => {
     const boss = await login('boss', true), tl = [{ id: 't', start: 645, end: 660, text: 'x', who: '', indirect: false }];
-    const bf = { ab: { ...briefs.ab, timeline: tl } }, data = { ...plan, startMin: 600, briefs: bf, tom: { ...plan.tom, weather: 'random', clock: 'random' } };
-    const id = (await call('/api/ops/publish', { name: 'TOM2', data, scenario: serializeScenario({ ...scenario, startMin: 600, briefs: bf }) }, boss)).data.op.id;
+    const bf = { ab: { ...briefs.ab, timeline: tl } }, data = { ...plan, startMin: 600, month: 12, date: '2026-12-24', briefs: bf, tom: { ...plan.tom, weather: 'random', clock: 'random' } };
+    const id = (await call('/api/ops/publish', { name: 'TOM2', data, scenario: serializeScenario({ ...scenario, startMin: 600, month: 12, date: '2026-12-24', briefs: bf }) }, boss)).data.op.id;
     const seen = new Set<string>();
     for (let i = 0; i < 6; i++) {
       const a = await client(boss);
@@ -171,6 +171,9 @@ describe('taktikaline otsustusmäng', () => {
       a.send({ t: 'control', paused: false });
       const p = (await a.until((m) => m.t === 'tomPlan')).data, sc = (await a.until((m) => m.t === 'scenario')).scenario, tom = room().tom;
       expect(p.startMin % 15).toBe(0);
+      // kuupäev ja pilvisus jõuavad andmebaasist nii plaani kui ka mängu
+      expect([p.date, sc.date, sc.month]).toEqual(['2026-12-24', '2026-12-24', 12]);
+      expect(sc.weather.cloud).toBeGreaterThanOrEqual(0);
       expect(p).toMatchObject({ startMin: sc.startMin, weather: sc.weather, weatherMode: 'fixed' });
       expect(p.briefs.ab.timeline[0]).toMatchObject({ start: p.startMin + 45, end: p.startMin + 60 });
       a.send({ t: 'ready', ready: true });
@@ -184,7 +187,7 @@ describe('taktikaline otsustusmäng', () => {
     }
     expect(seen.size).toBeGreaterThan(3);
     // algolukord ise ei muutu
-    expect(JSON.parse(app.db.op(id)!.data).startMin).toBe(600);
+    expect(JSON.parse(app.db.op(id)!.data)).toMatchObject({ startMin: 600, date: '2026-12-24' });
   }, 20_000);
 
   it('planeerimine ja käsud on järelarutelus ning lahingu saab enne aega lõpetada', async () => {

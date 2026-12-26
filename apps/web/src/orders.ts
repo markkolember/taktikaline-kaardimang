@@ -4,9 +4,9 @@ import type { Key } from './i18n';
 import { t } from './i18n';
 
 /** Mida järgmine klõps kaardil teeb. */
-export type Aim = 'move' | 'waypoint' | 'fpv' | 'isr' | Shell;
+export type Aim = 'move' | 'waypoint' | 'look' | 'fpv' | 'isr' | Shell;
 /** Sihtimine, mis kehtib ainult ühe klõpsu ja sobivate üksuste kohta. */
-export const isFireAim = (a: Aim): a is 'fpv' | 'isr' | Shell => a !== 'move' && a !== 'waypoint';
+export const isFireAim = (a: Aim): a is 'fpv' | 'isr' | Shell => a !== 'move' && a !== 'waypoint' && a !== 'look';
 
 export interface OrderContext {
   /** Valitud üksused, mida mängija võib käsutada. */
@@ -75,6 +75,7 @@ const indirect: Partial<OrderDef> = {
 export const ORDERS: OrderDef[] = [
   aimOrder('move', 'move', 'move', 'KeyM', 'move'),
   aimOrder('waypoint', 'waypoint', 'waypoint', 'KeyV', 'move'),
+  aimOrder('look', 'look', 'lookDir', 'KeyR', 'move'),
   { id: 'stop', group: 'move', key: 'KeyX', label: () => t('stop'), run: (c) => each(c, (unitId) => ({ kind: 'stop', unitId })) },
   // jalavägi masina peale ja maha
   {

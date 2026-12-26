@@ -2,7 +2,7 @@ import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseDate, parseTom, parseWeather,
   parseDoctrine, parseTactics, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
-  DEFAULT_DIG_MIN, parseDigMin, parseDrones, type DigLevel, type DroneKit, type TerrainFile,
+  DEFAULT_DIG_MIN, parseDigMin, parseDrones, parseMission, type MissionKind, type DigLevel, type DroneKit, type TerrainFile,
 } from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
 import type { Aff, RoleKey } from './symbols';
@@ -29,24 +29,30 @@ export interface SymbolFeature {
   /** Planeeritud marsruut, mida üksus mängu alguses järgib. */
   route: LngLat[];
   roe: Roe;
+  /** Missioon, mida üksus marsruudi lõpus täidab. */
+  task?: MissionKind;
   /** Kaevumise tase (puudub = ainult kerge vari), kas positsioon on alguses valmis, ja droonid. */
   dig?: DigLevel;
   dugIn?: boolean;
   drones?: DroneKit;
   /** Struktuurisõlm, mille alla üksus mängus kuulub (määrab, kes seda käsutab). */
   org?: string;
+  /** Ajutiselt kellegi teise alla antud (struktuurisõlm). */
+  att?: string;
+  /** Reservis: ei ole kaardil ega osale mängus. */
+  reserve?: boolean;
   /** Taktikalehe element, kuhu üksus kuulub. */
   el?: string;
   /** Millise üksusena märk mängus osaleb ('none' = ainult kaardil). Puudub = kataloogi vaikeväärtus. */
   game?: UnitType | 'none';
 }
 
-type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'flank' | 'area' | 'objective' | 'text';
+type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'reserve' | 'flank' | 'area' | 'objective' | 'text';
 /** Kaitserajatised: mõjutavad mängus varjet ja liikumist (mängumootori works.ts). */
 export type WorkGraphic = 'trench' | 'bunker' | 'strongpoint' | 'wire' | 'atditch' | 'minefield';
 /** Tegevuse tingmärgi võti failist tasks.ts (algab "t_"). */
 export type GraphicType = BaseGraphic | WorkGraphic | `t_${string}`;
-export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'flank', 'area', 'objective', 'text'];
+export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text'];
 export const WORK_GRAPHICS: WorkGraphic[] = ['trench', 'bunker', 'strongpoint', 'wire', 'atditch', 'minefield'];
 const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield'];
 export const isArea = (g: GraphicType) => AREAS.includes(g);
@@ -63,6 +69,8 @@ export interface GraphicFeature {
   layer: string;
   gtype: GraphicType;
   color: 'b' | 'r' | 'k';
+  /** Kelle hinnang vastase tegevusest see on: teise poole värviga joonis, mida näeb ainult hindaja. */
+  est?: Side;
   label: string;
   coords: LngLat[];
 }
@@ -237,14 +245,17 @@ export function validatePlan(raw: any): Plan {
         roe: ['free', 'return', 'hold'].includes(f.roe) ? f.roe : 'free',
         ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}),
         ...(parseDrones(f.drones) ? { drones: parseDrones(f.drones) } : {}),
+        ...(parseMission(f.task) ? { task: parseMission(f.task) } : {}),
         ...(typeof f.el === 'string' && f.el ? { el: f.el.slice(0, 24) } : {}),
         ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
+        ...(typeof f.att === 'string' && f.att ? { att: f.att.slice(0, 64) } : {}), ...(f.reserve === true ? { reserve: true } : {}),
         ...(typeof f.app6 === 'string' && /^\d{12}$/.test(f.app6) ? { app6: f.app6 } : {}),
         ...(f.game === 'none' || (typeof f.game === 'string' && f.game in UNITS) ? { game: f.game } : {}),
       });
     } else if (f.kind === 'graphic' && Array.isArray(f.coords) && f.coords.every(isLL) && GRAPHIC_KEYS.has(f.gtype)) {
       features.push({
         id: String(f.id), kind: 'graphic', layer, gtype: f.gtype, color: ['b', 'r', 'k'].includes(f.color) ? f.color : 'k',
+        ...(['b', 'r'].includes(f.est) && ['b', 'r'].includes(f.color) && f.est !== f.color ? { est: f.est } : {}),
         label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
       });
     }

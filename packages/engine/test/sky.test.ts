@@ -53,6 +53,9 @@ describe('pilvisus', () => {
       const w = randomWeather(s, 7);
       expect(w.cloud).toBeGreaterThanOrEqual(w.precip === 'none' ? 0 : 75);
       expect(w.cloud).toBeLessThanOrEqual(100);
+      // server saadab ilma JSON-ina: väärtused peavad jääma samaks (ka 0, mitte −0)
+      const cold = randomWeather(s, 12);
+      expect(JSON.parse(JSON.stringify(cold))).toEqual(cold);
     }
   });
 });

@@ -167,6 +167,14 @@ export class Db {
         PRAGMA user_version = 9;
         COMMIT;`);
     }
+    // salvestatud olukorrad: mängu seis ühel hetkel (sama kuju mis pooleli mängul), millest saab uue mängu alustada
+    if (v < 10) {
+      this.sql.exec(`
+        BEGIN;
+        CREATE TABLE snaps (id INTEGER PRIMARY KEY, owner INTEGER NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+        PRAGMA user_version = 10;
+        COMMIT;`);
+    }
   }
 
   close() { this.sql.close(); }
@@ -328,6 +336,21 @@ export class Db {
     return { id, name, updated: now, size: data.length };
   }
   deletePlan(owner: number, id: number) { return this.sql.prepare('DELETE FROM plans WHERE owner = ? AND id = ?').run(owner, id).changes > 0; }
+
+  // ------------------------------------------------------------ salvestatud olukorrad
+  /** Oma salvestatud olukorrad; admin näeb kõigi omi. */
+  snaps(owner: number, admin: boolean): { id: number; name: string; minutes: number; at: number; by: string; tom: boolean }[] {
+    return (this.sql.prepare(`SELECT s.id, s.name, s.minutes, s.at, COALESCE(u.username, '') AS by, json_extract(s.data, '$.tom.phase') AS tom FROM snaps s LEFT JOIN users u ON u.id = s.owner
+      WHERE s.owner = ? OR ? ORDER BY s.at DESC LIMIT 200`).all(owner, admin ? 1 : 0) as any[]).map((r) => ({ ...r, tom: !!r.tom }));
+  }
+  addSnap(owner: number, name: string, minutes: number, data: string) {
+    if ((this.sql.prepare('SELECT COUNT(*) AS n FROM snaps WHERE owner = ?').get(owner) as { n: number }).n >= 100) throw new Error('snapFull');
+    this.sql.prepare('INSERT INTO snaps (owner, name, minutes, at, data) VALUES (?, ?, ?, ?, ?)').run(owner, name, minutes, Date.now(), data);
+  }
+  snap(id: number, owner: number, admin: boolean): string | null {
+    return (this.sql.prepare('SELECT data FROM snaps WHERE id = ? AND (owner = ? OR ?)').get(id, owner, admin ? 1 : 0) as { data: string } | undefined)?.data ?? null;
+  }
+  deleteSnap(id: number, owner: number, admin: boolean) { return this.sql.prepare('DELETE FROM snaps WHERE id = ? AND (owner = ? OR ?)').run(id, owner, admin ? 1 : 0).changes > 0; }
 
   // ------------------------------------------------------------ operatsioonid (admini plaan ja poolte plaanid)
   /** `tom` näitab, et operatsioon on taktikalise otsustusmängu olukord. */

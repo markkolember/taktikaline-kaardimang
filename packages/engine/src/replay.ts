@@ -153,7 +153,7 @@ export function replayView(r: Replay, i: number, who: Side | 'all'): SideView {
   }
   const shown = new Set(units.map((u) => u.id));
   const contacts = new Map<string, Contact>();
-  if (!all && f.v !== 'live') {
+  if (!all && f.v !== 'live' && f.v !== 'seen') {
     for (let k = i; k >= 0 && f.t - r.frames[k].t < CONTACT_TTL; k--) {
       for (const id of side === 'b' ? r.frames[k].sb : r.frames[k].sr) {
         const u = r.frames[k].u.find((x) => x[0] === id), type = meta.get(id)?.type;
@@ -175,8 +175,8 @@ export function replayView(r: Replay, i: number, who: Side | 'all'): SideView {
     // vastase drooni kuuleb pool ainult oma üksuse lähedal ja selle sihtkohta ta ei tea
     drones: (f.a ?? []).flatMap(([id, s, kind, x, y, tx, ty]) => (all || s === side ? [{ id, side: s, kind, x, y, to: [tx, ty] as Pt }]
       : units.some((u) => u.side === side && Math.hypot(u.x - x, u.y - y) <= DRONE_HEARD) ? [{ id, side: s, kind, x, y }] : [])),
-    sounds: all || f.v === 'all' ? [] : (f.h ?? []).filter((x) => x[0] === side).map(([, kind, x, y]) => ({ kind, x, y })), vision: f.v ?? 'memory',
-    works: (sc.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || f.v === 'all' || found.includes(w.id))),
+    sounds: all || f.v === 'all' || f.v === 'seen' ? [] : (f.h ?? []).filter((x) => x[0] === side).map(([, kind, x, y]) => ({ kind, x, y })), vision: f.v ?? 'memory',
+    works: (sc.graphics ?? []).filter((w) => !w.est && isWork(w.gtype) && w.color === otherSide(side) && (all || f.v === 'all' || found.includes(w.id))),
     blasts: [...blasts.values()], control: f.c, score: { b: f.p[0], r: f.p[1] },
     shots: f.s.filter(([a, b]) => shown.has(a) && shown.has(b)).map(([from, to]) => ({ from, to })),
     events: replayEvents(r, who).filter((e) => e.t <= f.t), over: null, ...(all ? { all: true } : {}),

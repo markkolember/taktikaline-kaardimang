@@ -1,7 +1,7 @@
 import type { RasterSourceSpecification } from 'maplibre-gl';
 
 /**
- * Kaardikihid. Uue kihi lisamiseks lisa rida BASEMAPS (aluskaart, korraga üks) või
+ * Kaardikihid. Uue kihi lisamiseks lisa rida BASEMAPS (aluskaart; mitu korraga on järjekorras üksteise peal) või
  * OVERLAYS (pealiskiht, võib olla mitu korraga) massiivi.
  *
   * Maa- ja Ruumiameti kihid: TMS teenus tiles.maaamet.ee (@GMC = EPSG:3857, @LEST = EPSG:3301).

@@ -30,15 +30,19 @@ export function quickPlayHtml(c: OrderContext, s: { paused: boolean; canPause: b
       button(`data-o="${o.id}"`, esc(o.label(c)), { on: !!o.active?.(c), off: !orderEnabled(o, c), key: esc(keyLabel(o.key)) })).join(''))).join('');
 }
 
+/** Vastase löögid teise poole värviga: pealöök topelt nooleotsaga, kõrvallöök ühekordsega ja varulöök punktiiriga. */
+export const ENEMY_ARROWS: [GraphicType, Key][] = [['axis', 'foe_axis'], ['supatk', 'foe_supatk'], ['reserve', 'foe_reserve']];
+
 /** Planeerimisel. `edit` = kaarti tohib muuta (TOM-i lahtimõtlemise etapis ja vaatajal ei tohi); `ready` = TOM-i valmisoleku nupp. */
-export function quickPlanHtml(s: { tool: string; edit: boolean; look: boolean; ready?: { on: boolean; label: string } }, esc: Esc): string {
+export function quickPlanHtml(s: { tool: string; foe: boolean; edit: boolean; look: boolean; ready?: { on: boolean; label: string } }, esc: Esc): string {
   const act = (id: string, k: Key, tool = '') => button(`data-q="${id}"`, esc(t(k)), { on: !!tool && s.tool === tool });
-  const draw = (...list: GraphicType[]) => list.map((g) => button(`data-qg="${g}"`, esc(t(`g_${g}` as Key)), { on: s.tool === `g:${g}` })).join('');
+  const draw = (...list: GraphicType[]) => list.map((g) => button(`data-qg="${g}"`, esc(t(`g_${g}` as Key)), { on: s.tool === `g:${g}` && !s.foe })).join('');
   const look = button('data-q="look"', esc(t('look')), { on: s.look });
   const tom = s.ready ? group('TOM', button('data-q="ready"', esc(s.ready.label), { on: s.ready.on })) : '';
   if (!s.edit) return tom + group(esc(t('quickView')), look);
   return tom
-    + group(esc(t('og_move')), act('select', 'select', 'select') + act('route', 'route', 'route') + draw('attack', 'axis', 'supatk', 'flank'))
+    + group(esc(t('og_move')), act('select', 'select', 'select') + act('route', 'route', 'route') + draw('attack', 'axis', 'supatk', 'reserve', 'flank'))
+    + group(esc(t('foeArrows')), ENEMY_ARROWS.map(([g, k]) => button(`data-qf="${g}"`, esc(t(k)), { on: s.tool === `g:${g}` && s.foe, title: esc(t('foeArrowsH')), icon: '<i class="foe"></i>' })).join(''))
     + group(esc(t('tasksGroup')), TASKS.map((k) => {
       // ribal lühike nimi, sulgudes olev ingliskeelne vaste jääb vihjesse
       const full = nameOf(k);

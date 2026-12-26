@@ -35,7 +35,7 @@ export function randomWeather(seed: number, month: number): Weather {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const temp = Math.round(MONTH_TEMP[month - 1] + (rnd() - 0.5) * 12);
+  const temp = Math.round(MONTH_TEMP[month - 1] + (rnd() - 0.5) * 12) || 0; // mitte −0, mis JSON-is muutuks
   const wet = rnd() < 0.45, intensity = 1 + Math.floor(rnd() ** 1.7 * 3);
   const wind = Math.round(1 + rnd() ** 1.5 * 13), foggy = rnd() < (month >= 9 || month <= 3 ? 0.2 : 0.1) && wind < 6;
   const depth = rnd(), dir = Math.floor(rnd() * 360), fogAt = rnd();

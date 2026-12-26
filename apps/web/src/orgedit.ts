@@ -4,6 +4,7 @@
  * Olemasolevate sõlmede id-d ei muutu, nii jäävad plaanide üksused oma ülema alla.
  */
 import { CHILD_KINDS, addBrigade, setPair, emptyKit, kitDef, kitEmpty, kitFromDef, sumKits, type KitKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { info } from './help';
 import { kitEditHtml, kitTableHtml, readKitField } from './kitview';
 import { api, errText } from './account';
 import { morph } from './morph';
@@ -82,15 +83,15 @@ export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => voi
     const parents = n.parent ? nodes.filter((x) => x.side === side && CHILD_KINDS[x.kind].includes(n.kind) && !below(n.id).includes(x.id)) : [];
     const path = (x: OrgNode): string => (x.parent && node(x.parent)?.parent ? `${path(node(x.parent)!)} › ` : '') + x.name;
     return `<label for="oeName">${esc(t(`k_${n.kind}` as Key))}: ${esc(t('oeName'))}</label><input id="oeName" maxlength="60" list="oePosts" value="${esc(n.name)}">
-      ${n.kind === 'pos' ? `<label class="chk"><input type="checkbox" id="oeLead" ${n.lead ? 'checked' : ''}> ${esc(t('isLeader'))}</label>` : ''}
-      ${n.kind === 'pos' && ['sqd', 'half'].includes(node(n.parent ?? '')?.kind ?? '') ? `<label for="oePair">${esc(t('oePair'))}</label><select id="oePair"><option value="">${esc(t('oePairNone'))}</option>${kids(n.parent).filter((x) => x.kind === 'pos' && x.id !== n.id).map((x) => `<option value="${esc(x.id)}" ${n.pair === x.id ? 'selected' : ''}>${esc(x.name)}${x.pair && x.pair !== n.id ? ` (${esc(t('oePairTaken'))})` : ''}</option>`).join('')}</select>` : ''}
+      ${n.kind === 'pos' ? `<label class="chk"><input type="checkbox" id="oeLead" ${n.lead ? 'checked' : ''}> ${esc(t('isLeader'))}${info('lead')}</label>` : ''}
+      ${n.kind === 'pos' && ['sqd', 'half'].includes(node(n.parent ?? '')?.kind ?? '') ? `<label for="oePair">${esc(t('oePair'))}${info('pair')}</label><select id="oePair"><option value="">${esc(t('oePairNone'))}</option>${kids(n.parent).filter((x) => x.kind === 'pos' && x.id !== n.id).map((x) => `<option value="${esc(x.id)}" ${n.pair === x.id ? 'selected' : ''}>${esc(x.name)}${x.pair && x.pair !== n.id ? ` (${esc(t('oePairTaken'))})` : ''}</option>`).join('')}</select>` : ''}
       ${CHILD_KINDS[n.kind].length ? `<label>${esc(t('addChild'))}</label><div class="acts">${CHILD_KINDS[n.kind].map((k) => `<button data-add="${k}">+ ${esc(t(`k_${k}` as Key))}</button>`).join('')}</div>` : ''}
-      <label for="oeCount">${esc(t('oeCount'))}</label><input id="oeCount" type="number" min="1" max="12" value="${count}">
+      <label for="oeCount">${esc(t('oeCount'))}${info('oeCount')}</label><input id="oeCount" type="number" min="1" max="12" value="${count}">
       ${n.parent ? `<div class="acts"><button data-do="copy">${esc(t('oeCopy'))}</button><button data-do="up" aria-label="${esc(t('oeUp'))}" title="${esc(t('oeUp'))}">↑</button><button data-do="down" aria-label="${esc(t('oeDown'))}" title="${esc(t('oeDown'))}">↓</button></div>
-      <label for="oeParent">${esc(t('oeUnder'))}</label><select id="oeParent">${parents.map((x) => `<option value="${esc(x.id)}" ${x.id === n.parent ? 'selected' : ''}>${esc(path(x))}</option>`).join('')}</select>
+      <label for="oeParent">${esc(t('oeUnder'))}${info('oeUnder')}</label><select id="oeParent">${parents.map((x) => `<option value="${esc(x.id)}" ${x.id === n.parent ? 'selected' : ''}>${esc(path(x))}</option>`).join('')}</select>
       <div class="acts"><button data-do="del" class="danger">${esc(t(sure === 'del' ? 'deleteSure' : 'deleteNode'))}</button></div>` : ''}
-      ${!n.parent && n.kind === 'bn' ? `<div class="acts"><button data-do="bde">${esc(t('addBde'))}</button></div>` : ''}
-      ${n.kind === 'pos' ? '' : `<h4>${esc(t('kitTitle'))}</h4>${kitEditHtml(n.kit ?? emptyKit(), side, esc, kitOpen, kitPick)}${below(n.id).length > 1 ? `<details class="kitsum"><summary>${esc(t('kitSum'))}</summary>${kitTableHtml(sumKits(below(n.id).slice(1).map((x) => node(x)?.kit)), esc)}</details>` : ''}`}`;
+      ${!n.parent && n.kind === 'bn' ? `<div class="acts"><button data-do="bde">${esc(t('addBde'))}</button>${info('addBde')}</div>` : ''}
+      ${n.kind === 'pos' ? '' : `<h4>${esc(t('kitTitle'))}${info('kit')}</h4>${kitEditHtml(n.kit ?? emptyKit(), side, esc, kitOpen, kitPick)}${below(n.id).length > 1 ? `<details class="kitsum"><summary>${esc(t('kitSum'))}${info('kitSum')}</summary>${kitTableHtml(sumKits(below(n.id).slice(1).map((x) => node(x)?.kit)), esc)}</details>` : ''}`}`;
   };
   /** Varustuse muutmine mustandis: tühi varustus kustutatakse sõlmelt. */
   const editKit = (fn: (k: NonNullable<OrgNode['kit']>) => void) => change(() => {
@@ -101,7 +102,7 @@ export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => voi
   const dlg = document.createElement('dialog');
   dlg.className = 'plans orged';
   const draw = () => morph(dlg, `<h2>${esc(t(tpl ? 'tplEditTitle' : 'oeTitle'))}</h2><p class="small">${esc(t(tpl ? (tpl.key ? 'tplEditCopy' : 'tplEditHelp') : 'oeHelp'))}</p>
-    ${tpl ? `<label for="oeTpl">${esc(t('tplName'))}</label><input id="oeTpl" maxlength="60" value="${esc(tplName)}">` : ''}
+    ${tpl ? `<label for="oeTpl">${esc(t('tplName'))}${info('tpl')}</label><input id="oeTpl" maxlength="60" value="${esc(tplName)}">` : ''}
     <div class="acts">${tpl ? '' : (['b', 'r'] as Side[]).map((s) => `<button data-s="${s}" class="${side === s ? 'on' : ''}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</button>`).join('')}<span class="grow"></span>
       <button data-do="all">${esc(t('oeOpen'))}</button><button data-do="none">${esc(t('oeFold'))}</button><button data-do="undo" ${past.length ? '' : 'disabled'}>${esc(t('undo'))}</button></div>
     <div class="cols"><div class="tree">${tree(null)}</div><div class="side">${tools()}</div></div>
