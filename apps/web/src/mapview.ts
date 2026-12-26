@@ -5,6 +5,7 @@ import type { Settings } from './settings';
 import type { SymbolImage } from './symbols';
 import { BASEMAPS, OVERLAYS } from './maplayers';
 import { registerLest } from './lest';
+import { tileSet, tileUrl } from './tilesets';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
 export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'look'] as const;
@@ -45,6 +46,7 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
     addOverlayLayers(map);
     applyBasemap(map, s);
     apply3d(map, s, false);
+    void useLocalTiles(map, s);
   });
   return map;
 }
@@ -75,6 +77,45 @@ export function apply3d(map: MLMap, s: Settings, animate = true) {
   map.setLayoutProperty('buildings3d', 'visibility', s.view3d && s.buildings3d ? 'visible' : 'none');
 }
 
+/**
+ * Kui serveris on Maa-ameti kõrgused või hooned (vt tilesets.ts), vahetatakse 3D allikad nende vastu.
+ * Väljaspool oma plaatide ala (bounds) jäävad avalikud allikad.
+ */
+async function useLocalTiles(map: MLMap, s: Settings) {
+  const [dem, bld] = await Promise.all([tileSet('korgus'), tileSet('hooned')]);
+  if (dem) {
+    map.setTerrain(null);
+    map.removeSource('dem');
+    map.addSource('dem', {
+      type: 'raster-dem', encoding: dem.encoding === 'mapbox' ? 'mapbox' : 'terrarium', tileSize: 256,
+      minzoom: dem.minzoom, maxzoom: dem.maxzoom, tiles: [tileUrl(dem)],
+      ...(dem.bounds?.length === 4 ? { bounds: dem.bounds as [number, number, number, number] } : {}),
+      attribution: dem.attribution || 'Kõrgused: Maa- ja Ruumiamet',
+    });
+  }
+  if (bld) {
+    map.removeLayer('buildings3d');
+    map.removeSource('ofm');
+    map.addSource('ofm', { type: 'vector', tiles: [tileUrl(bld)], minzoom: bld.minzoom, maxzoom: bld.maxzoom, attribution: bld.attribution || '3D hooned: Maa- ja Ruumiamet' });
+    addBuildings(map, bld.layer || 'building');
+  }
+  apply3d(map, s, false);
+}
+
+/** 3D hooned: kõrgus atribuudist render_height (kõrguseta hoone 6 m), ainult 3D-vaates. */
+function addBuildings(map: MLMap, sourceLayer: string) {
+  map.addLayer({
+    id: 'buildings3d', type: 'fill-extrusion', source: 'ofm', 'source-layer': sourceLayer, minzoom: 14,
+    layout: { visibility: 'none' },
+    paint: {
+      'fill-extrusion-color': '#d9d2c5',
+      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
+      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+      'fill-extrusion-opacity': 0.85,
+    },
+  }, 'night');
+}
+
 /** Kaardinupp "3D" (paremal üleval suumi nuppude all). */
 export class View3dControl {
   private btn = document.createElement('button');
@@ -102,20 +143,9 @@ const FONT = ['Noto Sans Bold'];
 function addOverlayLayers(map: MLMap) {
   for (const id of SOURCES) map.addSource(id, { type: 'geojson', data: empty });
 
-  // 3D hooned (OpenStreetMapi kõrgus; kõrguseta hoone 6 m), ainult 3D-vaates
-  map.addLayer({
-    id: 'buildings3d', type: 'fill-extrusion', source: 'ofm', 'source-layer': 'building', minzoom: 14,
-    layout: { visibility: 'none' },
-    paint: {
-      'fill-extrusion-color': '#d9d2c5',
-      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
-      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-      'fill-extrusion-opacity': 0.85,
-    },
-  });
-
   // öö: tumendab aluskaarti, aga mitte tingmärke
   map.addLayer({ id: 'night', type: 'background', paint: { 'background-color': '#040a1c', 'background-opacity': 0 } });
+  addBuildings(map, 'building');
 
   // mänguala piir
   map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#f2b631', 'line-width': 2, 'line-dasharray': [4, 3] } });
