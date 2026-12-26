@@ -1,10 +1,10 @@
 import type { AiLevel, Contact, GameState, Objective, Order, Side, Unit } from './types.js';
+import { callForFire } from './fires.js';
 import { UNITS } from './units.js';
 import { CONTROL_RADIUS, PINNED, applyOrder, dist, random } from './sim.js';
 import { droneAI } from './drones.js';
 import { runColumns } from './column.js';
 import { commitSecond, followPoint, ride, staffFor, wingPoint } from './doctrine.js';
-import { callForFire } from './fires.js';
 import { CONCEAL, Terrain, terrainAt } from './terrain.js';
 
 /**
