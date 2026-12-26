@@ -43,12 +43,12 @@ export interface SymbolFeature {
   game?: UnitType | 'none';
 }
 
-type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'flank' | 'area' | 'objective' | 'text';
+type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'reserve' | 'flank' | 'area' | 'objective' | 'text';
 /** Kaitserajatised: mõjutavad mängus varjet ja liikumist (mängumootori works.ts). */
 export type WorkGraphic = 'trench' | 'bunker' | 'strongpoint' | 'wire' | 'atditch' | 'minefield';
 /** Tegevuse tingmärgi võti failist tasks.ts (algab "t_"). */
 export type GraphicType = BaseGraphic | WorkGraphic | `t_${string}`;
-export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'flank', 'area', 'objective', 'text'];
+export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text'];
 export const WORK_GRAPHICS: WorkGraphic[] = ['trench', 'bunker', 'strongpoint', 'wire', 'atditch', 'minefield'];
 const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield'];
 export const isArea = (g: GraphicType) => AREAS.includes(g);
@@ -65,6 +65,8 @@ export interface GraphicFeature {
   layer: string;
   gtype: GraphicType;
   color: 'b' | 'r' | 'k';
+  /** Kelle hinnang vastase tegevusest see on: teise poole värviga joonis, mida näeb ainult hindaja. */
+  est?: Side;
   label: string;
   coords: LngLat[];
 }
@@ -246,6 +248,7 @@ export function validatePlan(raw: any): Plan {
     } else if (f.kind === 'graphic' && Array.isArray(f.coords) && f.coords.every(isLL) && GRAPHIC_KEYS.has(f.gtype)) {
       features.push({
         id: String(f.id), kind: 'graphic', layer, gtype: f.gtype, color: ['b', 'r', 'k'].includes(f.color) ? f.color : 'k',
+        ...(['b', 'r'].includes(f.est) && ['b', 'r'].includes(f.color) && f.est !== f.color ? { est: f.est } : {}),
         label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
       });
     }

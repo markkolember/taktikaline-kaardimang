@@ -22,6 +22,15 @@ const missions = (esc: Esc) => tools(esc(t('mission')), MISSION_KINDS.map((m) =>
 export const unitMenuFrame = (title: string, tab: MenuTab, body: string, esc: Esc) => `<header><b>${esc(title)}</b><button data-um="close" aria-label="${esc(t('close'))}">✕</button></header>
   <div class="tabs" role="tablist">${MENU_TABS.map((k) => `<button role="tab" aria-selected="${k === tab}" data-umt="${k}" class="${k === tab ? 'on' : ''}">${esc(t(`um_${k}`))}</button>`).join('')}</div>${body}`;
 
+/** Nime kirjutamine otse kaardil: üksuse tähis või joonise nimi. */
+const nameRow = (value: string, can: boolean, esc: Esc) => `<label class="umname">${esc(t('label'))}<input id="umName" maxlength="60" value="${esc(value)}" placeholder="${esc(t('um_namePh'))}" ${can ? '' : 'disabled'}></label>`;
+
+/** Joonise menüü: nimi, värv, painutamise õpetus ja kustutamine. */
+export const graphicMenu = (title: string, s: { can: boolean; name: string; color: string; bend: boolean }, esc: Esc) =>
+  `<header><b>${esc(title)}</b><button data-um="close" aria-label="${esc(t('close'))}">✕</button></header>${nameRow(s.name, s.can, esc)}
+  <div class="tools">${(['b', 'r', 'k'] as const).map((c) => `<button data-umc="${c}" class="${c === s.color ? 'on' : ''}" ${s.can ? '' : 'disabled'}><span>${esc(t(`c_${c}`))}</span></button>`).join('')}
+  ${act('info', 'um_info', esc)}${act('delete', 'del', esc, !s.can, 'danger')}</div>${s.bend && s.can ? `<p class="small">${esc(t('bendHelp'))}</p>` : ''}`;
+
 /** Mängu ajal: käsud samast loendist mis menüüdes. */
 export function playUnitMenu(tab: MenuTab, c: OrderContext, esc: Esc): string {
   if (tab === 'admin') return `<div class="tools">${act('info', 'um_info', esc)}${act('center', 'um_center', esc)}${act('look', 'look', esc)}${act('unselect', 'um_unselect', esc)}</div>`;
@@ -31,10 +40,10 @@ export function playUnitMenu(tab: MenuTab, c: OrderContext, esc: Esc): string {
 }
 
 /** Planeerimisel. `can` = seda märki tohib muuta. */
-export function planUnitMenu(tab: MenuTab, s: { can: boolean; mission: boolean; route: boolean }, esc: Esc): string {
+export function planUnitMenu(tab: MenuTab, s: { can: boolean; name: string; mission: boolean; route: boolean }, esc: Esc): string {
   if (tab === 'admin') return `<div class="tools">${act('info', 'um_info', esc)}${act('copy', 'um_copy', esc, !s.can)}${act('center', 'um_center', esc)}${act('delete', 'del', esc, !s.can, 'danger')}</div>`;
-  if (tab === 'plan') return (s.mission && s.can ? missions(esc) : '') + tools(esc(t('og_move')), act('route', 'route', esc, !s.can) + act('noroute', 'um_noroute', esc, !s.can || !s.route) + act('look', 'look', esc));
+  if (tab === 'plan') return nameRow(s.name, s.can, esc) + (s.mission && s.can ? missions(esc) : '') + tools(esc(t('og_move')), act('route', 'route', esc, !s.can) + act('noroute', 'um_noroute', esc, !s.can || !s.route) + act('look', 'look', esc));
   const draw = (g: GraphicType, label: string, icon = '') => `<button data-qg="${g}" title="${esc(label)}" ${s.can ? '' : 'disabled'}>${icon}<span>${esc(label.replace(/ \(.*\)$/, ''))}</span></button>`;
-  return tools(esc(t('um_arrows')), (['attack', 'axis', 'supatk', 'flank'] as GraphicType[]).map((g) => draw(g, t(`g_${g}` as Key))).join(''))
+  return tools(esc(t('um_arrows')), (['attack', 'axis', 'supatk', 'reserve', 'flank'] as GraphicType[]).map((g) => draw(g, t(`g_${g}` as Key))).join(''))
     + tools(esc(t('tasksGroup')), TASKS.map((k) => draw(k.key as GraphicType, nameOf(k), taskSvg(k))).join(''));
 }

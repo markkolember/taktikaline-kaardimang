@@ -95,7 +95,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     });
   const graphics = plan.features
     .filter((f): f is GraphicFeature => f.kind === 'graphic' && f.gtype !== 'objective')
-    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
+    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: decodeTerrain(plan.area.terrain), units, objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin,

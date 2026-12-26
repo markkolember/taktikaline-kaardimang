@@ -111,6 +111,8 @@ export interface Graphic {
   gtype: string;
   /** Sinise või punase oma, must on mõlemale teada. */
   color: Side | 'k';
+  /** Poole hinnang vastasest (joonis vastase värviga): teada ainult hindajale ja mängu ei mõjuta. */
+  est?: Side;
   label: string;
   pts: Pt[];
 }

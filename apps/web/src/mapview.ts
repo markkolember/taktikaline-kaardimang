@@ -153,7 +153,7 @@ function addOverlayLayers(map: MLMap) {
   // joonistamine ja tippude käepidemed
   map.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': '#f2b631', 'line-width': 2, 'line-dasharray': [2, 2] } });
   map.addLayer({ id: 'draft-pt', type: 'circle', source: 'draft', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 4, 'circle-color': '#f2b631' } });
-  map.addLayer({ id: 'handles', type: 'circle', source: 'handles', paint: { 'circle-radius': 6, 'circle-color': '#fff', 'circle-stroke-color': '#f2b631', 'circle-stroke-width': 2.5 } });
+  map.addLayer({ id: 'handles', type: 'circle', source: 'handles', paint: { 'circle-radius': ['case', ['has', 'mi'], 5, 6], 'circle-color': ['case', ['has', 'mi'], '#f2b631', '#fff'], 'circle-stroke-color': ['case', ['has', 'mi'], '#fff', '#f2b631'], 'circle-stroke-width': ['case', ['has', 'mi'], 1.5, 2.5] } });
 }
 
 /** Mis igas allikas praegu on. Mängus tuleb uus seis mitu korda sekundis, aga enamik kihte ei muutu: siis kaarti uuesti ei joonistata. */

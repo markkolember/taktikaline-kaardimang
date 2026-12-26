@@ -778,7 +778,7 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean): Sid
       : { id: d.id, side: d.side, kind: d.kind, x: d.x, y: d.y })),
     sounds: all || g.vision === 'all' ? [] : heardBy(g, side).filter((x) => !ids.has(x.id)).map(({ kind, x, y }) => ({ kind, x, y })),
     vision: g.vision ?? 'memory',
-    works: (g.scenario.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || g.vision === 'all' || knows(g, side, w))),
+    works: (g.scenario.graphics ?? []).filter((w) => !w.est && isWork(w.gtype) && w.color === otherSide(side) && (all || g.vision === 'all' || knows(g, side, w))),
     control: { ...g.control },
     // vastase üksuste kaotust võib mängija punktide järgi aimata, täpset seisu mitte
     score: { b: totalScore(g, 'b'), r: totalScore(g, 'r') },

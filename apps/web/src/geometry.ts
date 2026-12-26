@@ -86,9 +86,10 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
   if (tk) {
     const T = proj(c[0]), b = T.to(c[1]);
     // kohalik telg A-B suunas, y sellest vasakule
-    const at = ([u, v]: [number, number]) => T.from([b[0] * u - b[1] * v, b[1] * u + b[0] * v]);
+    const bent = c.length > 2 ? bend([0, 0], b, T.to(c[2])) : null;
+    const at = ([u, v]: [number, number]) => T.from(bent ? bent(u, v) : [b[0] * u - b[1] * v, b[1] * u + b[0] * v]);
     return [
-      ...tk.shape.lines.map((l) => f({ type: 'LineString', coordinates: l.map(at) }, { ...base, role: 'line', width: 2.5, dash: tk.shape.dash ? 1 : 0 })),
+      ...tk.shape.lines.map((l) => f({ type: 'LineString', coordinates: (bent ? dense(l) : l).map(at) }, { ...base, role: 'line', width: 2.5, dash: tk.shape.dash ? 1 : 0 })),
       f({ type: 'Point', coordinates: at(tk.shape.letterAt) }, { ...base, role: 'label', text: g.label ? `${tk.letter}\n${g.label}` : tk.letter, size: 16 }),
     ];
   }
@@ -124,50 +125,69 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
     return out;
   }
 
-  // tiibmanööver: kaarjas rünnakunool (punktide vahel sujuv kõver ümber vastase tiiva)
-  if (g.gtype === 'flank' && m.length > 2) m.splice(0, m.length, ...smooth(m));
-  const total = polyLen(m);
-  const end = m[m.length - 1], prev = m[m.length - 2];
-  const dir = norm(prev, end), nrm: M = [-dir[1], dir[0]];
-  // kõrvalsuund (toetav rünnak): peenike joon ja lahtine noolepea, et see eristuks peasuunast ja rünnakunoolest
-  if (g.gtype === 'supatk') {
-    const head = Math.min(total * 0.2, 90), w = head * 0.55;
-    const b: M = [end[0] - dir[0] * head, end[1] - dir[1] * head];
-    const out = [
-      f({ type: 'LineString', coordinates: m.map(P.from) }, { ...base, role: 'line', width: 2, dash: 0 }),
-      f({ type: 'LineString', coordinates: [[b[0] + nrm[0] * w, b[1] + nrm[1] * w] as M, end, [b[0] - nrm[0] * w, b[1] - nrm[1] * w] as M].map(P.from) }, { ...base, role: 'line', width: 2, dash: 0 }),
-    ];
-    if (g.label) out.push(f({ type: 'Point', coordinates: P.from(m[Math.floor(m.length / 2)]) }, { ...base, role: 'label', text: g.label, size: 12 }));
-    return out;
+  // nooled: kui punkte on üle kahe, kaardub nool sujuvalt läbi kõigi punktide
+  if (m.length > 2) m.splice(0, m.length, ...smooth(m));
+  const total = polyLen(m), end = m[m.length - 1];
+  const line = (pts: M[], width: number, dash = 0) => f({ type: 'LineString', coordinates: pts.map(P.from) }, { ...base, role: 'line', width, dash });
+  const name = (at: M, size: number) => (g.label ? [f({ type: 'Point', coordinates: P.from(at) }, { ...base, role: 'label', text: g.label, size })] : []);
+  /** Noolepea: varda ots `head` meetrit enne tippu ja pea nurgad kahel pool. */
+  const tipAt = (head: number, w: number, from = m) => {
+    const shaft = cut(from, head), o = shaft[shaft.length - 1], e = from[from.length - 1], d = norm(o, e);
+    return { shaft, l: [o[0] - d[1] * w, o[1] + d[0] * w] as M, r: [o[0] + d[1] * w, o[1] - d[0] * w] as M };
+  };
+  // kõrvalsuund (toetav rünnak): peenike joon ja lahtine ühekordne noolepea; varulöök sama katkendjoonega
+  if (g.gtype === 'supatk' || g.gtype === 'reserve') {
+    const head = Math.min(total * 0.2, 90), k = tipAt(head, head * 0.55);
+    return [line(m, 2.5, g.gtype === 'reserve' ? 1 : 0), line([k.l, end, k.r], 2.5), ...name(m[Math.floor(m.length / 2)], 12)];
   }
   if (g.gtype === 'attack' || g.gtype === 'flank') {
-    const head = Math.min(total * 0.25, 120), w = head * 0.6;
-    const base2: M = [end[0] - dir[0] * head, end[1] - dir[1] * head];
-    const shaft = [...m.slice(0, -1), base2].map(P.from);
-    const tri = [end, [base2[0] + nrm[0] * w, base2[1] + nrm[1] * w] as M, [base2[0] - nrm[0] * w, base2[1] - nrm[1] * w] as M, end].map(P.from);
-    const out = [
-      f({ type: 'LineString', coordinates: shaft }, { ...base, role: 'line', width: 3, dash: 0 }),
-      f({ type: 'Polygon', coordinates: [tri] }, { ...base, role: 'fill', opacity: 1 }),
-    ];
-    if (g.label) out.push(f({ type: 'Point', coordinates: P.from(m[Math.floor(m.length / 2)]) }, { ...base, role: 'label', text: g.label, size: 13 }));
-    return out;
+    const head = Math.min(total * 0.25, 120), k = tipAt(head, head * 0.6);
+    return [line(k.shaft, 3), f({ type: 'Polygon', coordinates: [[end, k.l, k.r, end].map(P.from)] }, { ...base, role: 'fill', opacity: 1 }), ...name(m[Math.floor(m.length / 2)], 13)];
   }
-  // axis: lai nool kahe külgjoonega
-  const w = Math.max(25, total * 0.06), head = w * 2.2;
-  const cut: M = [end[0] - dir[0] * head, end[1] - dir[1] * head];
-  const body = [...m.slice(0, -1), cut];
-  const left = offset(body, w), right = offset(body, -w).reverse();
-  const tip = [
-    [cut[0] + nrm[0] * w * 2, cut[1] + nrm[1] * w * 2] as M, end, [cut[0] - nrm[0] * w * 2, cut[1] - nrm[1] * w * 2] as M,
+  // peamine suund: lai nool kahe külgjoonega ja topelt nooleots
+  const w = Math.max(25, total * 0.06), head = w * 2.2, gap = w * 0.9;
+  const inner = cut(m, gap), k = tipAt(head, w * 2, inner), front = tipAt(head, w * 2);
+  const ring = [...offset(k.shaft, w), k.l, inner[inner.length - 1], k.r, ...offset(k.shaft, -w).reverse()];
+  ring.push(ring[0]);
+  return [
+    f({ type: 'Polygon', coordinates: [ring.map(P.from)] }, { ...base, role: 'fill', opacity: 0.12 }),
+    line(ring, 2.5), line([front.l, end, front.r], 3.5), ...name(m[0], 13),
   ];
-  const ring = [...left, ...tip, ...right, left[0]].map(P.from);
-  const out = [
-    f({ type: 'Polygon', coordinates: [ring] }, { ...base, role: 'fill', opacity: 0.12 }),
-    f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 2.5, dash: 0 }),
-  ];
-  if (g.label) out.push(f({ type: 'Point', coordinates: P.from(m[0]) }, { ...base, role: 'label', text: g.label, size: 13 }));
+}
+
+/** Joon, mille lõpust on `d` meetrit ära võetud (alles jääb vähemalt algus). */
+function cut(pts: M[], d: number): M[] {
+  const out = [...pts];
+  for (let left = d; out.length > 1;) {
+    const a = out[out.length - 2], b = out[out.length - 1], L = len(a, b);
+    if (L > left) { const n = norm(a, b); out[out.length - 1] = [b[0] - n[0] * left, b[1] - n[1] * left]; return out; }
+    if (out.length === 2) { out[1] = [a[0] + (b[0] - a[0]) * 0.05, a[1] + (b[1] - a[1]) * 0.05]; return out; }
+    left -= L; out.pop();
+  }
   return out;
 }
+
+/** Kaar algusest A lõppu B läbi punkti K: annab koha telje osa `u` ja külgnihke `v` järgi (mõlemad A–B pikkuse osades). */
+function bend(a: M, b: M, k: M): (u: number, v: number) => M {
+  const q: M = [2 * k[0] - (a[0] + b[0]) / 2, 2 * k[1] - (a[1] + b[1]) / 2], L = len(a, b);
+  return (u, v) => {
+    const s = Math.max(0, Math.min(1, u)), out = u - s;
+    const p = [0, 1].map((j) => (1 - s) ** 2 * a[j] + 2 * s * (1 - s) * q[j] + s * s * b[j]);
+    const d = norm([0, 0], [0, 1].map((j) => 2 * (1 - s) * (q[j] - a[j]) + 2 * s * (b[j] - q[j])) as M);
+    return [p[0] + d[0] * out * L - d[1] * v * L, p[1] + d[1] * out * L + d[0] * v * L];
+  };
+}
+/** Lisab joonele vahepunktid, et see saaks kaarduda. */
+const dense = (l: [number, number][]) => l.flatMap((p, i) => (i ? Array.from({ length: 6 }, (_, k): [number, number] => [l[i - 1][0] + ((p[0] - l[i - 1][0]) * (k + 1)) / 6, l[i - 1][1] + ((p[1] - l[i - 1][1]) * (k + 1)) / 6]) : [p]));
+
+export const isArrow = (g: string) => ['attack', 'axis', 'supatk', 'reserve', 'flank'].includes(g);
+/** Noole kõvera keskkoht i. ja järgmise punkti vahel. */
+export function arcMiddle(c: LngLat[], i: number): LngLat {
+  if (c.length < 3) return bentPoint([c[0], c[1]], 0.5);
+  const P = proj(c[0]);
+  return P.from(smooth(c.map(P.to))[i * 8 + 4]);
+}
+export const bentPoint = (c: [LngLat, LngLat], u: number): LngLat => [c[0][0] + (c[1][0] - c[0][0]) * u, c[0][1] + (c[1][1] - c[0][1]) * u];
 
 /** Sujuv kõver läbi punktide (Catmull-Rom), tiibmanöövri noole jaoks. */
 function smooth(pts: M[], steps = 8): M[] {

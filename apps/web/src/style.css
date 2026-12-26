@@ -399,3 +399,5 @@ body.hide-right:not(.pins-right) #flyout.atright { right: 0; }
 #unitMenu .danger { color: var(--red); }
 /* kihtide läbipaistvus */
 .layerpop small { color: var(--dim); font-size: 11px; line-height: 1.3; } .lpop { display: flex; align-items: center; gap: 6px; padding: 0 0 4px 22px; } .layerpop .lpop input { flex: 1; min-width: 0; } .lpop output { width: 34px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.umname { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; } .umname input { flex: 1; min-width: 0; font-size: 16px; }
+.qrow i.foe { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--red); margin-right: 4px; }

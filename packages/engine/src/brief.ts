@@ -83,7 +83,7 @@ export function scenarioForSide(sc: Scenario, side: Side): Scenario {
   const mine = tiersOf(side);
   return {
     ...sc, tactics: undefined, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined,
-    units: sc.units.filter((u) => u.side === side), graphics: sc.graphics?.filter((w) => w.color === side || w.color === 'k'),
+    units: sc.units.filter((u) => u.side === side), graphics: sc.graphics?.filter((w) => (w.est ?? w.color) === side || w.color === 'k'),
     briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).filter(([k]) => mine.includes(k as BriefTier))),
   };
 }
@@ -112,7 +112,7 @@ export function mergeSide(sc: Scenario, side: Side, part: SidePart): Scenario {
   return {
     ...sc,
     units: [...others, ...own.filter((u) => !taken.has(u.id))],
-    graphics: [...(sc.graphics ?? []), ...part.graphics.filter((g) => !ids.has(g.id) && g.color === side)],
+    graphics: [...(sc.graphics ?? []), ...part.graphics.filter((g) => !ids.has(g.id) && (g.est ?? g.color) === side)],
     briefs: { ...sc.briefs, [side]: part.brief },
   };
 }

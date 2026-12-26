@@ -81,7 +81,7 @@ export function sidePayload(p: Plan) {
   const sc = scenarioFromPlan(p, true);
   return {
     data: { layers, features: p.features.filter((f) => ids.has(f.layer)), moves, brief: p.briefs[side] ?? emptyBrief() },
-    part: { units: sc.units.filter((u) => u.side === side), graphics: sc.graphics!.filter((g) => g.color === side), brief: sc.briefs?.[side] ?? emptyBrief() },
+    part: { units: sc.units.filter((u) => u.side === side), graphics: sc.graphics!.filter((g) => (g.est ?? g.color) === side), brief: sc.briefs?.[side] ?? emptyBrief() },
   };
 }
 
