@@ -15,7 +15,7 @@ const call = async (path: string, cookie: string, body?: unknown) => {
 };
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'tkm-tac-'));
-  // näidiskaart ühe ruuduga, kõrgusmudel ja vektorkaart, mida ei toetata
+  // näidiskaart ühe ruuduga, kõrgusmudel ja 3D hoonete vektorkaart
   const maps = join(dir, 'kaardid');
   mkdirSync(maps);
   for (const [f, format] of [['naidis', 'png'], ['korgus-naidis', 'png'], ['vektor', 'pbf']]) {
@@ -58,7 +58,10 @@ describe('enda kaardid', () => {
     expect((await call('/api/maps', '')).status).toBe(401);
     expect((await call('/api/maps/naidis/2/1/3', '')).status).toBe(401);
     const maps = (await call('/api/maps', usr)).data.maps;
-    expect(maps.map((m: any) => [m.id, m.kind])).toEqual([['korgus-naidis', 'elevation'], ['naidis', 'map']]);
+    expect(maps.map((m: any) => [m.id, m.kind])).toEqual([['korgus-naidis', 'elevation'], ['naidis', 'map'], ['vektor', 'buildings']]);
+    expect(maps.find((m: any) => m.id === 'vektor').layer).toBe('hooned');
+    // 3D hoonete vektorruut
+    expect(await call('/api/maps/vektor/2/1/3', usr)).toMatchObject({ status: 200, type: 'application/x-protobuf', cache: 'private, no-store' });
     const t = await call('/api/maps/naidis/2/1/3', usr);
     expect(t).toMatchObject({ status: 200, type: 'image/png', cache: 'private, no-store' });
     expect((await call('/api/maps/naidis/2/1/0', usr)).status).toBe(204);

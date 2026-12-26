@@ -39,6 +39,8 @@ export interface Settings {
   /** 3D-vaade: maapind kõrguste järgi ja kui mitu korda kõrgusi võimendatakse. */
   relief: boolean;
   exag: number;
+  /** 3D-vaates hooned kõrgustega (Maa-amet serverist või OpenStreetMap). */
+  buildings3d: boolean;
   /** Abilise vihjed mängu ajal. */
   assist: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showTerrain: false,
   relief: false,
   exag: 2,
+  buildings3d: true,
   assist: true,
   ui: { open: ['props', 'ord', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true },
   levels: [

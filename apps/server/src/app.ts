@@ -67,7 +67,9 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
       res.writeHead(200, { 'content-type': MIME[extname(p)] || 'application/octet-stream' }).end(body);
     } catch {
       try {
-        res.writeHead(200, { 'content-type': MIME['.html'] }).end(await readFile(join(WEB, 'index.html')));
+        // fail loetakse enne päise saatmist, muidu jääks puuduva faili korral päring rippuma
+        const index = await readFile(join(WEB, 'index.html'));
+        res.writeHead(200, { 'content-type': MIME['.html'] }).end(index);
       } catch {
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Veebiäpp pole ehitatud. Käivita "npm run build" või kasuta "npm run dev".');
       }

@@ -860,6 +860,7 @@ function renderConfig(body: HTMLElement) {
     <label><input type="checkbox" id="cTer" ${s.showTerrain ? 'checked' : ''}> ${esc(t('showTerrain'))}</label>
     <label><input type="checkbox" id="c3d" ${s.relief ? 'checked' : ''}> ${esc(t('relief'))}</label>
     ${s.relief ? `<label>${esc(t('exag'))}: <b id="cExV">${s.exag}×</b></label><input type="range" id="cEx" min="1" max="6" step="0.5" value="${s.exag}" style="width:100%" aria-label="${esc(t('exag'))}">` : ''}
+    ${s.relief ? `<label><input type="checkbox" id="cBld" ${s.buildings3d ? 'checked' : ''}> ${esc(t('buildings3d'))}</label>` : ''}
     <label><input type="checkbox" id="cAss" ${s.assist ? 'checked' : ''}> ${esc(t('assistOn'))}</label>
     <h3>${esc(t('showLayers'))}</h3>
     ${SHOW_KEYS.map((k) => `<label class="chk"><input type="checkbox" data-sh="${k}" ${s.show[k] ? 'checked' : ''}> ${esc(t(`show_${k}`))}</label>`).join('')}
@@ -891,6 +892,8 @@ function renderConfig(body: HTMLElement) {
   $<HTMLInputElement>('c3d').onchange = () => $('mb3d').click();
   const ex = document.getElementById('cEx') as HTMLInputElement | null;
   if (ex) ex.oninput = () => { s.exag = +ex.value; $('cExV').textContent = `${s.exag}×`; saveSettings(s); applyRelief(map, s, false); };
+  const bld = document.getElementById('cBld') as HTMLInputElement | null;
+  if (bld) bld.onchange = () => { s.buildings3d = bld.checked; saveSettings(s); applyRelief(map, s, false); };
   $<HTMLInputElement>('cAss').onchange = (e) => { s.assist = (e.target as HTMLInputElement).checked; saveSettings(s); renderAdvisor(); };
   $<HTMLInputElement>('cTer').onchange = (e) => { s.showTerrain = (e.target as HTMLInputElement).checked; changed(); };
   $<HTMLInputElement>('cSize').oninput = (e) => { s.symbolSize = +(e.target as HTMLInputElement).value; $('cSizeV').textContent = String(s.symbolSize); changed(); };

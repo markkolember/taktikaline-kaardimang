@@ -347,7 +347,7 @@ export class Api {
         // brauser ei tohi kaarti kettale jätta
         res.setHeader('cache-control', 'private, no-store');
         if (!tile) { res.writeHead(204).end(); return; }
-        res.writeHead(200, { 'content-type': tile.type }).end(tile.data);
+        res.writeHead(200, { 'content-type': tile.type, ...(tile.gzip ? { 'content-encoding': 'gzip' } : {}) }).end(tile.data);
         return;
       }
 

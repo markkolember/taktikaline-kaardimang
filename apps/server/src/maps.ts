@@ -6,11 +6,14 @@ import { join } from 'node:path';
  * KIHT: BACKEND. Enda kaardid: MBTiles failid serveri kaustas (MAPS_DIR). Failid jäävad serverisse, neid ei panda koodi ega
  * varunduse kausta ja üksikuid ruute saab ainult sisselogitud kasutaja (api.ts). Faile avatakse ainult lugemiseks.
  *  - tavaline kaart: PNG, JPG või WebP ruudud;
- *  - kõrgusmudel: faili nimi algab "korgus" või metadata.encoding on "terrarium" või "mapbox" (kõrgus on värvis).
+ *  - kõrgusmudel: faili nimi algab "korgus" või metadata.encoding on "terrarium" või "mapbox" (kõrgus on värvis);
+ *  - 3D hooned: vektorruudud (metadata.format "pbf"), hoone kõrgus atribuudis render_height (vt tools/hooned-import.sh).
  * GeoTIFF-ist teeb õige faili tools/kaart-import.sh.
  */
-export interface MapInfo { id: string; name: string; kind: 'map' | 'elevation'; encoding?: 'terrarium' | 'mapbox'; minzoom: number; maxzoom: number; bounds?: [number, number, number, number]; attribution: string }
+export interface MapInfo { id: string; name: string; kind: 'map' | 'elevation' | 'buildings'; layer?: string; encoding?: 'terrarium' | 'mapbox'; minzoom: number; maxzoom: number; bounds?: [number, number, number, number]; attribution: string }
 interface Open { info: MapInfo; db: DatabaseSync; tile: StatementSync; sig: string }
+/** Vektorruut on MBTiles failis tavaliselt gzip-iga pakitud. */
+const isGzip = (d: Uint8Array) => d[0] === 0x1f && d[1] === 0x8b;
 
 const typeOf = (d: Uint8Array) => (d[0] === 0x89 && d[1] === 0x50 ? 'image/png' : d[0] === 0xff && d[1] === 0xd8 ? 'image/jpeg' : d[0] === 0x52 && d[8] === 0x57 ? 'image/webp' : null);
 
@@ -36,8 +39,19 @@ export class MapFiles {
         const db = new DatabaseSync(path, { readOnly: true });
         const meta = Object.fromEntries((db.prepare('SELECT name, value FROM metadata').all() as { name: string; value: string }[]).map((r) => [r.name, String(r.value)]));
         const z = db.prepare('SELECT MIN(zoom_level) AS a, MAX(zoom_level) AS b FROM tiles').get() as { a: number | null; b: number | null };
-        // vektorruudud ja tühi fail ei sobi
-        if (z.a == null || meta.format === 'pbf') { db.close(); ids.delete(id); continue; }
+        // tühi fail ei sobi
+        if (z.a == null) { db.close(); ids.delete(id); continue; }
+        // vektorruudud: ainult 3D hooned
+        if (meta.format === 'pbf') {
+          let layer = 'hooned';
+          try { layer = JSON.parse(meta.json ?? '{}').vector_layers?.[0]?.id ?? layer; } catch { /* vaikimisi nimi */ }
+          const b = (meta.bounds ?? '').split(',').map(Number);
+          this.open.set(id, { sig, db, tile: db.prepare('SELECT tile_data AS d FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?'), info: {
+            id, name: (meta.name || id).slice(0, 60), kind: 'buildings', layer: String(layer).slice(0, 60), minzoom: z.a, maxzoom: z.b!,
+            ...(b.length === 4 && b.every(Number.isFinite) ? { bounds: b as [number, number, number, number] } : {}), attribution: (meta.attribution ?? '').replace(/<[^>]*>/g, '').slice(0, 120),
+          } });
+          continue;
+        }
         const enc = meta.encoding === 'mapbox' || meta.encoding === 'terrarium' ? meta.encoding : undefined, b = (meta.bounds ?? '').split(',').map(Number);
         this.open.set(id, { sig, db, tile: db.prepare('SELECT tile_data AS d FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?'), info: {
           id, name: (meta.name || id).slice(0, 60), kind: enc || /^k[oõ]rgus/i.test(id) ? 'elevation' : 'map', ...(enc || /^k[oõ]rgus/i.test(id) ? { encoding: enc ?? 'terrarium' } : {}),
@@ -51,11 +65,13 @@ export class MapFiles {
   list(): MapInfo[] { this.scan(); return [...this.open.values()].map((o) => o.info).sort((a, b) => a.name.localeCompare(b.name, 'et')); }
 
   /** Üks ruut; `y` on tavalises (XYZ) järjestuses, failis on see tagurpidi. */
-  tile(id: string, z: number, x: number, y: number): { type: string; data: Uint8Array } | null {
+  tile(id: string, z: number, x: number, y: number): { type: string; data: Uint8Array; gzip?: boolean } | null {
     if (!this.open.has(id)) this.scan();
     const o = this.open.get(id);
     if (!o || z > 24) return null;
-    const r = o.tile.get(z, x, 2 ** z - 1 - y) as { d: Uint8Array } | undefined, type = r && typeOf(r.d);
+    const r = o.tile.get(z, x, 2 ** z - 1 - y) as { d: Uint8Array } | undefined;
+    if (r && o.info.kind === 'buildings') return { type: 'application/x-protobuf', data: r.d, gzip: isGzip(r.d) };
+    const type = r && typeOf(r.d);
     return type ? { type, data: r!.d } : null;
   }
   close() { for (const o of this.open.values()) o.db.close(); this.open.clear(); }
