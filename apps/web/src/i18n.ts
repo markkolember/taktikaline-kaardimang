@@ -126,7 +126,7 @@ const et = {
   notInGame: 'Seda tingmärki mäng ei simuleeri, see on ainult kaardil.',
   addLayer: 'Lisa kiht', layerName: 'Kihi nimi', active: 'aktiivne',
   // seadistus
-  basemap: 'Aluskaart', overlays: 'Pealiskihid', layersBtn: 'Kaardikihid', opacity: 'Läbipaistvus',
+  basemap: 'Aluskaart', overlays: 'Pealiskihid', layersBtn: 'Kaardikihid', gridGroup: 'Koordinaatvõrk', mgrsGrid: 'MGRS-võrk (100 km / 10 km / 1 km / 100 m suumi järgi)', opacity: 'Läbipaistvus',
   symbolSize: 'Tingmärkide suurus', levels: 'Üksuse tasemed suumi järgi',
   levelsHelp: 'Iga tase on nähtav alates antud suumist. Väiksemal suumil liidetakse üksus järgmiseks suuremaks tasemeks.',
   zoomNow: 'Praegune suum', fromZoom: 'alates suumist', men: 'meest', showTerrain: 'Näita mängu maastikukihti',
@@ -388,7 +388,7 @@ const en: Partial<Record<Key, string>> = {
   c_b: 'Blue', c_r: 'Red', c_k: 'Black', vertices: 'Points', routePoints: 'Route points',
   clearRoute: 'Remove route', inGame: 'In game', notInGame: 'The game does not simulate this symbol; it is map only.',
   addLayer: 'Add layer', layerName: 'Layer name', active: 'active',
-  basemap: 'Base map', overlays: 'Overlays', layersBtn: 'Map layers', opacity: 'Opacity',
+  basemap: 'Base map', overlays: 'Overlays', layersBtn: 'Map layers', gridGroup: 'Coordinate grid', mgrsGrid: 'MGRS grid (100 km / 10 km / 1 km / 100 m by zoom)', opacity: 'Opacity',
   symbolSize: 'Symbol size', levels: 'Unit levels by zoom',
   levelsHelp: 'Each level is shown from the given zoom. Below it the unit is merged into the next larger level.',
   zoomNow: 'Current zoom', fromZoom: 'from zoom', men: 'men', showTerrain: 'Show game terrain layer', lang: 'Language',

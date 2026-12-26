@@ -10,7 +10,7 @@ import { nameOf } from './symbols';
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Zm-7.6 8.2L2 12.4l10 5 10-5-2.4-1.2L12 15l-7.6-3.8Zm0 4L2 16.4l10 5 10-5-2.4-1.2L12 19l-7.6-3.8Z" fill="currentColor"/></svg>';
 
-export interface LayerState { basemap: string; overlays: string[] }
+export interface LayerState { basemap: string; overlays: string[]; mgrs: boolean }
 
 export class LayerPicker implements IControl {
   private box = document.createElement('div');
@@ -45,7 +45,10 @@ export class LayerPicker implements IControl {
     this.pop.innerHTML = `<b>${esc(t('basemap'))}</b>
       ${BASEMAPS.map((b) => `<label><input type="radio" name="lpBase" value="${esc(b.id)}" ${b.id === s.basemap ? 'checked' : ''}> ${esc(nameOf(b))}</label>`).join('')}
       <b>${esc(t('overlays'))}</b>
-      ${OVERLAYS.slice().reverse().map((o) => `<label><input type="checkbox" data-lp="${esc(o.id)}" ${s.overlays.includes(o.id) ? 'checked' : ''}> ${esc(nameOf(o))}</label>`).join('')}`;
+      ${OVERLAYS.slice().reverse().map((o) => `<label><input type="checkbox" data-lp="${esc(o.id)}" ${s.overlays.includes(o.id) ? 'checked' : ''}> ${esc(nameOf(o))}</label>`).join('')}
+      <b>${esc(t('gridGroup'))}</b><label><input type="checkbox" id="lpMgrs" ${s.mgrs ? 'checked' : ''}> ${esc(t('mgrsGrid'))}</label>`;
+    const g = this.pop.querySelector<HTMLInputElement>('#lpMgrs')!;
+    g.onchange = () => this.set({ ...this.get(), mgrs: g.checked });
     this.pop.querySelectorAll<HTMLInputElement>('input[name=lpBase]').forEach((r) => (r.onchange = () => this.set({ ...this.get(), basemap: r.value })));
     this.pop.querySelectorAll<HTMLInputElement>('[data-lp]').forEach((c) => (c.onchange = () => {
       const cur = this.get(), id = c.dataset.lp!;
