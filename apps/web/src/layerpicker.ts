@@ -5,6 +5,7 @@
 import type { IControl } from 'maplibre-gl';
 import { BASEMAPS, OVERLAYS, } from './maplayers';
 import { t } from './i18n';
+import { info } from './help';
 import { nameOf } from './symbols';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -42,11 +43,11 @@ export class LayerPicker implements IControl {
     this.box.querySelector('button')!.classList.toggle('on', this.open);
     if (!this.open) return;
     const s = this.get();
-    this.pop.innerHTML = `<b>${esc(t('basemap'))}</b>
+    this.pop.innerHTML = `<b>${esc(t('basemap'))}${info('basemap')}</b>
       ${BASEMAPS.map((b) => `<label><input type="radio" name="lpBase" value="${esc(b.id)}" ${b.id === s.basemap ? 'checked' : ''}> ${esc(nameOf(b))}</label>`).join('')}
-      <b>${esc(t('overlays'))}</b>
+      <b>${esc(t('overlays'))}${info('overlays')}</b>
       ${OVERLAYS.slice().reverse().map((o) => `<label><input type="checkbox" data-lp="${esc(o.id)}" ${s.overlays.includes(o.id) ? 'checked' : ''}> ${esc(nameOf(o))}</label>`).join('')}
-      <b>${esc(t('gridGroup'))}</b><label><input type="checkbox" id="lpMgrs" ${s.mgrs ? 'checked' : ''}> ${esc(t('mgrsGrid'))}</label>`;
+      <b>${esc(t('gridGroup'))}${info('mgrs')}</b><label><input type="checkbox" id="lpMgrs" ${s.mgrs ? 'checked' : ''}> ${esc(t('mgrsGrid'))}</label>`;
     const g = this.pop.querySelector<HTMLInputElement>('#lpMgrs')!;
     g.onchange = () => this.set({ ...this.get(), mgrs: g.checked });
     this.pop.querySelectorAll<HTMLInputElement>('input[name=lpBase]').forEach((r) => (r.onchange = () => this.set({ ...this.get(), basemap: r.value })));

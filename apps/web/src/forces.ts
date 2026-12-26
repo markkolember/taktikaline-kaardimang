@@ -1,3 +1,4 @@
+import { info } from './help';
 import {
   FORCES, SCHEMES, Terrain, applyScheme, layColumn, schemeOf, UNITS, bboxSize, canEnter, decodeTerrain, forceOf, forcePack, terrainAt, toLngLat, toLocal,
   type ForceKey, type ForceSize, type Pt, type SchemeKey, type SchemeResult, type Side, type Tactic, type TerrainGrid, type UnitType,
@@ -21,7 +22,7 @@ export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan:
   if (!o.sides.includes(forcePick.side)) forcePick.side = o.sides[0];
   const f = forceOf(forcePick.key)!, dis = o.plan ? '' : 'disabled';
   const sideName = (s: Side) => esc(t(s === 'b' ? 'sideB' : 'sideR'));
-  return `<h4>${esc(t('forces'))}</h4>
+  return `<h4>${esc(t('forces'))}${info('forces')}</h4>
     <label>${esc(t('forceKind'))}</label><select id="fcKey" ${dis}>${FORCES.map((x) => opt(x.key, esc(nameOf(x)), x.key === f.key)).join('')}</select>
     <p class="small">${esc(nameOf({ et: f.aboutEt, en: f.aboutEn }))}</p>
     <div class="row"><div><label>${esc(t('mySideShort'))}</label><select id="fcSide" ${dis}>${o.sides.map((s) => opt(s, sideName(s), s === forcePick.side)).join('')}</select></div>
@@ -33,7 +34,7 @@ export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan:
     <p class="small">${esc(t('forceHelp'))}</p>
     ${o.admin ? `<button id="fcTplEdit" style="width:100%">${esc(t('tplEditBuiltin'))}</button><button id="fcOrg" ${dis} style="width:100%">${esc(t('forceOrg').replace('{s}', t(forcePick.side === 'b' ? 'sideB' : 'sideR')))}</button>
       <p class="small">${esc(t('forceOrgHelp'))}</p>
-      <h4>${esc(t('myTemplates'))}</h4>
+      <h4>${esc(t('myTemplates'))}${info('tpl')}</h4>
       ${(o.saved ?? []).map((x) => `<div class="item tpl"><span style="flex:1">${esc(x.name)} <small>(${x.units})</small></span><button data-tpledit="${x.id}" data-name="${esc(x.name)}">${esc(t('tplEdit'))}</button><button data-tpl="${x.id}" ${dis}>${esc(t('useBtn'))}</button><button data-tpldel="${x.id}" ${dis} aria-label="${esc(t('del'))}">✕</button></div>`).join('') || `<p class="small">${esc(t('noTemplates'))}</p>`}
       <div class="row"><input id="fcName" maxlength="60" placeholder="${esc(t('label'))}" ${dis}><button id="fcSave" ${dis} style="flex:none">${esc(t('saveTemplate'))}</button></div>` : ''}`;
 }
