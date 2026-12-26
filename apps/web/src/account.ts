@@ -310,7 +310,7 @@ let lobbySide: Side | 'admin' = 'b';
 let pick: string | null = null;
 /** Kasutaja valis poole ise: siis ei panda praegust rolli enam valiku peale tagasi. */
 let sideChosen = false;
-let adminData: { users: Me[]; registration: boolean; registrationLocked: boolean; mail: boolean; emailVerify: boolean } | null = null;
+let adminData: { users: Me[]; registration: boolean; registrationLocked: boolean; mail: boolean; emailVerify: boolean; commander?: { on: boolean; model: string; models: string[] | null } } | null = null;
 
 /** Rolli valik. Kutsutakse pärast sisselogimist ja ülemise riba nupust "Vaheta rolli". */
 export function showLobby(err = '') {
@@ -392,6 +392,8 @@ function adminHtml(): string {
     <div class="row"><button type="button" id="oExport">${esc(t('orgExport'))}</button><button type="button" id="oImport">${esc(t('orgImport'))}</button></div>
     <input type="file" id="oFile" accept=".json,application/json" hidden>
     <p class="small">${esc(t('orgImportHelp'))}</p>
+    <h3>${esc(t('redCmdT'))}</h3>
+    ${commanderHtml()}
     <h3>${esc(t('accounts'))}</h3>
     <label><input type="checkbox" id="aRegOpen" ${adminData.registration ? 'checked' : ''} ${adminData.registrationLocked ? 'disabled' : ''}> ${esc(t('registrationOpen'))}</label>
     <label><input type="checkbox" id="aVerify" ${adminData.emailVerify ? 'checked' : ''} ${adminData.mail ? '' : 'disabled'}> ${esc(t('emailVerifyOn'))}</label>
@@ -404,8 +406,19 @@ function adminHtml(): string {
       <td>${u.id === me?.id ? '' : `<button type="button" data-reset="${u.id}" title="${esc(t('resetPasswordHelp'))}">${esc(t('resetPassword'))}</button>`}${u.verified === false ? `<button type="button" data-verify="${u.id}">✓</button>` : ''}</td></tr>`).join('')}</table>`;
 }
 
+/** Punase ülem: kohaliku Ollama sisselülitamine ja mudeli valik. */
+function commanderHtml(): string {
+  const c = adminData!.commander;
+  if (!c) return '';
+  const models = c.models ?? [], pick = models.includes(c.model) ? c.model : models.find((m) => m.startsWith('eurollm')) ?? models[0] ?? '';
+  return `<label><input type="checkbox" id="aCmdOn" ${c.on ? 'checked' : ''} ${models.length || c.on ? '' : 'disabled'}> ${esc(t('redCmdOn'))}</label>
+    ${models.length ? `<label>${esc(t('redCmdModel'))}</label><select id="aCmdModel">${models.map((m) => `<option ${m === pick ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>` : ''}
+    <p class="small">${esc(t(c.models ? 'redCmdHelp' : 'err_noOllama'))}</p>`;
+}
+
 async function loadAdmin() {
-  try { adminData = await api('/api/admin'); showLobby(); } catch (e) { showLobby(errText(e)); }
+  try { const base = await api<any>('/api/admin');
+    adminData = { ...base, commander: await api<any>('/api/admin/commander') }; showLobby(); } catch (e) { showLobby(errText(e)); }
 }
 
 function bindLobby(el: HTMLElement) {
@@ -449,6 +462,12 @@ function bindLobby(el: HTMLElement) {
   if ($('aVerify')) ($('aVerify') as HTMLInputElement).onchange = async (e) => {
     try { await api('/api/admin/email-verify', { on: (e.target as HTMLInputElement).checked }); adminData = null; loadAdmin(); } catch (ex) { showLobby(errText(ex)); }
   };
+  const saveCommander = async () => {
+    const on = ($('aCmdOn') as HTMLInputElement).checked, model = ($('aCmdModel') as HTMLSelectElement | null)?.value ?? '';
+    try { adminData!.commander = await api('/api/admin/commander', { on, model }); showLobby(); } catch (ex) { adminData = null; showLobby(errText(ex)); }
+  };
+  if ($('aCmdOn')) ($('aCmdOn') as HTMLInputElement).onchange = saveCommander;
+  if ($('aCmdModel')) ($('aCmdModel') as HTMLSelectElement).onchange = () => { if (($('aCmdOn') as HTMLInputElement).checked) saveCommander(); };
   if ($('oExport')) $('oExport')!.onclick = () => {
     const blob = new Blob([JSON.stringify({ format: 'tkm-org', version: 1, nodes: org }, null, 1)], { type: 'application/json' });
     const a = document.createElement('a');

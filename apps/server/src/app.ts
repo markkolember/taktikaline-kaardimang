@@ -8,6 +8,7 @@ import { Sessions, sameOrigin } from './auth.js';
 import { Api } from './api.js';
 import { WeatherSource } from './weather.js';
 import { MapFiles } from './maps.js';
+import { Ollama, redPrompt, type OllamaOptions } from './ollama.js';
 import type { Mailer } from './mail.js';
 
 const MIME: Record<string, string> = {
@@ -26,7 +27,9 @@ export interface AppOptions {
   dataDir: string | ':memory:';
   /** Kokku ehitatud veebiäpi kaust. */
   webDir: string;
-  rooms?: Omit<RoomsOptions, 'dataDir' | 'org' | 'loadOp' | 'onOver' | 'store' | 'replay'>;
+  rooms?: Omit<RoomsOptions, 'dataDir' | 'org' | 'loadOp' | 'onOver' | 'store' | 'replay' | 'redCommander'>;
+  /** Kohalik Ollama (vaikimisi OLLAMA_URL või http://127.0.0.1:11434). */
+  ollama?: OllamaOptions;
   /** Enda kaartide kaust (MBTiles), vt maps.ts. */
   mapsDir?: string;
   /** E-kirjade saatja (vaikimisi keskkonnamuutujast MAIL_CMD, vt mail.ts). */
@@ -43,8 +46,15 @@ export interface AppOptions {
 export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Rooms; close: () => void } {
   const db = new Db(opts.dataDir);
   const sessions = new Sessions(opts.dataDir, db);
-  const api = new Api(db, sessions, opts.mailer, opts.weather, new MapFiles(opts.mapsDir ?? null));
+  const ollama = new Ollama(opts.ollama);
+  const api = new Api(db, sessions, opts.mailer, opts.weather, new MapFiles(opts.mapsDir ?? null), ollama);
   const rooms = new Rooms({ ...opts.rooms, dataDir: opts.dataDir === ':memory:' ? undefined : opts.dataDir, org: () => db.org(),
+    redCommander: async (sc, side) => {
+      const { on, model } = api.redCommander();
+      if (!on || !model) return null;
+      const c = await ollama.choose(model, redPrompt(sc, side));
+      return c && { ...c, model };
+    },
     loadOp: (id, admin) => api.ops.game(id, admin), onOver: (name, data, code) => db.addResult(name, data, code),
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
     snaps: { put: (...a) => db.addSnap(...a), get: (...a) => db.snap(...a) },
