@@ -10,7 +10,7 @@ import * as mgrs from 'mgrs';
 import {
   CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, tierSide, isWork, CLEAR, VISIONS, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
-  MISSION_KINDS, commandNode, squadOf, PART_ORDERS, POST_RADIUS, milsTo, crewOf, partSlots, rootOf, type MissionKind, type Order, type Stance,
+  MISSION_KINDS, commandNode, squadOf, PART_ORDERS, POST_RADIUS, MILS, milsTo, crewOf, partSlots, rootOf, type MissionKind, type Order, type Stance,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
@@ -29,6 +29,8 @@ import { ownScope, showChange, showSections } from './showmenu';
 import { graphicMenu, planUnitMenu, playUnitMenu, unitMenuFrame, type MenuTab } from './unitmenu';
 import { canBend, canDrop, graphicHandles, mergesWith } from './bend';
 import { tagNear } from './unittag';
+import { renderCompass, type CompassInfo } from './compass';
+import { renderEventLog } from './eventlog';
 import { quickFrame, quickPlanHtml, quickPlayHtml } from './quickbar';
 import { openOrgEditor } from './orgedit';
 import { pickRole, roleBarHtml } from './rolepick';
@@ -386,7 +388,8 @@ function playSections(): Section[] {
     { id: 'run', title: t('sec_run'), body: `<div class="clock"><b>${v ? clockAt(v.t) : ''}</b><button id="gPause" class="${state?.paused ? '' : 'on'}" ${noPause}>${esc(state?.paused ? t('resume') : t('pause'))}</button></div>
       <div class="chips" role="group" aria-label="${esc(t('speed'))}">${SPEEDS.map((x) => `<button data-sp="${x}" class="${state?.speed === x ? 'on' : ''}" ${off}>${x.toLocaleString(lang() === 'en' ? 'en' : 'et')}×</button>`).join('')}</div>
       <div class="chips" role="group" aria-label="${esc(t('jump'))}">${JUMP_MINUTES.map((x) => `<button data-jp="${x}" ${host && !state?.jumping && !v?.over ? '' : 'disabled'}>+${x < 60 ? `${x} min` : `${x / 60} h`}</button>`).join('')}</div>
-      <p class="small">${esc(state?.jumping ? t('jumping') : t('jumpHelp'))}</p>` },
+      <div class="tools wide">${state?.jumping ? `<button data-jx="stop" class="on" ${off}>${esc(t('jumpCancel'))}</button>` : `<button data-jx="toggle" role="switch" aria-checked="${!state?.jumpThrough}" class="${state?.jumpThrough ? '' : 'on'}" ${off}>${state?.jumpThrough ? '☐' : '☑'} ${esc(t('jumpStopBtn'))}</button>`}</div>
+      <p class="small">${esc(state?.jumping ? t('jumping') : t(state?.jumpThrough ? 'jumpThroughH' : 'jumpHelp'))}</p>` },
     troopsSection(),
     { id: 'orders', title: t('sec_orders'), body: `${ordersHtml(c)}<div class="tools">${lookButton()}</div><p class="small">${esc(isFireAim(aim) ? t('aimHelp') : own.length ? t('orderHelp') : t('nothingCommand'))}</p>` },
     { id: 'units', title: t('sec_units'), body: `${own.length > 1 ? `<div class="row"><button id="uAll">${esc(t('selectAll'))}</button><button id="uMulti" class="${multiSelect ? 'on' : ''}">${esc(t('multi'))}</button></div>` : ''}
@@ -706,6 +709,7 @@ function playMenuClick(e: Event) {
   const b = (e.target as HTMLElement).closest('button');
   if (!b || troopsClick(b)) return;
   if (b.dataset.sp) return session.control({ speed: +b.dataset.sp });
+  if (b.dataset.jx) return session.control(b.dataset.jx === 'stop' ? { paused: true } : { jumpStop: !!state?.jumpThrough });
   if (b.dataset.jp) return session.control({ jump: +b.dataset.jp });
   if (b.dataset.fire) return session.order({ kind: 'fireTask', unitId: b.dataset.unit!, task: b.dataset.fire });
   if (b.id === 'uAll') return selectUnits(commandedUnits().map((u) => u.id), false);
@@ -1280,8 +1284,9 @@ const clockAt = (sec: number) => hhmm(clockMin(session!.scenario, sec));
 /** Üks ettekanne nimekirjas. Kui sellel on asukoht, viib klõps kaardi sinna. */
 const reportRow = (e: GameEvent) => {
   const text = `<time>${clockAt(e.t)}</time> ${esc(reportText(e))}`;
+  const lv = reportLevel(e), level = lv === 'info' ? '' : lv;
   const side = state?.view.all && e.to ? ` side-${e.to}` : '';
-  return e.at ? `<button class="rep ${reportLevel(e)}${side}" data-ev="${e.n}">${text}</button>` : `<p class="rep ${reportLevel(e)}${side}">${text}</p>`;
+  return e.at ? `<button class="rep ${level}${side}" data-ev="${e.n}">${text}</button>` : `<p class="rep ${level}${side}">${text}</p>`;
 };
 function gotoReport(n: number) {
   const e = reports.find((x) => x.n === n);
@@ -1289,22 +1294,39 @@ function gotoReport(n: number) {
 }
 
 /** Viimased ettekanded kaardi nurgas nagu raadiosõnumid. */
-let radioShown = '';
+let logOpen = false;
 function renderRadio() {
   renderAdvisor();
-  let el = document.getElementById('radio');
-  if (mode !== 'play' || !session || !state) { el?.remove(); radioShown = ''; return; }
-  const last = reports.filter((e) => state!.view.t - e.t < 90).slice(-(isNarrow() ? 2 : 4));
-  const key = last.map((e) => e.n).join() + lang();
-  if (el && key === radioShown) return;
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'radio';
-    el.onclick = (ev) => { const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-ev]'); if (b) gotoReport(+b.dataset.ev!); };
-    $('map').appendChild(el);
+  // telefonis on logi kinni (näha on viimane sündmus ja kaotused), kuni mängija selle avab
+  renderEventLog($('map'), mode === 'play' && session && state ? { view: state.view, reports, open: isNarrow() ? logOpen : settings.ui.log !== false } : null, reportRow, {
+    open: () => { if (isNarrow()) logOpen = !logOpen; else { settings.ui.log = settings.ui.log === false; saveSettings(settings); } renderRadio(); },
+    pick: gotoReport,
+  }, esc);
+}
+
+/** Kompass (compass.ts): valitud üksuse või võitleja vaatlus- ja liikumissuund ning suund kursorini. */
+function drawCompass() {
+  const box = session?.scenario.bbox, info: CompassInfo = { bearing: map.getBearing() };
+  let from: LngLat | null = null;
+  if (mode === 'play' && state && box) {
+    const u = state.view.units.find((x) => x.id === gameSel);
+    if (u) {
+      from = toLngLat(box, u.x, u.y);
+      info.watch = (man?.id === u.id ? u.looks?.[man.slot] : undefined) ?? u.watch;
+      const to = u.path?.[0];
+      if (to) info.move = milsTo(to[0] - u.x, to[1] - u.y);
+    }
+  } else if (mode === 'plan') {
+    const f = store.find(selected);
+    if (f?.kind === 'symbol') { from = f.pos; if (f.route.length) info.watch = info.move = planStance(f).watch; }
   }
-  radioShown = key;
-  el.innerHTML = last.map(reportRow).join('');
+  // „Mida siit näeb“ on lahti: vaatlussuund on silmapiirivaate suund
+  if (look) info.watch = ((Math.round((lookDir * MILS) / (2 * Math.PI)) % MILS) + MILS) % MILS;
+  if (from && cursor) {
+    const dx = (cursor[0] - from[0]) * 111320 * Math.cos((from[1] * Math.PI) / 180), dy = (from[1] - cursor[1]) * 110540;
+    if (Math.hypot(dx, dy) > 5) info.cursor = { mils: milsTo(dx, dy), m: Math.round(Math.hypot(dx, dy)) };
+  }
+  renderCompass($('map'), info, () => map.easeTo({ bearing: 0 }));
 }
 
 /** Abilise vihjed mängu ajal (adviser.ts); järelarutelus ja admini vaates neid ei ole. */
@@ -1480,6 +1502,7 @@ function renderPlanMap() {
     : sel?.kind === 'symbol' ? sel.route.map((c, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { fid: sel.id, ri: i } })) : []);
   renderDraft();
   renderLook();
+  drawCompass();
 }
 
 /** Tuletoetuse sihtkohad kaardil. */
@@ -1582,7 +1605,8 @@ function endDrag() {
   showProps(); renderLeft(); renderPlanMap();
 }
 map.on('mousedown', (e) => startDrag(e));
-map.on('mousemove', moveDrag);
+map.on('mousemove', (e) => { moveDrag(e); drawCompass(); });
+map.on('rotate', drawCompass);
 map.on('mouseup', endDrag);
 map.on('touchstart', (e) => { if (e.points.length === 1) startDrag(e, true); });
 map.on('touchmove', (e) => { if (drag) moveDrag(e); });
@@ -2539,6 +2563,7 @@ function renderGame() {
   setData(map, 'area', [{ type: 'Feature', geometry: { type: 'LineString', coordinates: bboxRing(b) }, properties: {} }]);
   drawFog(light);
   renderLook();
+  drawCompass();
   renderHud(light);
   renderRadio();
   renderTimeline();

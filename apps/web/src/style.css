@@ -70,6 +70,7 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 .sec .sb { padding: 2px 8px 10px; }
 .sec h4 { margin: 12px 0 4px; font-size: 12px; color: var(--acc); }
 .tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 4px 0; }
+.tools.wide { grid-template-columns: 1fr; }
 textarea { font: inherit; font-size: 13px; color: inherit; background: #0e1519; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; resize: vertical; }
 textarea:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 label.f { margin: 6px 0 0; } label.f input, label.f select { margin-top: 2px; color: var(--ink); }
@@ -125,8 +126,19 @@ blockquote { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--blue)
 .rep.warn { border-left-color: var(--acc); } .rep.bad { border-left-color: var(--red); } .rep.good { border-left-color: #7bd88f; }
 .rep.side-b time { color: var(--blue); } .rep.side-r time { color: var(--red); }
 button.rep:hover { background: var(--panel2); }
-#radio { position: absolute; left: 8px; bottom: 34px; z-index: 4; width: min(340px, calc(100% - 16px)); pointer-events: none; }
-#radio .rep { background: rgba(18,25,29,.88); pointer-events: auto; }
+/* sündmuste logi: päis, kaotuste rida ja keritav loend */
+#radio { position: absolute; left: 8px; bottom: 34px; z-index: 4; width: min(340px, calc(100% - 16px)); background: rgba(18,25,29,.9); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
+#radio .rhead { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 2px; min-height: 0; font-size: 12px; font-weight: 700; } #radio .rhead i::before { content: '▸ '; font-style: normal; } #radio.open .rhead i::before { content: '▾ '; }
+#radio .rtally { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; padding: 0 2px 3px; } #radio .rtally .b { color: var(--blue); } #radio .rtally .r { color: var(--red); }
+#radio .rlist { overflow-y: auto; overscroll-behavior: contain; } #radio.open .rlist { max-height: 132px; }
+/* kompass kaardi ülanurgas, kaardi nuppude kõrval */
+#compass { position: absolute; left: 52px; top: 8px; z-index: 4; width: 96px; pointer-events: none; }
+#compass button { display: block; width: 96px; height: 96px; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; }
+#compass svg { width: 100%; height: 100%; } #compass circle { fill: rgba(255,255,255,.86); stroke: #12191d; stroke-width: 1; } #compass .hub { fill: #12191d; }
+#compass .scale path { stroke: #12191d; } #compass text { font: 700 9px sans-serif; fill: #12191d; text-anchor: middle; } #compass .n { fill: var(--red); } #compass .nt { fill: #b3261e; font-size: 11px; }
+#compass [hidden] { display: none; } #compass .cur path, #compass .mov path, #compass .wat path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#compass .cur path { stroke: #c98a00; stroke-width: 1.2; } #compass .mov path { stroke: #111; stroke-width: 3; } #compass .wat path { stroke: #1d6fe0; stroke-width: 3; stroke-dasharray: 5 4; } #compass .case { stroke: #fff !important; stroke-width: 5 !important; stroke-dasharray: none !important; opacity: .7; } #compass .cur .case { display: none; }
+#compass .read { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin-top: 3px; font-size: 11px; white-space: nowrap; } #compass .read span { background: rgba(255,255,255,.88); color: #111; border-radius: 3px; padding: 0 4px; } #compass .read .w { color: #0d56b8; } #compass .read .c { color: #7a5400; }
 .chk { display: flex; align-items: center; gap: 7px; color: var(--ink); font-size: 13px; }
 .rel > span { flex: 0 0 84px; font-size: 12px; } .rel > b { flex: 0 0 44px; text-align: right; font-size: 12px; }
 #mapBtns { position: absolute; left: calc(var(--left) + 8px); top: 8px; z-index: 6; display: flex; flex-direction: column; gap: 4px; }
@@ -256,7 +268,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 .role-now { margin: 2px 0 6px; font-weight: 600; }
 
 @media print {
-  #top, #left, #right, .handle, #quick, #timeline, #aarbar, #tombar, #flyout, #mapBtns, #radio, .maplibregl-ctrl-top-right { display: none !important; }
+  #top, #left, #right, .handle, #quick, #timeline, #aarbar, #tombar, #flyout, #mapBtns, #radio, #compass, .maplibregl-ctrl-top-right { display: none !important; }
   #map { position: fixed; inset: 0; }
 }
 /* väike ekraan: kaart täidab kogu laiuse, paneelid avanevad selle peale nupust */
@@ -269,6 +281,8 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
   .handle.side { z-index: 9; width: 30px; } #flyout:not([hidden]):not(.atright) ~ .handle.left { left: var(--left); } body.hide-left:not(.pins-left) #flyout:not([hidden]):not(.atright) ~ .handle.left { left: 0; top: auto; bottom: 12px; transform: none; }
   #flyout:not([hidden]):not(.atright) ~ #mapBtns { display: none; }
   #mapBtns { z-index: 9; }
+  #compass { left: 58px; top: 48px; width: 76px; } #compass button { width: 76px; height: 76px; }
+  #radio { left: 34px; width: calc(100% - 72px); max-width: 340px; } #radio.open .rlist { max-height: 96px; }
   #mapBtns button { width: 42px; min-height: 42px; }
   #top { overflow-x: auto; gap: 6px; padding: 4px 6px; }
   #top h1, #top label, #top .grow { display: none; }

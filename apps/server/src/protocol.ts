@@ -15,7 +15,7 @@ export type ClientMsg =
   /** TOM: pool on etapiga valmis. Kui kõik on valmis, algab järgmine etapp kohe. */
   | { t: 'ready'; ready: boolean }
   /** `vision` (mida mängijad vastasest näevad) tohib muuta ainult admin-konto. `end` lõpetab lahingu enne aega. */
-  | { t: 'control'; paused?: boolean; speed?: number; vision?: Vision; end?: boolean; /** Ajahüpe minutites. */ jump?: number };
+  | { t: 'control'; paused?: boolean; speed?: number; vision?: Vision; end?: boolean; /** Ajahüpe minutites. */ jump?: number; /** Kas hüpe peatub olulise sündmuse peale. */ jumpStop?: boolean };
 
 /** Mitu mängijat on kummalgi poolel ja mitu admini jälgib. */
 export interface Peers { b: number; r: number; a: number; ai?: Side }
@@ -41,5 +41,5 @@ export type ServerMsg =
   /** TOM: kaaslane muutis poole plaani. */
   | { t: 'sidePlan'; side: Side; data: any }
   | { t: 'cmd'; cmd: string[] }
-  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean; /** Abilise vihjed sellele mängijale. */ advice?: Advice[] }
+  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean; /** Hüpe ei peatu sündmuste peale. */ jumpThrough?: boolean; /** Abilise vihjed sellele mängijale. */ advice?: Advice[] }
   | { t: 'error'; message: string };

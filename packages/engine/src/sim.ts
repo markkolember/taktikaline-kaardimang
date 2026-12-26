@@ -354,16 +354,17 @@ const STOP_JUMP: EventCode[] = ['contact', 'underFire', 'losses', 'damage', 'los
 /**
  * Arvutab mängu edasi ajani `until`, kõige rohkem `budgetMs` millisekundit korraga, et server jõuaks ka teisi mänge teenindada.
  * Peatub olulise sündmuse peale, mida mõni antud pooltest näeb. Tagastab true, kui hüpe on lõppenud.
+ * `stop` = false: sündmused hüpet ei peata (mängija lülitas peatumise välja), ainult mängu lõpp.
  * `onStep` kutsutakse iga sammu järel (järelarutelu salvestamiseks).
  */
-export function jump(g: GameState, until: number, sides: Side[], budgetMs = 50, onStep?: () => void): boolean {
+export function jump(g: GameState, until: number, sides: Side[], budgetMs = 50, onStep?: () => void, stop = true): boolean {
   const end = Date.now() + budgetMs;
   do {
     if (g.over || g.t >= until) return true;
     const n = g.eventN;
     step(g);
     onStep?.();
-    if (g.eventN > n && g.events.some((e) => e.n > n && STOP_JUMP.includes(e.code) && (!e.to || sides.includes(e.to)))) return true;
+    if (stop && g.eventN > n && g.events.some((e) => e.n > n && STOP_JUMP.includes(e.code) && (!e.to || sides.includes(e.to)))) return true;
   } while (Date.now() < end);
   return false;
 }
@@ -694,6 +695,8 @@ export interface SideView {
   blasts: { x: number; y: number; eta: number }[];
   control: Record<string, Side | null>;
   score: Record<Side, number>;
+  /** Jooksev kaotuste arvestus: oma pool täpselt, vastast siin ei ole (admin näeb mõlemat). */
+  tally?: Partial<Record<Side, SideSummary>>;
   shots: { from: string; to: string }[];
   /** Ettekanded pärast `eventsAfter` numbrit. */
   events: GameEvent[];
@@ -782,6 +785,7 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean): Sid
     control: { ...g.control },
     // vastase üksuste kaotust võib mängija punktide järgi aimata, täpset seisu mitte
     score: { b: totalScore(g, 'b'), r: totalScore(g, 'r') },
+    tally: all ? { b: summary(g, 'b'), r: summary(g, 'r') } : { [side]: summary(g, side) },
     shots: g.shots.filter((s) => ids.has(s.from) && ids.has(s.to)),
     smokes: g.smokes.map((s) => ({ x: s.x, y: s.y, r: s.r })),
     blasts: g.rounds.filter((s) => s.shell === 'he' && (s.at <= g.t || all || s.side === side)).map((s) => ({ x: s.x, y: s.y, eta: Math.max(0, Math.ceil(s.at - g.t)) })),

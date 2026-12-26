@@ -6,7 +6,7 @@ import type { TomPhase, TomSettings } from '@tkm/engine';
 import type { GraphicFeature, Plan, SymbolFeature } from './plan';
 import { entry } from './symbols';
 
-export interface StateMsg { view: SideView; paused: boolean; speed: number; jumping?: boolean; advice?: Advice[] }
+export interface StateMsg { view: SideView; paused: boolean; speed: number; jumping?: boolean; jumpThrough?: boolean; advice?: Advice[] }
 
 /** Ühine liides: mäng arvutivastase vastu (brauseris) ja võrgumäng (serveris) näevad välja ühtemoodi. */
 /** `ai` on pool, mida juhib arvuti. */
@@ -32,7 +32,7 @@ export interface Session {
   onState: (m: StateMsg) => void;
   onInfo: (kind: 'peers' | 'error' | 'reconnecting' | 'reconnected', text?: string, peers?: Peers) => void;
   order(o: Order): void;
-  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number }): void;
+  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number; jumpStop?: boolean }): void;
   close(): void;
 }
 
@@ -124,6 +124,7 @@ export class LocalSession implements Session {
   private n = 0;
   private seen = 0;
   private jumpTo: number | null = null;
+  private jumpStop = true;
 
   /** `side` on pool, mida mängija mängib; teist poolt juhib arvuti. Admin käsutab kogu oma poolt. */
   constructor(public scenario: Scenario, public side: Side, public role: Role, private org: OrgNode[]) {
@@ -143,7 +144,7 @@ export class LocalSession implements Session {
     const dt = Math.min(0.5, (now - this.last) / 1000);
     this.last = now;
     if (this.jumpTo !== null) {
-      if (jump(this.g, this.jumpTo, [this.side])) { this.jumpTo = null; this.paused = true; }
+      if (jump(this.g, this.jumpTo, [this.side], undefined, undefined, this.jumpStop)) { this.jumpTo = null; this.paused = true; }
     } else if (!this.paused && !this.g.over) {
       this.acc += dt * this.speed;
       let k = 0;
@@ -155,7 +156,7 @@ export class LocalSession implements Session {
   private emit() {
     const view = viewFor(this.g, this.side, this.seen);
     this.seen = this.g.eventN;
-    this.onState({ view, advice: advise(this.g, this.side, this.cmd), paused: this.paused, speed: this.speed, jumping: this.jumpTo !== null });
+    this.onState({ view, advice: advise(this.g, this.side, this.cmd), paused: this.paused, speed: this.speed, jumping: this.jumpTo !== null, jumpThrough: !this.jumpStop });
   }
 
   order(o: Order) {
@@ -166,8 +167,9 @@ export class LocalSession implements Session {
     if (this.g.units.length !== count) this.cmd = this.rights();
     this.emit();
   }
-  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number }) {
+  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number; jumpStop?: boolean }) {
     if (c.paused !== undefined) { this.paused = c.paused; this.jumpTo = null; }
+    if (c.jumpStop !== undefined) this.jumpStop = c.jumpStop;
     if (c.jump) this.jumpTo = this.g.t + c.jump * 60;
     if (c.speed !== undefined) this.speed = c.speed;
     if (c.vision) this.g.vision = c.vision;
@@ -283,7 +285,7 @@ export class NetSession implements Session {
   private handle(raw: string) {
     let m: any;
     try { m = JSON.parse(raw); } catch { return; }
-    if (m.t === 'state') this.onState({ view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping, advice: m.advice });
+    if (m.t === 'state') this.onState({ view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping, jumpThrough: !!m.jumpThrough, advice: m.advice });
     else if (m.t === 'peers') this.onInfo('peers', undefined, m.peers);
     else if (m.t === 'cmd') this.cmd = new Set(m.cmd);
     else if (m.t === 'tom' && this.tom) { const before = this.tom; this.tom = { ...m.tom, at: performance.now() }; this.onTom?.({ kind: 'tom', before }); }
@@ -297,7 +299,7 @@ export class NetSession implements Session {
   /** TOM: poole plaani mustand ja etapiga valmisolek. */
   sendPlan(p: { data: unknown; part: unknown }) { this.send({ t: 'plan', ...p }); }
   sendReady(ready: boolean) { this.send({ t: 'ready', ready }); }
-  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number }) { this.send({ t: 'control', ...c }); }
+  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number; jumpStop?: boolean }) { this.send({ t: 'control', ...c }); }
   close() {
     this.closed = true;
     if (this.retry !== null) clearInterval(this.retry);
