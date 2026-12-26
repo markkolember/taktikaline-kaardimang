@@ -356,3 +356,10 @@ dialog.tactic { width: min(960px, 97vw); max-height: 92vh; } .tactic h4 { margin
 #rtools[hidden], #rprops[hidden] { display: none; }
 #rprops #lprops { padding: 0 8px 8px; }
 body.hide-right.pins-right #rtop { display: none; }
+
+/* kellena mängin: vasaku menüü algus, jääb kerimisel nähtavale */
+.rolebar { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--panel); } .rolebar .rh { font-size: 13px; }
+.rolebar .rs { display: flex; gap: 4px; margin-top: 6px; } #left .rolebar .rs button { flex: 1; width: auto; justify-content: center; font-weight: 600; }
+#left .rolebar .rs .p-b.on { background: var(--blue); border-color: var(--blue); color: #06131f; } #left .rolebar .rs .p-r.on { background: var(--red); border-color: var(--red); color: #1c0605; }
+.rolebar select { width: 100%; } .rolebar p { margin: 6px 0 0; }
+body.hide-left.pins-left #left .rolebar { display: none; }

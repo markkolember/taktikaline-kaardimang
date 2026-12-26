@@ -93,6 +93,26 @@ export function commandable(nodes: OrgNode[], role: Role, units: (UnitPlan | Uni
     .map((u) => u.id);
 }
 
+// --- Jao liige (näiteks kuulipildur): juhib jagu ainult siis, kui jaoülemat ei mängi keegi ---
+
+/** Jagu, mille tavaline liige roll on. Ülematel ja staabi kohtadel puudub. */
+export function squadOf(nodes: OrgNode[], role: Role): OrgNode | null {
+  if (role.kind !== 'side') return null;
+  const n = nodes.find((x) => x.id === role.node && x.side === role.side);
+  return n?.kind === 'pos' && !n.lead ? nodes.find((x) => x.id === n.parent && x.kind === 'sqd') ?? null : null;
+}
+
+/** Ühe mängu kõigi mängijate käsuõigused korraga. Kui jaol ülemat ei ole, juhib seda esimesena liitunud jao liige. */
+export function commandSets(nodes: OrgNode[], roles: Role[], units: (UnitPlan | Unit)[]): string[][] {
+  const taken = new Set(roles.map((r) => commandNode(nodes, r)?.id));
+  return roles.map((r) => {
+    const sq = squadOf(nodes, r);
+    if (!sq || r.kind !== 'side' || taken.has(sq.id)) return commandable(nodes, r, units);
+    taken.add(sq.id);
+    return commandable(nodes, { kind: 'side', side: r.side, node: sq.id }, units);
+  });
+}
+
 /** Loeb ja kontrollib rolli (näiteks brauseri saadetud sõnumist). */
 export function parseRole(raw: unknown): Role | null {
   const r = raw as Role;

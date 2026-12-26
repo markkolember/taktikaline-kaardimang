@@ -22,6 +22,7 @@ import {
 } from './settings';
 import { quickFrame, quickPlanHtml, quickPlayHtml } from './quickbar';
 import { openOrgEditor } from './orgedit';
+import { pickRole, roleBarHtml } from './rolepick';
 import { openTacticEditor } from './tacticedit';
 import { renderAdvice } from './adviser';
 import { applyRelief, loadOwnMaps } from './relief';
@@ -51,7 +52,7 @@ import {
   GAME_KEY, LocalSession, NetSession, gameTypeOf, gameUnits, scenarioFromPlan, type Peers, type Session, type StateMsg, type TomEvent,
 } from './session';
 import {
-  api, currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, setOrg, showLobby, sideOfRole, startAccount,
+  api, currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, setOrg, setRole, describe, showLobby, sideOfRole, startAccount,
 } from './account';
 
 // ---------------------------------------------------------------- olek
@@ -361,7 +362,8 @@ function renderLeft() {
   if (mode === 'play' && !session) return;
   const list = mode === 'plan' ? planSections() : playSections();
   document.body.classList.toggle('pins-left', list.some((x) => ui.pins.includes(x.id)));
-  morph(el, sectionsHtml(list, ui, { pin: t('pin') }, esc));
+  const bar = session instanceof ReplaySession ? '' : roleBarHtml(orgNodes(), session?.role ?? currentRole(), { admin: !!currentUser()?.admin, locked: !!session, about: describe, esc });
+  morph(el, `<div>${bar}</div>${sectionsHtml(list, ui, { pin: t('pin') }, esc)}`);
   renderQuick();
   renderSide();
   if (mode === 'play') { const b = document.getElementById('gPause'); if (b) b.onclick = () => session?.control({ paused: !state?.paused }); return; }
@@ -463,6 +465,22 @@ $('left').addEventListener('click', (e) => {
   }
   if (b.dataset.b) applyButton(b.dataset.b, b.dataset.id ?? '', tiers().edit, (fn) => store.change(fn));
 });
+
+// --- Kellena mängin: poole, ametikoha ja üksuse valik vasaku menüü alguses (rolepick.ts) ---
+let roleBusy = false;
+async function changeRole(what: 'side' | 'post' | 'unit', value: string) {
+  const cur = currentRole(), next = pickRole(orgNodes(), cur, what, value);
+  if (session || roleBusy || !next || JSON.stringify(next) === JSON.stringify(cur)) return renderLeft();
+  roleBusy = true;
+  try {
+    // poole vahetusel laaditakse ühine plaan uuesti: enne salvestatakse senise poole töö, et see kaotsi ei läheks
+    const op = store.plan.op;
+    if (op && op.as !== (next.kind === 'admin' ? 'a' : next.side) && canSaveOp(store.plan) && !(await saveOp(false))) return renderLeft();
+    setRole(next);
+  } finally { roleBusy = false; }
+}
+$('left').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-rp]'); if (b) void changeRole('side', b.dataset.v!); });
+$('left').addEventListener('change', (e) => { const x = e.target as HTMLSelectElement; if (x.matches('select[data-rp]')) void changeRole(x.dataset.rp as 'post', x.value); });
 
 // --- Käsu kopeerimine ühe klikiga: oma plaani, lõikelauale või lõikelaualt avatud plaani ---
 function copyOrder(act: 'mine' | 'copy' | 'paste', id: PointId | 'all') {

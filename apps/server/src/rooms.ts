@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  JUMP_MINUTES, MODES, SPEEDS, TICK, advise, allUnits, applyOrder, commandable, createGame, drawConditions, endGame, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
+  JUMP_MINUTES, MODES, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
   type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
@@ -125,7 +125,10 @@ export class Rooms {
     this.timer = setInterval(() => this.tick(), this.tickMs);
   }
 
+  /** Pärast sulgemist ühenduste katkemisi enam ei töödelda (andmebaas on siis juba kinni). */
+  private closed = false;
   close() {
+    this.closed = true;
     clearInterval(this.timer);
     if (this.saveTimer) clearInterval(this.saveTimer);
   }
@@ -301,10 +304,18 @@ export class Rooms {
 
   /** Arvutab ühe mängu mängijate käsuõigused uuesti ja saadab need laiali. */
   private updateCommands(room: Room) {
-    for (const p of room.players) {
-      p.cmd = new Set(commandable(this.org(), p.role, allUnits(room.game)));
-      this.send(p.ws, { t: 'cmd', cmd: [...p.cmd] });
-    }
+    this.assign(room);
+    for (const p of room.players) this.send(p.ws, { t: 'cmd', cmd: [...p.cmd] });
+  }
+
+  /** Õigused sõltuvad ka teistest mängijatest: jao liige juhib jagu, kuni jaoülem liitub. Tagastab need, kelle õigused muutusid. */
+  private assign(room: Room): Player[] {
+    const list = [...room.players], sets = commandSets(this.org(), list.map((p) => p.role), allUnits(room.game));
+    return list.filter((p, i) => {
+      const same = p.cmd.size === sets[i].length && sets[i].every((id) => p.cmd.has(id));
+      if (!same) p.cmd = new Set(sets[i]);
+      return !same;
+    });
   }
 
   /** Struktuur muutus: arvuta kõigi mängijate käsuõigused ümber. */
@@ -315,10 +326,11 @@ export class Rooms {
 
   leave(ws: WebSocket) {
     const at = this.where.get(ws);
-    if (!at) return;
+    if (!at || this.closed) return;
     const { room, player } = at;
     this.where.delete(ws);
     room.players.delete(player);
+    for (const p of this.assign(room)) this.send(p.ws, { t: 'cmd', cmd: [...p.cmd] });
     // kui ühel poolel ei ole enam kedagi (ja admin ei jälgi), läheb mäng pausile
     if (room.tom && tomPlanning(room.tom.phase) ? !room.players.size : !this.ready(room)) room.paused = true;
     room.autoAt = Date.now() + TAKEOVER_MS;
@@ -331,8 +343,10 @@ export class Rooms {
     this.leave(ws);
     // arvuti juhitavale poolele mängijad ei tule
     if (role.kind === 'side' && room.game.ai.includes(role.side)) throw new Error('aiSide');
-    const p: Player = { ws, account, role, cmd: new Set(commandable(this.org(), role, allUnits(room.game))), seen: 0, last: '' };
+    const p: Player = { ws, account, role, cmd: new Set(), seen: 0, last: '' };
     room.players.add(p);
+    // liituja saab oma õigused koos mängu andmetega
+    for (const x of this.assign(room)) if (x !== p) this.send(x.ws, { t: 'cmd', cmd: [...x.cmd] });
     if (!room.who.includes(account.id)) room.who.push(account.id);
     this.updateAuto(room);
     room.emptySince = null;
@@ -444,7 +458,8 @@ export class Rooms {
       room.game = { ...createGame(lockPlan(tom, room.game.scenario), ai), vision };
       room.acc = 0;
       room.rec = this.opts.replay ? newRecorder(room.game.scenario) : null;
-      for (const p of room.players) { p.cmd = new Set(commandable(this.org(), p.role, allUnits(room.game))); p.seen = 0; p.last = ''; }
+      this.assign(room);
+      for (const p of room.players) { p.seen = 0; p.last = ''; }
       this.updateAuto(room);
     }
     this.sendTom(room);

@@ -65,6 +65,20 @@ function client(u = 'alice') {
 }
 
 describe('kahe arvuti mäng', () => {
+  // õigused liiguvad: jao liige juhib jagu, jaoülema liitumisel lähevad need talle ja lahkumisel tulevad tagasi
+  it('kuulipildur juhib jagu, kuni jaoülem on mängust väljas', async () => {
+    const a = client('alice'), b = client('bob');
+    await Promise.all([a.open, b.open]);
+    a.send({ t: 'create', scenario: serializeScenario(scenario), role: { ...blueSquad, node: `${(blueSquad as any).node.split('.').slice(0, 4).join('.')}.3` } });
+    const made = (await a.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
+    expect(made.cmd).toEqual(['b1']);
+    b.send({ t: 'join', code: made.code, role: blueSquad });
+    expect(((await b.wait((m) => m.t === 'joined')) as any).cmd).toEqual(['b1']);
+    await a.wait((m) => m.t === 'cmd' && m.cmd.length === 0);
+    b.ws.close();
+    await a.wait((m) => m.t === 'cmd' && m.cmd[0] === 'b1');
+    a.ws.close();
+  });
   it('loob mängu, teine liitub, käsuõigus on struktuuri järgi ja udu kehtib', async () => {
     const a = client('alice'), b = client('bob');
     await Promise.all([a.open, b.open]);

@@ -1,5 +1,5 @@
 import {
-  TICK, UNITS, advise, allUnits, applyOrder, bboxSize, commandable, createGame, decodeTerrain, endGame, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
+  TICK, UNITS, advise, allUnits, applyOrder, bboxSize, commandSets, createGame, decodeTerrain, endGame, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
   type Advice, type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import type { TomPhase, TomSettings } from '@tkm/engine';
@@ -135,7 +135,7 @@ export class LocalSession implements Session {
 
   /** Üksused (ka jagunenud jao meeskonnad), mida mängija võib käsutada. */
   private rights() {
-    return new Set(commandable(this.org, this.role, allUnits(this.g).filter((u) => u.side === this.side)));
+    return new Set(commandSets(this.org, [this.role], allUnits(this.g).filter((u) => u.side === this.side))[0]);
   }
 
   private tick() {

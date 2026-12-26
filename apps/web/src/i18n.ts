@@ -238,6 +238,9 @@ const et = {
   setPassword: 'Pane parool', setPasswordHelp: 'Pane oma kontole parool (vähemalt 8 märki). Link kehtib ainult ühe korra.',
   newPassword: 'Uus parool', oldPassword: 'Praegune parool', changePassword: 'Vaheta parool', passwordChanged: 'Parool on vahetatud.',
   myAccount: 'Minu konto', saveBtn: 'Salvesta', saved: 'Salvestatud.', cancel: 'Tühista',
+  // kellena mängin (vasaku menüü algus)
+  playAs: 'Kellena mängin', playOwn: 'Oma', playFoe: 'VA', playAdmin: 'Mängu juht', playPost: 'Ametikoht', playUnit: 'Üksus', playLocked: 'Rolli saab vahetada enne mängu algust.',
+  squadMember: 'Sa oled jao liige. Kui jaoülemat ei mängi keegi, juhid jagu sina, muidu näed oma poole olukorda ja käsku.',
   chooseRole: 'Vali roll', chooseRoleHelp: 'Vali pool ja struktuurist, kes sa oled. Ülem juhib kõiki üksusi enda all, teised ametikohad näevad oma poolt.',
   pickNode: 'Vali puust üksus või ametikoht.', startAsRole: 'Alusta selles rollis', switchRole: 'Vaheta rolli',
   roleAdmin: 'Admin', youCommand: 'Sa juhid', observerOnly: 'See ametikoht ei käsuta üksusi: näed oma poole olukorda.',
@@ -491,6 +494,8 @@ const en: Partial<Record<Key, string>> = {
   setPassword: 'Set password', setPasswordHelp: 'Set a password for your account (at least 8 characters). The link works only once.',
   newPassword: 'New password', oldPassword: 'Current password', changePassword: 'Change password', passwordChanged: 'Password changed.',
   myAccount: 'My account', saveBtn: 'Save', saved: 'Saved.', cancel: 'Cancel',
+  playAs: 'I play as', playOwn: 'Own', playFoe: 'Enemy', playAdmin: 'Game master', playPost: 'Position', playUnit: 'Unit', playLocked: 'The role can be changed before the game starts.',
+  squadMember: 'You are a member of the squad. If nobody plays the squad leader, you lead the squad; otherwise you see your side’s picture and order.',
   chooseRole: 'Choose role', chooseRoleHelp: 'Pick a side and who you are in the structure. A leader commands all units below them; other positions see their side.',
   pickNode: 'Pick a unit or position in the tree.', startAsRole: 'Start in this role', switchRole: 'Switch role',
   roleAdmin: 'Admin', youCommand: 'You command', observerOnly: 'This position commands no units: you see your side\'s picture.',
