@@ -1,5 +1,5 @@
 import {
-  TICK, UNITS, advise, allUnits, applyOrder, bboxSize, commandable, createGame, decodeTerrain, endGame, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
+  TICK, UNITS, advise, allUnits, applyOrder, bboxSize, commandSets, createGame, decodeTerrain, endGame, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
   type Advice, type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import type { TomPhase, TomSettings } from '@tkm/engine';
@@ -79,7 +79,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     return {
       id: f.id, side: (f.aff === 'F' ? 'b' : 'r') as Side, type, name: label.slice(0, 60), x, y, ...(f.el ? { el: f.el } : {}),
       route: f.route.map((p) => toLocal(bbox, p[0], p[1])), roe: f.roe,
-      ...(f.dig ? { dig: f.dig } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.drones ? { drones: f.drones } : {}),
+      ...(f.dig ? { dig: f.dig } : {}), ...(f.task ? { task: f.task } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.drones ? { drones: f.drones } : {}),
       strength: roster.length || undefined, org: f.org, roster,
       look: { key: f.key, app6: f.app6, echelon: f.echelon, designation: f.designation },
     };
@@ -135,7 +135,7 @@ export class LocalSession implements Session {
 
   /** Üksused (ka jagunenud jao meeskonnad), mida mängija võib käsutada. */
   private rights() {
-    return new Set(commandable(this.org, this.role, allUnits(this.g).filter((u) => u.side === this.side)));
+    return new Set(commandSets(this.org, [this.role], allUnits(this.g).filter((u) => u.side === this.side))[0]);
   }
 
   private tick() {
@@ -160,7 +160,10 @@ export class LocalSession implements Session {
 
   order(o: Order) {
     if (!this.cmd.has(o.unitId)) return this.onInfo('error', 'noCommand');
-    if (applyOrder(this.g, this.side, o) && (o.kind === 'split' || o.kind === 'merge')) this.cmd = this.rights();
+    const count = this.g.units.length;
+    applyOrder(this.g, this.side, o);
+    // jagunemisel tekkis või ühinemisel kadus üksus
+    if (this.g.units.length !== count) this.cmd = this.rights();
     this.emit();
   }
   control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number }) {

@@ -356,6 +356,13 @@ dialog.tactic { width: min(960px, 97vw); max-height: 92vh; } .tactic h4 { margin
 #rtools[hidden], #rprops[hidden] { display: none; }
 #rprops #lprops { padding: 0 8px 8px; }
 body.hide-right.pins-right #rtop { display: none; }
+
+/* kellena mängin: vasaku menüü algus, jääb kerimisel nähtavale */
+.rolebar { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--panel); } .rolebar .rh { font-size: 13px; }
+.rolebar .rs { display: flex; gap: 4px; margin-top: 6px; } #left .rolebar .rs button { flex: 1; width: auto; justify-content: center; font-weight: 600; }
+#left .rolebar .rs .p-b.on { background: var(--blue); border-color: var(--blue); color: #06131f; } #left .rolebar .rs .p-r.on { background: var(--red); border-color: var(--red); color: #1c0605; }
+.rolebar select { width: 100%; } .rolebar p { margin: 6px 0 0; }
+body.hide-left.pins-left #left .rolebar { display: none; }
 /* üksuse varustus: masinad, relvad, laskekaugus ja mõju raadius */
 .kitr { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; margin: 3px 0; }
 .kitr summary { cursor: pointer; font-size: 12px; }
@@ -373,3 +380,6 @@ body.hide-right.pins-right #rtop { display: none; }
 .info:hover, .info:focus { color: var(--acc); border-color: var(--acc); outline: none; }
 .infopop { position: fixed; z-index: 100; max-width: 300px; background: #0e1519; color: var(--ink); border: 1px solid var(--acc); border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 .sec header .info { align-self: center; margin: 0 2px; }
+
+/* struktuur ja missioon: üksuste loend kerib omaette, et missiooni nupud jääksid nähtavale */
+.units.troops { max-height: 240px; overflow-y: auto; } .units.troops small { white-space: normal; }

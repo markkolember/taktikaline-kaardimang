@@ -4,6 +4,7 @@ import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
 import { DEFAULT_MONTH, DEFAULT_START_MIN } from './light.js';
 import { UNIT_DEFAULTS } from './sim.js';
+import { parseMission } from './mission.js';
 import { VISIONS } from './types.js';
 import { WEATHER_MODES, parseWeather, startWeather } from './weather.js';
 import { parseDigMin } from './damage.js';
@@ -51,6 +52,7 @@ function parseUnit(u: UnitPlan): UnitPlan {
     ...(typeof u.org === 'string' && u.org ? { org: str(u.org, 64) } : {}),
     ...(u.look && typeof u.look === 'object' ? { look: parseLook(u.look) } : {}),
     ...(u.dig === 2 || u.dig === 3 ? { dig: u.dig } : {}),
+    ...(parseMission(u.task) ? { task: parseMission(u.task) } : {}),
     ...(u.dugIn === true ? { dugIn: true } : {}),
     ...(parseDrones(u.drones) ? { drones: parseDrones(u.drones) } : {}),
     ...(Array.isArray(u.roster) ? { roster: u.roster.slice(0, 60).map((r) => str(r, 16)) } : {}),

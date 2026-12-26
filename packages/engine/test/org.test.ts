@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandNode, commandable, defaultOrg, parseRole, type UnitPlan } from '../src/index.js';
+import { commandNode, commandSets, commandable, defaultOrg, parseRole, type UnitPlan } from '../src/index.js';
 
 const org = defaultOrg();
 const u = (id: string, side: 'b' | 'r', o?: string): UnitPlan => ({ id, side, type: 'inf', name: id, x: 0, y: 0, route: [], org: o });
@@ -24,6 +24,17 @@ describe('struktuur ja käsuõigus', () => {
     expect(commandable(org, { kind: 'admin' }, units)).toHaveLength(5);
     // teise poole sõlm ei anna õigusi
     expect(commandable(org, { kind: 'side', side: 'b', node: 'r' }, units)).toEqual([]);
+  });
+
+  // jao liige juhib jagu ainult siis, kui jaoülemat ei mängi keegi, ja korraga ainult üks
+  it('kuulipildur juhib oma jagu, kuni jaoülem on puudu', () => {
+    const r = (node: string) => ({ kind: 'side' as const, side: 'b' as const, node }), gun = r('b.1.1.1.3');
+    expect(commandSets(org, [gun], units)).toEqual([['j1']]);
+    expect(commandSets(org, [gun, r('b.1.1.1.1')], units)).toEqual([[], ['j1']]);
+    expect(commandSets(org, [gun, r('b.1.1.1.5')], units)).toEqual([['j1'], []]);
+    // kompaniiülem ei võta jaoülema kohta ära; vastase pool õigusi ei anna
+    expect(commandSets(org, [r('b.1.u'), gun], units)[1]).toEqual(['j1']);
+    expect(commandSets(org, [{ kind: 'side', side: 'r', node: 'b.1.1.1.3' }], units)).toEqual([[]]);
   });
 
   it('kustutatud sõlme all olev üksus läheb pataljoni alla', () => {

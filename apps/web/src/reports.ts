@@ -3,7 +3,7 @@ import { t, type Key } from './i18n';
 
 /** Ettekande tähtsus: värvib rea ja otsustab, kas seda kaardil raadiosõnumina näidata. */
 const LEVEL: Record<GameEvent['code'], 'info' | 'warn' | 'bad' | 'good'> = {
-  contact: 'warn', arrived: 'info', underFire: 'warn', pinned: 'bad', losses: 'bad', ammoLow: 'warn', ammoOut: 'bad', resupplied: 'good',
+  contact: 'warn', arrived: 'info', missionDone: 'good', underFire: 'warn', pinned: 'bad', losses: 'bad', ammoLow: 'warn', ammoOut: 'bad', resupplied: 'good',
   noRoute: 'warn', smoke: 'info', split: 'info', mount: 'info', mountNone: 'warn', dismount: 'info', bailOut: 'bad', dugIn: 'good', droneUp: 'info', noFly: 'warn', droneDown: 'good', droneLost: 'bad', droneBack: 'info', fpvMiss: 'warn', dropMiss: 'warn', dropNone: 'warn',
   damage: 'bad', bda: 'good', bdaNone: 'info', bdaUnknown: 'warn', merge: 'info', mergeFar: 'warn', fireMission: 'info', fireDone: 'info', firePlan: 'good', firePlanFail: 'bad', lost: 'bad', killed: 'good', captured: 'good', mines: 'bad', over: 'info',
 };
@@ -19,6 +19,7 @@ export function reportText(e: GameEvent): string {
   if (v.cause) v.cause = t(('cause_' + v.cause) as Key);
   if (v.grade) v.grade = t(('grade_' + v.grade) as Key);
   if (v.dug) v.dugName = e.code === 'damage' && v.dug === '0' ? `${t('dugLevel').toLowerCase()} ${t('dug_0')}` : t((v.dug === '0' ? 'dug_0' : 'dig_' + v.dug) as Key).toLowerCase();
+  if (v.mission) v.mission = t(('ms_' + v.mission) as Key).toLowerCase();
   if (v.side) v.side = t(v.side === 'b' ? 'sideB' : 'sideR');
   if (v.reason) v.reason = t(('over_' + v.reason) as Key);
   return t(('ev_' + e.code) as Key).replace(/\{(\w+)\}/g, (_m, k) => v[k] ?? '');

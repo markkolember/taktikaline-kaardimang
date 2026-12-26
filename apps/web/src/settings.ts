@@ -1,5 +1,5 @@
 import type { Key } from './i18n';
-import type { UnitType } from '@tkm/engine';
+import { partSlots, type OrgNode, type UnitType } from '@tkm/engine';
 import { ROLES, entry, roleSidc, unitSidc, type Aff, type RoleKey } from './symbols';
 import type { LngLat } from './plan';
 import { SHOW_KEYS, type ShowKey, type UnitTier } from './aggregate';
@@ -48,7 +48,7 @@ export interface Settings {
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
   /** Menüüde olek: avatud ja kinnitatud osad, parema serva valitud lehed, ajagraafik, kinni lükatud küljemenüüd, kiirmenüü. */
-  ui: { open: string[]; pins: string[]; top: TopTab | ''; bottom: BottomTab | ''; timeline: boolean; hidden: string[]; quick: boolean };
+  ui: { open: string[]; pins: string[]; top: TopTab | ''; bottom: BottomTab | ''; timeline: boolean; hidden: string[]; quick: boolean; news: number };
 }
 /** Parema serva ülemised (vähemtähtsad) ja alumised (seadistus) lehed. */
 export const TOP_TABS = ['org', 'layers', 'file'] as const;
@@ -56,6 +56,8 @@ export const BOTTOM_TABS = ['config', 'game'] as const;
 export type TopTab = (typeof TOP_TABS)[number];
 export type BottomTab = (typeof BOTTOM_TABS)[number];
 
+/** Kui menüüsse tuleb uus osa, suurenda seda: varem salvestatud seadetega kasutajal avatakse uued osad üks kord ise. */
+const UI_NEWS = 1;
 export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
   rel: { part: 1, sqd: 1, plt: 1.15, coy: 1.3 },
@@ -69,7 +71,7 @@ export const DEFAULT_SETTINGS: Settings = {
   buildings3d: true,
   mgrs: false,
   assist: true,
-  ui: { open: ['props', 'ord', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true },
+  ui: { open: ['props', 'ord', 'env', 'troops', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true, news: 1 },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
     { key: 'pair', abbr: 'LP', label: 'l_pair', size: 2, minZoom: 17.3, enabled: true, echelon: '-' },
@@ -100,7 +102,7 @@ export function parseSettings(s: any): Settings {
       for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
       const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).slice(0, 40) : def), u = s.ui ?? {};
       const ui: Settings['ui'] = {
-        open: strs(u.open, d.ui.open), pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false,
+        open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : [...new Set([...strs(u.open, d.ui.open), 'env', 'troops'])], news: UI_NEWS, pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false,
         top: TOP_TABS.includes(u.top) ? u.top : '', bottom: BOTTOM_TABS.includes(u.bottom) ? u.bottom : u.bottom === '' ? '' : d.ui.bottom,
       };
       return { ...d, ...s, overlays, levels, rel, show, ui };
@@ -127,6 +129,8 @@ export interface DisplaySymbol {
   designation: string;
   /** Kas see on terve üksus (mitte osa). */
   whole: boolean;
+  /** Millised võitlejad koosseisus see märk on (ainult osal). */
+  slots?: number[];
 }
 
 /**
@@ -134,8 +138,8 @@ export interface DisplaySymbol {
  * iga tükk on üks märk. Üksikvõitlejal on tema ametikoha märk ja lühend.
  */
 export function splitUnit(
-  u: { key: string; app6?: string; aff: Aff; echelon: string; hq: boolean; pos: LngLat; designation: string; roster: RoleKey[] },
-  zoom: number, s: Settings, alive = u.roster.length,
+  u: { key: string; app6?: string; aff: Aff; echelon: string; hq: boolean; pos: LngLat; designation: string; roster: RoleKey[]; slots?: number[]; org?: string },
+  zoom: number, s: Settings, alive = u.roster.length, org: OrgNode[] = [],
 ): DisplaySymbol[] {
   const whole: DisplaySymbol = { pos: u.pos, sidc: unitSidc(u), designation: u.designation, whole: true };
   const roster = u.roster.slice(0, Math.max(0, alive));
@@ -144,12 +148,13 @@ export function splitUnit(
   if (roster.length < 2 || (!u.app6 && game && VEHICLES.includes(game))) return [whole];
   const level = s.levels.find((l) => l.enabled && zoom >= l.minZoom && l.size < roster.length);
   if (!level) return [whole];
-  const chunks: RoleKey[][] = [];
-  for (let i = 0; i < roster.length; i += level.size) chunks.push(roster.slice(i, i + level.size));
+  // osad tulevad struktuurist: seotud lahingpaarid ja pooljaod jäävad kokku, üksikvõitlejad on paaride kaupa kõrvuti
+  const all = u.slots ?? u.roster.map((_, i) => i), role = new Map(all.map((k, i) => [k, u.roster[i]])), left = all.slice(0, roster.length);
+  const chunks = level.size === 1 ? partSlots(org, u.org, left, 2).flat().map((k) => [k]) : partSlots(org, u.org, left, level.size);
   // paigutus: märgid on üksteisest umbes kahe märgi laiuse kaugusel ekraanil, et need ei kattuks
   const mPerPx = (156543.03 * Math.cos((u.pos[1] * Math.PI) / 180)) / 2 ** zoom;
   const spacing = sizeFor(s, 'part') * 2.4 * mPerPx;
-  const cols = Math.ceil(Math.sqrt(chunks.length * 2));
+  const wide = Math.ceil(Math.sqrt(chunks.length * 2)), cols = level.size === 1 ? wide + (wide % 2) : wide;
   const lat = u.pos[1];
   const mx = 1 / (111320 * Math.cos((lat * Math.PI) / 180)), my = 1 / 111320;
   return chunks.map((c, i) => {
@@ -157,7 +162,7 @@ export function splitUnit(
     const dx = (col - (Math.min(cols, chunks.length) - 1) / 2) * spacing;
     const dy = row * spacing * 0.9;
     const pos: LngLat = [u.pos[0] + dx * mx, u.pos[1] - dy * my];
-    if (c.length === 1) return { pos, sidc: roleSidc(c[0], u.aff), designation: ROLES[c[0]].abbr, whole: false };
-    return { pos, sidc: unitSidc(u, level.echelon, false), designation: `${level.abbr}${i + 1}`, whole: false };
+    if (c.length === 1) return { pos, sidc: roleSidc(role.get(c[0])!, u.aff), designation: ROLES[role.get(c[0])!].abbr, whole: false, slots: c };
+    return { pos, sidc: unitSidc(u, level.echelon, false), designation: `${level.abbr}${i + 1}`, whole: false, slots: c };
   });
 }

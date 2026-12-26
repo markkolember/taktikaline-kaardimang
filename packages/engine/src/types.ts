@@ -52,8 +52,25 @@ export type DigLevel = 1 | 2 | 3;
 /** Üksuse droonid: ühekordsed FPV-d ja korduvkasutatavad luuredroonid (ISR). */
 export interface DroneKit { fpv: number; isr: number }
 
+/** Missioon: mida üksus teeb ja kuidas (mission.ts). */
+export type MissionKind = 'seize' | 'defend' | 'recon' | 'support' | 'move' | 'sneak' | 'withdraw';
+/** Käimasolev missioon mängus. */
+export interface Mission {
+  kind: MissionKind;
+  to: Pt;
+  /** Koht on käes: edasi tegutseb üksus missiooni käitumise järgi. */
+  done?: boolean;
+  /** Peatus teel (tulevahetus või vaatlus): ülejäänud teekond ja peatuse algus. */
+  rest?: Pt[];
+  /** Teekonda sihtkohta on katkestuse järel uuesti proovitud. */
+  tried?: boolean;
+  since?: number;
+}
+
 export interface UnitPlan {
   id: string;
+  /** Plaanis antud missioon: kehtib marsruudi lõpp-punktis. */
+  task?: MissionKind;
   /** Taktikalehe element (kolonni osa), kuhu üksus kuulub (tactics.ts). */
   el?: string;
   side: Side;
@@ -223,6 +240,7 @@ export interface TeamPart {
 export interface Unit extends UnitPlan {
   /** Ainult jagunenud jaol. */
   part?: TeamPart;
+  mission?: Mission;
   hp: number;
   /** Kestev tulevahetus samas kohas: koht, algus ja viimane lask või tabamus (abilise jaoks, advisor.ts). */
   fight?: { x: number; y: number; from: number; last: number };
@@ -352,7 +370,7 @@ export interface Contact {
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
 export type EventCode =
   | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
-  | 'mount' | 'mountNone' | 'dismount' | 'bailOut'
+  | 'missionDone' | 'mount' | 'mountNone' | 'dismount' | 'bailOut'
   | 'firePlan' | 'firePlanFail' | 'split' | 'merge' | 'mergeFar' | 'dugIn'
   | 'droneUp' | 'noFly' | 'droneDown' | 'droneLost' | 'droneBack' | 'fpvMiss' | 'dropMiss' | 'dropNone'
   /** Oma kahju ning hinnang vastase kahjule (bda). */
@@ -445,7 +463,13 @@ export interface Staff {
   shot: string[];
 }
 
-export type Order =
+/**
+ * Käsk üksusele. `slots` annab käsu ainult neile jao võitlejatele (pooljagu, lahingpaar): nad eralduvad enne omaette üksuseks.
+ */
+export type Order = OrderBody & { slots?: number[] };
+export type OrderBody =
+  /** Missioon: üksus läheb kohale ja tegutseb seal ise (mission.ts). */
+  | { kind: 'mission'; unitId: string; mission: MissionKind; to: Pt }
   /** Jalgsi üksus läheb lähima vaba kohaga oma masina peale. */
   | { kind: 'mount'; unitId: string }
   /** Masinast tulevad kõik maha. */
