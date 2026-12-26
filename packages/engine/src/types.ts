@@ -1,3 +1,6 @@
+import type { ColumnState } from './column.js';
+import type { Tactic } from './tactics.js';
+
 /** Pool: sinine (b) või punane (r). */
 export type Side = 'b' | 'r';
 export const otherSide = (s: Side): Side => (s === 'b' ? 'r' : 'b');
@@ -6,11 +9,13 @@ export type UnitType = 'inf' | 'mech' | 'rec' | 'mor' | 'boat'
   // soomustehnika ja veokid: meie poole Pasi, CV90 ja Sisu, vastase MT-LB, BMD-2 ja BRDM-2
   | 'pasi' | 'cv90' | 'sisu' | 'mtlb' | 'bmd2' | 'brdm'
   // iseliikuv kaudtuli: 120 mm 2S9 Nona, 152/155 mm haubits ja reaktiivsuurtükk
-  | 'nona' | 'spg' | 'mlrs';
+  | 'nona' | 'spg' | 'mlrs'
+  // tank, pioneerid ja kerge (81 mm) miinipilduja
+  | 'tank' | 'eng' | 'mor81';
 
-/** Mille järgi arvutivastane tegutseb: üldine, motolaskurid (tuli ja kaks ešeloni) või õhudessant (tiivalt ja kiiresti). */
-export type Doctrine = 'general' | 'motor' | 'airborne';
-export const DOCTRINES: Doctrine[] = ['general', 'motor', 'airborne'];
+/** Mille järgi arvutivastane tegutseb: üldine, motolaskurid (tuli ja kaks ešeloni) või õhudessant (tiivalt ja kiiresti) või admini taktikaleht (tactics.ts). */
+export type Doctrine = 'general' | 'motor' | 'airborne' | 'custom';
+export const DOCTRINES: Doctrine[] = ['general', 'motor', 'airborne', 'custom'];
 
 /** Tulereeglid. */
 export type Roe = 'free' | 'return' | 'hold';
@@ -48,6 +53,8 @@ export interface DroneKit { fpv: number; isr: number }
 
 export interface UnitPlan {
   id: string;
+  /** Taktikalehe element (kolonni osa), kuhu üksus kuulub (tactics.ts). */
+  el?: string;
   side: Side;
   type: UnitType;
   name: string;
@@ -147,13 +154,20 @@ export interface TimelineItem { id: string; start: number; end: number; text: st
 export interface UnitTask { unit: string; what: string; with: string; why: string; end: string }
 /** Viie punkti käsk. */
 export interface Brief {
-  text: Partial<Record<'terrain' | 'enemy' | 'own' | 'mission' | 'intent' | 'concept' | 'coord' | 'support' | 'signal', string>>;
+  text: Partial<Record<'order' | 'terrain' | 'enemy' | 'own' | 'mission' | 'intent' | 'concept' | 'coord' | 'support' | 'signal', string>>;
   tasks: UnitTask[];
   fires: FireTask[];
   timeline: TimelineItem[];
 }
 /** Käsu kiht: admini antud siniste (ab) ja punaste (ar) käsk ning poolte enda plaan (b, r). */
 export type BriefTier = 'ab' | 'ar' | 'b' | 'r';
+
+/**
+ * Mida mängijad vastasest näevad (admini valik): 'all' kõik mõlemalt poolt, 'live' ainult see, mida oma üksused praegu näevad
+ * või kuulevad (silmist kadunud vastane kaob ka kaardilt, aga tegutseb edasi), 'memory' lisaks viimati nähtud koht.
+ */
+export type Vision = 'all' | 'live' | 'memory';
+export const VISIONS: Vision[] = ['all', 'live', 'memory'];
 
 export interface Scenario {
   id: string;
@@ -176,10 +190,14 @@ export interface Scenario {
   aiLevel?: AiLevel;
   /** Kumma poole arvuti millise taktika järgi tegutseb. Vastaspoolele seda ei saadeta. */
   doctrine?: Partial<Record<Side, Doctrine>>;
+  /** Admini taktikalehe koopia poole kohta: hilisem muutmine andmebaasis juba tehtud mängu ei muuda. Pooltele ei saadeta. */
+  tactics?: Partial<Record<Side, Tactic>>;
   /** Kas oma poole üksusi, mida ükski mängija ei juhi, juhib arvuti. */
   friendlyAi?: boolean;
   /** Käitumine, millega mängijate üksused alustavad. */
   defaultMode?: Mode;
+  /** Nähtavus mängu alguses; admin saab seda mängu ajal muuta. */
+  vision?: Vision;
   weatherMode?: WeatherMode;
   weather?: Weather;
   briefs?: Partial<Record<BriefTier, Brief>>;
@@ -203,6 +221,8 @@ export interface Unit extends UnitPlan {
   /** Ainult jagunenud jaol. */
   part?: TeamPart;
   hp: number;
+  /** Kestev tulevahetus samas kohas: koht, algus ja viimane lask või tabamus (abilise jaoks, advisor.ts). */
+  fight?: { x: number; y: number; from: number; last: number };
   /** Soomuki või veoki peal olevad üksused. Neid pole mängu üldises nimekirjas enne, kui nad maha tulevad. */
   cargo?: Unit[];
   /** Kuhu soomuki esikülg vaatab (radiaanides): külje ja tagaosa soomus on nõrgem. */
@@ -373,15 +393,17 @@ export interface GameState {
   kills: Record<Side, number>;
   shots: Shot[];
   events: GameEvent[];
-  over: null | { winner: Side | null; reason: 'destroyed' | 'time' };
+  over: null | { winner: Side | null; reason: 'destroyed' | 'time' | 'ended' };
   rng: number;
   /** Pool(ed), mida juhib mängusisene arvutivastane. */
   ai: Side[];
-  /** Admini valik: mängijad näevad kõiki vastase üksusi ka siis, kui oma üksused neid ei näe. */
-  reveal?: boolean;
+  /** Admini valik, mida mängijad vastasest näevad. */
+  vision?: Vision;
   aiTimer: number;
   /** Arvuti staabi märkmed taktika järgimiseks (vt doctrine.ts). Mängijatele ei saadeta. */
   staff?: Partial<Record<Side, Staff>>;
+  /** Taktikalehe järgi liikuvate elementide seis (vt column.ts). Mängijatele ei saadeta. */
+  columns?: Partial<Record<Side, ColumnState>>;
   smokes: Smoke[];
   /** Vastase üksused, mida kumbki pool on näinud, koos viimase teadaoleva asukohaga. */
   contacts: Record<Side, Contact[]>;

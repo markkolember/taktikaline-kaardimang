@@ -5,10 +5,9 @@ import type { Settings } from './settings';
 import type { SymbolImage } from './symbols';
 import { BASEMAPS, OVERLAYS } from './maplayers';
 import { registerLest } from './lest';
-import { tileSet, tileUrl } from './tilesets';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
-export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'look'] as const;
+export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'look'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 export function createMap(container: HTMLElement, s: Settings): MLMap {
@@ -18,7 +17,6 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
     center: [24.05, 59.32],
     zoom: 13,
     maxZoom: 20,
-    maxPitch: 80,
     hash: false,
     attributionControl: { compact: true },
     canvasContextAttributes: { preserveDrawingBuffer: true },
@@ -27,12 +25,7 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
       version: 8,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       // ainult nähtava kihi ruudud laaditakse (peidetud kihid ei tee päringuid)
-      sources: {
-        ...Object.fromEntries([...BASEMAPS, ...OVERLAYS].map((l) => [l.id, l.source])),
-        // 3D: maastiku kõrgused (samad, mida kasutab nähtavuse arvutus) ja OpenStreetMapi hooned
-        dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 15, tiles: [DEM_URL], attribution: 'Kõrgused: EU-DEM (Copernicus), AWS Terrain Tiles' },
-        ofm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenStreetMap' },
-      },
+      sources: Object.fromEntries([...BASEMAPS, ...OVERLAYS].map((l) => [l.id, l.source])),
       layers: [
         { id: 'bg', type: 'background', paint: { 'background-color': '#dfe6e2' } },
         ...BASEMAPS.map((l) => ({ id: l.id, type: 'raster' as const, source: l.id, layout: { visibility: 'none' as const } })),
@@ -40,13 +33,11 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
       ],
     },
   });
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
   map.on('load', () => {
     addOverlayLayers(map);
     applyBasemap(map, s);
-    apply3d(map, s, false);
-    void useLocalTiles(map, s);
   });
   return map;
 }
@@ -61,82 +52,6 @@ export function applyBasemap(map: MLMap, s: Settings) {
   }
 }
 
-/** Maastiku kõrgusplaadid (terrarium PNG). */
-const DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
-
-/** 3D-vaade: lülitab maastiku kõrgused ja hooned sisse/välja ning kallutab kaarti. animate=false lehe laadimisel. */
-export function apply3d(map: MLMap, s: Settings, animate = true) {
-  if (!map.getLayer('buildings3d')) return;
-  if (s.view3d) {
-    map.setTerrain({ source: 'dem', exaggeration: s.exag || 1 });
-    if (map.getPitch() < 20) animate ? map.easeTo({ pitch: 60, duration: 800 }) : map.setPitch(60);
-  } else {
-    map.setTerrain(null);
-    if (map.getPitch() > 0) animate ? map.easeTo({ pitch: 0, bearing: map.getBearing(), duration: 600 }) : map.setPitch(0);
-  }
-  map.setLayoutProperty('buildings3d', 'visibility', s.view3d && s.buildings3d ? 'visible' : 'none');
-}
-
-/**
- * Kui serveris on Maa-ameti kõrgused või hooned (vt tilesets.ts), vahetatakse 3D allikad nende vastu.
- * Väljaspool oma plaatide ala (bounds) jäävad avalikud allikad.
- */
-async function useLocalTiles(map: MLMap, s: Settings) {
-  const [dem, bld] = await Promise.all([tileSet('korgus'), tileSet('hooned')]);
-  if (dem) {
-    map.setTerrain(null);
-    map.removeSource('dem');
-    map.addSource('dem', {
-      type: 'raster-dem', encoding: dem.encoding === 'mapbox' ? 'mapbox' : 'terrarium', tileSize: 256,
-      minzoom: dem.minzoom, maxzoom: dem.maxzoom, tiles: [tileUrl(dem)],
-      ...(dem.bounds?.length === 4 ? { bounds: dem.bounds as [number, number, number, number] } : {}),
-      attribution: dem.attribution || 'Kõrgused: Maa- ja Ruumiamet',
-    });
-  }
-  if (bld) {
-    map.removeLayer('buildings3d');
-    map.removeSource('ofm');
-    map.addSource('ofm', { type: 'vector', tiles: [tileUrl(bld)], minzoom: bld.minzoom, maxzoom: bld.maxzoom, attribution: bld.attribution || '3D hooned: Maa- ja Ruumiamet' });
-    addBuildings(map, bld.layer || 'building');
-  }
-  apply3d(map, s, false);
-}
-
-/** 3D hooned: kõrgus atribuudist render_height (kõrguseta hoone 6 m), ainult 3D-vaates. */
-function addBuildings(map: MLMap, sourceLayer: string) {
-  map.addLayer({
-    id: 'buildings3d', type: 'fill-extrusion', source: 'ofm', 'source-layer': sourceLayer, minzoom: 14,
-    layout: { visibility: 'none' },
-    paint: {
-      'fill-extrusion-color': '#d9d2c5',
-      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
-      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-      'fill-extrusion-opacity': 0.85,
-    },
-  }, 'night');
-}
-
-/** Kaardinupp "3D" (paremal üleval suumi nuppude all). */
-export class View3dControl {
-  private btn = document.createElement('button');
-  private box = document.createElement('div');
-  constructor(private isOn: () => boolean, private toggle: () => void, private title: string) {}
-  onAdd() {
-    this.box.className = 'maplibregl-ctrl maplibregl-ctrl-group';
-    this.btn.type = 'button';
-    this.btn.textContent = '3D';
-    this.btn.title = this.title;
-    this.btn.setAttribute('aria-label', this.title);
-    this.btn.style.fontWeight = '700';
-    this.btn.onclick = () => { this.toggle(); this.sync(); };
-    this.box.append(this.btn);
-    this.sync();
-    return this.box;
-  }
-  onRemove() { this.box.remove(); }
-  sync() { this.btn.setAttribute('aria-pressed', String(this.isOn())); this.btn.style.color = this.isOn() ? '#c8102e' : ''; }
-}
-
 const empty = { type: 'FeatureCollection' as const, features: [] as Feature[] };
 const FONT = ['Noto Sans Bold'];
 
@@ -145,7 +60,6 @@ function addOverlayLayers(map: MLMap) {
 
   // öö: tumendab aluskaarti, aga mitte tingmärke
   map.addLayer({ id: 'night', type: 'background', paint: { 'background-color': '#040a1c', 'background-opacity': 0 } });
-  addBuildings(map, 'building');
 
   // mänguala piir
   map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#f2b631', 'line-width': 2, 'line-dasharray': [4, 3] } });
@@ -176,6 +90,10 @@ function addOverlayLayers(map: MLMap) {
   // "Mida siit näeb": vaatleja koht ja silmapiirivaate suund
   map.addLayer({ id: 'look-line', type: 'line', source: 'look', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#ffffff', 'line-width': 2, 'line-opacity': 0.9 } });
   map.addLayer({ id: 'look-pt', type: 'circle', source: 'look', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-color': '#12191d', 'circle-stroke-width': 2 } });
+
+  // kuuldud, aga nägemata vastane: ainult ligikaudne koht
+  map.addLayer({ id: 'sounds', type: 'circle', source: 'sounds', paint: { 'circle-radius': 16, 'circle-color': '#ff9d2e', 'circle-opacity': 0.15, 'circle-stroke-color': '#ff9d2e', 'circle-stroke-width': 2, 'circle-stroke-opacity': 0.8 } });
+  map.addLayer({ id: 'sounds-t', type: 'symbol', source: 'sounds', layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': 11, 'text-allow-overlap': true }, paint: { 'text-color': '#7a3d00', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } });
 
   // kaudtuli: plahvatus on täis ring, lendav mürsk tühi
   map.addLayer({

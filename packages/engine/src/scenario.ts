@@ -4,9 +4,11 @@ import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
 import { DEFAULT_MONTH, DEFAULT_START_MIN } from './light.js';
 import { UNIT_DEFAULTS } from './sim.js';
+import { VISIONS } from './types.js';
 import { WEATHER_MODES, parseWeather, startWeather } from './weather.js';
 import { parseDigMin } from './damage.js';
 import { parseDrones } from './drones.js';
+import { parseTactics } from './tactics.js';
 import { parseBrief, parseBriefs, type SidePart } from './brief.js';
 
 /** Stsenaarium failina (JSON), maastik kokku pakitud. */
@@ -45,6 +47,7 @@ function parseUnit(u: UnitPlan): UnitPlan {
     x: u.x, y: u.y, route: (Array.isArray(u.route) ? u.route : []).slice(0, 50).map(pt),
     roe: u.roe === 'hold' || u.roe === 'return' ? u.roe : 'free',
     strength: isNum(u.strength) ? Math.max(1, Math.min(200, Math.round(u.strength!))) : UNITS[u.type as UnitType].strength,
+    ...(typeof u.el === 'string' && u.el ? { el: str(u.el, 24) } : {}),
     ...(typeof u.org === 'string' && u.org ? { org: str(u.org, 64) } : {}),
     ...(u.look && typeof u.look === 'object' ? { look: parseLook(u.look) } : {}),
     ...(u.dig === 2 || u.dig === 3 ? { dig: u.dig } : {}),
@@ -97,8 +100,10 @@ export function parseScenario(raw: unknown): Scenario {
     month: isNum(f.month) ? Math.max(1, Math.min(12, Math.round(f.month!))) : DEFAULT_MONTH,
     aiLevel: f.aiLevel === 'easy' || f.aiLevel === 'hard' ? f.aiLevel : 'normal',
     doctrine: parseDoctrine(f.doctrine),
+    tactics: parseTactics(f.tactics),
     friendlyAi: f.friendlyAi === true,
     defaultMode: MODES.includes(f.defaultMode!) ? f.defaultMode : 'manual',
+    vision: VISIONS.includes(f.vision!) ? f.vision : 'memory',
     weatherMode: WEATHER_MODES.includes(f.weatherMode!) ? f.weatherMode : 'fixed',
     weather: parseWeather(f.weather),
     briefs: parseBriefs(f.briefs),
@@ -126,11 +131,13 @@ export function parseGame(raw: unknown): GameState {
   const f = raw as GameFile;
   if (!f || f.version !== 1 || !Array.isArray(f.units)) throw new Error('Vigane mänguseis');
   const scenario = parseScenario(f.scenario);
-  const { version: _v, ...rest } = f;
+  const { version: _v, reveal, ...rest } = f as GameFile & { reveal?: boolean };
   // vanemates salvestustes puuduvad uuemad väljad ja sündmused olid valmis tekstid
   return {
     ...rest,
     scenario,
+    // vanemas salvestuses oli ainult udu sees või väljas
+    vision: f.vision ?? (reveal ? 'all' : scenario.vision),
     weather: f.weather ? parseWeather(f.weather) : startWeather(scenario),
     fired: Array.isArray(f.fired) ? f.fired.map(String) : [],
     units: f.units.map(fillUnit),

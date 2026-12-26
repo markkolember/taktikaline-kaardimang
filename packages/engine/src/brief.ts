@@ -8,8 +8,10 @@ export const tiersOf = (s: Side): BriefTier[] => (s === 'b' ? ['ab', 'b'] : ['ar
 export const tierSide = (k: BriefTier): Side => (k === 'ab' || k === 'b' ? 'b' : 'r');
 
 /** Käsu tekstiväljad viie punkti järjekorras. */
-export const BRIEF_TEXTS = ['terrain', 'enemy', 'own', 'mission', 'intent', 'concept', 'coord', 'support', 'signal'] as const;
+export const BRIEF_TEXTS = ['order', 'terrain', 'enemy', 'own', 'mission', 'intent', 'concept', 'coord', 'support', 'signal'] as const;
 export type BriefText = (typeof BRIEF_TEXTS)[number];
+/** Vaba tekstina kirjutatud terve käsk ('order') võib olla pikem kui üks punkt. */
+export const briefMax = (k: BriefText) => (k === 'order' ? 12_000 : 4000);
 
 export const emptyBrief = (): Brief => ({ text: {}, tasks: [], fires: [], timeline: [] });
 export const briefEmpty = (b: Brief | undefined) => !b || (!Object.values(b.text).some(Boolean) && !b.tasks.length && !b.fires.length && !b.timeline.length);
@@ -23,7 +25,7 @@ const list = (v: unknown, n: number): any[] => (Array.isArray(v) ? v.slice(0, n)
 export function parseBrief(raw: unknown): Brief {
   const b = (raw && typeof raw === 'object' ? raw : {}) as any;
   const text: Brief['text'] = {};
-  for (const k of BRIEF_TEXTS) if (typeof b.text?.[k] === 'string' && b.text[k]) text[k] = b.text[k].slice(0, 4000);
+  for (const k of BRIEF_TEXTS) if (typeof b.text?.[k] === 'string' && b.text[k]) text[k] = b.text[k].slice(0, briefMax(k));
   return {
     text,
     tasks: list(b.tasks, 200).map((x) => ({ unit: str(x.unit, 64), what: str(x.what, 500), why: str(x.why, 500), end: str(x.end, 500), with: str(x.with, 300) })),
@@ -57,7 +59,7 @@ export const firesOf = (sc: Pick<Scenario, 'briefs'>, s: Side): FireTask[] => ti
 export function scenarioForSide(sc: Scenario, side: Side): Scenario {
   const mine = tiersOf(side);
   return {
-    ...sc, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined,
+    ...sc, tactics: undefined, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined,
     units: sc.units.filter((u) => u.side === side), graphics: sc.graphics?.filter((w) => w.color === side || w.color === 'k'),
     briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).filter(([k]) => mine.includes(k as BriefTier))),
   };

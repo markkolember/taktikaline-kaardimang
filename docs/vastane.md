@@ -38,7 +38,20 @@ See leht ütleb, mis tuleb avalikest allikatest ja mis on mängu jaoks valitud a
 | Kaudtule kaugused | päris kaugustest lühemad või ümardatud | Mänguala on kuni 12 x 12 km |
 | Oma pataljon | näidis: üks kompanii CV90-l, üks Pasil, üks Sisu veokitel | **Ei ole** päris koosseis |
 
-Välja on jäetud tankid, õhutõrje, eraldi tankitõrjeüksused kaardil ja õhudessandi langevarjuga maandumine.
+Tank, pioneerid ja 81 mm miinipilduja on mängus üksustena olemas, aga tüüpstruktuurid neid ei kasuta. Välja on jäetud õhutõrje, eraldi tankitõrjeüksused kaardil ja õhudessandi langevarjuga maandumine.
+
+### Taktikalehed (admin)
+
+Liikumiskorraldust ja lahingurivi saab muuta mängus: **Struktuur → Taktikalehed**. Leht on andmebaasis (tabel `tactics`), mitte koodis, ja mäng saab lehest koopia.
+
+| Osa | Mida saab muuta | Kus see koodis on |
+| --- | --- | --- |
+| Liikumine | elemendid eest taha, koosseis, vahe eelmisega, masinate vahe, teede eelistus (suur tee, väike tee, kruusatee, metsarada), varjatus, ülesanne lahingu alguses | `tactics.ts`, `column.ts` |
+| Lahingurivi | hargnemise kaugus, vajalik laius, rivide järjekord ja vahed, metsaserva eelistus, hüppe pikkus, reservi kasutamise piir | `column.ts` |
+| Raamatu järgi | arvuti järgib lehte täpselt | |
+| Arvuti otsustab | reeglid valivad tee, vahed ohu järgi, ründesuuna kuni 60 kraadi kõrvalt ja reservi aja | |
+
+Teeliigid tulevad OpenStreetMapist. Pinnas on seal märgitud ainult osal teedest: märkimata väike tee loetakse asfalteerituks.
 
 ## 3. Kus oleks täpsemast viitest abi
 

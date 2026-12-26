@@ -26,8 +26,9 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 #top input { max-width: 260px; }
 #top .grow { flex: 1; } #top button { white-space: nowrap; flex: none; }
 #top select { width: auto; }
+#clockBtn b { font-size: 16px; font-variant-numeric: tabular-nums; } #clockBtn small { color: var(--dim); } #clockBtn * { pointer-events: none; }
 
-#app { flex: 1; display: flex; min-height: 0; position: relative; }
+#app { flex: 1; display: flex; min-height: 0; position: relative; overflow: clip; }
 #map { flex: 1; position: relative; }
 
 /* vasak serv: tegevusmenüü */
@@ -100,7 +101,12 @@ blockquote { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--blue)
 .tick { position: absolute; top: 1px; padding-left: 3px; border-left: 1px solid rgba(128,128,128,.8); color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; line-height: 16px; }
 .bar { position: absolute; top: 1px; height: 16px; line-height: 16px; padding: 0 4px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #0b1216; background: #9fb8c4; }
 .own .bar { background: var(--blue); } .set .bar { background: var(--acc); } .fire .bar { background: #ff9d2e; }
-.tl-now { position: absolute; left: 94px; right: 10px; top: 4px; bottom: 4px; pointer-events: none; } .tl-now i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
+.tl-box { position: relative; }
+.tl-row.day .small { margin: 1px 0 2px; font-size: 11px; }
+.tl-row.day .win { position: absolute; top: 0; bottom: 0; border: 2px solid var(--acc); border-radius: 3px; box-sizing: border-box; }
+.tl-row.day .sun { position: absolute; top: 0; bottom: 0; width: 1px; background: #ff9d2e; } .tl-row.day .sun.dawn, .tl-row.day .sun.dusk { background: #7fa8d8; }
+.tl-row.day .nowd { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
+.tl-now { position: absolute; left: 84px; right: 0; top: 0; bottom: 0; pointer-events: none; } .tl-now i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
 .opnow { font-size: 12px; color: var(--acc); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud div { white-space: nowrap; } .hud .wx { font-weight: 500; font-size: 12px; line-height: 21px; }
 @media (max-width: 1300px) { .hud .wx { display: none; } }
@@ -126,12 +132,41 @@ button.rep:hover { background: var(--panel2); }
 #mapBtns { position: absolute; left: calc(var(--left) + 8px); top: 8px; z-index: 6; display: flex; flex-direction: column; gap: 4px; }
 #mapBtns button { width: 36px; padding: 0; background: rgba(26,36,42,.94); font-weight: 700; }
 #flyout:not([hidden]) ~ #mapBtns { left: calc(var(--left) + 308px); }
-body.hide-left #mapBtns { left: 8px; }
-body.hide-left:not(.pins-left) #left, body.hide-right:not(.pins-right) #right { display: none; }
+body.hide-left:not(.pins-left) #flyout { left: 0; }
+body.hide-left #mapBtns { left: 8px; } body.hide-left:not(.pins-left) #flyout:not([hidden]) ~ #mapBtns { left: 308px; }
+/* liugmenüüd: küljemenüü libiseb servast sisse ja välja, sang jääb serva külge */
+#left { transition: margin-left .22s ease, visibility .22s; } #right { transition: margin-right .22s ease, visibility .22s; }
+body.hide-left:not(.pins-left) #left { margin-left: calc(-1 * var(--left)); visibility: hidden; }
+body.hide-right:not(.pins-right) #right { margin-right: calc(-1 * var(--right)); visibility: hidden; }
+.handle { background: var(--panel); color: var(--dim); font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.handle:hover { color: var(--ink); } .handle i { width: 7px; height: 7px; border: solid var(--acc); border-width: 0 2px 2px 0; flex: none; }
+.handle.side { position: absolute; top: 50%; transform: translateY(-50%); z-index: 6; width: 26px; height: 112px; padding: 0; flex-direction: column; transition: left .22s ease, right .22s ease; }
+.handle.side span { writing-mode: vertical-rl; }
+.handle.left { left: var(--left); border-left: 0; border-radius: 0 8px 8px 0; } .handle.right { right: var(--right); border-right: 0; border-radius: 8px 0 0 8px; }
+#flyout:not([hidden]) ~ .handle.left { left: calc(var(--left) + 300px); }
+body.hide-left:not(.pins-left) .handle.left { left: 0; } body.hide-left:not(.pins-left) #flyout:not([hidden]) ~ .handle.left { left: 300px; }
+body.hide-right:not(.pins-right) .handle.right { right: 0; }
+.handle.left i { transform: rotate(135deg); } .handle.right i { transform: rotate(-45deg); }
+body.hide-left .handle.left i { transform: rotate(-45deg); } body.hide-right .handle.right i { transform: rotate(135deg); }
+
+/* kiirmenüü kaardi all: üks pikk rida, mida saab külgsuunas kerida */
+#quick { flex: none; position: relative; z-index: 6; background: var(--panel); border-top: 1px solid var(--line); } #quick[hidden] { display: none; }
+#quick .handle { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); min-height: 24px; height: 24px; padding: 0 14px; border-bottom: 0; border-radius: 8px 8px 0 0; }
+#quick .handle i { transform: translateY(-2px) rotate(45deg); } #quick.shut .handle i { transform: translateY(2px) rotate(-135deg); }
+#quick .qwrap { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .22s ease, visibility .22s; }
+#quick.shut .qwrap { grid-template-rows: 0fr; visibility: hidden; }
+#quick .qrow { min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.qg { flex: none; padding: 4px 8px 6px; border-right: 1px solid var(--line); } .qg:last-child { border-right: 0; }
+.qg small { display: block; position: sticky; left: 8px; width: max-content; font-size: 11px; line-height: 15px; color: var(--dim); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qg > div { display: flex; gap: 4px; } .qg button { flex: none; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 9px; font-size: 13px; white-space: nowrap; }
+.qg svg { width: 34px; height: 20px; flex: none; } .qg kbd { font: 10px ui-monospace, monospace; border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; opacity: .55; }
+@media (max-width: 900px) { .qg button { min-height: 42px; } .qg kbd { display: none; } }
+@media (prefers-reduced-motion: reduce) { #left, #right, .handle, #quick .qwrap { transition: none !important; } }
 /* suletud menüüst jäävad kinnitatud osad kaardi peale */
 body.hide-left.pins-left #left, body.hide-right.pins-right #right { position: absolute; top: 0; bottom: auto; max-height: 100%; z-index: 5; box-shadow: 0 2px 14px rgba(0,0,0,.45); }
 body.hide-left.pins-left #left { left: 0; } body.hide-right.pins-right #right { right: 0; overflow-y: auto; }
-body.hide-left #left .sec:not(.pin), body.hide-right #right .sec:not(.pin), body.hide-right #right .tabs { display: none; }
+body.hide-left.pins-left #left .sec:not(.pin), body.hide-right.pins-right #right .sec:not(.pin), body.hide-right.pins-right #right .tabs { display: none; }
+#oEdit.wide, #oTac.wide { width: 100%; margin-bottom: 6px; }
 body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 #unitMenu { position: absolute; z-index: 8; width: min(360px, calc(100% - 8px)); max-height: calc(100% - 8px); overflow-y: auto; background: var(--panel); border: 1px solid var(--acc); border-radius: 8px; padding: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 #unitMenu .tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -221,7 +256,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 .role-now { margin: 2px 0 6px; font-weight: 600; }
 
 @media print {
-  #top, #left, #right, #timeline, #aarbar, #tombar, #flyout, #mapBtns, #radio, .maplibregl-ctrl-top-right { display: none !important; }
+  #top, #left, #right, .handle, #quick, #timeline, #aarbar, #tombar, #flyout, #mapBtns, #radio, .maplibregl-ctrl-top-right { display: none !important; }
   #map { position: fixed; inset: 0; }
 }
 /* väike ekraan: kaart täidab kogu laiuse, paneelid avanevad selle peale nupust */
@@ -230,6 +265,8 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
   #left, #right { position: absolute; top: 0; bottom: 0; z-index: 7; box-shadow: 0 0 18px rgba(0,0,0,.5); }
   #left { left: 0; } #right { right: 0; }
   #flyout { width: min(300px, calc(100vw - var(--left))); z-index: 8; }
+  body.hide-left:not(.pins-left) #flyout { width: 300px; bottom: auto; max-height: 50%; }
+  .handle.side { z-index: 9; width: 30px; } #flyout:not([hidden]) ~ .handle.left { left: var(--left); } body.hide-left:not(.pins-left) #flyout:not([hidden]) ~ .handle.left { left: 0; top: auto; bottom: 12px; transform: none; }
   #flyout:not([hidden]) ~ #mapBtns { display: none; }
   #mapBtns { z-index: 9; }
   #mapBtns button { width: 42px; min-height: 42px; }
@@ -262,5 +299,36 @@ dialog.plans td:last-child { white-space: nowrap; text-align: right; }
 #mapBtns #mbLook { display: flex; align-items: center; justify-content: center; }
 #unitMenu [data-lookout] { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 6px; }
 body.looking #radio { display: none; }
-@media (max-width: 900px) { #lookbox { left: 0; right: 0; bottom: 0; border-radius: 8px 8px 0 0; } #lookbox canvas { height: 110px; } }
+@media (max-width: 900px) { #lookbox { left: 0; right: 0; bottom: 24px; border-radius: 8px; } #lookbox canvas { height: 110px; } }
 @media print { #lookbox { display: none; } }
+
+/* mängude loend: nimi, selgitus, kätteandmine ja struktuur */
+dialog.games { width: min(560px, 94vw); } dialog.games .card { padding: 10px 12px; margin: 8px 0; } dialog.games .card.cur { border-color: var(--acc); }
+dialog.games .about { white-space: pre-wrap; font-size: 13px; margin: 6px 0; } dialog.games .acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+dialog.games summary { cursor: pointer; } .tag.off { border-color: var(--line); color: var(--dim); }
+
+/* struktuuri redaktor: puu vasakul, valitud üksuse muutmine paremal */
+dialog.orged { width: min(860px, 96vw); } .orged .acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; } .orged .grow { flex: 1; } .orged .acts.end { justify-content: flex-end; margin-bottom: 0; }
+.orged .cols { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 14px; align-items: start; }
+.orged .tree { height: 50vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: #0e1519; }
+.orged ul { list-style: none; margin: 0; padding-left: 18px; } .orged .tree > ul { padding-left: 0; }
+.orow { display: flex; align-items: center; border-radius: 6px; } .orow button { min-height: 30px; border: 0; background: none; padding: 2px 6px; } .orow [data-fold], .orow .nofold { flex: none; width: 28px; color: var(--dim); }
+.orow .nm { flex: 1; text-align: left; } .orow small { flex: none; color: var(--dim); font-size: 11px; padding-right: 8px; } .orow.k-pos .nm { font-size: 13px; color: var(--dim); }
+.orow:hover { background: var(--panel2); } .orow.on { background: var(--acc); } .orow.on button, .orow.on small { color: #1a1303; }
+@media (max-width: 700px) { .orged .cols { grid-template-columns: minmax(0, 1fr); } .orged .tree { height: 36vh; } .orow button { min-height: 38px; } }
+
+/* taktikalehed: kolonni joonis, elemendid ja lahingurivi */
+dialog.tactic { width: min(960px, 97vw); max-height: 92vh; } .tactic h4 { margin: 12px 0 4px; } .tactic .row { align-items: center; } .tactic label.f { display: block; margin: 8px 0 2px; flex: 1; } .tactic textarea, .tactic input[type=range] { width: 100%; resize: vertical; display: block; }
+.tactic .acts select { width: auto; max-width: 260px; } .tactic svg { display: block; width: 100%; height: auto; } .tactic svg text { font-size: 11px; fill: var(--dim); } .tactic .strip { background: #0e1519; border-radius: 8px; margin-bottom: 8px; }
+.tactic .cols { grid-template-columns: minmax(0, 1fr) 360px; } .tactic .cols.half { grid-template-columns: 1fr 1fr; } .tactic .tree { height: auto; max-height: 56vh; } .tactic .front { max-width: 420px; margin: 0 auto; background: #0e1519; border-radius: 8px; }
+.erow button { display: block; width: 100%; height: auto; text-align: left; padding: 8px; margin-bottom: 4px; } .erow small, .styles small { display: block; font-weight: 400; color: var(--dim); white-space: normal; } .erow.on button { border-color: var(--acc); box-shadow: inset 3px 0 0 var(--acc); }
+.tactic .styles { flex-wrap: nowrap; } .styles button { flex: 1; height: auto; text-align: left; padding: 8px 10px; } .styles button.on small { color: #3a2c08; }
+.ur { margin-bottom: 4px; } .ur select { flex: 1; min-width: 0; } .ur input { flex: none; width: 58px; } .ur button { flex: none; width: 34px; padding: 0; } .rd { margin: 3px 0; } .rd span, .ln span { flex: 1; } .rd button { flex: none; padding: 2px 8px; font-size: 12px; } .ln { margin: 3px 0; } .ln button { flex: none; width: 38px; } .ends { display: flex; justify-content: space-between; color: var(--dim); }
+@media (max-width: 760px) { .tactic .cols, .tactic .cols.half { grid-template-columns: minmax(0, 1fr); } .tactic .styles { flex-wrap: wrap; } .styles button { flex-basis: 100%; } .rd button { min-height: 36px; } }
+
+/* abilise vihjed */
+#advice { position: absolute; right: 56px; top: 10px; z-index: 5; width: min(330px, calc(100% - 72px)); background: rgba(18,25,29,.94); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; cursor: default; }
+#advice header { display: flex; align-items: center; justify-content: space-between; } #advice header button { border: 0; background: none; padding: 2px 8px; }
+.adv { display: flex; gap: 6px; align-items: center; border-left: 3px solid var(--acc); padding-left: 8px; margin: 6px 0; } .adv.warn { border-color: #e2604f; } .adv .tx { flex: 1; height: auto; border: 0; background: none; text-align: left; white-space: normal; padding: 2px 0; font-size: 13px; color: var(--ink); opacity: 1; } .adv [data-ok] { flex: none; }
+@media (max-width: 900px) { #advice .adv:nth-of-type(n+2) { display: none; } }
+@media print { #advice { display: none; } }

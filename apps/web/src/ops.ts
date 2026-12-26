@@ -7,7 +7,7 @@ import { scenarioFromPlan } from './session';
  * Ühine operatsioon serveris kahes kihis. Admin avaldab algplaani, kumbki pool teeb selle peale oma plaani.
  * Pool saab admini üksustest muuta ainult oma üksuste asukohta, marsruuti ja tulereegleid.
  */
-export interface OpMeta { id: number; name: string; updated: number; /** Taktikalise otsustusmängu olukord. */ tom?: boolean }
+export interface OpMeta { id: number; name: string; updated: number; /** Taktikalise otsustusmängu olukord. */ tom?: boolean; about?: string; /** Ainult adminile: kas osalejad näevad mängu ja kas selle struktuur on praegu kasutusel. */ shared?: boolean; org?: 'none' | 'same' | 'other' }
 type Move = Pick<SymbolFeature, 'pos' | 'route' | 'roe' | 'dig'>;
 export interface SideData { layers: Layer[]; features: Plan['features']; moves?: Record<string, Move>; brief?: unknown }
 interface OpAnswer { op: OpMeta; data: any; sides: Partial<Record<Side, { data: SideData; rev: number; by: string } | null>> }
@@ -61,14 +61,14 @@ export function composeOp(op: { id: number; name: string }, as: OpLink['as'], da
 // --- Salvestamine: admin avaldab algplaani, pool oma osa ---
 
 /** Algplaan läheb serverisse ilma poolte kihtide ja käskudeta. */
-export async function publishOp(p: Plan, asNew: boolean): Promise<OpLink> {
+export async function publishOp(p: Plan, asNew: boolean, about?: string): Promise<OpLink> {
   const layers = p.layers.filter((l) => ownerOf(l) === 'a').map((l) => ({ ...l, owner: 'a' as const })), ids = new Set(layers.map((l) => l.id));
   const { op: _op, ...rest } = p;
   const data: Plan = {
     ...rest, layers, features: p.features.filter((f) => ids.has(f.layer)), activeLayer: ids.has(p.activeLayer) ? p.activeLayer : layers[0]?.id ?? '',
     briefs: Object.fromEntries(BRIEF_TIERS.filter((k) => k.startsWith('a') && p.briefs[k]).map((k) => [k, p.briefs[k]!])),
   };
-  const r = await api<{ op: OpMeta }>('/api/ops/publish', { id: asNew ? null : p.op?.id ?? null, name: p.name, data, scenario: serializeScenario(scenarioFromPlan(data, true)) });
+  const r = await api<{ op: OpMeta }>('/api/ops/publish', { id: asNew ? null : p.op?.id ?? null, name: p.name, about, data, scenario: serializeScenario(scenarioFromPlan(data, true)) });
   return { id: r.op.id, name: r.op.name, as: 'a', rev: null };
 }
 

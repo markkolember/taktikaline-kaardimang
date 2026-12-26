@@ -1,4 +1,3 @@
-import { elevSource } from './elevation';
 import {
   EYE, HOUSE_TOP, SEEN, SPOTTED, TREE_TOP, Terrain, blocks, heightAt, lineOfSight, sightline, terrainAt, viewshed,
   type TerrainGrid, type Viewshed, type Weather,
@@ -58,6 +57,7 @@ export function lookText(o: Lookout, dir: number): string {
 type Rgb = [number, number, number];
 const GROUND: Record<number, Rgb> = {
   [Terrain.open]: [150, 168, 92], [Terrain.forest]: [86, 104, 62], [Terrain.swamp]: [140, 132, 84], [Terrain.water]: [86, 140, 178], [Terrain.town]: [160, 148, 134], [Terrain.road]: [150, 146, 138],
+  [Terrain.smallRoad]: [150, 146, 138], [Terrain.gravel]: [170, 150, 118], [Terrain.track]: [120, 112, 84],
 };
 const TREE: Rgb = [34, 74, 44], HOUSE: Rgb = [138, 84, 70], SKY: Rgb = [196, 214, 224], SMOKE: Rgb = [226, 228, 230];
 /** Kõrgust venitatakse, sest Eesti maastik on muidu peaaegu sirge joon: pikslit ühe kraadi kohta. */
@@ -143,5 +143,5 @@ export function lookBoxHtml(o: Lookout, dir: number, share: number, esc: (s: unk
     <p>${esc(lookText(o, dir))}</p>
     <div class="pic">${b('left', 'lookLeft', '◀')}<canvas data-keep role="img" aria-label="${esc(lookText(o, dir))}"></canvas>${b('right', 'lookRight', '▶')}</div>
     <p class="keys">${key(SPOTTED, 'lookSpot')}${key(SEEN, 'lookSeen')}${key(0, 'lookHidden')}</p>
-    <p class="small">${esc(t('lookShare').replace('{n}', String(share)).replace('{d}', String(Math.round(farOf(o) / 100) / 10).replace('.', t('lookComma'))))} ${esc(o.grid.elev ? t('lookNote').replace('{src}', elevSource()) : t('lookNoElev'))}</p>`;
+    <p class="small">${esc(t('lookShare').replace('{n}', String(share)).replace('{d}', String(Math.round(farOf(o) / 100) / 10).replace('.', t('lookComma'))))} ${esc(t(o.grid.elev ? 'lookNote' : 'lookNoElev'))}</p>`;
 }

@@ -1,12 +1,12 @@
 import {
-  TICK, UNITS, allUnits, applyOrder, bboxSize, commandable, createGame, decodeTerrain, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
-  type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType,
+  TICK, UNITS, advise, allUnits, applyOrder, bboxSize, commandable, createGame, decodeTerrain, endGame, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewFor,
+  type Advice, type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import type { TomPhase, TomSettings } from '@tkm/engine';
 import type { GraphicFeature, Plan, SymbolFeature } from './plan';
 import { entry } from './symbols';
 
-export interface StateMsg { view: SideView; paused: boolean; speed: number; jumping?: boolean }
+export interface StateMsg { view: SideView; paused: boolean; speed: number; jumping?: boolean; advice?: Advice[] }
 
 /** Ühine liides: mäng arvutivastase vastu (brauseris) ja võrgumäng (serveris) näevad välja ühtemoodi. */
 /** `ai` on pool, mida juhib arvuti. */
@@ -32,7 +32,7 @@ export interface Session {
   onState: (m: StateMsg) => void;
   onInfo: (kind: 'peers' | 'error' | 'reconnecting' | 'reconnected', text?: string, peers?: Peers) => void;
   order(o: Order): void;
-  control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }): void;
+  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number }): void;
   close(): void;
 }
 
@@ -44,13 +44,13 @@ export function gameTypeOf(f: SymbolFeature): UnitType | null {
 
 /** NATO APP-6D märgi (komplekt + üksus) vaikimisi mänguüksus. */
 const APP6_GAME: [RegExp, UnitType][] = [
-  [/^10(1205|121102|121105)/, 'mech'], [/^10(1213|1218)/, 'rec'], [/^10(1211|1204|1217|1407)/, 'inf'], [/^101308/, 'mor'],
+  [/^101205/, 'tank'], [/^10(121102|121105)/, 'mech'], [/^10(1213|1218)/, 'rec'], [/^101407/, 'eng'], [/^10(1211|1204|1217)/, 'inf'], [/^101308/, 'mor'],
   [/^151201/, 'mech'], [/^151114/, 'mor'], [/^30(1202|1205|1208)/, 'boat'],
 ];
 export const app6GameType = (code: string) => APP6_GAME.find(([re]) => re.test(code))?.[1];
 /** Koosseis märgile, millel seda plaanis pole: vaikimisi koosseis mänguüksuse järgi. */
 export const GAME_KEY: Record<UnitType, string> = { inf: 'inf', mech: 'mechinf', rec: 'recon', mor: 'mortar', boat: 'patrol',
-  pasi: 'pasi', cv90: 'cv90', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm: 'brdm', nona: 'nona', spg: 'spg', mlrs: 'mlrs' };
+  pasi: 'pasi', cv90: 'cv90', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm: 'brdm', nona: 'nona', spg: 'spg', mlrs: 'mlrs', tank: 'armor', eng: 'engineer', mor81: 'mortar81' };
 
 /** Mängus osalevad plaani tingmärgid: oma ja vastase lahinguüksused mängualal. */
 export function gameUnits(plan: Plan): { f: SymbolFeature; type: UnitType }[] {
@@ -77,7 +77,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     const label = [f.designation, f.app6 ? UNITS[type].name : entry(f.key).et].filter(Boolean).join(' ');
     const roster = f.roster.length ? f.roster : [...(entry(GAME_KEY[type]).roster ?? [])];
     return {
-      id: f.id, side: (f.aff === 'F' ? 'b' : 'r') as Side, type, name: label.slice(0, 60), x, y,
+      id: f.id, side: (f.aff === 'F' ? 'b' : 'r') as Side, type, name: label.slice(0, 60), x, y, ...(f.el ? { el: f.el } : {}),
       route: f.route.map((p) => toLocal(bbox, p[0], p[1])), roe: f.roe,
       ...(f.dig ? { dig: f.dig } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.drones ? { drones: f.drones } : {}),
       strength: roster.length || undefined, org: f.org, roster,
@@ -99,8 +99,8 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: decodeTerrain(plan.area.terrain), units, objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin,
-    startMin: plan.startMin, month: plan.month, aiLevel: plan.aiLevel, doctrine: plan.doctrine, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
-    weatherMode: plan.weatherMode, weather: plan.weather,
+    startMin: plan.startMin, month: plan.month, aiLevel: plan.aiLevel, doctrine: plan.doctrine, tactics: plan.tactics, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
+    vision: plan.vision, weatherMode: plan.weatherMode, weather: plan.weather,
     briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),
     seed: Math.floor(Math.random() * 2 ** 31),
   };
@@ -155,7 +155,7 @@ export class LocalSession implements Session {
   private emit() {
     const view = viewFor(this.g, this.side, this.seen);
     this.seen = this.g.eventN;
-    this.onState({ view, paused: this.paused, speed: this.speed, jumping: this.jumpTo !== null });
+    this.onState({ view, advice: advise(this.g, this.side, this.cmd), paused: this.paused, speed: this.speed, jumping: this.jumpTo !== null });
   }
 
   order(o: Order) {
@@ -163,11 +163,12 @@ export class LocalSession implements Session {
     if (applyOrder(this.g, this.side, o) && (o.kind === 'split' || o.kind === 'merge')) this.cmd = this.rights();
     this.emit();
   }
-  control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }) {
+  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number }) {
     if (c.paused !== undefined) { this.paused = c.paused; this.jumpTo = null; }
     if (c.jump) this.jumpTo = this.g.t + c.jump * 60;
     if (c.speed !== undefined) this.speed = c.speed;
-    if (c.reveal !== undefined) this.g.reveal = c.reveal;
+    if (c.vision) this.g.vision = c.vision;
+    if (c.end) { endGame(this.g); this.paused = true; this.jumpTo = null; }
     this.emit();
   }
   close() { clearInterval(this.timer); }
@@ -279,7 +280,7 @@ export class NetSession implements Session {
   private handle(raw: string) {
     let m: any;
     try { m = JSON.parse(raw); } catch { return; }
-    if (m.t === 'state') this.onState({ view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping });
+    if (m.t === 'state') this.onState({ view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping, advice: m.advice });
     else if (m.t === 'peers') this.onInfo('peers', undefined, m.peers);
     else if (m.t === 'cmd') this.cmd = new Set(m.cmd);
     else if (m.t === 'tom' && this.tom) { const before = this.tom; this.tom = { ...m.tom, at: performance.now() }; this.onTom?.({ kind: 'tom', before }); }
@@ -293,7 +294,7 @@ export class NetSession implements Session {
   /** TOM: poole plaani mustand ja etapiga valmisolek. */
   sendPlan(p: { data: unknown; part: unknown }) { this.send({ t: 'plan', ...p }); }
   sendReady(ready: boolean) { this.send({ t: 'ready', ready }); }
-  control(c: { paused?: boolean; speed?: number; reveal?: boolean; jump?: number }) { this.send({ t: 'control', ...c }); }
+  control(c: { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number }) { this.send({ t: 'control', ...c }); }
   close() {
     this.closed = true;
     if (this.retry !== null) clearInterval(this.retry);

@@ -1,5 +1,5 @@
 import {
-  BRIEF_TEXTS, Terrain, UNITS, clockMin, decodeTerrain, emptyBrief, lightAt,
+  BRIEF_TEXTS, BRIEF_TIERS, briefMax, Terrain, UNITS, clockMin, decodeTerrain, emptyBrief, lightAt, sunTimes,
   type Brief, type BriefText, type BriefTier, type FireTask, type Side, type TimelineItem, type Weather, type WeatherMode,
 } from '@tkm/engine';
 import { lang, t, type Key } from './i18n';
@@ -49,11 +49,11 @@ function terrainText(p: Plan): string {
   if (!p.area) return t('needArea');
   const key = p.area.terrain.rle.length + p.area.terrain.rle.slice(0, 60) + lang();
   if (key !== terKey) {
-    const d = decodeTerrain(p.area.terrain).data, n = [0, 0, 0, 0, 0, 0];
+    const d = decodeTerrain(p.area.terrain).data, n = Array<number>(9).fill(0);
     for (const c of d) n[c]++;
     const names: [number, Key][] = [[Terrain.open, 'tr_open'], [Terrain.forest, 'tr_forest'], [Terrain.swamp, 'tr_swamp'], [Terrain.water, 'tr_water'], [Terrain.town, 'tr_town']];
     // teed loetakse lageda maa hulka
-    n[Terrain.open] += n[Terrain.road];
+    n[Terrain.open] += n.slice(Terrain.road).reduce((a, b) => a + b, 0);
     terText = names.filter(([c]) => n[c] / d.length >= 0.005).map(([c, k]) => `${t(k)} ${Math.round((100 * n[c]) / d.length)}%`).join(' · ');
     terKey = key;
   }
@@ -61,14 +61,8 @@ function terrainText(p: Plan): string {
 }
 export type LightInput = Parameters<typeof lightAt>[0];
 export function daylightText(sc: LightInput): string {
-  const at0 = { ...sc, startMin: 0 };
-  let rise = -1, set = -1;
-  for (let m = 1; m < 1440; m++) {
-    const a = lightAt(at0, (m - 1) * 60), b = lightAt(at0, m * 60);
-    if (a < 0.5 && b >= 0.5) rise = m;
-    if (a >= 0.5 && b < 0.5) set = m;
-  }
-  return rise < 0 || set < 0 ? t(lightAt(at0, 43200) > 0.5 ? 'allDay' : 'allNight') : `${t('daylight')} ${hhmm(rise)}–${hhmm(set)}`;
+  const { rise, set } = sunTimes(sc);
+  return rise === undefined || set === undefined ? t(lightAt({ ...sc, startMin: 0 }, 43200) > 0.5 ? 'allDay' : 'allNight') : `${t('daylight')} ${hhmm(rise)}–${hhmm(set)}`;
 }
 export const planLight = (p: Plan): LightInput => ({ startMin: p.startMin, month: p.month, bbox: p.area?.bbox ?? [25, 58.5, 25.5, 59] });
 
@@ -85,6 +79,18 @@ export const situationHtml = (p: Plan, tr: Tiers) => `
   <h4>${esc(t('environment'))}</h4><p class="small">${esc(terrainText(p))}</p><p class="small">${esc(t('startTime'))} ${hhmm(p.startMin)} · ${esc(daylightText(planLight(p)))}</p>
   ${weatherForm(p, tr.canWeather)}
   ${field(p, 'terrain', tr, 2)}${field(p, 'enemy', tr)}${field(p, 'own', tr)}`;
+/** Kõrgema üksuse käsk ja minu üksuse käsk vaba tekstina. `solo` = enda plaan, kus mõlemad tohib ise kirjutada. */
+export function orderTextHtml(p: Plan, adm: BriefTier, own: BriefTier, tr: Tiers, solo: boolean, name: (id: string) => string): string {
+  const box = (k: BriefTier, title: Key, can: boolean, rows: number) => {
+    const v = p.briefs[k]?.text.order ?? '';
+    return `<h4>${esc(t(title))}</h4>${can ? `<textarea data-bt="order" data-tier="${k}" rows="${rows}" aria-label="${esc(t(title))}" placeholder="${esc(t(title === 'ordHigher' ? 'ordHigherPh' : 'ordOwnPh'))}">${esc(v)}</textarea>`
+      : v ? `<blockquote>${esc(v).replace(/\n/g, '<br>')}</blockquote>` : `<p class="small">${esc(t('ordNone'))}</p>`}`;
+  };
+  const may = (k: BriefTier) => tr.canEdit && (solo || tr.edit === k);
+  // admini punktide kaupa kirjutatud käsk samas kohas lugemiseks
+  const b = p.briefs[adm], rest = b && !may(adm) ? briefReadHtml([[adm, { ...b, text: { ...b.text, order: undefined } }]], name) : '';
+  return `${box(adm, 'ordHigher', may(adm), 8)}${rest && (b!.tasks.length || BRIEF_TEXTS.some((x) => x !== 'order' && b!.text[x])) ? rest : ''}${box(own, 'ordOwn', may(own), 10)}`;
+}
 export const missionHtml = (p: Plan, tr: Tiers) => field(p, 'mission', tr, 4);
 
 // --- Tegevused üksuste kaupa ---
@@ -164,9 +170,11 @@ const minutes = (v: string) => { const [h, m] = v.split(':').map(Number); return
 const dayMin = (p: Plan, m: number) => (m < p.startMin ? m + 1440 : m);
 export const briefOf = (p: Plan, k: BriefTier): Brief => (p.briefs[k] ??= emptyBrief());
 
-export function applyField(el: HTMLInputElement, tier: BriefTier, change: (fn: (p: Plan) => void) => void): boolean {
+export function applyField(el: HTMLInputElement, cur: BriefTier, change: (fn: (p: Plan) => void) => void): boolean {
   const d = el.dataset, v = el.value;
-  if (d.bt && (BRIEF_TEXTS as readonly string[]).includes(d.bt)) change((p) => { briefOf(p, tier).text[d.bt as BriefText] = v.slice(0, 4000); });
+  // kõrgema ja enda üksuse käsu väljad on korraga ees, seega ütleb väli ise, kumba ta kuulub
+  const tier = BRIEF_TIERS.includes(d.tier as BriefTier) ? d.tier as BriefTier : cur;
+  if (d.bt && (BRIEF_TEXTS as readonly string[]).includes(d.bt)) change((p) => { briefOf(p, tier).text[d.bt as BriefText] = v.slice(0, briefMax(d.bt as BriefText)); });
   else if (d.w === 'mode') change((p) => { p.weatherMode = v as WeatherMode; });
   else if (d.w) change((p) => {
     if (d.w === 'precip') p.weather = { ...p.weather, precip: v as Weather['precip'], intensity: v === 'none' ? 0 : p.weather.intensity || 1 };

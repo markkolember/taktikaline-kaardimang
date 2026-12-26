@@ -313,7 +313,7 @@ describe('stsenaariumi fail', () => {
   it('lükkab vigase faili tagasi', () => {
     expect(() => parseScenario({ version: 1 })).toThrow();
     const f = serializeScenario(scenario()) as any;
-    f.units[0].type = 'tank';
+    f.units[0].type = 'lennuk';
     expect(() => parseScenario(f)).toThrow();
   });
 });

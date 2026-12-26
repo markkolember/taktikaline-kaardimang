@@ -1,13 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { ORG_KINDS, forceOf, forceOrg, orgToSide, validateOrg, type OrgKind } from '@tkm/engine';
+import { ORG_KINDS, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, type OrgKind } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
 } from './auth.js';
 import { Ops } from './ops.js';
 import { WeatherSource } from './weather.js';
+import { MapFiles } from './maps.js';
 import { createMailer, publicUrl, type Mailer } from './mail.js';
 
 /** Mida brauser kontost näeb (parooli räsi ei lähe kunagi välja). */
@@ -18,6 +19,7 @@ export const ALERT_TEXT = 'ANDMEKANAL KOMPROMITEERITUD';
 
 /** Kõige rohkem salvestatud struktuurimalle. */
 const TEMPLATES_MAX = 50;
+const TACTICS_MAX = 100;
 /** Ühe plaani suurim maht (JSON) ja plaanide arv konto kohta. */
 const PLAN_MAX = 2 * 1024 * 1024, PLANS_PER_USER = 200;
 
@@ -53,7 +55,7 @@ export class Api {
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
   onOrgChange: () => void = () => {};
 
-  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource()) {
+  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly maps = new MapFiles(null)) {
     this.ops = new Ops(db, () => db.org());
     // ühendus ei tohi vahendaja (Cloudflare) jaoks liiga kauaks vaikseks jääda
     setInterval(() => { for (const s of this.streams) s.res.write(': ok\n\n'); }, 45_000).unref();
@@ -319,6 +321,36 @@ export class Api {
         }
       }
 
+      // ------------------------------------------------ taktikalehed (ainult admin)
+      if (route === 'GET /api/tactics') { needAdmin(); return send(200, { tactics: this.db.tactics() }); }
+      if (route === 'POST /api/tactics/save') {
+        needAdmin();
+        const b = await body(req), id = Number.isInteger(b.id) ? (b.id as number) : null;
+        let x;
+        try { x = parseTactic(b.tactic); } catch (e) { throw new HttpError(400, (e as Error).message === 'bigTactic' ? 'bigTactic' : 'badTactic'); }
+        if (id == null && this.db.tactics().length >= TACTICS_MAX) throw new HttpError(400, 'tooManyTemplates');
+        const saved = this.db.saveTactic(id, x);
+        if (saved == null) throw new HttpError(404, 'noTactic');
+        return send(200, { id: saved, tactics: this.db.tactics() });
+      }
+      if (route === 'POST /api/tactics/delete') {
+        needAdmin();
+        if (!this.db.deleteTactic(Number((await body(req)).id))) throw new HttpError(404, 'noTactic');
+        return send(200, { tactics: this.db.tactics() });
+      }
+
+      // ------------------------------------------------ enda kaardid serveri kaustast: ainult sisselogitud kasutajale (maps.ts)
+      if (route === 'GET /api/maps') { need(); return send(200, { maps: this.maps.list() }); }
+      if (path.startsWith('/api/maps/') && method === 'GET') {
+        need();
+        const m = /^\/api\/maps\/([^/]+)\/(\d+)\/(\d+)\/(\d+)$/.exec(path), tile = m && this.maps.tile(m[1], +m[2], +m[3], +m[4]);
+        // brauser ei tohi kaarti kettale jätta
+        res.setHeader('cache-control', 'private, no-store');
+        if (!tile) { res.writeHead(204).end(); return; }
+        res.writeHead(200, { 'content-type': tile.type, ...(tile.gzip ? { 'content-encoding': 'gzip' } : {}) }).end(tile.data);
+        return;
+      }
+
       // ------------------------------------------------ plaanid: iga kasutaja näeb ainult oma plaane
       if (route === 'GET /api/plans') return send(200, { plans: this.db.plans(need().id) });
       if (route === 'POST /api/plans/get') {
@@ -347,21 +379,28 @@ export class Api {
       }
 
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
-      if (route === 'GET /api/ops') { need(); return send(200, { ops: this.ops.list() }); }
+      if (route === 'GET /api/ops') return send(200, { ops: this.ops.list(need().admin) });
       if (path.startsWith('/api/ops/') && method === 'POST') {
         const u = need();
         const b = await body(req, 2 * PLAN_MAX);
         const act = path.slice('/api/ops/'.length);
-        if (act === 'publish' || act === 'delete') needAdmin();
+        if (['publish', 'delete', 'meta', 'org'].includes(act)) needAdmin();
         const name = String(b.name ?? '').trim().slice(0, 80) || 'Operatsioon';
         try {
           if (act === 'get') return send(200, this.ops.get(Number(b.id), u.admin, b.role));
-          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario) });
-          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u.username));
+          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000)) });
+          if (act === 'meta') { this.ops.meta(Number(b.id), b); return send(200, { ops: this.ops.list(true) }); }
+          if (act === 'org') {
+            const nodes = this.ops.orgOf(Number(b.id));
+            try { this.db.replaceOrg(validateOrg(nodes)); } catch { throw new HttpError(400, 'badOrg'); }
+            this.onOrgChange();
+            return send(200, { nodes: this.db.org() });
+          }
+          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u.username, u.admin));
           if (act === 'delete') return this.db.deleteOp(Number(b.id)) ? send(200, { ok: true }) : send(404, { error: 'noOp' });
         } catch (e) {
           const code = (e as Error).message;
-          const status = ({ noOp: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403 } as Record<string, number>)[code];
+          const status = ({ noOp: 404, noOpOrg: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403 } as Record<string, number>)[code];
           if (status) throw new HttpError(status, code);
           throw e;
         }

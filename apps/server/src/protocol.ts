@@ -1,4 +1,5 @@
-import type { Order, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
+import type { Advice } from '@tkm/engine';
+import type { Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
 import type { ScenarioFile } from '@tkm/engine';
 
 /** Brauser -> server. Roll valitakse pärast sisselogimist (pool + struktuuri sõlm või admin). */
@@ -13,8 +14,8 @@ export type ClientMsg =
   | { t: 'plan'; data: any; part: unknown }
   /** TOM: pool on etapiga valmis. Kui kõik on valmis, algab järgmine etapp kohe. */
   | { t: 'ready'; ready: boolean }
-  /** `reveal` (vastast näeb kõike või ainult nähtavuse järgi) tohib muuta ainult admin-konto. */
-  | { t: 'control'; paused?: boolean; speed?: number; reveal?: boolean; /** Ajahüpe minutites. */ jump?: number };
+  /** `vision` (mida mängijad vastasest näevad) tohib muuta ainult admin-konto. `end` lõpetab lahingu enne aega. */
+  | { t: 'control'; paused?: boolean; speed?: number; vision?: Vision; end?: boolean; /** Ajahüpe minutites. */ jump?: number };
 
 /** Mitu mängijat on kummalgi poolel ja mitu admini jälgib. */
 export interface Peers { b: number; r: number; a: number; ai?: Side }
@@ -40,5 +41,5 @@ export type ServerMsg =
   /** TOM: kaaslane muutis poole plaani. */
   | { t: 'sidePlan'; side: Side; data: any }
   | { t: 'cmd'; cmd: string[] }
-  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean }
+  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean; /** Abilise vihjed sellele mängijale. */ advice?: Advice[] }
   | { t: 'error'; message: string };

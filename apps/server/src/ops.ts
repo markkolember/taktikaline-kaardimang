@@ -24,6 +24,8 @@ export function planForSide(data: any, side: Side) {
     ...data, features,
     // tühjaks jäänud kihi nimi võiks vastase plaani reeta
     layers: (data.layers ?? []).filter((l: any) => used.has(l.id) || open(l)),
+    // taktikalehte näeb ainult admin
+    tactics: undefined,
     // arvuti taktika on poole enda teada
     doctrine: data.doctrine?.[side] ? { [side]: data.doctrine[side] } : undefined,
     briefs: Object.fromEntries(Object.entries(data.briefs ?? {}).filter(([k]) => tiersOf(side).includes(k as 'b'))),
@@ -44,10 +46,34 @@ export class Ops {
     return role.side;
   }
 
-  list() { return this.db.ops(); }
+  /** Osaleja näeb ainult kätte antud mänge. Admin näeb ka, kas mänguga kaasas olev struktuur on praegu kasutusel. */
+  list(admin: boolean) {
+    const now = JSON.stringify(this.org());
+    return this.db.ops().filter((o) => admin || o.shared).map(({ org, shared, ...o }) => (admin ? { ...o, shared, org: !org ? 'none' : org === now ? 'same' : 'other' } : o));
+  }
+
+  /** Mängu kirje; osalejale on kätte andmata mäng nagu olematu. */
+  private find(id: number, admin: boolean) {
+    const op = this.db.op(id);
+    return op && (admin || op.shared) ? op : fail('noOp');
+  }
+
+  /** Admin: nimi, selgitus, kätteandmine ja praeguse struktuuri sidumine mänguga. */
+  meta(id: number, b: any) {
+    const name = typeof b.name === 'string' ? b.name.trim().slice(0, 80) : '';
+    const x = { ...(name ? { name } : {}), ...(typeof b.about === 'string' ? { about: b.about.trim().slice(0, 1000) } : {}),
+      ...(typeof b.shared === 'boolean' ? { shared: b.shared } : {}), ...(b.org === true ? { org: JSON.stringify(this.org()) } : {}) };
+    if (!this.db.setOp(id, x)) fail('noOp');
+  }
+
+  /** Mänguga kaasas olev struktuur, mille admin tahab kasutusele võtta. */
+  orgOf(id: number): OrgNode[] {
+    const op = this.db.op(id) ?? fail('noOp');
+    return op.org ? JSON.parse(op.org) : fail('noOpOrg');
+  }
 
   get(id: number, admin: boolean, rawRole: unknown) {
-    const op = this.db.op(id) ?? fail('noOp');
+    const op = this.find(id, admin);
     const meta = { id: op.id, name: op.name, updated: op.updated };
     const part = (s: Side) => { const p = this.db.opSide(id, s); return p ? { data: JSON.parse(p.data), rev: p.updated, by: p.by } : null; };
     if (admin && (rawRole as any)?.kind === 'admin') return { op: meta, data: JSON.parse(op.data), sides: { b: part('b'), r: part('r') } };
@@ -58,17 +84,17 @@ export class Ops {
   }
 
   /** Admini algplaani avaldamine. Poolte plaanid jäävad alles. */
-  publish(id: number | null, name: string, data: any, scenario: unknown) {
+  publish(id: number | null, name: string, data: any, scenario: unknown, about = '') {
     if (!data || data.version !== 1 || !Array.isArray(data.features)) fail('badPlan');
     let sc: Scenario;
     try { sc = parseScenario(scenario); } catch { return fail('badPlan'); }
-    return this.db.saveOp(id, name, JSON.stringify(data), JSON.stringify(serializeScenario(sc))) ?? fail('noOp');
+    return this.db.saveOp(id, name, JSON.stringify(data), JSON.stringify(serializeScenario(sc)), about) ?? fail('noOp');
   }
 
   /** Poole plaan. `rev` on versioon, mille pealt mängija muutis: teise mängija vahepealset tööd ei kirjutata üle. */
-  saveSide(id: number, rawRole: unknown, data: any, part: unknown, rev: number | null, by: string) {
+  saveSide(id: number, rawRole: unknown, data: any, part: unknown, rev: number | null, by: string, admin = false) {
     const side = this.sideOf(rawRole, true);
-    if (JSON.parse((this.db.op(id) ?? fail('noOp')).data).tom?.on === true) fail('tomOp');
+    if (JSON.parse(this.find(id, admin).data).tom?.on === true) fail('tomOp');
     if (!data || !Array.isArray(data.features) || !Array.isArray(data.layers)) fail('badPlan');
     const cur = this.db.opSide(id, side);
     if ((cur?.updated ?? null) !== (rev ?? null)) fail('opChanged');
@@ -77,9 +103,9 @@ export class Ops {
     return this.db.saveOpSide(id, side, JSON.stringify({ ...data, brief: parseBrief(data.brief) }), JSON.stringify(clean), by);
   }
 
-  /** Mängu stsenaarium: admini plaan ja selle peal mõlema poole oma plaan. */
-  game(id: number): OpGame {
-    const op = this.db.op(id) ?? fail('noOp'), plan = JSON.parse(op.data), set = parseTom(plan.tom);
+  /** Mängu stsenaarium: admini plaan ja selle peal mõlema poole oma plaan. Käiv mäng on koopia: algseadistust see ei muuda. */
+  game(id: number, admin: boolean): OpGame {
+    const op = this.find(id, admin), plan = JSON.parse(op.data), set = parseTom(plan.tom);
     let sc = parseScenario(JSON.parse(op.scenario));
     if (!set.on) for (const s of ['b', 'r'] as Side[]) {
       const p = this.db.opSide(id, s);
