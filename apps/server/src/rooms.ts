@@ -3,8 +3,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  AI_LEVELS, JUMP_MINUTES, MODES, SPEEDS, TICK, ruleCommand, allUnits, applyOrder, commandable, createGame, jump, newRecorder, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, step, tomPlanning, viewAll, viewFor,
-  type AiLevel, type Command, type GameState, type Order, type OrgNode, type Recorder, type Role, type Scenario, type Side,
+  AI_LEVELS, ruleCommand, JUMP_MINUTES, MODES, SPEEDS, TICK, advise, allUnits, applyOrder, commandable, createGame, drawConditions, endGame, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
+  type AiLevel, type Command, type Scenario, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
 import type { OpGame } from './ops.js';
@@ -89,7 +89,7 @@ export interface RoomsOptions {
   /** Struktuuripuu (käsuõiguste arvutamiseks). */
   org?: () => OrgNode[];
   /** Operatsiooni stsenaarium andmebaasist. */
-  loadOp?: (id: number) => OpGame;
+  loadOp?: (id: number, admin: boolean) => OpGame;
   /** Mäng lõppes: tulemus andmebaasi. */
   onOver?: (name: string, data: object, code: string) => void;
   /** Seisvate ja aegunud mängude hoidla andmebaasis. */
@@ -228,7 +228,10 @@ export class Rooms {
         const o = sanitizeOrder(m.order);
         if (!player.cmd.has(o.unitId)) return this.send(ws, { t: 'error', message: 'noCommand' });
         const u = room.game.units.find((x) => x.id === o.unitId);
-        if (u && applyOrder(room.game, u.side, o)) {
+        // käsk läheb järelarutelu salvestisse; nimi võetakse enne, sest ühinemisel üksus kaob
+        const rec = room.rec, was = rec?.orders?.length ?? 0;
+        if (u && rec) noteOrder(rec, room.game, account.username, o);
+        if (u && !applyOrder(room.game, u.side, o)) { if (rec?.orders) rec.orders.length = was; } else if (u) {
           room.dirty = true;
           // jagunemisel tekkis või ühinemisel kadus üksus
           if (o.kind === 'split' || o.kind === 'merge') this.updateCommands(room);
@@ -236,7 +239,7 @@ export class Rooms {
         return;
       }
       if (m.t === 'control') {
-        if (typeof m.reveal === 'boolean' && account.admin) { room.game.reveal = m.reveal; room.dirty = true; this.broadcast(room); }
+        if (VISIONS.includes(m.vision!) && account.admin) { room.game.vision = m.vision; room.dirty = true; this.broadcast(room); }
         if (!this.isHost(room, player)) return;
         // TOM-is on aeg osa ülesandest: seisma saab selle panna ainult admin
         if (room.tom && m.paused === true && !account.admin) return this.send(ws, { t: 'error', message: 'tomPause' });
@@ -244,6 +247,13 @@ export class Rooms {
           if (typeof m.paused !== 'boolean') return;
           room.paused = m.paused; room.dirty = true;
           if (!m.paused && room.tom.phase === 'wait') this.advance(room); else this.sendTom(room);
+          return;
+        }
+        // enne aega lõpetamine: TOM-is mängija vastu otsustab ainult admin
+        if (m.end === true && !room.game.over) {
+          if (room.tom && !account.admin && !room.game.ai.length) return this.send(ws, { t: 'error', message: 'tomPause' });
+          endGame(room.game); room.jumpTo = null; room.paused = true; room.dirty = true;
+          this.capture(room); this.record(room); this.broadcast(room);
           return;
         }
         if (typeof m.paused === 'boolean') { room.paused = m.paused; room.jumpTo = null; }
@@ -338,10 +348,12 @@ export class Rooms {
   private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number }, role: Role, ai?: Side, keepH?: number, level?: AiLevel) {
     const fromOp = 'op' in from;
     if (fromOp && !this.opts.loadOp) throw new Error('noOp');
-    const loaded: OpGame = fromOp ? this.opts.loadOp!(Number(from.op)) : { scenario: parseScenario(from.scenario) };
+    const loaded: OpGame = fromOp ? this.opts.loadOp!(Number(from.op), account.admin) : { scenario: parseScenario(from.scenario) };
     const { tom } = loaded;
     // mängu looja valitud raskusaste kehtib ainult arvuti juhitavale vastasele
     const scenario = ai && AI_LEVELS.includes(level!) ? { ...loaded.scenario, aiLevel: level } : loaded.scenario;
+    // kogu vastast tohib algusest peale näidata ainult admin
+    if (!fromOp && !account.admin && scenario.vision === 'all') scenario.vision = 'memory';
     if (ai !== undefined && ((ai !== 'b' && ai !== 'r') || (role.kind === 'side' && role.side === ai))) throw new Error('badMessage');
     let code = '';
     do code = Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
@@ -364,6 +376,8 @@ export class Rooms {
   // --- Vastase ülem: reeglid valivad variandi kohe, sisse lülitatud keelemudel võib selle enne lahingu algust asendada ---
 
   private planEnemy(room: Room, side: Side) {
+    // admini enda taktikalehe järgi liikuval poolel varianti ei valita: järelarutelu näitaks muidu plaani, mida ei järgitud
+    if (room.game.scenario.doctrine?.[side] === 'custom') return;
     this.setCommand(room, side, ruleCommand(room.game.scenario, side));
     const sc = room.game.scenario;
     void this.opts.redCommander?.(sc, side).then((c) => {
@@ -433,9 +447,13 @@ export class Rooms {
       let part;
       try { part = parseSidePart(m.part); } catch { throw new Error('badPlan'); }
       if (!m.data || !Array.isArray(m.data.features) || !Array.isArray(m.data.layers)) throw new Error('badPlan');
-      saveDraft(tom, room.game.scenario, side, m.data, part);
+      const base = room.game.scenario, was = tom.sides[side]?.part;
+      saveDraft(tom, base, side, m.data, part);
+      const now = tom.sides[side]!.part;
+      notePlan(tom.log, base, { t: tom.used, phase: tom.phase, side, by: player.account.username }, planActs(base, side, was, now), now);
       for (const p of room.players) if (p !== player && (p.role.kind === 'admin' || p.role.side === side)) this.send(p.ws, { t: 'sidePlan', side, data: tom.sides[side]!.data });
     } else {
+      if (tom.ready[side] !== (m.ready === true)) notePlan(tom.log, room.game.scenario, { t: tom.used, phase: tom.phase, side, by: player.account.username }, [{ k: m.ready === true ? 'ready' : 'unready' }], tom.sides[side]?.part);
       tom.ready[side] = m.ready === true;
       if ((['b', 'r'] as Side[]).every((s) => tom.ready[s] || room.game.ai.includes(s))) return this.advance(room);
     }
@@ -446,9 +464,15 @@ export class Rooms {
   private advance(room: Room) {
     const tom = room.tom!, opening = tom.phase === 'wait';
     nextPhase(tom);
+    if (opening && (tom.set.weather !== 'plan' || tom.set.clock !== 'plan')) {
+      const { vision, ai } = room.game, drawn = drawConditions(tom.set, room.game.scenario, tom.plan);
+      tom.plan = drawn.plan;
+      room.game = { ...createGame(drawn.scenario, ai), vision };
+    }
+    if (opening) for (const side of ['b', 'r'] as Side[]) notePlan(tom.log, room.game.scenario, { t: 0, phase: tom.phase, side, by: '' }, [{ k: 'start' }]);
     if (tom.phase === 'play') {
-      const { reveal, ai } = room.game;
-      room.game = { ...createGame(lockPlan(tom, room.game.scenario), ai), ...(reveal ? { reveal } : {}) };
+      const { vision, ai } = room.game;
+      room.game = { ...createGame(lockPlan(tom, room.game.scenario), ai), vision };
       if (ai.length && room.command) this.setCommand(room, ai[0], room.command);
       room.acc = 0;
       room.rec = this.opts.replay ? newRecorder(room.game.scenario) : null;
@@ -473,10 +497,10 @@ export class Rooms {
     if (rec.frames.length < REPLAY_CHUNK && !rec.done) return;
     const put = (n: number, x: unknown) => store.put(room.code, n, deflateRawSync(JSON.stringify(x)));
     try {
-      if (!rec.chunks) put(0, { scenario: serializeScenario({ ...room.game.scenario, weather: room.game.weather }), ai: room.game.ai, command: room.game.command });
+      if (!rec.chunks) put(0, { scenario: serializeScenario({ ...room.game.scenario, weather: room.game.weather }), ai: room.game.ai, command: room.game.command, ...(room.tom?.log.length ? { plan: room.tom.log } : {}) });
       put(++rec.chunks, rec.frames);
       rec.frames = [];
-      if (rec.done) { store.trim(room.code, rec.chunks); room.rec = null; }
+      if (rec.done) { store.trim(room.code, rec.chunks); room.rec = null; if (room.tom) room.tom.log = []; }
     } catch (e) { console.error('Järelarutelu salvestamine ebaõnnestus:', (e as Error).message); room.rec = null; }
   }
 
@@ -544,11 +568,12 @@ export class Rooms {
     const views = new Map<string, string>();
     for (const p of room.players) {
       if (p.ws.readyState !== WebSocket.OPEN) continue;
-      const k = (p.role.kind === 'admin' ? 'a' : p.role.side) + p.seen;
+      const advice = p.role.kind === 'side' ? advise(room.game, p.role.side, p.cmd) : [];
+      const k = (p.role.kind === 'admin' ? 'a' : p.role.side) + p.seen + JSON.stringify(advice);
       let msg = views.get(k);
       if (!msg) {
         const view = p.role.kind === 'admin' ? viewAll(room.game, p.seen) : viewFor(room.game, p.role.side, p.seen);
-        msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(room.jumpTo !== null ? { jumping: true } : {}) });
+        msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(advice.length ? { advice } : {}), ...(room.jumpTo !== null ? { jumping: true } : {}) });
         views.set(k, msg);
       }
       p.seen = room.game.eventN;

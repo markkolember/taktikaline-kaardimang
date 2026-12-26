@@ -7,9 +7,30 @@ export const BRIEF_TIERS: BriefTier[] = ['ab', 'ar', 'b', 'r'];
 export const tiersOf = (s: Side): BriefTier[] => (s === 'b' ? ['ab', 'b'] : ['ar', 'r']);
 export const tierSide = (k: BriefTier): Side => (k === 'ab' || k === 'b' ? 'b' : 'r');
 
-/** Käsu tekstiväljad viie punkti järjekorras. */
-export const BRIEF_TEXTS = ['terrain', 'enemy', 'own', 'mission', 'intent', 'concept', 'coord', 'support', 'signal'] as const;
-export type BriefText = (typeof BRIEF_TEXTS)[number];
+// --- Käsu väljad: kõrgema üksuse lahinguplaan punktide 0–5 järgi ja mängija lahenduskäik ---
+
+/** Kõrgema üksuse lahinguplaani punktid. `tasks`, `timeline` ja `fires` näitavad, millised loendid punkti juurde kuuluvad. */
+export const ORDER_POINTS = [
+  { id: 'env', no: '0', texts: ['terrain', 'weather', 'civil'] },
+  { id: 'sit', no: '1', texts: ['enemy', 'enemyCoa', 'own', 'attach'] },
+  { id: 'up', no: '2', texts: ['upAim', 'upKey', 'upEnd', 'mission', 'limits'] },
+  { id: 'bat', no: '3', texts: ['intent', 'concept', 'reserve', 'info'], tasks: true },
+  { id: 'time', no: '3.1', texts: ['coord'], timeline: true },
+  { id: 'fire', no: '3.2', texts: [], fires: true },
+  { id: 'sup', no: '4', texts: ['support', 'medic'] },
+  { id: 'sig', no: '5', texts: ['signal', 'command'] },
+] as const;
+export type PointId = (typeof ORDER_POINTS)[number]['id'];
+
+/** Lahenduskäik: KOOSTA (sina teed plaani) ja KIRJELDA (viis olulisimat järeldust). Ülesanded jagudele on käsu loendis `tasks`. */
+export const SOLVE_MAKE = ['sEnemy', 'sKeyFoe', 'sKeyOwn', 'sPos', 'sHeavy', 'sKill', 'sEng', 'sFire', 'sNeeds'] as const;
+export const SOLVE_TELL = ['sC1', 'sC2', 'sC3', 'sC4', 'sC5'] as const;
+
+export type BriefText = 'order' | (typeof ORDER_POINTS)[number]['texts'][number] | (typeof SOLVE_MAKE)[number] | (typeof SOLVE_TELL)[number];
+/** Kõik käsu tekstiväljad: vabatekst, punktid 0–5 ja lahenduskäik. */
+export const BRIEF_TEXTS: readonly BriefText[] = ['order', ...ORDER_POINTS.flatMap((x) => [...x.texts]), ...SOLVE_MAKE, ...SOLVE_TELL];
+/** Vaba tekstina kirjutatud terve käsk ('order') võib olla pikem kui üks punkt. */
+export const briefMax = (k: BriefText) => (k === 'order' ? 12_000 : 4000);
 
 export const emptyBrief = (): Brief => ({ text: {}, tasks: [], fires: [], timeline: [] });
 export const briefEmpty = (b: Brief | undefined) => !b || (!Object.values(b.text).some(Boolean) && !b.tasks.length && !b.fires.length && !b.timeline.length);
@@ -23,7 +44,7 @@ const list = (v: unknown, n: number): any[] => (Array.isArray(v) ? v.slice(0, n)
 export function parseBrief(raw: unknown): Brief {
   const b = (raw && typeof raw === 'object' ? raw : {}) as any;
   const text: Brief['text'] = {};
-  for (const k of BRIEF_TEXTS) if (typeof b.text?.[k] === 'string' && b.text[k]) text[k] = b.text[k].slice(0, 4000);
+  for (const k of BRIEF_TEXTS) if (typeof b.text?.[k] === 'string' && b.text[k]) text[k] = b.text[k].slice(0, briefMax(k));
   return {
     text,
     tasks: list(b.tasks, 200).map((x) => ({ unit: str(x.unit, 64), what: str(x.what, 500), why: str(x.why, 500), end: str(x.end, 500), with: str(x.with, 300) })),
@@ -32,6 +53,7 @@ export function parseBrief(raw: unknown): Brief {
       rounds: Math.round(num(x.rounds, 1, 20, 6)), what: str(x.what, 300), why: str(x.why, 300), end: str(x.end, 300),
       trigger: x.trigger?.kind === 'time' ? { kind: 'time', at: Math.round(num(x.trigger.at, 0, 1440, 0)) }
         : x.trigger?.kind === 'enemy' ? { kind: 'enemy', r: Math.round(num(x.trigger.r, 25, 2000, 150)) } : { kind: 'manual' },
+      ...(x.of ? { of: str(x.of, 64) } : {}),
     })),
     timeline: list(b.timeline, 200).map((x): TimelineItem => {
       const start = Math.round(num(x.start, 0, 2880, 0));
@@ -49,15 +71,18 @@ export function parseBriefs(raw: unknown): Scenario['briefs'] {
   return out;
 }
 
-/** Poole tuletoetuse plaan: admini ja poole enda ülesanded koos. */
-export const firesOf = (sc: Pick<Scenario, 'briefs'>, s: Side): FireTask[] => tiersOf(s).flatMap((k) => sc.briefs?.[k]?.fires ?? []);
+/** Poole tuletoetuse plaan: admini ja poole enda ülesanded koos. Oma plaani kopeeritud ülesanne asendab algse. */
+export function firesOf(sc: Pick<Scenario, 'briefs'>, s: Side): FireTask[] {
+  const all = tiersOf(s).flatMap((k) => sc.briefs?.[k]?.fires ?? []), copied = new Set(all.map((f) => f.of));
+  return all.filter((f) => !copied.has(f.id));
+}
 
 // --- Mida pool tohib näha: vastase üksused, joonised ja käsk jäetakse välja ---
 
 export function scenarioForSide(sc: Scenario, side: Side): Scenario {
   const mine = tiersOf(side);
   return {
-    ...sc, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined,
+    ...sc, tactics: undefined, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined,
     units: sc.units.filter((u) => u.side === side), graphics: sc.graphics?.filter((w) => w.color === side || w.color === 'k'),
     briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).filter(([k]) => mine.includes(k as BriefTier))),
   };

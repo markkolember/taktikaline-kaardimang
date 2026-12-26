@@ -7,7 +7,7 @@ import { BASEMAPS, OVERLAYS } from './maplayers';
 import { registerLest } from './lest';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
-export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'look'] as const;
+export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'look'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 export function createMap(container: HTMLElement, s: Settings): MLMap {
@@ -90,6 +90,10 @@ function addOverlayLayers(map: MLMap) {
   // "Mida siit näeb": vaatleja koht ja silmapiirivaate suund
   map.addLayer({ id: 'look-line', type: 'line', source: 'look', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#ffffff', 'line-width': 2, 'line-opacity': 0.9 } });
   map.addLayer({ id: 'look-pt', type: 'circle', source: 'look', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-color': '#12191d', 'circle-stroke-width': 2 } });
+
+  // kuuldud, aga nägemata vastane: ainult ligikaudne koht
+  map.addLayer({ id: 'sounds', type: 'circle', source: 'sounds', paint: { 'circle-radius': 16, 'circle-color': '#ff9d2e', 'circle-opacity': 0.15, 'circle-stroke-color': '#ff9d2e', 'circle-stroke-width': 2, 'circle-stroke-opacity': 0.8 } });
+  map.addLayer({ id: 'sounds-t', type: 'symbol', source: 'sounds', layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': 11, 'text-allow-overlap': true }, paint: { 'text-color': '#7a3d00', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } });
 
   // kaudtuli: plahvatus on täis ring, lendav mürsk tühi
   map.addLayer({

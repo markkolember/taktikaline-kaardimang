@@ -7,6 +7,7 @@ import { Db } from './db.js';
 import { Sessions, sameOrigin } from './auth.js';
 import { Api } from './api.js';
 import { WeatherSource } from './weather.js';
+import { MapFiles } from './maps.js';
 import { Ollama, redPrompt, type OllamaOptions } from './ollama.js';
 import type { Mailer } from './mail.js';
 
@@ -29,6 +30,8 @@ export interface AppOptions {
   rooms?: Omit<RoomsOptions, 'dataDir' | 'org' | 'loadOp' | 'onOver' | 'store' | 'replay' | 'redCommander'>;
   /** Kohalik Ollama (vaikimisi OLLAMA_URL või http://127.0.0.1:11434). */
   ollama?: OllamaOptions;
+  /** Enda kaartide kaust (MBTiles), vt maps.ts. */
+  mapsDir?: string;
   /** E-kirjade saatja (vaikimisi keskkonnamuutujast MAIL_CMD, vt mail.ts). */
   mailer?: Mailer;
   /** Ilmaandmete allikas (testides asendatav). */
@@ -44,7 +47,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
   const db = new Db(opts.dataDir);
   const sessions = new Sessions(opts.dataDir, db);
   const ollama = new Ollama(opts.ollama);
-  const api = new Api(db, sessions, opts.mailer, opts.weather, ollama);
+  const api = new Api(db, sessions, opts.mailer, opts.weather, new MapFiles(opts.mapsDir ?? null), ollama);
   const rooms = new Rooms({ ...opts.rooms, dataDir: opts.dataDir === ':memory:' ? undefined : opts.dataDir, org: () => db.org(),
     redCommander: async (sc, side) => {
       const { on, model } = api.redCommander();
@@ -52,7 +55,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
       const c = await ollama.choose(model, redPrompt(sc, side));
       return c && { ...c, model };
     },
-    loadOp: (id) => api.ops.game(id), onOver: (name, data, code) => db.addResult(name, data, code),
+    loadOp: (id, admin) => api.ops.game(id, admin), onOver: (name, data, code) => db.addResult(name, data, code),
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
   api.onOrgChange = () => rooms.refreshCommands();
@@ -74,7 +77,9 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
       res.writeHead(200, { 'content-type': MIME[extname(p)] || 'application/octet-stream' }).end(body);
     } catch {
       try {
-        res.writeHead(200, { 'content-type': MIME['.html'] }).end(await readFile(join(WEB, 'index.html')));
+        // fail loetakse enne päise saatmist, muidu jääks puuduva faili korral päring rippuma
+        const index = await readFile(join(WEB, 'index.html'));
+        res.writeHead(200, { 'content-type': MIME['.html'] }).end(index);
       } catch {
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Veebiäpp pole ehitatud. Käivita "npm run build" või kasuta "npm run dev".');
       }
@@ -101,6 +106,6 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     });
   });
 
-  const close = () => { rooms.saveNow(); rooms.close(); wss.close(); http.close(); http.closeAllConnections(); db.close(); };
+  const close = () => { rooms.saveNow(); rooms.close(); wss.close(); http.close(); http.closeAllConnections(); api.maps.close(); db.close(); };
   return { http, db, rooms, close };
 }

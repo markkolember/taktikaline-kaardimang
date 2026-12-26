@@ -2,24 +2,30 @@ import type { Pt, TerrainFile, TerrainGrid } from './types.js';
 import { decodeElevation, encodeElevation } from './elevation.js';
 import { fromBase64, toBase64 } from './base64.js';
 
-/** Maastikuklassid. Numbrid on salvestatud stsenaariumi failidesse, nii et neid ei tohi muuta. */
+/** Maastikuklassid. Numbrid on salvestatud stsenaariumi failidesse, nii et neid ei tohi muuta (uusi võib lõppu lisada). */
 export const Terrain = {
   open: 0,
   forest: 1,
   swamp: 2,
   water: 3,
   town: 4,
+  /** Suur asfalttee. Vanemates plaanides on see iga tee. */
   road: 5,
+  smallRoad: 6,
+  gravel: 7,
+  track: 8,
 } as const;
 export type TerrainClass = (typeof Terrain)[keyof typeof Terrain];
 
-export const TERRAIN_NAMES = ['Lage maa', 'Mets', 'Soo', 'Vesi', 'Asula', 'Tee'] as const;
+export const TERRAIN_NAMES = ['Lage maa', 'Mets', 'Soo', 'Vesi', 'Asula', 'Suur tee', 'Väike tee', 'Kruusatee', 'Metsarada'] as const;
+
+export const isRoad = (cls: number) => cls >= Terrain.road && cls <= Terrain.track;
 
 /** Kui palju maastik vähendab sihtmärgile tekitatud kahju (1 = katteta). */
-export const COVER = [1, 0.55, 0.9, 1, 0.45, 1] as const;
+export const COVER = [1, 0.55, 0.9, 1, 0.45, 1, 1, 1, 0.9] as const;
 
 /** Kui hästi maastik peidab selles olevat üksust (1 = täiesti nähtav). */
-export const CONCEAL = [1, 0.45, 0.85, 1, 0.5, 1] as const;
+export const CONCEAL = [1, 0.45, 0.85, 1, 0.5, 1, 1, 0.95, 0.75] as const;
 
 export function cellAt(g: TerrainGrid, x: number, y: number): number {
   const cx = Math.floor(x / g.cell), cy = Math.floor(y / g.cell);

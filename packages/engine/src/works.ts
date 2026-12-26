@@ -54,7 +54,7 @@ export function shelterAt(g: GameState, u: Unit): number {
 
 /** Kiiruse kordaja tõkke juures: traat peatab jalaväge, tankitõrjekraav soomukeid. */
 export function obstacleAt(g: GameState, u: Unit): number {
-  if (u.type === 'boat') return 1;
+  if (u.type === 'boat' || u.type === 'eng') return 1;
   let k = 1;
   for (const w of worksOf(g)) {
     const slow = w.gtype === 'wire' ? (UNITS[u.type].armored ? 0.4 : 0.15) : w.gtype === 'atditch' ? (UNITS[u.type].armored ? 0.04 : 0.5) : 1;
@@ -63,9 +63,9 @@ export function obstacleAt(g: GameState, u: Unit): number {
   return k;
 }
 
-/** Kas üksus on miiniväljal, mida ta oma poole omana ei tunne. */
+/** Kas üksus on miiniväljal, mida ta oma poole omana ei tunne. Pioneerid leiavad miinid üles ja läbivad välja. */
 export function onMines(g: GameState, u: Unit): boolean {
-  return u.type !== 'boat' && worksOf(g).some((w) => w.gtype === 'minefield' && w.color !== u.side && inside(u.x, u.y, w.pts));
+  return u.type !== 'boat' && u.type !== 'eng' && worksOf(g).some((w) => w.gtype === 'minefield' && w.color !== u.side && inside(u.x, u.y, w.pts));
 }
 
 /** Vastase rajatised, mida pool on leidnud. */

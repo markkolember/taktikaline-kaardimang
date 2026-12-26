@@ -13,9 +13,28 @@ const CLASS_RGB: [number, [number, number, number]][] = [
   [Terrain.water, [0, 0, 255]],
   [Terrain.town, [255, 0, 0]],
   [Terrain.road, [0, 0, 0]],
+  [Terrain.smallRoad, [128, 128, 0]],
+  [Terrain.gravel, [255, 128, 0]],
+  [Terrain.track, [0, 128, 255]],
 ];
 const hex = (c: number[]) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
 const col = (cls: number) => hex(CLASS_RGB.find((c) => c[0] === cls)![1]);
+
+/**
+ * Väikesed teed ja metsarajad on alles kõige täpsemates kaardiruutudes (suum 14), seepärast loetakse ala selle täpsusega plokkide kaupa.
+ * MPP on meetrit pikslis; tee joonistatakse ühe ruudustiku lahtri laiuselt, et see ei katkeks.
+ */
+const MPP = 2.4, BLOCK_PX = 1250, LINE_M = 27;
+
+type Filter = maplibregl.FilterSpecification;
+/** Teeliigid OpenStreetMapi järgi. Pinnas on kaardil märgitud ainult osal teedest: märkimata väike tee loetakse asfalteerituks. */
+const cls = (...k: string[]) => ['in', ['get', 'class'], ['literal', k]], unpaved = ['==', ['get', 'surface'], 'unpaved'];
+const ROADS: [string, number, Filter][] = [
+  ['track', Terrain.track, cls('track') as unknown as Filter],
+  ['gravel', Terrain.gravel, ['all', cls('primary', 'secondary', 'tertiary', 'minor', 'service'), unpaved] as unknown as Filter],
+  ['small', Terrain.smallRoad, ['all', cls('tertiary', 'minor', 'service'), ['!', unpaved]] as unknown as Filter],
+  ['road', Terrain.road, ['any', cls('motorway', 'trunk'), ['all', cls('primary', 'secondary'), ['!', unpaved]]] as unknown as Filter],
+];
 
 function classifyStyle(): maplibregl.StyleSpecification {
   return {
@@ -28,8 +47,9 @@ function classifyStyle(): maplibregl.StyleSpecification {
       { id: 'town', type: 'fill', source: 'osm', 'source-layer': 'landuse', filter: ['in', ['get', 'class'], ['literal', ['residential', 'commercial', 'industrial', 'retail', 'military']]], paint: { 'fill-color': col(Terrain.town), 'fill-antialias': false } },
       { id: 'bld', type: 'fill', source: 'osm', 'source-layer': 'building', paint: { 'fill-color': col(Terrain.town), 'fill-antialias': false } },
       { id: 'water', type: 'fill', source: 'osm', 'source-layer': 'water', paint: { 'fill-color': col(Terrain.water), 'fill-antialias': false } },
-      { id: 'river', type: 'line', source: 'osm', 'source-layer': 'waterway', filter: ['in', ['get', 'class'], ['literal', ['river', 'canal']]], paint: { 'line-color': col(Terrain.water), 'line-width': 3 } },
-      { id: 'road', type: 'line', source: 'osm', 'source-layer': 'transportation', filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track']]], paint: { 'line-color': col(Terrain.road), 'line-width': 2.5 } },
+      { id: 'river', type: 'line', source: 'osm', 'source-layer': 'waterway', filter: ['in', ['get', 'class'], ['literal', ['river', 'canal']]], paint: { 'line-color': col(Terrain.water), 'line-width': LINE_M / MPP } },
+      // väiksem tee enne, et ristmikul jääks peale suurem
+      ...ROADS.map(([id, cls, filter]) => ({ id, type: 'line' as const, source: 'osm', 'source-layer': 'transportation', filter, paint: { 'line-color': col(cls), 'line-width': LINE_M / MPP } })),
     ],
   };
 }
@@ -54,34 +74,33 @@ export async function scanTerrain(bbox: BBox): Promise<{ grid: TerrainGrid; ok: 
 }
 
 async function render(bbox: BBox, grid: TerrainGrid): Promise<TerrainGrid> {
-  // umbes 10 m pikslis, aga mitte üle 2048 piksli
-  const px = Math.min(2048, Math.max(256, Math.round((grid.w * CELL_M) / 10)));
-  const py = Math.min(2048, Math.max(256, Math.round((grid.h * CELL_M) / 10)));
+  const cells = Math.floor((BLOCK_PX * MPP) / CELL_M), px = Math.round((cells * CELL_M) / MPP);
+  const lonStep = (bbox[2] - bbox[0]) / grid.w, latStep = (bbox[3] - bbox[1]) / grid.h;
   const div = document.createElement('div');
-  Object.assign(div.style, { position: 'fixed', left: '-10000px', top: '0', width: px + 'px', height: py + 'px' });
+  Object.assign(div.style, { position: 'fixed', left: '-10000px', top: '0', width: px + 'px', height: px + 'px' });
   document.body.appendChild(div);
+  const view = (x: number, y: number): [[number, number], [number, number]] => [[bbox[0] + x * lonStep, bbox[3] - (y + cells) * latStep], [bbox[0] + (x + cells) * lonStep, bbox[3] - y * latStep]];
   const map = new maplibregl.Map({
     container: div, style: classifyStyle(), interactive: false, attributionControl: false,
     pixelRatio: 1, fadeDuration: 0, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: false },
-    bounds: [[bbox[0], bbox[1]], [bbox[2], bbox[3]]], fitBoundsOptions: { padding: 0 },
+    bounds: view(0, 0), fitBoundsOptions: { padding: 0 },
+  });
+  const idle = () => new Promise<void>((res, rej) => {
+    const to = setTimeout(() => done(new Error('aeg läbi')), 25_000);
+    const ok = () => done(), bad = (e: { error?: Error }) => done(e.error ?? new Error('kaart'));
+    const done = (e?: Error) => { clearTimeout(to); map.off('idle', ok); map.off('error', bad); if (e) rej(e); else res(); };
+    map.on('idle', ok); map.on('error', bad);
   });
   try {
-    await new Promise<void>((res, rej) => {
-      const to = setTimeout(() => rej(new Error('aeg läbi')), 25_000);
-      map.once('idle', () => { clearTimeout(to); res(); });
-      map.on('error', (e) => { clearTimeout(to); rej(e.error ?? e); });
-    });
-    const gl = map.getCanvas();
-    const c2 = document.createElement('canvas');
-    c2.width = gl.width; c2.height = gl.height;
-    const ctx = c2.getContext('2d', { willReadFrequently: true })!;
-    ctx.drawImage(gl, 0, 0);
-    const pix = ctx.getImageData(0, 0, c2.width, c2.height).data;
-    const sx = c2.width / div.clientWidth, sy = c2.height / div.clientHeight;
-    const out = new Uint8Array(grid.w * grid.h);
-    const lonStep = (bbox[2] - bbox[0]) / grid.w, latStep = (bbox[3] - bbox[1]) / grid.h;
-    for (let y = 0; y < grid.h; y++) {
-      for (let x = 0; x < grid.w; x++) {
+    const out = new Uint8Array(grid.w * grid.h), c2 = document.createElement('canvas'), ctx = c2.getContext('2d', { willReadFrequently: true })!;
+    for (let by = 0; by < grid.h; by += cells) for (let bx = 0; bx < grid.w; bx += cells) {
+      if (bx || by) map.fitBounds(view(bx, by), { padding: 0, animate: false });
+      await idle();
+      const gl = map.getCanvas();
+      c2.width = gl.width; c2.height = gl.height;
+      ctx.drawImage(gl, 0, 0);
+      const pix = ctx.getImageData(0, 0, c2.width, c2.height).data, sx = c2.width / div.clientWidth, sy = c2.height / div.clientHeight;
+      for (let y = by; y < Math.min(grid.h, by + cells); y++) for (let x = bx; x < Math.min(grid.w, bx + cells); x++) {
         const p = map.project([bbox[0] + (x + 0.5) * lonStep, bbox[3] - (y + 0.5) * latStep]);
         const ix = Math.min(c2.width - 1, Math.max(0, Math.round(p.x * sx))), iy = Math.min(c2.height - 1, Math.max(0, Math.round(p.y * sy)));
         out[y * grid.w + x] = nearestClass(pix, (iy * c2.width + ix) * 4);
@@ -110,7 +129,7 @@ export function terrainCanvas(g: TerrainGrid): HTMLCanvasElement {
   const ctx = c.getContext('2d')!;
   const img = ctx.createImageData(g.w, g.h);
   const show: Record<number, [number, number, number, number]> = {
-    0: [0, 0, 0, 0], 1: [0, 140, 0, 110], 2: [160, 60, 160, 110], 3: [0, 60, 255, 110], 4: [230, 40, 40, 110], 5: [30, 30, 30, 160],
+    0: [0, 0, 0, 0], 1: [0, 140, 0, 110], 2: [160, 60, 160, 110], 3: [0, 60, 255, 110], 4: [230, 40, 40, 110], 5: [30, 30, 30, 200], 6: [110, 90, 20, 190], 7: [230, 130, 20, 190], 8: [0, 110, 200, 180],
   };
   for (let i = 0; i < g.data.length; i++) img.data.set(show[g.data[i]] ?? [0, 0, 0, 0], i * 4);
   ctx.putImageData(img, 0, 0);

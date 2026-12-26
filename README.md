@@ -2,7 +2,7 @@
 
 Planeeri lahing päris Eesti kaardil ja mängi see läbi kas mängusisese arvutivastase vastu või teisest arvutist teise mängija vastu.
 
-- **Planeerimine:** NATO tingmärgid (MIL-STD-2525C) relvaliikide kaupa, üksuse koosseis ametikohtadega, taktikalised joonised (piirjoon, faasijoon, rünnakunool, peamine suund, ala, eesmärk, miiniväli, tekst), kihid, tagasivõtmine, MGRS-koordinaadid, salvestamine faili, PNG eksport ja printimine.
+- **Planeerimine:** NATO tingmärgid (MIL-STD-2525C) relvaliikide kaupa, üksuse koosseis ametikohtadega, taktikalised joonised (piirjoon, etapijoon, rünnakunool, peamine suund, ala, eesmärk, miiniväli, tekst), kihid, tagasivõtmine, MGRS-koordinaadid, salvestamine faili, PNG eksport ja printimine.
 - **Kaart:** Maa- ja Ruumiameti aerofoto, põhikaart ja hübriidkiht, varuks OpenStreetMap.
 - **Mäng:** reaalajas, maastik mõjutab liikumist, varjet ja nähtavust, udu (näed ainult seda, mida su üksused näevad), öö ja päev, tulereeglid, liikumisviisid, käitumine (enesekaitse, rünnak, luure), mahasurumine, laskemoon, kaudtuli, suits, ettekanded ja eesmärgid.
 - **Tegevuste tingmärgid ja kaitserajatised:** screen, guard, block, seize jt ning kaevik, punker, tugipunkt, traattõke, tankitõrjekraav ja miiniväli. Kaitserajatised mõjutavad ka mängu.
@@ -58,9 +58,11 @@ Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisselog
 
 ## Kuidas kasutada
 
-1. **Vasakul** on kõik, mida on vaja planeerimiseks ja mängimiseks: tööriistad, valitud märgi omadused ja viie punkti käsk (olukord, ülesanne, tegevused üksuste kaupa, koordineerimine, tuletoetus). Mängus on seal aeg, käsud, üksused, tuletoetus ja ettekanded.
+1. **Vasakul** on kõik, mida on vaja planeerimiseks ja mängimiseks: tööriistad, valitud märgi omadused ja kõrgema üksuse lahinguplaan punktide kaupa: 0 keskkond, 1 olukord, 2 kõrgema ülema tahe, 3 lahinguplaan ja ülesanded, 3.1 ajagraafik ja etapijooned, 3.2 tuletoetus, 4 tagamine, 5 side. Selle järel on **lahenduskäik** (KOOSTA ja KIRJELDA). Iga punkti või kogu käsu saab ühe klikiga kopeerida oma plaani või kleepida teise plaani; olemasolev tekst jääb alles. Mängus on seal aeg, käsud, üksused, tuletoetus ja ettekanded.
 2. **Paremal all** on seadistused (kaart, kihid ekraanil, mäng), **paremal üleval** vähemtähtis: struktuur, plaani kihid, failid, operatsioonid ja tulemused. Iga osa saab nööpnõelaga kinnitada, siis jääb see nähtavale ka suletud menüüga. Menüüde ja kaardi seaded on kasutaja kontol.
 3. Lisa tingmärgid. Iga mängus osaleva üksuse koosseisu saad vasakul muuta: lisa ja eemalda mehi ning muuda nende ametikohta.
+   **Struktuur:** paremal üleval **Struktuur → Muuda struktuuri** (admin): lisa, kopeeri koos alluvatega, nimeta, järjesta ja tõsta teise ülema alla; kõik salvestub korraga ja enne saab tagasi võtta. **Tüüpskeemid** on samal vahekaardil: vali vastane, suurus ja skeem (rünnak, kaitse, varitsus, viivitus, varjestus või rännak, koondumisala, puhkelaager) ning klõpsa kaardil (`packages/engine/src/schemes.ts`).
+   **Mängud:** paremal **Mäng → Mängud…** loob praegusest plaanist nimega mängu koos selgituse, struktuuri, asukohtade ja paigutusega (tabel `ops`). Osalejad näevad seda alles pärast nuppu **Anna osalejatele kätte**. Käiv mäng on koopia, mis salvestub iga 10 sekundi järel faili `rooms.json` ega muuda algseadistust.
 4. Joonista eesmärgid (**Eesmärk**). Mängus annavad need punkte sellele poolele, kes neid hoiab.
 5. Vali kaardil ala ja vajuta **Mänguala**. Rakendus loeb OpenStreetMapist metsad, veekogud, asulad ja teed (kuni 12 x 12 km).
 6. **Mäng → Mängi arvutivastase vastu** (käib serveris, nii et mäng jätkub ka pärast restarti ja teised saavad koodiga sinu poolele liituda) või **Loo mäng teisele arvutile**.
@@ -83,12 +85,19 @@ Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**
 - **Ilm** määratakse käsitsi, valitakse juhuslikult kuu järgi või loetakse Keskkonnaagentuuri vaatlustest ([ilmateenistus.ee](https://www.ilmateenistus.ee), aadressi saab muuta muutujaga `WEATHER_URL`). Udu piirab nähtavust, vihm ja lumi aeglustavad liikumist, tuul viib suitsu ja hajutab kaudtuld.
 - **Tuletoetus:** ülesande päästik on kellaaeg, vastane sihtkohas või käsk. Kellaaja ja vastase peale avab miinipilduja tule ise.
 - **Ajagraafik** kaardi all näitab valget ja pimedat aega, määratud, enda ja kaudseid tegevusi ning mängu ajal praegust hetke.
+- **Kella väli** ülemisel ribal näitab mängu aega või päris kohalikku kellaaega, klõps vahetab.
 - **Aeg mängus:** kiirus 1× kuni 30× ja ajahüpe 15 minutist 3 tunnini. Hüpe peatub olulise sündmuse peale. Aega juhivad mängu looja ja admin.
 - **Aegumine:** mängu loomisel valitakse, millal see aegub. Aegunud mängu avada ei saa, aga andmed jäävad alles. 7 päeva pärast aegumist küsitakse adminilt, kas mäng kustutada või pikendada. Server ise midagi ei kustuta.
 
+### Nähtavus
+
+Admin valib enne mängu või mängu ajal, mida mängijad vastasest näevad: **kõik**, **ainult praegu nähtav või kuuldav** (silmist kadunud vastane kaob ka kaardilt, aga tegutseb edasi) või **nähtav ja viimati nähtud koht** (jääb 15 minutiks). Sõitva masina mootorit kuuleb kuni 800 m ja tulistamist kuni 2 km kauguselt; tuul ja sadu vähendavad seda ning koht on ainult ligikaudne (200 m ruut). Reegel on mootoris `heardBy` (sim.ts).
+
+**Käsud vabas vormis:** vasakul on **Kõrgema üksuse käsk** ja **Minu üksuse käsk**. TOM-is kirjutab esimese admin, teise poole ülem. **Ajagraafiku** ööpäevariba näitab koidikut, päikesetõusu, loojangut ja pimenemist mänguala asukohas valitud kuul.
+
 ### Taktikaline otsustusmäng (TOM)
 
-1. **Admin** teeb olukorra nagu tavalise operatsiooni (üksused, eesmärgid, käsk mõlemale poolele) ja paneb paremal all **Mäng → See plaan on TOM-i olukord**. Seal saab muuta etappide pikkust (vaikimisi 15 ja 30 minutit) ja seda, kui kaugele tohib üksust algkohast nihutada (vaikimisi 300 m). **Ava näidisolukord (rühm)** annab valmis rühma rünnaku.
+1. **Admin** teeb olukorra nagu tavalise operatsiooni (üksused, eesmärgid, käsk mõlemale poolele) ja paneb paremal all **Mäng → See plaan on TOM-i olukord**. Seal saab muuta etappide pikkust (vaikimisi 15 ja 30 minutit) ja seda, kui kaugele tohib üksust algkohast nihutada (vaikimisi 300 m). **Ilm** võib olla plaani järgi või juhuslik ja **Kellaaeg** plaani järgi, juhuslik või päris kohalik (Eesti) aeg: need selguvad kella käivitamisel, on planeerimisel näha ja igas mängus uued. **Ava näidisolukord (rühm)** annab valmis rühma rünnaku.
 2. **Ootamine:** olukord on kõigi eest peidus, kuni mängu looja käivitab kella.
 3. **Ülesande lahtimõtlemine (15 min):** mängija loeb olukorda ja kirjutab, kaart on lukus.
 4. **Vastase analüüs, paiknemine ja manööver (30 min):** mängija paigutab üksused, paneb marsruudid, joonistab ja kirjutab käsu. Lõpus läheb plaan lukku ja algab lahing. Etapp lõpeb varem, kui mõlemad pooled on valmis (arvutivastane on alati valmis).
@@ -96,6 +105,8 @@ Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**
 Plaani kirjutab poole kõrgeim kohalolev ülem, teised näevad tema tööd. Admin, kes loob mängu teisele arvutile, on mängu juht: ta näeb mõlemat mustandit, aga ei kirjuta. Kell seisab, kui admin paneb pausi, ruum on tühi või server taaskäivitus. Kihi juures saab admin valida, kas seda näevad mõlemad pooled või ainult üks (näiteks teadaolev vastane).
 
 ### Järelarutelu
+
+Esitus hõlmab kogu mängu: TOM-i **planeerimise käiku** sammhaaval (kes, millal ja mida muutis) ning lahingut koos iga mängija antud **käskudega**. Lahingu saab enne aega lõpetada (**Mäng → Lõpeta lahing ja ava järelarutelu**), TOM-is teise mängija vastu ainult admin.
 
 Pärast lahingu lõppu avaneb **Järelarutelu** lõpuaknast või tulemuste loendist (paremal üleval **Fail → Tulemused**). Lahingut saab ajajoonel edasi ja tagasi kerida ning vaadata kolme moodi: mõlemad pooled, nagu tegelikult oli, või ainult see, mida üks pool sel hetkel nägi. Plaanitud marsruut on katkendjoon, tegelik teekond pidev. Vasakul on iga üksuse kohta plaan ja tegelikkus: millal jõudis kohale, suurim kõrvalekalle, millal hävis. **Kahjud** loetleb mõlema poole tabamused: aeg, põhjus, kaotus, ründaja (kui see on teada) ja kaevumise tase.
 
@@ -128,7 +139,9 @@ Salvestatakse kõik serveris peetud mängud (kaader iga 10 mänguaja sekundi jä
 
 ### Kihid ja väike ekraan
 
-**Seadistus** vahelehel saab valida, kas näidata jagusid, rühmasid, kompaniisid, kaitserajatisi, tegevusi, jooniseid ja eesmärke. Peidetud jaod koondatakse struktuuri järgi rühma märgiks ja peidetud rühmad kompanii märgiks; koondmärgil klõps valib kõik selle üksused. Nupud **A−** ja **A+** kaardil muudavad kõigi märkide suurust, suhtelist suurust (jao osad, jagu, rühm, kompanii) saab muuta eraldi. Kitsal ekraanil avanevad külgmenüüd nuppudest ☰ ja ⚙.
+**Seadistus** vahelehel saab valida, kas näidata jagusid, rühmasid, kompaniisid, kaitserajatisi, tegevusi, jooniseid ja eesmärke. Peidetud jaod koondatakse struktuuri järgi rühma märgiks ja peidetud rühmad kompanii märgiks; koondmärgil klõps valib kõik selle üksused. Nupud **A−** ja **A+** kaardil muudavad kõigi märkide suurust, suhtelist suurust (jao osad, jagu, rühm, kompanii) saab muuta eraldi. 
+
+**Liugmenüüd:** vasaku ja parema menüü serval on sang (**Käsud** ja **Seaded**): klõps avab, klõps sulgeb. Kitsal ekraanil on lahti korraga üks. **Kiirmenüü** kaardi all käib samamoodi oma sangast: mängus on seal valitud üksuse käsud (liikumine, käitumine, tuli, toetus), planeerimisel ja TOM-is marsruut, manöövrinooled, taktikalised tegevused, jooned ja kaitserajatised. Pikka rida saab kerida hiireratta või sõrmega. Menüüde olek on frontendis `settings.ui`, server salvestab selle kasutaja kontole (tabel `prefs`).
 
 ### Tingmärkide suurus ja üksuse tasemed
 
@@ -152,8 +165,8 @@ apps/web          veebiäpp: Vite, MapLibre GL, milsymbol
 - **Uus ametikoht:** lisa see `ROLES` objekti samas failis.
 - **Uus üksusetüüp mängus:** lisa see `packages/engine/src/units.ts` faili (kiirus maastiku kaupa, vaatlus- ja tuleulatus jne).
 - **Uus tüüpstruktuur või taktika:** struktuur `packages/engine/src/forces.ts`, taktika `doctrine.ts`. Enda mallid on andmebaasi tabelis `org_templates`.
-- **Uus käsk:** lisa `Order` tüüp failis `packages/engine/src/types.ts`, selle täitmine `applyOrder` funktsiooni failis `sim.ts`, kontroll serveris (`sanitizeOrder` failis `apps/server/src/rooms.ts`) ja kirje massiivi `ORDERS` failis `apps/web/src/orders.ts` (nupp, kiirklahv ja üksuse menüü tekivad sellest ise).
-- **Uus menüü osa:** lisa kirje funktsiooni `planSections` või `playSections` failis `apps/web/src/main.ts`. Käsu väljad on failis `orderbook.ts`, nende kontroll failis `packages/engine/src/brief.ts`.
+- **Uus käsk:** lisa `Order` tüüp failis `packages/engine/src/types.ts`, selle täitmine `applyOrder` funktsiooni failis `sim.ts`, kontroll serveris (`sanitizeOrder` failis `apps/server/src/rooms.ts`) ja kirje massiivi `ORDERS` failis `apps/web/src/orders.ts` (nupp, kiirklahv, kiirmenüü ja üksuse menüü tekivad sellest ise).
+- **Uus menüü osa:** lisa kirje funktsiooni `planSections` või `playSections` failis `apps/web/src/main.ts`. Käsu vorm on failis `orderbook.ts`. Punktid, väljad ja nende kontroll on failis `packages/engine/src/brief.ts` (uue välja lisamiseks piisab võtmest seal ja tekstist `bt_<võti>` sõnastikus), kopeerimine failis `ordercopy.ts`.
 - **Uus tegevuse tingmärk:** lisa kirje massiivi `TASKS` failis `apps/web/src/tasks.ts` (kuju kahe punkti järgi, nimi ja täht).
 - **Uus kaitserajatis:** mõju mängus failis `packages/engine/src/works.ts`, joonis failis `apps/web/src/geometry.ts`.
 - **Uus ettekanne:** lisa kood tüüpi `EventCode` ja tekst sõnastikku võtmega `ev_<kood>`.
@@ -173,3 +186,10 @@ npm run typecheck
 - Maapinna kõrgused: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), Eestis EU-DEM. Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
 - Ilmavaatlused: Keskkonnaagentuur, [ilmateenistus.ee](https://www.ilmateenistus.ee).
 - Tingmärgid: [milsymbol](https://github.com/spatialillusions/milsymbol) (MIT).
+
+## Taktikalehed, abiline, 3D ja enda kaardid
+
+- **Taktikalehed** (admin, menüü Struktuur): kolonni ja lahingurivi redaktor, vt `docs/vastane.md`.
+- **Abiline**: vihjed mängu ajal (`packages/engine/src/advisor.ts`). Reeglid serveris, välist teenust ei ole. Abiline kasutab ainult seda, mida mängija pool teab.
+- **3D-kaart**: nupp 3D kaardi ääres. Ülesmäge liigutakse mängus aeglasemalt.
+- **Enda kaardid**: MBTiles failid kaustas `MAPS_DIR` (vaikimisi andmekausta kõrval `kaardimang-kaardid`), väljaspool koodi ja andmete varukoopiat. Ruute saab ainult sisselogitud kasutaja. GeoTIFF-ist teeb faili `tools/kaart-import.sh korgus|kaart <fail.tif>` (võrguta konteineris). Kõrgusmudel, mille nimi algab `korgus`, asendab avalikke kõrgusi.

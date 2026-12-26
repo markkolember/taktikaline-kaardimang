@@ -36,10 +36,17 @@ export interface Settings {
   /** Pealiskihtide läbipaistmatus 0–1 kihi id järgi (puudub = kihi vaikeväärtus). */
   opacity: Record<string, number>;
   showTerrain: boolean;
+  /** 3D-vaade: maapind kõrguste järgi ja kui mitu korda kõrgusi võimendatakse. */
+  relief: boolean;
+  exag: number;
+  /** 3D-vaates hooned kõrgustega (Maa-amet serverist või OpenStreetMap). */
+  buildings3d: boolean;
+  /** Abilise vihjed mängu ajal. */
+  assist: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
-  /** Menüüde olek: avatud ja kinnitatud osad, parema serva valitud lehed, ajagraafik. */
-  ui: { open: string[]; pins: string[]; top: TopTab | ''; bottom: BottomTab | ''; timeline: boolean };
+  /** Menüüde olek: avatud ja kinnitatud osad, parema serva valitud lehed, ajagraafik, kinni lükatud küljemenüüd, kiirmenüü. */
+  ui: { open: string[]; pins: string[]; top: TopTab | ''; bottom: BottomTab | ''; timeline: boolean; hidden: string[]; quick: boolean };
 }
 /** Parema serva ülemised (vähemtähtsad) ja alumised (seadistus) lehed. */
 export const TOP_TABS = ['org', 'layers', 'file'] as const;
@@ -55,7 +62,11 @@ export const DEFAULT_SETTINGS: Settings = {
   overlays: [],
   opacity: {},
   showTerrain: false,
-  ui: { open: ['props', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true },
+  relief: false,
+  exag: 2,
+  buildings3d: true,
+  assist: true,
+  ui: { open: ['props', 'ord', 'tools', 'sit', 'run', 'orders', 'units'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
     { key: 'pair', abbr: 'LP', label: 'l_pair', size: 2, minZoom: 17.3, enabled: true, echelon: '-' },
@@ -86,7 +97,7 @@ export function parseSettings(s: any): Settings {
       for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
       const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).slice(0, 40) : def), u = s.ui ?? {};
       const ui: Settings['ui'] = {
-        open: strs(u.open, d.ui.open), pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false,
+        open: strs(u.open, d.ui.open), pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false,
         top: TOP_TABS.includes(u.top) ? u.top : '', bottom: BOTTOM_TABS.includes(u.bottom) ? u.bottom : u.bottom === '' ? '' : d.ui.bottom,
       };
       return { ...d, ...s, overlays, levels, rel, show, ui };
@@ -105,7 +116,7 @@ export function onSettingsSave(fn: (s: Settings) => void) { onSave = fn; }
 /** Tingmärgi suurus pikslites antud liigi jaoks. */
 export const sizeFor = (s: Settings, k: RelKey | UnitTier) => Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX * 2, s.symbolSize * s.rel[k])));
 
-const VEHICLES: UnitType[] = ['pasi', 'cv90', 'sisu', 'mtlb', 'bmd2', 'brdm', 'nona', 'spg', 'mlrs'];
+const VEHICLES: UnitType[] = ['pasi', 'cv90', 'sisu', 'mtlb', 'bmd2', 'brdm', 'nona', 'spg', 'mlrs', 'tank'];
 
 export interface DisplaySymbol {
   pos: LngLat;
