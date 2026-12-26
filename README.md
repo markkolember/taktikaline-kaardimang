@@ -67,6 +67,14 @@ Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisselog
 
 Klaviatuur: `Ctrl+Z` võta tagasi, `Ctrl+Y` tee uuesti, `Delete` kustuta valitud, `Enter` või topeltklõps lõpetab joonise, `Esc` katkestab, mängus `tühik` paneb pausile.
 
+### Admin, valmis mängud ja salvestamine
+
+- **Kes ma olen:** kaardi kohal on kogu mängu aja märk ADMIN või MÄNGIJA. Admini jaoks on vasakul kaks eraldi valikut: kuidas mängijad näevad ja kuidas admin ise näeb (näen, näen ja kuulen, ka viimati nähtud, kõike). Vaate filtreerib server.
+- **Korrektuurid:** admin peatab mängu, liigutab üksust, muudab selle jõudu või võtab selle välja ja jätkab. TOM-is alustab nupp järgmise etapi enne aja lõppu.
+- **Valmis mängud:** aknas **Mängud…** saab admin lisada vaikimisi mänge (kaitse, rünnak, paiknemine, rännak, viivitus; `apps/web/src/presets.ts`) või enda plaani. Osaleja valib „Mängi arvuti vastu“ (teist poolt juhib arvuti admini plaaniga) või „Mängi teise poolega“. Kui teine pool juba ootab, liitutakse sama mänguga ilma koodita.
+- **Salvestamine:** alguspunkt on valmis mäng (`ops`), hetke olukord on nimega salvestis (`snaps`, andmebaasi versioon 10), mille saab uue mänguna avada nii mitu korda, kui vaja. Pooleli ja lõppenud mäng salvestuvad ise; lõppenud mängu taasesitus on järelarutelus.
+- **Olukord:** vasakul punktis 1 avanevad vastase ja omade positsioonid. Sealt pannakse struktuuri kasutamata üksusi kaardile või võetakse üksus reservi. Reserv mängus ei osale. Üksuse, pooljao või lahingpaari saab ajutiselt teisele allutada (`packages/engine/src/attach.ts`).
+
 ### Mida siit näeb
 
 Silma nupp kaardi vasakus servas (sama nupp on tööriistade, käskude ja üksuse menüüs) näitab, mida valitud üksuse kohalt või kaardil valitud punktist näha on. See töötab nii planeerimisel kui ka mängus.

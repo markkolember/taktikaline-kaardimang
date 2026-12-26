@@ -27,7 +27,9 @@ export const canPlace = (p: Plan, f: Plan['features'][number]) =>
 
 // --- Avamine: admini plaan ja selle peal poole oma kihid ---
 
-export async function listOps() { return (await api<{ ops: OpMeta[] }>('/api/ops')).ops; }
+/** Käimasolev mäng valmis mängust: kes on kohal ja kas see on juba alanud. */
+export interface OpenGame { op: number; code: string; b: number; r: number; a: number; ai?: Side; started: boolean }
+export const listOps = () => api<{ ops: OpMeta[]; open: OpenGame[] }>('/api/ops');
 
 export async function openOp(id: number): Promise<Plan> {
   const role = currentRole();

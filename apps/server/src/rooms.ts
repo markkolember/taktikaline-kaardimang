@@ -57,7 +57,11 @@ interface Room {
   who: number[];
   /** Admin-kontode enda valitud vaade (konto järgi, et see jääks ühenduse katkemisel alles). */
   eyes: Map<number, Eye>;
+  /** Valmis mäng, millest see tuba tehti: selle järgi leiavad pooled üksteist ilma koodita. */
+  op?: number;
 }
+/** Käimasolev mäng valmis mängust, mille saab loendist valida. */
+export interface OpenGame { op: number; code: string; b: number; r: number; a: number; ai?: Side; started: boolean }
 
 /** Nii mitu kaadrit kogutakse, enne kui need andmebaasi kirjutatakse (vähem kirjutamist kettale). */
 const REPLAY_CHUNK = 24;
@@ -189,7 +193,7 @@ export class Rooms {
     return room;
   }
 
-  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, expires: r.expires, tom: r.tom, rec: r.rec, who: r.who, game: serializeGame(r.game) }; }
+  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, expires: r.expires, op: r.op, tom: r.tom, rec: r.rec, who: r.who, game: serializeGame(r.game) }; }
 
   private load() {
     if (!this.file) return;
@@ -210,12 +214,17 @@ export class Rooms {
         code, game: parseGame(r.game), host: typeof r.host === 'number' ? r.host : null, players: new Set(),
         paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
         acc: 0, emptySince: Date.now(), dirty: false, autoAt: null, jumpTo: null, recorded: r.recorded === true, expires: typeof r.expires === 'number' ? r.expires : Date.now() + DEFAULT_KEEP_H * 3600_000,
-        eyes: new Map(), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [],
+        eyes: new Map(), ...(typeof r.op === 'number' ? { op: r.op } : {}), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [],
       };
     } catch (e) {
       console.error('Mängu taastamine ebaõnnestus:', (e as Error).message);
       return null;
     }
+  }
+
+  /** Mängud, mis on tehtud valmis mängust ja mida parajasti mängitakse. */
+  open(): OpenGame[] {
+    return [...this.rooms.values()].filter((r) => r.op !== undefined && r.players.size && !r.game.over).map((r) => ({ op: r.op!, code: r.code, ...this.peers(r), started: r.game.t > 0 || (!!r.tom && r.tom.phase !== 'wait') }));
   }
 
   get size() { return this.rooms.size; }
@@ -393,7 +402,7 @@ export class Rooms {
     const room: Room = {
       code, game: createGame(scenario, ai ? [ai] : []), host: account.id, players: new Set(),
       paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, recorded: false,
-      expires: expiry(keepH), eyes: new Map(),
+      expires: expiry(keepH), eyes: new Map(), ...(fromOp ? { op: Number(from.op) } : {}),
       tom: tom ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder(scenario) : null, who: [],
     };
     this.rooms.set(code, room);
@@ -420,7 +429,7 @@ export class Rooms {
     const name = raw.trim().slice(0, 80);
     if (!name) throw new Error('noName');
     // järelarutelu salvestis jääb algse mängu juurde
-    this.opts.snaps.put(p.account.id, name, Math.round(room.game.t / 60), JSON.stringify({ ...this.dump(room), rec: null, who: [], recorded: false }));
+    this.opts.snaps.put(p.account.id, name, Math.round(room.game.t / 60), JSON.stringify({ ...this.dump(room), op: undefined, rec: null, who: [], recorded: false }));
     this.send(p.ws, { t: 'saved', name });
   }
 

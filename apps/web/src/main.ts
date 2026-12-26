@@ -20,6 +20,7 @@ import {
 import {
   GRAPHIC_TYPES, WORK_GRAPHICS, PlanStore, isArea, maxPoints, minPoints, emptyPlan, uid, validatePlan,
   type GraphicFeature, type GraphicType, type LngLat, type Plan, type SymbolFeature,
+  type GameArea,
 } from './plan';
 import {
   BOTTOM_TABS, DEFAULT_SETTINGS, REL_KEYS, SIZE_MAX, SIZE_MIN, TOP_TABS, loadSettings, onSettingsSave, parseSettings, saveSettings, sizeFor, splitUnit,
@@ -38,11 +39,12 @@ import {
 } from './orderbook';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
-import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpMeta } from './ops';
+import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
 import { attachHtml, nodeSymbols, sitSidesHtml, spareNodes, type SitSide } from './situation';
+import { presetPlan, presetsHtml } from './presets';
 import { ReplaySession, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
 import { SHOW_KEYS, mergeUnits, tierOf, type ShowKey } from './aggregate';
 import { TASKS, isTask, task, taskSvg } from './tasks';
@@ -1841,21 +1843,22 @@ async function loadOp(id: number) {
 }
 
 async function showOps() {
-  let ops: OpMeta[];
+  let ops: OpMeta[], open: OpenGame[];
   let snaps: Snap[];
-  try { [ops, snaps] = await Promise.all([listOps(), api<{ snaps: Snap[] }>('/api/snaps').then((x) => x.snaps)]); } catch (e) { return toast(errText(e)); }
+  try { [{ ops, open }, snaps] = await Promise.all([listOps(), api<{ snaps: Snap[] }>('/api/snaps').then((x) => x.snaps)]); } catch (e) { return toast(errText(e)); }
   const adm = currentRole()?.kind === 'admin', p = store.plan;
   const orgText = (o: OpMeta) => esc(t(o.org === 'same' ? 'gmOrgSame' : o.org === 'other' ? 'gmOrgOther' : 'gmOrgNone'));
   const card = (o: OpMeta) => `<div class="card game${o.id === p.op?.id ? ' cur' : ''}"><b>${esc(o.name)}</b> ${o.tom ? '<span class="tag">TOM</span> ' : ''}${adm ? `<span class="tag${o.shared ? '' : ' off'}">${esc(t(o.shared ? 'gmShared' : 'gmDraft'))}</span> ` : ''}<span class="small">${esc(dateText(o.updated))}</span>
+    ${open.filter((g) => g.op === o.id).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>`).join('')}
     ${o.about ? `<p class="about">${esc(o.about)}</p>` : ''}
-    <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}${o.tom ? `<button data-ta="${o.id}">${esc(t('tomVsAI'))}</button><button data-th="${o.id}">${esc(t('tomHost'))}</button>` : ''}
+    <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}<button data-ta="${o.id}" ${session ? 'disabled' : ''}>${esc(t(o.tom ? 'tomVsAI' : 'opVsAI'))}</button><button data-th="${o.id}" ${session ? 'disabled' : ''}>${esc(t(o.tom ? 'tomHost' : 'opWith'))}</button>
       ${adm ? `<button data-gs="${o.id}" data-on="${o.shared ? '' : '1'}">${esc(t(o.shared ? 'gmUnshare' : 'gmShare'))}</button>` : ''}</div>
     ${adm ? `<details><summary class="small">${esc(t('gmEdit'))}</summary><label>${esc(t('gmName'))}</label><input data-gn maxlength="80" value="${esc(o.name)}"><label>${esc(t('gmAbout'))}</label><textarea data-gb rows="3" maxlength="1000">${esc(o.about)}</textarea>
       <div class="acts"><button data-gm="${o.id}">${esc(t('saveBtn'))}</button><button data-pd="${o.id}">${esc(t('del'))}</button></div>
       <p class="small">${orgText(o)}</p><div class="acts">${o.org === 'other' ? `<button data-go="${o.id}">${esc(t('gmOrgUse'))}</button>` : ''}${o.org === 'same' ? '' : `<button data-gk="${o.id}">${esc(t('gmOrgKeep'))}</button>`}</div></details>` : ''}</div>`;
   const dlg = dialog(`<h2>${esc(t('opsT'))}</h2><p class="small">${esc(t(adm ? 'gmHelpAdmin' : 'opsHelp'))}</p>
     ${adm ? `<details class="card" ${ops.length ? '' : 'open'}><summary><b>${esc(t('gmNew'))}</b></summary><label for="gmN">${esc(t('gmName'))}</label><input id="gmN" maxlength="80" value="${esc(p.name)}"><label for="gmA">${esc(t('gmAbout'))}</label><textarea id="gmA" rows="3" maxlength="1000"></textarea><div class="acts"><button id="gmAdd" class="on">${esc(t('gmCreate'))}</button></div></details>` : ''}
-    ${ops.map(card).join('') || `<p>${esc(t('opsEmpty'))}</p>`}${snapsHtml(snaps, dateText, !!session, esc)}${closeRow()}`);
+    ${ops.map(card).join('') || `<p>${esc(t('opsEmpty'))}</p>`}${snapsHtml(snaps, dateText, !!session, esc)}${presetsHtml(adm, !!session, esc)}${closeRow()}`);
   dlg.classList.add('games');
   const all = (sel: string, fn: (b: HTMLElement) => void) => dlg.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.onclick = () => fn(b)));
   const again = () => { dlg.close(); void showOps(); };
@@ -1868,7 +1871,24 @@ async function showOps() {
     store.change((x) => (x.name = name));
     if (await saveOp(true, $<HTMLTextAreaElement>('gmA').value)) { renderAll(); again(); }
   });
-  for (const [k, kind] of [['ta', 'ai'], ['th', 'host']] as const) all(`[data-${k}]`, (b) => { dlg.close(); void startOp(+b.dataset[k]!, kind, sideOfRole(currentRole()), true); });
+  for (const [k, kind] of [['ta', 'ai'], ['th', 'host']] as const) all(`[data-${k}]`, (b) => {
+    const id = +b.dataset[k]!, role = currentRole();
+    dlg.close();
+    // teine pool juba ootab samas mängus: liitutakse temaga, mitte ei tehta uut mängu
+    const wait = kind === 'host' && role?.kind === 'side' ? open.find((g) => g.op === id && !g.started && !g.ai && !g[role.side] && g[otherSide(role.side)]) : undefined;
+    if (wait) void joinGame(wait.code); else void startOp(id, kind, sideOfRole(role), !!ops.find((o) => o.id === id)?.tom);
+  });
+  all('[data-oj]', (b) => { dlg.close(); void joinGame(b.dataset.oj!); });
+  all('[data-pr]', async (b) => { if (store.plan.features.length && !sure(b)) return; dlg.close(); const p = await presetOn(b.dataset.pr!); store.reset(p); selected = null; setServerPlan(null); map.fitBounds([[p.area!.bbox[0], p.area!.bbox[1]], [p.area!.bbox[2], p.area!.bbox[3]]], { padding: 40 }); });
+  all('[data-pradd]', async (b) => {
+    dlg.close();
+    try {
+      const p = await presetOn(b.dataset.pradd!), op = await publishOp(p, true, t(`pr_${b.dataset.pradd}_b` as Key));
+      await api('/api/ops/meta', { id: op.id, shared: true });
+    } catch (e) { return toast(errText(e)); }
+    toast(t('prAdded'));
+    void showOps();
+  });
   all('[data-so]', (b) => { dlg.close(); void startSnap(+b.dataset.so!); });
   all('[data-sd]', (b) => { if (sure(b)) void post('/api/snaps/delete', { id: +b.dataset.sd! }); });
   all('[data-po]', async (b) => { try { await loadOp(+b.dataset.po!); dlg.close(); } catch (e) { toast(errText(e)); } });
@@ -2188,16 +2208,19 @@ function renderTomBar() {
 setInterval(() => { if (inTom()) renderTomBar(); }, 250);
 
 /** Näidisolukord praegusesse mänguala; kui ala pole, siis näidise enda alasse. */
+/** Mänguala näidismängu jaoks: praegune, kui see on olemas, muidu näidise enda ala. */
+async function sampleArea(): Promise<GameArea> {
+  if (store.plan.area) return store.plan.area;
+  busy = t('scanning'); renderTop(); renderRight();
+  const res = await scanTerrain(SAMPLE_BBOX);
+  busy = ''; renderTop();
+  if (!res.ok) toast(t('scanFailed'));
+  return { bbox: SAMPLE_BBOX, terrain: res.encoded };
+}
+const presetOn = async (key: string) => presetPlan(key, await sampleArea());
 async function loadSample(b: HTMLElement) {
   if (store.plan.features.length && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('tomSampleSure'); return; }
-  let area = store.plan.area;
-  if (!area) {
-    busy = t('scanning'); renderTop(); renderRight();
-    const res = await scanTerrain(SAMPLE_BBOX);
-    busy = ''; renderTop();
-    if (!res.ok) toast(t('scanFailed'));
-    area = { bbox: SAMPLE_BBOX, terrain: res.encoded };
-  }
+  const area = await sampleArea();
   store.reset(samplePlan(area));
   selected = null; setServerPlan(null);
   map.fitBounds([[area.bbox[0], area.bbox[1]], [area.bbox[2], area.bbox[3]]], { padding: 40 });

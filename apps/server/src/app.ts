@@ -49,6 +49,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
     snaps: { put: (...a) => db.addSnap(...a), get: (...a) => db.snap(...a) },
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
+  api.openGames = () => rooms.open();
   api.onOrgChange = () => rooms.refreshCommands();
   const WEB = opts.webDir;
 
