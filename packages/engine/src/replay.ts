@@ -176,7 +176,7 @@ export function replayView(r: Replay, i: number, who: Side | 'all'): SideView {
     drones: (f.a ?? []).flatMap(([id, s, kind, x, y, tx, ty]) => (all || s === side ? [{ id, side: s, kind, x, y, to: [tx, ty] as Pt }]
       : units.some((u) => u.side === side && Math.hypot(u.x - x, u.y - y) <= DRONE_HEARD) ? [{ id, side: s, kind, x, y }] : [])),
     sounds: all || f.v === 'all' || f.v === 'seen' ? [] : (f.h ?? []).filter((x) => x[0] === side).map(([, kind, x, y]) => ({ kind, x, y })), vision: f.v ?? 'memory',
-    works: (sc.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || f.v === 'all' || found.includes(w.id))),
+    works: (sc.graphics ?? []).filter((w) => !w.est && isWork(w.gtype) && w.color === otherSide(side) && (all || f.v === 'all' || found.includes(w.id))),
     blasts: [...blasts.values()], control: f.c, score: { b: f.p[0], r: f.p[1] },
     shots: f.s.filter(([a, b]) => shown.has(a) && shown.has(b)).map(([from, to]) => ({ from, to })),
     events: replayEvents(r, who).filter((e) => e.t <= f.t), over: null, ...(all ? { all: true } : {}),

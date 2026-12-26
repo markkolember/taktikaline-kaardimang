@@ -30,13 +30,11 @@ export const LOOK_RGBA: Record<number, [number, number, number, number]> = { 0: 
 
 export const lookArea = (o: Lookout): Viewshed => viewshed(o.grid, o.x, o.y, farOf(o), { vision: o.vision, light: o.light, weather: o.weather, smokes: o.smokes });
 
-export function areaImage(v: Viewshed): string {
-  const c = document.createElement('canvas');
-  c.width = v.w; c.height = v.h;
-  const ctx = c.getContext('2d')!, img = ctx.createImageData(v.w, v.h);
-  for (let i = 0; i < v.data.length; i++) img.data.set(LOOK_RGBA[v.data[i]], i * 4);
-  ctx.putImageData(img, 0, 0);
-  return c.toDataURL('image/png');
+/** Nähtav ala kogu mänguala ruudustikuna (4 baiti ruudu kohta), et üksuse liikudes ala sujuvalt muutuks. */
+export function areaGrid(g: { w: number; h: number }, v: Viewshed): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(g.w * g.h * 4);
+  for (let j = 0; j < v.h; j++) for (let i = 0; i < v.w; i++) out.set(LOOK_RGBA[v.data[j * v.w + i]], ((v.cy + j) * g.w + v.cx + i) * 4);
+  return out;
 }
 
 /** Kui suur osa ümbruse maastikust on näha (protsentides). */

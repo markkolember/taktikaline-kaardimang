@@ -1,7 +1,10 @@
+import { ANALYSIS_KEYS, type AnalysisKey } from './analysis';
 import type { Key } from './i18n';
-import { partSlots, type OrgNode, type UnitType } from '@tkm/engine';
+import { partSlots, soldiers, type OrgNode, type Stance, type UnitType } from '@tkm/engine';
 import { ROLES, entry, roleSidc, unitSidc, type Aff, type RoleKey } from './symbols';
 import type { LngLat } from './plan';
+import { offset } from './soldierview';
+import { ENEMY_KEYS, WHO_KEYS, type EnemyKey, type WhoKey } from './showmenu';
 import { SHOW_KEYS, type ShowKey, type UnitTier } from './aggregate';
 
 /** Üks kuvatase: mitu meest ühe märgi kohta ja millisest suumist alates see tase on nähtav. */
@@ -29,12 +32,17 @@ export interface Settings {
   rel: Record<RelKey, number>;
   /** Milliseid kihte kaardil näidatakse. */
   show: Record<ShowKey, boolean>;
-  /** Aluskaardi id (maplayers.ts BASEMAPS). */
-  basemap: string;
+  /** Sama vastase kohta ja kelle omi üksusi näidatakse (showmenu.ts). */
+  showE: Record<EnemyKey, boolean>;
+  who: WhoKey;
+  /** Aluskaardid (maplayers.ts BASEMAPS); mitu korraga, ülemised läbipaistvusega. */
+  bases: string[];
   /** Sisse lülitatud pealiskihid (maplayers.ts OVERLAYS). */
   overlays: string[];
   /** Pealiskihtide läbipaistmatus 0–1 kihi id järgi (puudub = kihi vaikeväärtus). */
   opacity: Record<string, number>;
+  /** Olukorra analüüsi kihid (analysis.ts). */
+  analysis: AnalysisKey[];
   showTerrain: boolean;
   /** 3D-vaade: maapind kõrguste järgi ja kui mitu korda kõrgusi võimendatakse. */
   relief: boolean;
@@ -43,12 +51,14 @@ export interface Settings {
   buildings3d: boolean;
   /** MGRS koordinaatvõrk kaardil. */
   mgrs: boolean;
+  /** Lahingu helid kõlarist. */
+  sound: boolean;
   /** Abilise vihjed mängu ajal. */
   assist: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
   /** Menüüde olek: avatud ja kinnitatud osad, parema serva valitud lehed, ajagraafik, kinni lükatud küljemenüüd, kiirmenüü. */
-  ui: { open: string[]; pins: string[]; top: TopTab | ''; bottom: BottomTab | ''; timeline: boolean; hidden: string[]; quick: boolean; news: number };
+  ui: { open: string[]; pins: string[]; top: TopTab | ''; bottom: BottomTab | ''; timeline: boolean; hidden: string[]; quick: boolean; news: number; /** Sündmuste logi on lahti. */ log: boolean };
 }
 /** Parema serva ülemised (vähemtähtsad) ja alumised (seadistus) lehed. */
 export const TOP_TABS = ['org', 'layers', 'file'] as const;
@@ -62,16 +72,20 @@ export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
   rel: { part: 1, sqd: 1, plt: 1.15, coy: 1.3 },
   show: { sqd: true, plt: true, coy: true, works: true, tasks: true, graphics: true, objectives: true },
-  basemap: 'topo',
+  showE: { sqd: true, plt: true, coy: true, contacts: true, sounds: true, works: true, tasks: true, graphics: true },
+  who: 'all',
+  bases: ['topo'],
   overlays: [],
   opacity: {},
+  analysis: [],
   showTerrain: false,
   relief: false,
   exag: 2,
   buildings3d: true,
   mgrs: false,
   assist: true,
-  ui: { open: ['props', 'ord', 'env', 'troops', 'tools', 'sit', 'run', 'orders', 'units', 'adm', 'sol', 'own'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true, news: 2 },
+  sound: true,
+  ui: { open: ['props', 'ord', 'env', 'troops', 'tools', 'sit', 'run', 'orders', 'units', 'adm', 'sol', 'own'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true, news: 2, log: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
     { key: 'pair', abbr: 'LP', label: 'l_pair', size: 2, minZoom: 17.3, enabled: true, echelon: '-' },
@@ -94,18 +108,23 @@ export function parseSettings(s: any): Settings {
       // vanemates seadetes oli üks linnuke "hybrid" pealiskihtide asemel
       const overlays = Array.isArray(s.overlays) ? s.overlays.map(String) : s.hybrid && s.basemap === 'foto' ? ['hybriid'] : [];
       // vanad seaded: vaikimisi aluskaart on nüüd topo
-      if (!Array.isArray(s.overlays)) s.basemap = DEFAULT_SETTINGS.basemap;
+      if (!Array.isArray(s.overlays)) s.basemap = 'topo';
       delete s.hybrid;
       const d = structuredClone(DEFAULT_SETTINGS);
+      // varem oli korraga üks aluskaart (basemap)
+      const bases = (Array.isArray(s.bases) ? s.bases : [s.basemap]).filter((x: unknown): x is string => typeof x === 'string').slice(0, 20);
+      delete s.basemap;
+      const showE = { ...d.showE }, who = WHO_KEYS.find((k) => k === s.who) ?? 'all';
+      for (const k of ENEMY_KEYS) if (typeof s.showE?.[k] === 'boolean') showE[k] = s.showE[k];
       const rel = { ...d.rel }, show = { ...d.show };
       for (const k of REL_KEYS) if (Number.isFinite(s.rel?.[k])) rel[k] = s.rel[k];
       for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
       const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).slice(0, 40) : def), u = s.ui ?? {};
       const ui: Settings['ui'] = {
-        open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : [...new Set([...strs(u.open, d.ui.open), 'env', 'troops', 'adm', 'sol', 'own'])], news: UI_NEWS, pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false,
+        open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : [...new Set([...strs(u.open, d.ui.open), 'env', 'troops', 'adm', 'sol', 'own'])], news: UI_NEWS, pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false, log: u.log !== false,
         top: TOP_TABS.includes(u.top) ? u.top : '', bottom: BOTTOM_TABS.includes(u.bottom) ? u.bottom : u.bottom === '' ? '' : d.ui.bottom,
       };
-      return { ...d, ...s, overlays, levels, rel, show, ui };
+      return { ...d, ...s, overlays, analysis: ANALYSIS_KEYS.filter((k) => Array.isArray(s.analysis) && s.analysis.includes(k)), bases: bases.length ? bases : d.bases, levels, rel, show, showE, who, ui };
     }
   } catch { /* */ }
   return structuredClone(DEFAULT_SETTINGS);
@@ -131,6 +150,9 @@ export interface DisplaySymbol {
   whole: boolean;
   /** Millised võitlejad koosseisus see märk on (ainult osal). */
   slots?: number[];
+  /** Üksikvõitleja roll ja vaatlussuund (tuhandikes). */
+  role?: RoleKey;
+  look?: number;
 }
 
 /**
@@ -138,23 +160,30 @@ export interface DisplaySymbol {
  * iga tükk on üks märk. Üksikvõitlejal on tema ametikoha märk ja lühend.
  */
 export function splitUnit(
-  u: { key: string; app6?: string; aff: Aff; echelon: string; hq: boolean; pos: LngLat; designation: string; roster: RoleKey[]; slots?: number[]; org?: string },
-  zoom: number, s: Settings, alive = u.roster.length, org: OrgNode[] = [],
+  u: { key: string; app6?: string; aff: Aff; echelon: string; hq: boolean; pos: LngLat; designation: string; roster: RoleKey[]; slots?: number[]; org?: string; stance?: Stance },
+  zoom: number, s: Settings, alive = u.roster.length, org: OrgNode[] = [], open = true,
 ): DisplaySymbol[] {
   const whole: DisplaySymbol = { pos: u.pos, sidc: unitSidc(u), designation: u.designation, whole: true };
   const roster = u.roster.slice(0, Math.max(0, alive));
   // masina meeskonda ei jagata kaardil võitlejateks
   const game = entry(u.key).game;
   if (roster.length < 2 || (!u.app6 && game && VEHICLES.includes(game))) return [whole];
-  const level = s.levels.find((l) => l.enabled && zoom >= l.minZoom && l.size < roster.length);
+  // ekraani keskel olev üksus on suumi järgi lahti, teised ühe taseme võrra koondatumad (kõige rohkem terve üksus)
+  const levels = s.levels.filter((l) => l.enabled && l.size < roster.length), first = levels.findIndex((l) => zoom >= l.minZoom);
+  const level = first < 0 ? undefined : levels[first + (open ? 0 : 1)];
   if (!level) return [whole];
   // osad tulevad struktuurist: seotud lahingpaarid ja pooljaod jäävad kokku, üksikvõitlejad on paaride kaupa kõrvuti
   const all = u.slots ?? u.roster.map((_, i) => i), role = new Map(all.map((k, i) => [k, u.roster[i]])), left = all.slice(0, roster.length);
   const chunks = level.size === 1 ? partSlots(org, u.org, left, 2).flat().map((k) => [k]) : partSlots(org, u.org, left, level.size);
+  // üksikvõitlejad on oma tegelikul kohal maastikul
+  if (level.size === 1) return soldiers(u.stance ?? {}, chunks.flat()).map((m) => {
+    const r = role.get(m.slot)!;
+    return { pos: offset(u.pos, m.dx, m.dy), sidc: roleSidc(r, u.aff), designation: ROLES[r].abbr, whole: false, slots: [m.slot], role: r, look: m.look };
+  });
   // paigutus: märgid on üksteisest umbes kahe märgi laiuse kaugusel ekraanil, et need ei kattuks
   const mPerPx = (156543.03 * Math.cos((u.pos[1] * Math.PI) / 180)) / 2 ** zoom;
   const spacing = sizeFor(s, 'part') * 2.4 * mPerPx;
-  const wide = Math.ceil(Math.sqrt(chunks.length * 2)), cols = level.size === 1 ? wide + (wide % 2) : wide;
+  const cols = Math.ceil(Math.sqrt(chunks.length * 2));
   const lat = u.pos[1];
   const mx = 1 / (111320 * Math.cos((lat * Math.PI) / 180)), my = 1 / 111320;
   return chunks.map((c, i) => {

@@ -45,6 +45,8 @@ interface Room {
   autoAt: number | null;
   /** Ajahüppe siht mänguajas, kui hüpe on pooleli. */
   jumpTo: number | null;
+  /** Kas ajahüpe peatub olulise sündmuse peale (vaikimisi jah). */
+  jumpStop: boolean;
   /** Kas lõppenud mängu tulemus on juba andmebaasis. */
   recorded: boolean;
   /** Aegumistähtaeg, mille mängu looja määras: siis mäng suletakse. Kustutamise otsustab hiljem admin. */
@@ -193,7 +195,7 @@ export class Rooms {
     return room;
   }
 
-  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, expires: r.expires, op: r.op, tom: r.tom, rec: r.rec, who: r.who, game: serializeGame(r.game) }; }
+  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, jumpStop: r.jumpStop, expires: r.expires, op: r.op, tom: r.tom, rec: r.rec, who: r.who, game: serializeGame(r.game) }; }
 
   private load() {
     if (!this.file) return;
@@ -213,7 +215,7 @@ export class Rooms {
         // vanemates salvestustes oli looja pool ('b'/'r'), siis juhib pausi ainult admin
         code, game: parseGame(r.game), host: typeof r.host === 'number' ? r.host : null, players: new Set(),
         paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
-        acc: 0, emptySince: Date.now(), dirty: false, autoAt: null, jumpTo: null, recorded: r.recorded === true, expires: typeof r.expires === 'number' ? r.expires : Date.now() + DEFAULT_KEEP_H * 3600_000,
+        acc: 0, emptySince: Date.now(), dirty: false, autoAt: null, jumpTo: null, jumpStop: r.jumpStop !== false, recorded: r.recorded === true, expires: typeof r.expires === 'number' ? r.expires : Date.now() + DEFAULT_KEEP_H * 3600_000,
         eyes: new Map(), ...(typeof r.op === 'number' ? { op: r.op } : {}), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [],
       };
     } catch (e) {
@@ -289,6 +291,7 @@ export class Rooms {
           return;
         }
         if (typeof m.paused === 'boolean') { room.paused = m.paused; room.jumpTo = null; }
+        if (typeof m.jumpStop === 'boolean') room.jumpStop = m.jumpStop;
         if (typeof m.speed === 'number' && SPEEDS.includes(m.speed)) room.speed = m.speed;
         if (JUMP_MINUTES.includes(m.jump!) && this.ready(room) && !room.game.over) room.jumpTo = room.game.t + m.jump! * 60;
         room.dirty = true;
@@ -401,7 +404,7 @@ export class Rooms {
     const code = this.newCode();
     const room: Room = {
       code, game: createGame(scenario, ai ? [ai] : []), host: account.id, players: new Set(),
-      paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, recorded: false,
+      paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
       expires: expiry(keepH), eyes: new Map(), ...(fromOp ? { op: Number(from.op) } : {}),
       tom: tom ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder(scenario) : null, who: [],
     };
@@ -644,7 +647,7 @@ export class Rooms {
       if (room.jumpTo !== null) {
         // hüpe arvutatakse jupiti; peatub sihtajal, olulise sündmuse peale või kui mängijad lahkuvad, ja jääb pausile
         const human = (['b', 'r'] as Side[]).filter((s) => !room.game.ai.includes(s));
-        if (!this.ready(room) || jump(room.game, room.jumpTo, human, undefined, keep)) { room.jumpTo = null; room.paused = true; room.acc = 0; this.record(room); }
+        if (!this.ready(room) || jump(room.game, room.jumpTo, human, undefined, keep, room.jumpStop)) { room.jumpTo = null; room.paused = true; room.acc = 0; this.record(room); }
         room.dirty = true;
       } else if (!room.paused && this.ready(room) && !room.game.over) {
         room.acc += (this.tickMs / 1000) * room.speed;
@@ -671,7 +674,7 @@ export class Rooms {
       let msg = views.get(k);
       if (!msg) {
         const view = eye?.vision === 'all' ? viewAll(room.game, p.seen, side) : viewFor(room.game, side, p.seen, eye?.vision);
-        msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(eye ? { eye } : {}), ...(advice.length ? { advice } : {}), ...(room.jumpTo !== null ? { jumping: true } : {}) });
+        msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(eye ? { eye } : {}), ...(advice.length ? { advice } : {}), ...(room.jumpTo !== null ? { jumping: true } : {}), ...(room.jumpStop ? {} : { jumpThrough: true }) });
         views.set(k, msg);
       }
       p.seen = room.game.eventN;
@@ -710,6 +713,11 @@ function sanitizeBody(o: Order): Order {
     return { kind: 'mission', unitId: id, mission, to: [o.to[0], o.to[1]] };
   }
   if (o?.kind === 'stop') return { kind: 'stop', unitId: id };
+  if (o?.kind === 'post' || o?.kind === 'look') {
+    const slot = o.slot, ok = Number.isInteger(slot) && slot! >= 0 && slot! < 200;
+    if (!Array.isArray(o.to) || !Number.isFinite(o.to[0]) || !Number.isFinite(o.to[1]) || ((o.kind === 'post' || slot !== undefined) && !ok)) throw new Error('badOrder');
+    return o.kind === 'post' ? { kind: 'post', unitId: id, slot: slot!, to: [o.to[0], o.to[1]] } : { kind: 'look', unitId: id, ...(ok ? { slot } : {}), to: [o.to[0], o.to[1]] };
+  }
   if (o?.kind === 'dig') {
     if (o.level !== 1 && o.level !== 2 && o.level !== 3) throw new Error('badOrder');
     return { kind: 'dig', unitId: id, level: o.level };

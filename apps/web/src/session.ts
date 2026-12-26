@@ -6,7 +6,7 @@ import type { TomPhase, TomSettings } from '@tkm/engine';
 import type { GraphicFeature, Plan, SymbolFeature } from './plan';
 import { entry } from './symbols';
 
-export interface StateMsg { view: SideView; paused: boolean; speed: number; jumping?: boolean; advice?: Advice[]; /** Admini enda vaade (tavalisel mängijal puudub). */ eye?: Eye }
+export interface StateMsg { view: SideView; paused: boolean; speed: number; jumping?: boolean; jumpThrough?: boolean; advice?: Advice[]; /** Admini enda vaade (tavalisel mängijal puudub). */ eye?: Eye }
 
 /** Ühine liides: mäng arvutivastase vastu (brauseris) ja võrgumäng (serveris) näevad välja ühtemoodi. */
 /** `ai` on pool, mida juhib arvuti. */
@@ -20,7 +20,7 @@ export interface TomStatus {
 export type TomEvent = { kind: 'tom'; before: TomStatus } | { kind: 'plan'; data: any; sides: Partial<Record<Side, any>> } | { kind: 'side'; side: Side; data: any } | { kind: 'scenario' };
 
 /** Mängu juhtimine. `eye` on admini enda vaade, `next` alustab TOM-i järgmist etappi (mõlemad ainult admin). */
-export interface Control { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number; eye?: Eye; next?: boolean }
+export interface Control { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number; jumpStop?: boolean; eye?: Eye; next?: boolean }
 
 export interface Session {
   tom?: TomStatus;
@@ -103,7 +103,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     });
   const graphics = plan.features
     .filter((f): f is GraphicFeature => f.kind === 'graphic' && f.gtype !== 'objective')
-    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
+    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: decodeTerrain(plan.area.terrain), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin,
@@ -132,6 +132,7 @@ export class LocalSession implements Session {
   private n = 0;
   private seen = 0;
   private jumpTo: number | null = null;
+  private jumpStop = true;
   private eye?: Eye;
 
   /** `side` on pool, mida mängija mängib; teist poolt juhib arvuti. Admin käsutab kogu oma poolt. */
@@ -153,7 +154,7 @@ export class LocalSession implements Session {
     const dt = Math.min(0.5, (now - this.last) / 1000);
     this.last = now;
     if (this.jumpTo !== null) {
-      if (jump(this.g, this.jumpTo, [this.side])) { this.jumpTo = null; this.paused = true; }
+      if (jump(this.g, this.jumpTo, [this.side], undefined, undefined, this.jumpStop)) { this.jumpTo = null; this.paused = true; }
     } else if (!this.paused && !this.g.over) {
       this.acc += dt * this.speed;
       let k = 0;
@@ -165,7 +166,7 @@ export class LocalSession implements Session {
   private emit() {
     const e = this.eye, view = e?.vision === 'all' ? viewAll(this.g, this.seen, this.side) : viewFor(this.g, e?.side ?? this.side, this.seen, e?.vision);
     this.seen = this.g.eventN;
-    this.onState({ view, advice: advise(this.g, this.side, this.cmd), paused: this.paused, speed: this.speed, jumping: this.jumpTo !== null, eye: this.eye });
+    this.onState({ view, advice: advise(this.g, this.side, this.cmd), paused: this.paused, speed: this.speed, jumping: this.jumpTo !== null, jumpThrough: !this.jumpStop, eye: this.eye });
   }
 
   order(o: Order) {
@@ -178,6 +179,7 @@ export class LocalSession implements Session {
   }
   control(c: Control) {
     if (c.paused !== undefined) { this.paused = c.paused; this.jumpTo = null; }
+    if (c.jumpStop !== undefined) this.jumpStop = c.jumpStop;
     if (c.jump) this.jumpTo = this.g.t + c.jump * 60;
     if (c.speed !== undefined) this.speed = c.speed;
     if (c.vision) this.g.vision = c.vision;
@@ -311,7 +313,7 @@ export class NetSession implements Session {
     try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'state') {
       if (m.eye && this.role.kind === 'admin') this.side = m.eye.side;
-      this.onState({ eye: m.eye, view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping, advice: m.advice });
+      this.onState({ eye: m.eye, view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping, jumpThrough: !!m.jumpThrough, advice: m.advice });
     } else if (m.t === 'scene') { this.scenario = parseJoined(m.scenario); this.cmd = new Set(m.cmd); }
     else if (m.t === 'saved') this.onInfo('saved', String(m.name));
     else if (m.t === 'peers') this.onInfo('peers', undefined, m.peers);

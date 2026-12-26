@@ -66,6 +66,7 @@ export const parseDoctrine = (v: any): Scenario['doctrine'] =>
 
 const parseGraphics = (raw: unknown): Graphic[] => (Array.isArray(raw) ? raw : []).slice(0, 300).map((w) => ({
   id: str(w?.id, 64), gtype: str(w?.gtype, 24), color: w?.color === 'b' || w?.color === 'r' ? w.color : 'k', label: str(w?.label, 60),
+  ...((w?.est === 'b' && w?.color === 'r') || (w?.est === 'r' && w?.color === 'b') ? { est: w.est as Side } : {}),
   pts: (Array.isArray(w?.pts) ? w.pts : []).slice(0, 500).map(pt),
 }));
 

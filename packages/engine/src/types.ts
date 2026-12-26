@@ -1,3 +1,4 @@
+import type { Post } from './formation.js';
 import type { BriefText } from './brief.js';
 import type { ColumnState } from './column.js';
 import type { Tactic } from './tactics.js';
@@ -112,6 +113,8 @@ export interface Graphic {
   gtype: string;
   /** Sinise või punase oma, must on mõlemale teada. */
   color: Side | 'k';
+  /** Poole hinnang vastasest (joonis vastase värviga): teada ainult hindajale ja mängu ei mõjuta. */
+  est?: Side;
   label: string;
   pts: Pt[];
 }
@@ -247,6 +250,10 @@ export interface Unit extends UnitPlan {
   /** Ainult jagunenud jaol. */
   part?: TeamPart;
   mission?: Mission;
+  /** Vaatlussuund tuhandikes ning mängija antud võitlejate kohad ja suunad (formation.ts). */
+  watch?: number;
+  posts?: Record<number, Post>;
+  looks?: Record<number, number>;
   hp: number;
   /** Kestev tulevahetus samas kohas: koht, algus ja viimane lask või tabamus (abilise jaoks, advisor.ts). */
   fight?: { x: number; y: number; from: number; last: number };
@@ -482,6 +489,10 @@ export type OrderBody =
   | { kind: 'dismount'; unitId: string }
   | { kind: 'move'; unitId: string; to: Pt; append?: boolean }
   | { kind: 'stop'; unitId: string }
+  /** Üks võitleja (koht koosseisus) läheb seisva jao ümbruses uuele kohale. */
+  | { kind: 'post'; unitId: string; slot: number; to: Pt }
+  /** Vaatlussuund punkti poole: üksusele või ühele võitlejale. */
+  | { kind: 'look'; unitId: string; slot?: number; to: Pt }
   /** Jagab jao (või meeskonna) kaheks. */
   | { kind: 'split'; unitId: string }
   /** Võtab sama jao lähedal olevad meeskonnad jälle kokku. */

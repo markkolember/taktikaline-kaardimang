@@ -1,4 +1,5 @@
-import type { Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mission, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
+import type { UnitType, Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mission, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
+import { firstLook, lookAt, postSoldier, stepFormation, type Post } from './formation.js';
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
@@ -100,6 +101,7 @@ export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
       firing: false,
       attackedBy: [],
       home: [u.x, u.y],
+      watch: firstLook(u, scenario.objectives, scenario.width, scenario.height),
       digTo: u.dig ?? 1,
       dug: u.dugIn && UNITS[u.type].dismounted ? u.dig ?? 1 : 0,
       ...(u.drones ? { drones: { ...u.drones } } : {}),
@@ -209,6 +211,8 @@ export function applyOrder(g: GameState, side: Side, order: Order, byAi = false)
       say(g, whole ?? u, whole ? 'merge' : 'mergeFar');
       return !!whole;
     }
+    case 'post': return postSoldier(g, u, o.slot, o.to);
+    case 'look': return lookAt(u, o.to, o.slot);
     case 'roe': u.roe = o.roe; return true;
     case 'pace': u.pace = o.pace; return true;
     case 'smoke':
@@ -350,16 +354,17 @@ const STOP_JUMP: EventCode[] = ['contact', 'underFire', 'losses', 'damage', 'los
 /**
  * Arvutab mängu edasi ajani `until`, kõige rohkem `budgetMs` millisekundit korraga, et server jõuaks ka teisi mänge teenindada.
  * Peatub olulise sündmuse peale, mida mõni antud pooltest näeb. Tagastab true, kui hüpe on lõppenud.
+ * `stop` = false: sündmused hüpet ei peata (mängija lülitas peatumise välja), ainult mängu lõpp.
  * `onStep` kutsutakse iga sammu järel (järelarutelu salvestamiseks).
  */
-export function jump(g: GameState, until: number, sides: Side[], budgetMs = 50, onStep?: () => void): boolean {
+export function jump(g: GameState, until: number, sides: Side[], budgetMs = 50, onStep?: () => void, stop = true): boolean {
   const end = Date.now() + budgetMs;
   do {
     if (g.over || g.t >= until) return true;
     const n = g.eventN;
     step(g);
     onStep?.();
-    if (g.eventN > n && g.events.some((e) => e.n > n && STOP_JUMP.includes(e.code) && (!e.to || sides.includes(e.to)))) return true;
+    if (stop && g.eventN > n && g.events.some((e) => e.n > n && STOP_JUMP.includes(e.code) && (!e.to || sides.includes(e.to)))) return true;
   } while (Date.now() < end);
   return false;
 }
@@ -369,6 +374,7 @@ function move(g: GameState, dt: number) {
   for (const u of g.units) {
     const moving = u.path.length > 0 || u.route.length > 0;
     if (!u.path.length && u.route.length) setPath(g, u, u.route.shift()!);
+    stepFormation(u, dt);
     if (!u.path.length) {
       if (digIn(g, u, dt)) say(g, u, 'dugIn', 0, { dug: Math.floor(u.dug) });
       continue;
@@ -637,6 +643,10 @@ export function totalScore(g: GameState, s: Side): number {
 
 /** Üks üksus mängija vaates. Käske ja seisundi üksikasju näeb ainult oma poole üksustel. */
 export interface UnitView {
+  /** Ainult oma üksusel: vaatlussuund (tuhandikes) ja võitlejate kohad. Vastasele seda ei saadeta. */
+  watch?: number;
+  posts?: Record<number, Post>;
+  looks?: Record<number, number>;
   id: string;
   side: Side;
   type: Unit['type'];
@@ -704,6 +714,8 @@ export interface SideView {
   blasts: { x: number; y: number; eta: number }[];
   control: Record<string, Side | null>;
   score: Record<Side, number>;
+  /** Jooksev kaotuste arvestus: oma pool täpselt, vastast siin ei ole (admin näeb mõlemat). */
+  tally?: Partial<Record<Side, SideSummary>>;
   shots: { from: string; to: string }[];
   /** Ettekanded pärast `eventsAfter` numbrit. */
   events: GameEvent[];
@@ -718,24 +730,29 @@ export interface SideView {
 
 // --- Kuulmine: mootor ja tulistamine on kuulda ka siis, kui vastast ei näe ---
 
-export interface Sound { kind: 'engine' | 'fire'; x: number; y: number }
-/** Kui kaugele kostab sõitev masin ja tulistamine vaikse ilmaga (meetrites). */
-export const HEAR = { engine: 800, fire: 2000 };
-/** Kuuldud koha täpsus: ruudu keskpunkt, sest kõrvaga täpset kohta ei määra. */
-const HEAR_GRID = 200;
+/** Ratasmasin, roomikmasin, jalaväe sammud või tulistamine. */
+export type SoundKind = 'engine' | 'tracks' | 'steps' | 'fire';
+export interface Sound { kind: SoundKind; x: number; y: number }
+/** Kui kaugele kostab heli vaikse ilmaga (meetrites). */
+export const HEAR: Record<SoundKind, number> = { engine: 800, tracks: 1200, steps: 90, fire: 2000 };
+/** Jalavägi: joostes kostab kaugemale, hiilides peaaegu mitte. Hiilival masinal on kuulda pool kaugust. */
+const STEP_PACE: Record<Unit['pace'], number> = { fast: 1.6, normal: 1, stealth: 0.3 };
+const TRACKED: UnitType[] = ['cv90', 'mtlb', 'bmd2', 'tank', 'nona', 'spg'];
+/** Kuuldud koha täpsus: ruudu keskpunkt, sest kõrvaga täpset kohta ei määra. Samme kuuleb lähedalt, seega täpsemalt. */
+const hearGrid = (k: SoundKind) => (k === 'steps' ? 50 : 200);
 
 /** Vastase üksused, mida pool praegu kuuleb. `id` on ainult mootori jaoks, mängijale seda ei saadeta. */
 export function heardBy(g: GameState, side: Side): (Sound & { id: string })[] {
   // tuul ja tugev sadu summutavad heli
   const k = Math.max(0.4, 1 - g.weather.wind / 40 - g.weather.intensity * 0.08), own = g.units.filter((u) => u.side === side);
-  const mid = (v: number) => (Math.floor(v / HEAR_GRID) + 0.5) * HEAR_GRID;
+  const mid = (v: number, grid: number) => (Math.floor(v / grid) + 0.5) * grid;
   return g.units.flatMap((u) => {
     if (u.side === side) return [];
-    const engine = !UNITS[u.type].dismounted && !UNITS[u.type].indirect || UNITS[u.type].speed >= 4;
-    const kind = u.firing ? 'fire' as const : engine && u.path.length && u.supp < PINNED ? 'engine' as const : null;
+    const spec = UNITS[u.type], foot = spec.dismounted || (spec.indirect && spec.speed < 4), moving = u.path.length > 0 && u.supp < PINNED;
+    const kind: SoundKind | null = u.firing ? 'fire' : !moving ? null : foot ? 'steps' : TRACKED.includes(u.type) ? 'tracks' : 'engine';
     if (!kind) return [];
-    const range = HEAR[kind] * k * (kind === 'engine' && u.pace === 'stealth' ? 0.5 : 1);
-    return own.some((o) => dist(o, u) <= range) ? [{ id: u.id, kind, x: mid(u.x), y: mid(u.y) }] : [];
+    const range = HEAR[kind] * k * (kind === 'steps' ? STEP_PACE[u.pace] : kind !== 'fire' && u.pace === 'stealth' ? 0.5 : 1), grid = hearGrid(kind);
+    return own.some((o) => dist(o, u) <= range) ? [{ id: u.id, kind, x: mid(u.x, grid), y: mid(u.y, grid) }] : [];
   });
 }
 
@@ -748,6 +765,7 @@ function ownView(g: GameState, u: Unit): UnitView {
     fire: u.fire ? { x: u.fire.x, y: u.fire.y, shell: u.fire.shell, rounds: u.fire.rounds } : null,
     shelter: shelterAt(g, u) < 1,
     auto: u.manualUntil <= g.t && (g.ai.includes(u.side) || g.auto.includes(u.id)),
+    ...(u.watch !== undefined ? { watch: u.watch } : {}), ...(u.posts ? { posts: u.posts } : {}), ...(u.looks ? { looks: u.looks } : {}),
     ...(u.part ? { part: u.part } : {}), ...(u.att ? { att: u.att } : {}),
     ...(u.mission ? { mission: { kind: u.mission.kind, to: u.mission.to, ...(u.mission.done ? { done: true } : {}) } } : {}),
     ...(u.cargo?.length ? { cargo: u.cargo.map((c) => ({ id: c.id, name: c.name, men: men(c) })) } : {}),
@@ -788,10 +806,11 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean, visi
       : { id: d.id, side: d.side, kind: d.kind, x: d.x, y: d.y })),
     sounds: all || vision === 'all' || vision === 'seen' ? [] : heardBy(g, side).filter((x) => !ids.has(x.id)).map(({ kind, x, y }) => ({ kind, x, y })),
     vision: g.vision ?? 'memory',
-    works: (g.scenario.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || vision === 'all' || knows(g, side, w))),
+    works: (g.scenario.graphics ?? []).filter((w) => !w.est && isWork(w.gtype) && w.color === otherSide(side) && (all || vision === 'all' || knows(g, side, w))),
     control: { ...g.control },
     // vastase üksuste kaotust võib mängija punktide järgi aimata, täpset seisu mitte
     score: { b: totalScore(g, 'b'), r: totalScore(g, 'r') },
+    tally: all ? { b: summary(g, 'b'), r: summary(g, 'r') } : { [side]: summary(g, side) },
     shots: g.shots.filter((s) => ids.has(s.from) && ids.has(s.to)),
     smokes: g.smokes.map((s) => ({ x: s.x, y: s.y, r: s.r })),
     blasts: g.rounds.filter((s) => s.shell === 'he' && (s.at <= g.t || all || s.side === side)).map((s) => ({ x: s.x, y: s.y, eta: Math.max(0, Math.ceil(s.at - g.t)) })),

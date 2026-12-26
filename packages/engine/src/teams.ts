@@ -57,8 +57,9 @@ function detach(g: GameState, u: Unit, away: number[]): Unit | null {
     ...u, id: `${part.of}~${k}`, name: `${part.name} ${letter}`, x, y, strength: away.length, smoke: Math.floor(u.smoke / 2),
     part: { ...part, letter, slots: away },
     // droonid jäävad esimesele meeskonnale
-    drones: undefined, mission: undefined, route: [], path: [], fire: null, firing: false, attackedBy: [...u.attackedBy], home: [u.home[0], u.home[1]], said: { ...u.said },
+    drones: undefined, mission: undefined, posts: undefined, looks: undefined, route: [], path: [], fire: null, firing: false, attackedBy: [...u.attackedBy], home: [u.home[0], u.home[1]], said: { ...u.said },
   };
+  delete u.posts; delete u.looks;
   u.part = { ...part, slots: stay };
   u.name = `${part.name} ${u.part.letter}`;
   u.strength = stay.length;
@@ -118,6 +119,7 @@ export function mergeTeams(g: GameState, u: Unit): Unit | null {
     keep.part = { of, name, letter, slots, whole };
     keep.name = `${name} ${letter}`;
   }
+  delete keep.posts; delete keep.looks;
   const gone = new Set(near.filter((x) => x !== keep).map((x) => x.id));
   g.units = g.units.filter((x) => !gone.has(x.id));
   g.auto = g.auto.filter((id) => !gone.has(id));
