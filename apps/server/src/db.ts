@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { CHILD_KINDS, defaultOrg, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { CHILD_KINDS, defaultOrg, parseKit, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
 
 export interface User {
   id: number;
@@ -158,6 +158,14 @@ export class Db {
         PRAGMA user_version = 8;
         COMMIT;`);
     }
+    // üksuse varustus: masinad, relvad, laskekaugus ja mõju (JSON, kuju: mängumootori equipment.ts)
+    if (v < 9) {
+      this.sql.exec(`
+        BEGIN;
+        ALTER TABLE org ADD COLUMN kit TEXT;
+        PRAGMA user_version = 9;
+        COMMIT;`);
+    }
   }
 
   close() { this.sql.close(); }
@@ -216,7 +224,7 @@ export class Db {
   // ------------------------------------------------------------ struktuuripuu
   org(): OrgNode[] {
     return (this.sql.prepare('SELECT * FROM org ORDER BY side, sort, name, id').all() as any[])
-      .map((r) => ({ id: r.id, side: r.side as Side, parent: r.parent, kind: r.kind as OrgKind, name: r.name, lead: !!r.lead, sort: r.sort }));
+      .map((r) => { const kit = r.kit ? parseKit(JSON.parse(r.kit)) : undefined; return { id: r.id, side: r.side as Side, parent: r.parent, kind: r.kind as OrgKind, name: r.name, lead: !!r.lead, sort: r.sort, ...(kit ? { kit } : {}) }; });
   }
 
   addOrg(parentId: string, kind: OrgKind, name: string, lead: boolean): OrgNode {
@@ -248,7 +256,7 @@ export class Db {
 
   /** Asendab kogu struktuuripuu (failist import). Sõlmed peavad olema kontrollitud (validateOrg). */
   replaceOrg(nodes: OrgNode[]) {
-    const ins = this.sql.prepare('INSERT INTO org (id, side, parent, kind, name, lead, sort) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const ins = this.sql.prepare('INSERT INTO org (id, side, parent, kind, name, lead, sort, kit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     // ülemad enne alluvaid (võõrvõti)
     const done = new Set<string>(), ordered: OrgNode[] = [];
     while (ordered.length < nodes.length) {
@@ -259,7 +267,7 @@ export class Db {
     this.sql.exec('BEGIN');
     try {
       this.sql.exec('DELETE FROM org');
-      for (const n of ordered) ins.run(n.id, n.side, n.parent, n.kind, n.name, n.lead ? 1 : 0, n.sort);
+      for (const n of ordered) ins.run(n.id, n.side, n.parent, n.kind, n.name, n.lead ? 1 : 0, n.sort, n.kit ? JSON.stringify(n.kit) : null);
       this.sql.exec('COMMIT');
     } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
   }

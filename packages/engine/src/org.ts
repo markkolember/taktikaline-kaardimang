@@ -1,8 +1,11 @@
 import type { Side, Unit, UnitPlan } from './types.js';
+import { parseKit, type Kit } from './equipment.js';
 
-/** Struktuuri tase: pataljon, kompanii, rühm, jagu või ametikoht (jaoülem, laskur jne). */
-export type OrgKind = 'bn' | 'coy' | 'plt' | 'sqd' | 'pos';
-export const ORG_KINDS: OrgKind[] = ['bn', 'coy', 'plt', 'sqd', 'pos'];
+/** Struktuuri tase: brigaad, pataljon, kompanii, rühm, jagu või ametikoht (jaoülem, laskur jne). */
+export type OrgKind = 'bde' | 'bn' | 'coy' | 'plt' | 'sqd' | 'pos';
+export const ORG_KINDS: OrgKind[] = ['bde', 'bn', 'coy', 'plt', 'sqd', 'pos'];
+/** Puu juur võib olla brigaad või pataljon. */
+export const ROOT_KINDS: OrgKind[] = ['bde', 'bn'];
 
 /** Üks sõlm struktuuripuus. Kumbki pool (sinine, punane) on eraldi puu. */
 export interface OrgNode {
@@ -15,6 +18,8 @@ export interface OrgNode {
   /** Ametikoht on oma üksuse ülem (näiteks jaoülem juhib kogu jagu). */
   lead: boolean;
   sort: number;
+  /** Üksuse masinad, relvad ja nende võimekuse kirjeldus (ametikohal puudub). */
+  kit?: Kit;
 }
 
 /** Kelle rollis mängija mängu tuleb. Admin näeb ja juhib kõiki. */
@@ -22,7 +27,7 @@ export type Role = { kind: 'admin' } | { kind: 'side'; side: Side; node: string 
 
 /** Milline tase võib millise all olla. */
 export const CHILD_KINDS: Record<OrgKind, OrgKind[]> = {
-  bn: ['coy', 'pos'], coy: ['plt', 'pos'], plt: ['sqd', 'pos'], sqd: ['pos'], pos: [],
+  bde: ['bn', 'coy', 'pos'], bn: ['coy', 'pos'], coy: ['plt', 'pos'], plt: ['sqd', 'pos'], sqd: ['pos'], pos: [],
 };
 
 /**
@@ -123,13 +128,14 @@ export function validateOrg(raw: unknown): OrgNode[] {
     const name = String(r.name ?? '').trim().slice(0, 60);
     if (!side || !kind || !name) throw new Error('badOrg');
     const parent = r.parent == null || r.parent === '' ? null : String(r.parent);
-    return { id, side, parent, kind, name, lead: kind === 'pos' && !!r.lead, sort: Number.isFinite(+r.sort) ? Math.round(+r.sort) : i };
+    const kit = kind === 'pos' ? undefined : parseKit(r.kit);
+    return { id, side, parent, kind, name, lead: kind === 'pos' && !!r.lead, sort: Number.isFinite(+r.sort) ? Math.round(+r.sort) : i, ...(kit ? { kit } : {}) };
   });
   const byId = new Map(nodes.map((n) => [n.id, n]));
   if (byId.size !== nodes.length) throw new Error('badOrg');
   for (const side of ['b', 'r'] as Side[]) {
     const roots = nodes.filter((n) => n.side === side && !n.parent);
-    if (roots.length !== 1 || roots[0].id !== side || roots[0].kind !== 'bn') throw new Error('badOrg');
+    if (roots.length !== 1 || roots[0].id !== side || !ROOT_KINDS.includes(roots[0].kind)) throw new Error('badOrg');
   }
   for (const n of nodes) {
     if (!n.parent) continue;
@@ -137,4 +143,17 @@ export function validateOrg(raw: unknown): OrgNode[] {
     if (!p || p.side !== n.side || !CHILD_KINDS[p.kind].includes(n.kind)) throw new Error('badOrg');
   }
   return nodes;
+}
+
+/**
+ * Lisab poole pataljoni kohale brigaadi. Brigaad saab juure id (pool), senine pataljon uue id ja jääb brigaadi alla,
+ * nii et kõik alluvad jäävad oma kohale. Kui juur on juba brigaad, tagastab puu muutmata.
+ */
+export function addBrigade(nodes: OrgNode[], side: Side, name: string, newId: string): OrgNode[] {
+  const root = nodes.find((n) => n.side === side && n.parent === null);
+  if (!root || root.kind !== 'bn') return nodes;
+  return [
+    { id: side, side, parent: null, kind: 'bde', name, lead: false, sort: 0 },
+    ...nodes.map((n) => (n.id === root.id ? { ...n, id: newId, parent: side, sort: 1 } : n.parent === root.id ? { ...n, parent: newId } : n)),
+  ];
 }

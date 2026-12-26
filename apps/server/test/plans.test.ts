@@ -69,4 +69,20 @@ describe('plaanid serveris', () => {
     expect(ok.data.nodes.map((n: any) => n.id).sort()).toEqual(['b', 'b.1', 'b.1.u', 'r']);
     expect(ok.data.nodes.find((n: any) => n.id === 'b.1.u').lead).toBe(true);
   });
+
+  it('brigaad juurena ja üksuse varustus jäävad andmebaasi alles', async () => {
+    const admin = await login('ylem2', true);
+    const kit = { veh: [{ key: 'pasi', name: 'Pasi', n: 1, cap: 'veab jao', rng: [0, 800, 1500], eff: [0, 0, 0, 0] }], wpn: [{ name: 'Oma relv', n: 3, cap: '', eff: [5, null, null, null] }], note: 'märkus' };
+    const nodes = [
+      { id: 'b', side: 'b', parent: null, kind: 'bde', name: '1. brigaad' },
+      { id: 'b.bn', side: 'b', parent: 'b', kind: 'bn', name: '1. pataljon' },
+      { id: 'b.1', side: 'b', parent: 'b.bn', kind: 'coy', name: 'A kompanii', kit },
+      { id: 'r', side: 'r', parent: null, kind: 'bn', name: 'Vastane' },
+    ];
+    const ok = await call('/api/org/import', { nodes }, admin);
+    expect(ok.status).toBe(200);
+    const back = (await call('/api/org', undefined, admin)).data.nodes;
+    expect(back.find((n: any) => n.id === 'b').kind).toBe('bde');
+    expect(back.find((n: any) => n.id === 'b.1').kit).toEqual(kit);
+  });
 });
