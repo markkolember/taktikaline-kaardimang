@@ -120,7 +120,7 @@ function addOverlayLayers(map: MLMap) {
 
   // kuuldud, aga nägemata vastane: ainult ligikaudne koht
   map.addLayer({ id: 'sounds', type: 'circle', source: 'sounds', paint: { 'circle-radius': 16, 'circle-color': '#ff9d2e', 'circle-opacity': 0.15, 'circle-stroke-color': '#ff9d2e', 'circle-stroke-width': 2, 'circle-stroke-opacity': 0.8 } });
-  map.addLayer({ id: 'sounds-t', type: 'symbol', source: 'sounds', layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': 11, 'text-allow-overlap': true }, paint: { 'text-color': '#7a3d00', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } });
+  map.addLayer({ id: 'sounds-t', type: 'symbol', source: 'sounds', layout: { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-offset': [0, -4], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
 
   // kaudtuli: plahvatus on täis ring, lendav mürsk tühi
   map.addLayer({

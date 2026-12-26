@@ -136,7 +136,7 @@ describe('nähtavus ja kuulmine', () => {
     g.weather = { ...g.weather, wind: 0, visibility: 100 };
     expect(heardBy(g, 'b')).toEqual([]);
     r1.path = [[1300, 1500]];
-    expect(viewFor(g, 'b')).toMatchObject({ sounds: [{ kind: 'engine', x: 1300, y: 1500 }] });
+    expect(viewFor(g, 'b')).toMatchObject({ sounds: [{ kind: 'tracks', x: 1300, y: 1500 }] });
     expect(JSON.stringify(viewFor(g, 'b').sounds)).not.toMatch(/r1/);
     r1.x = 2500;
     expect(heardBy(g, 'b')).toEqual([]);

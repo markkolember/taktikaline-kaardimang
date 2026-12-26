@@ -48,6 +48,8 @@ export interface Settings {
   buildings3d: boolean;
   /** MGRS koordinaatvõrk kaardil. */
   mgrs: boolean;
+  /** Lahingu helid kõlarist. */
+  sound: boolean;
   /** Abilise vihjed mängu ajal. */
   assist: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
@@ -78,6 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
   buildings3d: true,
   mgrs: false,
   assist: true,
+  sound: true,
   ui: { open: ['props', 'ord', 'env', 'troops', 'tools', 'sit', 'run', 'orders', 'units', 'adm', 'sol', 'own'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true, news: 2, log: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },

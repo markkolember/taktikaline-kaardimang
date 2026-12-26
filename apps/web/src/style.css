@@ -402,9 +402,9 @@ body.hide-left.pins-left #left .rolebar { display: none; }
 #left .side2 button { background: transparent; color: var(--ink); }
 #left .side2 button[data-bs$=b].on, #left .side2 .p-b.on { background: var(--blue); border-color: var(--blue); color: #06131f; }
 #left .side2 button[data-bs$=r].on, #left .side2 .p-r.on { background: var(--red); border-color: var(--red); color: #1c0605; }
-#whoami { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 110px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 12px; border-radius: 6px; font-size: 13px; font-weight: 700; pointer-events: none; background: var(--panel); color: var(--ink); }
+#whoami { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 310px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 12px; border-radius: 6px; font-size: 13px; font-weight: 700; pointer-events: none; background: var(--panel); color: var(--ink); }
 #whoami.adm { background: var(--acc); color: #201600; } #whoami.p-b { background: var(--blue); color: #06131f; } #whoami.p-r { background: var(--red); color: #1c0605; }
-@media (max-width: 700px) { #whoami { top: 40px; font-size: 11px; padding: 2px 8px; } }
+@media (max-width: 900px) { #whoami { max-width: calc(100% - 110px); top: 40px; font-size: 11px; padding: 2px 8px; } }
 ul.how { margin: 2px 0 8px; padding-left: 18px; font-size: 12px; } ul.how li { margin: 2px 0; }
 
 /* 1. Olukord: vastane ja omad noolega, positsioonid ja kasutamata üksused */

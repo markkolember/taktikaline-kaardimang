@@ -1,4 +1,4 @@
-import type { Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mission, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
+import type { UnitType, Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mission, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
 import { firstLook, lookAt, postSoldier, stepFormation, type Post } from './formation.js';
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
@@ -738,24 +738,29 @@ export interface SideView {
 
 // --- Kuulmine: mootor ja tulistamine on kuulda ka siis, kui vastast ei näe ---
 
-export interface Sound { kind: 'engine' | 'fire'; x: number; y: number }
-/** Kui kaugele kostab sõitev masin ja tulistamine vaikse ilmaga (meetrites). */
-export const HEAR = { engine: 800, fire: 2000 };
-/** Kuuldud koha täpsus: ruudu keskpunkt, sest kõrvaga täpset kohta ei määra. */
-const HEAR_GRID = 200;
+/** Ratasmasin, roomikmasin, jalaväe sammud või tulistamine. */
+export type SoundKind = 'engine' | 'tracks' | 'steps' | 'fire';
+export interface Sound { kind: SoundKind; x: number; y: number }
+/** Kui kaugele kostab heli vaikse ilmaga (meetrites). */
+export const HEAR: Record<SoundKind, number> = { engine: 800, tracks: 1200, steps: 90, fire: 2000 };
+/** Jalavägi: joostes kostab kaugemale, hiilides peaaegu mitte. Hiilival masinal on kuulda pool kaugust. */
+const STEP_PACE: Record<Unit['pace'], number> = { fast: 1.6, normal: 1, stealth: 0.3 };
+const TRACKED: UnitType[] = ['cv90', 'mtlb', 'bmd2', 'tank', 'nona', 'spg'];
+/** Kuuldud koha täpsus: ruudu keskpunkt, sest kõrvaga täpset kohta ei määra. Samme kuuleb lähedalt, seega täpsemalt. */
+const hearGrid = (k: SoundKind) => (k === 'steps' ? 50 : 200);
 
 /** Vastase üksused, mida pool praegu kuuleb. `id` on ainult mootori jaoks, mängijale seda ei saadeta. */
 export function heardBy(g: GameState, side: Side): (Sound & { id: string })[] {
   // tuul ja tugev sadu summutavad heli
   const k = Math.max(0.4, 1 - g.weather.wind / 40 - g.weather.intensity * 0.08), own = g.units.filter((u) => u.side === side);
-  const mid = (v: number) => (Math.floor(v / HEAR_GRID) + 0.5) * HEAR_GRID;
+  const mid = (v: number, grid: number) => (Math.floor(v / grid) + 0.5) * grid;
   return g.units.flatMap((u) => {
     if (u.side === side) return [];
-    const engine = !UNITS[u.type].dismounted && !UNITS[u.type].indirect || UNITS[u.type].speed >= 4;
-    const kind = u.firing ? 'fire' as const : engine && u.path.length && u.supp < PINNED ? 'engine' as const : null;
+    const spec = UNITS[u.type], foot = spec.dismounted || (spec.indirect && spec.speed < 4), moving = u.path.length > 0 && u.supp < PINNED;
+    const kind: SoundKind | null = u.firing ? 'fire' : !moving ? null : foot ? 'steps' : TRACKED.includes(u.type) ? 'tracks' : 'engine';
     if (!kind) return [];
-    const range = HEAR[kind] * k * (kind === 'engine' && u.pace === 'stealth' ? 0.5 : 1);
-    return own.some((o) => dist(o, u) <= range) ? [{ id: u.id, kind, x: mid(u.x), y: mid(u.y) }] : [];
+    const range = HEAR[kind] * k * (kind === 'steps' ? STEP_PACE[u.pace] : kind !== 'fire' && u.pace === 'stealth' ? 0.5 : 1), grid = hearGrid(kind);
+    return own.some((o) => dist(o, u) <= range) ? [{ id: u.id, kind, x: mid(u.x, grid), y: mid(u.y, grid) }] : [];
   });
 }
 

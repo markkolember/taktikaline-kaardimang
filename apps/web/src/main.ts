@@ -10,7 +10,7 @@ import * as mgrs from 'mgrs';
 import {
   CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
-  MISSION_KINDS, commandNode, squadOf, PART_ORDERS, POST_RADIUS, MILS, milsTo, crewOf, partSlots, rootOf, type MissionKind, type Order, type Stance,
+  MISSION_KINDS, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsTo, crewOf, partSlots, rootOf, type MissionKind, type Order, type Stance,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
@@ -32,6 +32,7 @@ import { canBend, canDrop, graphicHandles, mergesWith } from './bend';
 import { tagNear } from './unittag';
 import { renderCompass, type CompassInfo } from './compass';
 import { renderEventLog } from './eventlog';
+import { bubbleImage, placeNoise, playNoises, wakeAudio, type Noise, type NoiseKind } from './sounds';
 import { quickFrame, quickPlanHtml, quickPlayHtml } from './quickbar';
 import { openOrgEditor } from './orgedit';
 import { pickRole, roleBarHtml } from './rolepick';
@@ -1425,6 +1426,30 @@ function renderRadio() {
   }, esc);
 }
 
+/** Nähtava masina eelmine koht ja millal ta viimati liikus (vastase käske brauser ei tea). */
+let moved = new Map<string, { x: number; y: number; at: number }>();
+/** Lahingu helid (sounds.ts). Kuulaja on valitud üksus, muidu kaardi keskkoht; kaugust mõõdetakse lähimast oma üksusest. */
+function playBattle(v: SideView | null) {
+  if (!v || !session || !settings.sound || state!.paused || state!.jumping || v.over || session instanceof ReplaySession || document.hidden) return playNoises([]);
+  const own = v.units.filter((u) => u.side === v.side), c = map.getCenter(), mid = toLocal(session.scenario.bbox, c.lng, c.lat);
+  const me = own.find((u) => u.id === gameSel), at: Pt = me ? [me.x, me.y] : mid, bearing = map.getBearing(), out: Noise[] = [];
+  const add = (key: string, kind: NoiseKind, x: number, y: number, reach: number) => {
+    // valjus lähima oma üksuse järgi (see kuulis heli), suund kuulaja järgi
+    const d = Math.min(...own.map((u) => Math.hypot(u.x - x, u.y - y)), Math.hypot(at[0] - x, at[1] - y));
+    out.push({ key, kind, right: placeNoise(x - at[0], y - at[1], bearing, reach).right, near: Math.max(0, 1 - d / reach) });
+  };
+  for (const s of v.sounds) add(`h${s.kind}${s.x}/${s.y}`, s.kind, s.x, s.y, HEAR[s.kind] * 1.6);
+  const was = moved, now = performance.now();
+  moved = new Map(v.units.map((u) => { const p = was.get(u.id); return [u.id, { x: u.x, y: u.y, at: p && (p.x !== u.x || p.y !== u.y) ? now : p?.at ?? -1e9 }]; }));
+  for (const u of v.units) {
+    if (u.firing) add(`f${u.id}`, 'fire', u.x, u.y, HEAR.fire * 1.5);
+    // oma masin kostab vaiksemalt, et vastast oleks kuulda
+    if (UNITS[u.type].speed >= 4 && now - moved.get(u.id)!.at < 1500) { add(`m${u.id}`, 'engine', u.x, u.y, HEAR.engine); if (u.side === v.side) out[out.length - 1].near *= 0.35; }
+  }
+  for (const b of v.blasts) if (!b.eta) add(`b${b.x}/${b.y}`, 'blast', b.x, b.y, 6000);
+  playNoises(out);
+}
+
 /** Kompass (compass.ts): valitud üksuse või võitleja vaatlus- ja liikumissuund ning suund kursorini. */
 function drawCompass() {
   const box = session?.scenario.bbox, info: CompassInfo = { bearing: map.getBearing() };
@@ -2499,6 +2524,7 @@ function quitGame() {
   closeUnitMenu();
   renderRadio();
   setLight(map, 1);
+  playBattle(null);
   for (const s of ['smoke', 'watch', 'shots', 'rings', 'blasts', 'sounds', 'trails'] as const) setData(map, s, []);
   renderTomBar(); renderScrub();
   // pärast TOM-i tuleb kasutaja enda plaan tagasi
@@ -2702,7 +2728,12 @@ function renderGame() {
   for (const u of v.units) if (u.fire) shots.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ll(u.x, u.y), ll(u.fire.x, u.fire.y)] }, properties: { color: '#ff9d2e' } });
   setData(map, 'shots', shots);
   setData(map, 'blasts', v.blasts.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: ll(s.x, s.y) }, properties: { eta: s.eta } })));
-  setData(map, 'sounds', (settings.showE.sounds ? v.sounds : []).map((x) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: ll(x.x, x.y) }, properties: { text: t(x.kind === 'fire' ? 'heardFire' : 'heardEngine') } })));
+  setData(map, 'sounds', (settings.showE.sounds ? v.sounds : []).filter((x, k, l) => l.findIndex((y) => y.kind === x.kind && y.x === x.x && y.y === x.y) === k).map((x) => {
+    const img = bubbleImage(x.kind);
+    ensureImage(map, img);
+    return { type: 'Feature', geometry: { type: 'Point', coordinates: ll(x.x, x.y) }, properties: { icon: img.id } };
+  }));
+  playBattle(v);
   setData(map, 'smoke', v.smokes.map((s) => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [circle(ll(s.x, s.y), s.r)] }, properties: {} })));
   // valitud üksuste nähtavus- ja tuleulatus (valguse järgi)
   const ring = (u: UnitView, r: number, color: string): Feature => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: circle(ll(u.x, u.y), r, 64) }, properties: { color } });
@@ -2957,11 +2988,14 @@ function renderHandles() {
 function placePanels() {
   for (const s of ['right', 'left'] as const) togglePanel(s, isNarrow() ? s === 'left' && mode === 'plan' : !ui.hidden.includes(s));
 }
+// brauser lubab heli alles pärast esimest klõpsu
+window.addEventListener('pointerdown', () => wakeAudio());
 function renderMapButtons() {
   let el = document.getElementById('mapBtns');
   if (!el) { el = document.createElement('div'); el.id = 'mapBtns'; $('app').appendChild(el); }
   const b = (id: string, label: Key, text: string) => `<button id="${id}" title="${esc(t(label))}" aria-label="${esc(t(label))}">${text}</button>`;
-  el.innerHTML = b('mbSmall', 'smaller', 'A−') + b('mbBig', 'larger', 'A+') + b('mbLook', 'look', eyeIcon) + b('mb3d', 'relief', '3D');
+  el.innerHTML = b('mbSmall', 'smaller', 'A−') + b('mbBig', 'larger', 'A+') + b('mbLook', 'look', eyeIcon) + b('mb3d', 'relief', '3D') + b('mbSound', settings.sound ? 'soundOn' : 'soundOff', settings.sound ? '🔊' : '🔇');
+  $('mbSound').onclick = () => { settings.sound = !settings.sound; saveSettings(settings); toast(t(settings.sound ? 'soundOn' : 'soundOff')); renderMapButtons(); renderGame(); };
   $('mb3d').classList.toggle('on', settings.relief);
   $('mb3d').onclick = () => { settings.relief = !settings.relief; saveSettings(settings); applyRelief(map, settings, true); renderMapButtons(); if (settings.relief) toast(t('reliefHelp')); if (document.getElementById('rb_config')) renderRight(); };
   $('mbLook').onclick = () => (look || lookPicking ? closeLook() : openLook());
