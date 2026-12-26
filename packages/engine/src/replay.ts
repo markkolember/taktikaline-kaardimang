@@ -1,4 +1,4 @@
-import type { Contact, DamageEntry, Drone, EventCode, GameEvent, GameState, Order, Pt, Scenario, Side, TeamPart, UnitType, Vision } from './types.js';
+import type { Command, Contact, DamageEntry, Drone, EventCode, GameEvent, GameState, Order, Pt, Scenario, Side, TeamPart, UnitType, Vision } from './types.js';
 import { otherSide } from './types.js';
 import { CONTACT_TTL, heardBy, totalScore, visibleTo, type SideView, type Sound, type UnitView } from './sim.js';
 import { UNITS } from './units.js';
@@ -54,7 +54,7 @@ export interface Frame {
   /** Admini valitud nähtavus, kui see polnud tavaline ('memory'). */
   v?: Vision;
 }
-export interface Replay { scenario: Scenario; ai: Side[]; frames: Frame[]; over: GameState['over']; /** TOM-i planeerimise käik (vt planlog.ts). */ plan?: PlanStep[] }
+export interface Replay { scenario: Scenario; ai: Side[]; command?: Partial<Record<Side, Command>>; frames: Frame[]; over: GameState['over']; /** TOM-i planeerimise käik (vt planlog.ts). */ plan?: PlanStep[] }
 
 // --- Salvestaja: serveris kutsutakse iga simulatsiooni sammu järel, kaader tehakse harva ---
 

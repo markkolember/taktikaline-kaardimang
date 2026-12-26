@@ -15,6 +15,7 @@ export * from './formation.js';
 export * from './mission.js';
 export * from './transport.js';
 export * from './doctrine.js';
+export * from './commander.js';
 export * from './forces.js';
 export * from './schemes.js';
 export * from './tactics.js';

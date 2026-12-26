@@ -32,6 +32,13 @@ export type Mode = 'manual' | 'defend' | 'attack' | 'recon';
 export const MODES: Mode[] = ['manual', 'defend', 'attack', 'recon'];
 /** Arvutivastase tase. See muudab ainult otsuseid, mitte üksuste tugevust ega nähtavust. */
 export type AiLevel = 'easy' | 'normal' | 'hard';
+export const AI_LEVELS: AiLevel[] = ['easy', 'normal', 'hard'];
+
+/** Tegevusvariant, mille arvuti juhitav pool lahinguks valib (vt commander.ts). */
+export type CourseId = 'attack' | 'flank_left' | 'flank_right' | 'delay' | 'defend';
+export const COURSES: CourseId[] = ['attack', 'flank_left', 'flank_right', 'delay', 'defend'];
+/** Arvuti juhitava poole valitud variant ja põhjendus. Vastaspool näeb seda alles järelarutelus. */
+export interface Command { coa: CourseId; why: string; by: 'rules' | 'ollama'; model?: string; level: AiLevel }
 /** Kaudtule laskemoon: kildmürsk või suits. */
 export type Shell = 'he' | 'smoke';
 
@@ -438,6 +445,10 @@ export interface GameState {
   /** Admini valik, mida mängijad vastasest näevad. */
   vision?: Vision;
   aiTimer: number;
+  /** Mängijate poole arvuti juhitavate üksuste taimer, kui vastase tase erineb keskmisest. */
+  ownTimer?: number;
+  /** Arvuti juhitava poole tegevusvariant. Mängijatele mängu ajal ei saadeta. */
+  command?: Partial<Record<Side, Command>>;
   /** Arvuti staabi märkmed taktika järgimiseks (vt doctrine.ts). Mängijatele ei saadeta. */
   staff?: Partial<Record<Side, Staff>>;
   /** Taktikalehe järgi liikuvate elementide seis (vt column.ts). Mängijatele ei saadeta. */
