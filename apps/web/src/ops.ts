@@ -8,7 +8,7 @@ import { scenarioFromPlan } from './session';
  * Pool saab admini üksustest muuta ainult oma üksuste asukohta, marsruuti ja tulereegleid.
  */
 export interface OpMeta { id: number; name: string; updated: number; /** Taktikalise otsustusmängu olukord. */ tom?: boolean; about?: string; /** Ainult adminile: kas osalejad näevad mängu ja kas selle struktuur on praegu kasutusel. */ shared?: boolean; org?: 'none' | 'same' | 'other' }
-type Move = Pick<SymbolFeature, 'pos' | 'route' | 'roe' | 'dig'>;
+type Move = Pick<SymbolFeature, 'pos' | 'route' | 'roe' | 'dig' | 'reserve'> & { task: string; att: string };
 export interface SideData { layers: Layer[]; features: Plan['features']; moves?: Record<string, Move>; brief?: unknown }
 interface OpAnswer { op: OpMeta; data: any; sides: Partial<Record<Side, { data: SideData; rev: number; by: string } | null>> }
 
@@ -77,11 +77,11 @@ export function sidePayload(p: Plan) {
   const side = p.op!.as as Side;
   const layers = p.layers.filter((l) => l.owner === side), ids = new Set(layers.map((l) => l.id));
   const moves: Record<string, Move> = {};
-  for (const f of p.features) if (f.kind === 'symbol' && !ids.has(f.layer) && canPlace(p, f)) moves[f.id] = { pos: f.pos as LngLat, route: f.route, roe: f.roe, dig: f.dig };
+  for (const f of p.features) if (f.kind === 'symbol' && !ids.has(f.layer) && canPlace(p, f)) moves[f.id] = { pos: f.pos as LngLat, route: f.route, roe: f.roe, dig: f.dig, task: f.task ?? '', att: f.att ?? '', reserve: !!f.reserve };
   const sc = scenarioFromPlan(p, true);
   return {
     data: { layers, features: p.features.filter((f) => ids.has(f.layer)), moves, brief: p.briefs[side] ?? emptyBrief() },
-    part: { units: sc.units.filter((u) => u.side === side), graphics: sc.graphics!.filter((g) => g.color === side), brief: sc.briefs?.[side] ?? emptyBrief() },
+    part: { units: sc.units.filter((u) => u.side === side), graphics: sc.graphics!.filter((g) => g.color === side), brief: sc.briefs?.[side] ?? emptyBrief(), reserve: (sc.reserve ?? []).filter((u) => u.side === side).map((u) => u.id) },
   };
 }
 

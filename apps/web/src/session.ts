@@ -1,6 +1,6 @@
 import {
-  TICK, UNITS, advise, allUnits, applyOrder, bboxSize, commandSets, createGame, decodeTerrain, endGame, fixUnit, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewAll, viewFor,
-  type Advice, type Eye, type Fix, type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
+  TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, endGame, fixUnit, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewAll, viewFor,
+  type Advice, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import type { TomPhase, TomSettings } from '@tkm/engine';
 import type { GraphicFeature, Plan, SymbolFeature } from './plan';
@@ -38,6 +38,8 @@ export interface Session {
   control(c: Control): void;
   /** Admini korrektuur ühele üksusele pausi ajal. */
   fix?(f: Fix): void;
+  /** Ajutine allutamine; `take` = võtan enda alla. */
+  attach?(a: Attach, take?: boolean): void;
   close(): void;
 }
 
@@ -57,16 +59,16 @@ export const app6GameType = (code: string) => APP6_GAME.find(([re]) => re.test(c
 export const GAME_KEY: Record<UnitType, string> = { inf: 'inf', mech: 'mechinf', rec: 'recon', mor: 'mortar', boat: 'patrol',
   pasi: 'pasi', cv90: 'cv90', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm: 'brdm', nona: 'nona', spg: 'spg', mlrs: 'mlrs', tank: 'armor', eng: 'engineer', mor81: 'mortar81' };
 
-/** Mängus osalevad plaani tingmärgid: oma ja vastase lahinguüksused mängualal. */
-export function gameUnits(plan: Plan): { f: SymbolFeature; type: UnitType }[] {
+/** Mängus osalevad plaani tingmärgid: oma ja vastase lahinguüksused mängualal. `reserve` annab nende asemel reservi pandud. */
+export function gameUnits(plan: Plan, reserve = false): { f: SymbolFeature; type: UnitType }[] {
   const b = plan.area?.bbox;
   if (!b) return [];
   const out: { f: SymbolFeature; type: UnitType }[] = [];
   for (const f of plan.features) {
     if (f.kind !== 'symbol' || (f.aff !== 'F' && f.aff !== 'H')) continue;
     const type = gameTypeOf(f);
-    if (!type) continue;
-    if (f.pos[0] < b[0] || f.pos[0] > b[2] || f.pos[1] < b[1] || f.pos[1] > b[3]) continue;
+    if (!type || !!f.reserve !== reserve) continue;
+    if (!reserve && (f.pos[0] < b[0] || f.pos[0] > b[2] || f.pos[1] < b[1] || f.pos[1] > b[3])) continue;
     out.push({ f, type });
   }
   return out;
@@ -77,7 +79,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
   if (!plan.area) throw new Error('needArea');
   const bbox = plan.area.bbox;
   const { width, height } = bboxSize(bbox);
-  const units = gameUnits(plan).map(({ f, type }) => {
+  const toUnit = ({ f, type }: { f: SymbolFeature; type: UnitType }) => {
     const [x, y] = toLocal(bbox, f.pos[0], f.pos[1]);
     const label = [f.designation, f.app6 ? UNITS[type].name : entry(f.key).et].filter(Boolean).join(' ');
     const roster = f.roster.length ? f.roster : [...(entry(GAME_KEY[type]).roster ?? [])];
@@ -85,10 +87,11 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
       id: f.id, side: (f.aff === 'F' ? 'b' : 'r') as Side, type, name: label.slice(0, 60), x, y, ...(f.el ? { el: f.el } : {}),
       route: f.route.map((p) => toLocal(bbox, p[0], p[1])), roe: f.roe,
       ...(f.dig ? { dig: f.dig } : {}), ...(f.task ? { task: f.task } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.drones ? { drones: f.drones } : {}),
-      strength: roster.length || undefined, org: f.org, roster,
+      strength: roster.length || undefined, org: f.org, ...(f.att ? { att: f.att } : {}), roster,
       look: { key: f.key, app6: f.app6, echelon: f.echelon, designation: f.designation },
     };
-  });
+  };
+  const units = gameUnits(plan).map(toUnit), reserve = gameUnits(plan, true).map(toUnit);
   if (!partial && (!units.some((u) => u.side === 'b') || !units.some((u) => u.side === 'r'))) throw new Error('needUnits');
   const objectives = plan.features
     .filter((f) => f.kind === 'graphic' && f.gtype === 'objective' && f.coords.length >= 3)
@@ -103,7 +106,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
-    terrain: decodeTerrain(plan.area.terrain), units, objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin,
+    terrain: decodeTerrain(plan.area.terrain), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin,
     startMin: plan.startMin, month: plan.month, aiLevel: plan.aiLevel, doctrine: plan.doctrine, tactics: plan.tactics, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
     vision: plan.vision, weatherMode: plan.weatherMode, weather: plan.weather,
     briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),
@@ -182,6 +185,12 @@ export class LocalSession implements Session {
     if (c.end) { endGame(this.g); this.paused = true; this.jumpTo = null; }
     this.emit();
   }
+  attach(a: Attach, take = false) {
+    const to = take ? commandNode(this.org, this.role)?.id ?? null : a.to;
+    if ((take ? !to : !this.cmd.has(a.unitId)) || !attachUnit(this.g, this.org, this.side, { ...a, to })) return this.onInfo('error', 'noCommand');
+    this.cmd = this.rights();
+    this.emit();
+  }
   fix(f: Fix) { if (!this.paused || !fixUnit(this.g, f)) return this.onInfo('error', 'badFix'); this.emit(); }
   close() { clearInterval(this.timer); }
 }
@@ -251,14 +260,14 @@ export class NetSession implements Session {
           clearTimeout(to);
           this.code = m.code; this.cmd = new Set(m.cmd);
           if (m.t === 'joined') { this.scenario = parseJoined(m.scenario); this.isHost = !!m.host; if (m.tom) this.tom = { ...m.tom, at: performance.now() }; }
-          this.attach();
+          this.listen();
           res(this);
         }
       };
     });
   }
 
-  private attach() {
+  private listen() {
     this.ws.onmessage = (e) => this.handle(e.data);
     this.ws.onerror = () => {};
     this.ws.onclose = () => { if (!this.closed) this.reconnect(); };
@@ -283,7 +292,7 @@ export class NetSession implements Session {
         if (m.t === 'joined') {
           clearInterval(this.retry!); this.retry = null;
           this.isHost = !!m.host; this.cmd = new Set(m.cmd);
-          this.attach();
+          this.listen();
           // TOM-is võis etapp vahepeal vahetuda
           this.scenario = parseJoined(m.scenario);
           if (m.tom) { this.tom = { ...m.tom, at: performance.now() }; this.onTom?.({ kind: 'scenario' }); }
@@ -315,6 +324,7 @@ export class NetSession implements Session {
   }
 
   order(o: Order) { this.send({ t: 'order', order: o }); }
+  attach(attach: Attach, take = false) { this.send({ t: 'attach', attach, take }); }
   fix(fix: Fix) { this.send({ t: 'fix', fix }); }
   snapshot(name: string) { this.send({ t: 'snapshot', name }); }
   /** TOM: poole plaani mustand ja etapiga valmisolek. */

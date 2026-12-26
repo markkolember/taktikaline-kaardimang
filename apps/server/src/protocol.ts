@@ -1,5 +1,5 @@
 import type { Advice } from '@tkm/engine';
-import type { Eye, Fix, Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
+import type { Attach, Eye, Fix, Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
 import type { ScenarioFile } from '@tkm/engine';
 
 /** Brauser -> server. Roll valitakse pärast sisselogimist (pool + struktuuri sõlm või admin). */
@@ -18,6 +18,8 @@ export type ClientMsg =
   | { t: 'ready'; ready: boolean }
   /** Salvestab mängu hetkeseisu nimega (mängu looja või admin). Vastus on 'saved'. */
   | { t: 'snapshot'; name: string }
+  /** Ajutine allutamine. `take` = võtan üksuse enda alla (muidu annab seda see, kes üksust praegu käsutab). */
+  | { t: 'attach'; attach: Attach; take?: boolean }
   /** Admini korrektuur ühele üksusele, ainult pausi ajal. */
   | { t: 'fix'; fix: Fix }
   /** `vision` (mida mängijad vastasest näevad) tohib muuta ainult admin-konto. `end` lõpetab lahingu enne aega. */

@@ -676,6 +676,8 @@ export interface UnitView {
   /** Jagunenud jao meeskond. */
   part?: TeamPart;
   mission?: Pick<Mission, 'kind' | 'to' | 'done'>;
+  /** Kelle alla üksus on ajutiselt antud (struktuurisõlm). */
+  att?: string;
   /** Kes on masina peal (ainult oma üksusel). */
   cargo?: { id: string; name: string; men: number }[];
 }
@@ -754,7 +756,7 @@ function ownView(g: GameState, u: Unit): UnitView {
     fire: u.fire ? { x: u.fire.x, y: u.fire.y, shell: u.fire.shell, rounds: u.fire.rounds } : null,
     shelter: shelterAt(g, u) < 1,
     auto: u.manualUntil <= g.t && (g.ai.includes(u.side) || g.auto.includes(u.id)),
-    ...(u.part ? { part: u.part } : {}),
+    ...(u.part ? { part: u.part } : {}), ...(u.att ? { att: u.att } : {}),
     ...(u.mission ? { mission: { kind: u.mission.kind, to: u.mission.to, ...(u.mission.done ? { done: true } : {}) } } : {}),
     ...(u.cargo?.length ? { cargo: u.cargo.map((c) => ({ id: c.id, name: c.name, men: men(c) })) } : {}),
   };

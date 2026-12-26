@@ -449,6 +449,22 @@ describe('admini vaade, korrektuurid ja salvestatud olukorrad', () => {
     r.close();
   });
 
+  it('üksuse annab ära selle ülem, enda alla võtab iga oma poole ülem, laskur ei saa', () => {
+    const { r, player } = setup(), a = player(ALICE), b = player(BOB);
+    a.say({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad });
+    b.say({ t: 'join', code: a.last('created').code, role: { kind: 'side', side: 'b', node: 'b.1.1.2.1' } });
+    b.say({ t: 'attach', attach: { unitId: 'b1', to: 'b.1.1.2' } });
+    expect(b.last('error').message).toBe('noCommand');
+    a.say({ t: 'attach', attach: { unitId: 'b1', to: 'b.1.1.2' } });
+    expect([a.last('cmd').cmd, b.last('cmd').cmd]).toEqual([[], ['b1', 'b2']]);
+    a.say({ t: 'attach', attach: { unitId: 'b1', to: null }, take: true });
+    expect([a.last('cmd').cmd, b.last('cmd').cmd]).toEqual([['b1'], ['b2']]);
+    // vastase üksust enda alla võtta ei saa
+    a.say({ t: 'attach', attach: { unitId: 'r1', to: null }, take: true });
+    expect(a.last('error').message).toBe('noCommand');
+    r.close();
+  });
+
   it('salvestatud olukorrast saab korduvalt uue mängu, võõras seda ei ava', () => {
     const { r, player, saved } = setup(), a = player(ALICE), b = player(BOB);
     a.say({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad, ai: 'r' });

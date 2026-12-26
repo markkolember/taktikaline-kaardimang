@@ -3,8 +3,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  JUMP_MINUTES, MODES, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
-  type Eye, type Fix, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
+  JUMP_MINUTES, MODES, attachUnit, commandNode, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
+  type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
 import type { OpGame } from './ops.js';
@@ -251,6 +251,7 @@ export class Rooms {
         return;
       }
       if (m.t === 'snapshot') return this.snapshot(room, player, String(m.name ?? ''));
+      if (m.t === 'attach') return this.attach(room, player, m.attach, m.take === true);
       if (m.t === 'fix') return this.fix(room, player, m.fix);
       if (m.t === 'control') {
         if (m.eye && account.admin) this.setEye(room, player, m.eye);
@@ -452,6 +453,20 @@ export class Rooms {
     room.eyes.set(p.account.id, { vision: e.vision, side: e.side });
     if (room.tom && tomPlanning(room.tom.phase)) return;
     this.send(p.ws, { t: 'scene', scenario: this.scenarioFor(room, p), cmd: [...p.cmd] });
+    this.broadcast(room);
+  }
+
+  // --- Ajutine allutamine: annab see, kes üksust käsutab; enda alla tohib võtta iga oma poole ülem ---
+
+  private attach(room: Room, p: Player, a: Attach, take: boolean) {
+    const id = String(a?.unitId ?? ''), u = room.game.units.find((x) => x.id === id), org = this.org();
+    if (!u || (room.tom && tomPlanning(room.tom.phase))) throw new Error('badOrder');
+    const mine = take ? commandNode(org, p.role) ?? squadOf(org, p.role) : null;
+    if (take ? !mine || mine.side !== u.side : !p.cmd.has(id)) throw new Error('noCommand');
+    const slots = Array.isArray(a.slots) && a.slots.length && a.slots.length <= 200 && a.slots.every((i) => Number.isInteger(i) && i >= 0 && i < 200) ? a.slots : undefined;
+    if (!attachUnit(room.game, org, u.side, { unitId: id, slots, to: mine ? mine.id : typeof a.to === 'string' ? a.to : null })) throw new Error('badOrder');
+    this.updateCommands(room);
+    this.updateAuto(room);
     this.broadcast(room);
   }
 

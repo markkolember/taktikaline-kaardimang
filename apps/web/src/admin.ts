@@ -34,7 +34,7 @@ export function fixHtml(o: { paused: boolean; on: boolean; unit?: UnitView; host
 // --- Hetkeseis nimega andmebaasi ---
 
 export const snapHtml = (esc: Esc) => `<h4>${esc(t('snapTitle'))}</h4><p class="small">${esc(t('snapHelp'))}</p>
-  <div class="row"><input id="snapName" maxlength="80" placeholder="${esc(t('snapName'))}" aria-label="${esc(t('snapName'))}"><button data-ad="snap" style="flex:none">${esc(t('saveBtn'))}</button></div>`;
+  <div class="row"><input id="snapName" maxlength="80" placeholder="${esc(t('snapName'))}" aria-label="${esc(t('snapName'))}"><button data-ad="snap" style="flex:none;width:auto">${esc(t('saveBtn'))}</button></div>`;
 
 export interface Snap { id: number; name: string; minutes: number; at: number; by: string; tom: boolean }
 /** Salvestatud olukorrad mängude aknas ja juhend, mida kuidas salvestada ning taasesitada. */

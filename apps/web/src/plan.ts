@@ -37,6 +37,10 @@ export interface SymbolFeature {
   drones?: DroneKit;
   /** Struktuurisõlm, mille alla üksus mängus kuulub (määrab, kes seda käsutab). */
   org?: string;
+  /** Ajutiselt kellegi teise alla antud (struktuurisõlm). */
+  att?: string;
+  /** Reservis: ei ole kaardil ega osale mängus. */
+  reserve?: boolean;
   /** Taktikalehe element, kuhu üksus kuulub. */
   el?: string;
   /** Millise üksusena märk mängus osaleb ('none' = ainult kaardil). Puudub = kataloogi vaikeväärtus. */
@@ -240,6 +244,7 @@ export function validatePlan(raw: any): Plan {
         ...(parseMission(f.task) ? { task: parseMission(f.task) } : {}),
         ...(typeof f.el === 'string' && f.el ? { el: f.el.slice(0, 24) } : {}),
         ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
+        ...(typeof f.att === 'string' && f.att ? { att: f.att.slice(0, 64) } : {}), ...(f.reserve === true ? { reserve: true } : {}),
         ...(typeof f.app6 === 'string' && /^\d{12}$/.test(f.app6) ? { app6: f.app6 } : {}),
         ...(f.game === 'none' || (typeof f.game === 'string' && f.game in UNITS) ? { game: f.game } : {}),
       });
