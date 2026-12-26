@@ -131,9 +131,9 @@ button.rep:hover { background: var(--panel2); }
 .rel > span { flex: 0 0 84px; font-size: 12px; } .rel > b { flex: 0 0 44px; text-align: right; font-size: 12px; }
 #mapBtns { position: absolute; left: calc(var(--left) + 8px); top: 8px; z-index: 6; display: flex; flex-direction: column; gap: 4px; }
 #mapBtns button { width: 36px; padding: 0; background: rgba(26,36,42,.94); font-weight: 700; }
-#flyout:not([hidden]) ~ #mapBtns { left: calc(var(--left) + 308px); }
+#flyout:not([hidden]):not(.atright) ~ #mapBtns { left: calc(var(--left) + 308px); }
 body.hide-left:not(.pins-left) #flyout { left: 0; }
-body.hide-left #mapBtns { left: 8px; } body.hide-left:not(.pins-left) #flyout:not([hidden]) ~ #mapBtns { left: 308px; }
+body.hide-left #mapBtns { left: 8px; } body.hide-left:not(.pins-left) #flyout:not([hidden]):not(.atright) ~ #mapBtns { left: 308px; }
 /* liugmenüüd: küljemenüü libiseb servast sisse ja välja, sang jääb serva külge */
 #left { transition: margin-left .22s ease, visibility .22s; } #right { transition: margin-right .22s ease, visibility .22s; }
 body.hide-left:not(.pins-left) #left { margin-left: calc(-1 * var(--left)); visibility: hidden; }
@@ -143,8 +143,8 @@ body.hide-right:not(.pins-right) #right { margin-right: calc(-1 * var(--right));
 .handle.side { position: absolute; top: 50%; transform: translateY(-50%); z-index: 6; width: 26px; height: 112px; padding: 0; flex-direction: column; transition: left .22s ease, right .22s ease; }
 .handle.side span { writing-mode: vertical-rl; }
 .handle.left { left: var(--left); border-left: 0; border-radius: 0 8px 8px 0; } .handle.right { right: var(--right); border-right: 0; border-radius: 8px 0 0 8px; }
-#flyout:not([hidden]) ~ .handle.left { left: calc(var(--left) + 300px); }
-body.hide-left:not(.pins-left) .handle.left { left: 0; } body.hide-left:not(.pins-left) #flyout:not([hidden]) ~ .handle.left { left: 300px; }
+#flyout:not([hidden]):not(.atright) ~ .handle.left { left: calc(var(--left) + 300px); }
+body.hide-left:not(.pins-left) .handle.left { left: 0; } body.hide-left:not(.pins-left) #flyout:not([hidden]):not(.atright) ~ .handle.left { left: 300px; }
 body.hide-right:not(.pins-right) .handle.right { right: 0; }
 .handle.left i { transform: rotate(135deg); } .handle.right i { transform: rotate(-45deg); }
 body.hide-left .handle.left i { transform: rotate(-45deg); } body.hide-right .handle.right i { transform: rotate(135deg); }
@@ -168,7 +168,7 @@ body.hide-left.pins-left #left { left: 0; } body.hide-right.pins-right #right { 
 body.hide-left.pins-left #left .sec:not(.pin), body.hide-right.pins-right #right .sec:not(.pin), body.hide-right.pins-right #right .tabs { display: none; }
 #oEdit.wide, #oTac.wide { width: 100%; margin-bottom: 6px; }
 body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
-#unitMenu { position: absolute; z-index: 8; width: min(360px, calc(100% - 8px)); max-height: calc(100% - 8px); overflow-y: auto; background: var(--panel); border: 1px solid var(--acc); border-radius: 8px; padding: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+#unitMenu { position: absolute; z-index: 10; width: min(360px, calc(100% - 8px)); max-height: calc(100% - 8px); overflow-y: auto; background: var(--panel); border: 1px solid var(--acc); border-radius: 8px; padding: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 #unitMenu .tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #unitMenu .grp { font-size: 11px; color: var(--dim); margin-top: 4px; }
 #unitMenu button { font-size: 12px; padding: 4px 6px; min-height: 32px; }
@@ -266,8 +266,8 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
   #left { left: 0; } #right { right: 0; }
   #flyout { width: min(300px, calc(100vw - var(--left))); z-index: 8; }
   body.hide-left:not(.pins-left) #flyout { width: 300px; bottom: auto; max-height: 50%; }
-  .handle.side { z-index: 9; width: 30px; } #flyout:not([hidden]) ~ .handle.left { left: var(--left); } body.hide-left:not(.pins-left) #flyout:not([hidden]) ~ .handle.left { left: 0; top: auto; bottom: 12px; transform: none; }
-  #flyout:not([hidden]) ~ #mapBtns { display: none; }
+  .handle.side { z-index: 9; width: 30px; } #flyout:not([hidden]):not(.atright) ~ .handle.left { left: var(--left); } body.hide-left:not(.pins-left) #flyout:not([hidden]):not(.atright) ~ .handle.left { left: 0; top: auto; bottom: 12px; transform: none; }
+  #flyout:not([hidden]):not(.atright) ~ #mapBtns { display: none; }
   #mapBtns { z-index: 9; }
   #mapBtns button { width: 42px; min-height: 42px; }
   #top { overflow-x: auto; gap: 6px; padding: 4px 6px; }
@@ -383,3 +383,19 @@ body.hide-left.pins-left #left .rolebar { display: none; }
 
 /* struktuur ja missioon: üksuste loend kerib omaette, et missiooni nupud jääksid nähtavale */
 .units.troops { max-height: 240px; overflow-y: auto; } .units.troops small { white-space: normal; }
+
+/* tingmärgi valik parema menüü kõrval */
+#flyout.atright { left: auto !important; right: var(--right); border-right: 0; border-left: 1px solid var(--line); box-shadow: -4px 0 16px rgba(0,0,0,.35); }
+body.hide-right:not(.pins-right) #flyout.atright { right: 0; }
+#flyout.atright:not([hidden]) ~ .handle.right { right: calc(var(--right) + 300px); } body.hide-right:not(.pins-right) #flyout.atright:not([hidden]) ~ .handle.right { right: 300px; }
+@media (max-width: 900px) {
+  #flyout.atright { width: min(300px, 82vw); top: auto; bottom: 0; max-height: 50%; }
+  #flyout.atright:not([hidden]) ~ .handle.right, body.hide-right:not(.pins-right) #flyout.atright:not([hidden]) ~ .handle.right { right: 0; top: 25%; }
+}
+/* üksuse menüü kaardil: pealkiri, kolm lehte ja nupud */
+#unitMenu header { display: flex; align-items: center; gap: 8px; } #unitMenu header b { flex: 1; } #unitMenu header button { flex: none; width: 32px; }
+#unitMenu .tabs { display: flex; gap: 4px; margin: 6px 0; } #unitMenu .tabs button { flex: 1; }
+#unitMenu .tools button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; } #unitMenu .tools span { min-width: 0; overflow-wrap: anywhere; } #unitMenu .tools svg { flex: none; width: 34px; height: auto; }
+#unitMenu .danger { color: var(--red); }
+/* kihtide läbipaistvus */
+.layerpop small { color: var(--dim); font-size: 11px; line-height: 1.3; } .lpop { display: flex; align-items: center; gap: 6px; padding: 0 0 4px 22px; } .layerpop .lpop input { flex: 1; min-width: 0; } .lpop output { width: 34px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }

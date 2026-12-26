@@ -12,6 +12,13 @@ import { addHeads } from './soldierview';
 export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'look', 'watch'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
+/** Nihe kahest arvulisest omadusest. Massiivi omaduseks panna ei saa: MapLibre muudab selle paani uuesti lugedes
+ *  tekstiks ja märk hüppaks oma kohalt ära. */
+const offsetOf = (x: string, y: string): any => {
+  const at = (px: number) => ['interpolate', ['linear'], ['coalesce', ['get', y], 0], -4096, ['literal', [px, -4096]], 4096, ['literal', [px, 4096]]];
+  return ['interpolate', ['linear'], ['coalesce', ['get', x], 0], -4096, at(-4096), 4096, at(4096)];
+};
+
 export function createMap(container: HTMLElement, s: Settings): MLMap {
   registerLest();
   const map = new maplibregl.Map({
@@ -48,8 +55,13 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
 
 export function applyBasemap(map: MLMap, s: Settings) {
   if (!map.getLayer(BASEMAPS[0].id)) return;
-  const base = BASEMAPS.find((l) => l.id === s.basemap) ?? BASEMAPS[0];
-  for (const l of BASEMAPS) map.setLayoutProperty(l.id, 'visibility', l.id === base.id || l.id === base.under ? 'visible' : 'none');
+  const on = BASEMAPS.filter((l) => s.bases.includes(l.id)), bases = on.length ? on : [BASEMAPS[0]];
+  for (const l of BASEMAPS) {
+    // kõige alumise all võib olla varukaart seal, kus see ise puudub
+    const own = bases.includes(l), under = !own && bases[0].under === l.id && (s.opacity[bases[0].id] ?? 1) === 1;
+    map.setLayoutProperty(l.id, 'visibility', own || under ? 'visible' : 'none');
+    map.setPaintProperty(l.id, 'raster-opacity', own ? s.opacity[l.id] ?? 1 : 1);
+  }
   for (const l of OVERLAYS) {
     map.setLayoutProperty(l.id, 'visibility', s.overlays.includes(l.id) ? 'visible' : 'none');
     map.setPaintProperty(l.id, 'raster-opacity', s.opacity?.[l.id] ?? l.opacity ?? 1);
@@ -127,14 +139,14 @@ function addOverlayLayers(map: MLMap) {
   map.addLayer({
     id: 'sym', type: 'symbol', source: 'symbols', filter: ['has', 'icon'],
     layout: {
-      'icon-image': ['get', 'icon'], 'icon-offset': ['get', 'off'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+      'icon-image': ['get', 'icon'], 'icon-offset': offsetOf('ox', 'oy'), 'icon-allow-overlap': true, 'icon-ignore-placement': true,
       'symbol-sort-key': ['get', 'z'],
     },
     paint: { 'icon-opacity': ['coalesce', ['get', 'op'], 1] },
   });
   map.addLayer({
     id: 'sym-hp', type: 'symbol', source: 'symbols', filter: ['has', 'hp'],
-    layout: { 'text-field': ['get', 'hp'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': ['get', 'hpo'], 'text-allow-overlap': true },
+    layout: { 'text-field': ['get', 'hp'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': offsetOf('hx', 'hy'), 'text-allow-overlap': true },
     paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
 

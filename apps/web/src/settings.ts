@@ -3,6 +3,7 @@ import { partSlots, soldiers, type OrgNode, type Stance, type UnitType } from '@
 import { ROLES, entry, roleSidc, unitSidc, type Aff, type RoleKey } from './symbols';
 import type { LngLat } from './plan';
 import { offset } from './soldierview';
+import { ENEMY_KEYS, WHO_KEYS, type EnemyKey, type WhoKey } from './showmenu';
 import { SHOW_KEYS, type ShowKey, type UnitTier } from './aggregate';
 
 /** Üks kuvatase: mitu meest ühe märgi kohta ja millisest suumist alates see tase on nähtav. */
@@ -30,8 +31,11 @@ export interface Settings {
   rel: Record<RelKey, number>;
   /** Milliseid kihte kaardil näidatakse. */
   show: Record<ShowKey, boolean>;
-  /** Aluskaardi id (maplayers.ts BASEMAPS). */
-  basemap: string;
+  /** Sama vastase kohta ja kelle omi üksusi näidatakse (showmenu.ts). */
+  showE: Record<EnemyKey, boolean>;
+  who: WhoKey;
+  /** Aluskaardid (maplayers.ts BASEMAPS); mitu korraga, ülemised läbipaistvusega. */
+  bases: string[];
   /** Sisse lülitatud pealiskihid (maplayers.ts OVERLAYS). */
   overlays: string[];
   /** Pealiskihtide läbipaistmatus 0–1 kihi id järgi (puudub = kihi vaikeväärtus). */
@@ -63,7 +67,9 @@ export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
   rel: { part: 1, sqd: 1, plt: 1.15, coy: 1.3 },
   show: { sqd: true, plt: true, coy: true, works: true, tasks: true, graphics: true, objectives: true },
-  basemap: 'topo',
+  showE: { sqd: true, plt: true, coy: true, contacts: true, sounds: true, works: true, tasks: true, graphics: true },
+  who: 'all',
+  bases: ['topo'],
   overlays: [],
   opacity: {},
   showTerrain: false,
@@ -95,9 +101,14 @@ export function parseSettings(s: any): Settings {
       // vanemates seadetes oli üks linnuke "hybrid" pealiskihtide asemel
       const overlays = Array.isArray(s.overlays) ? s.overlays.map(String) : s.hybrid && s.basemap === 'foto' ? ['hybriid'] : [];
       // vanad seaded: vaikimisi aluskaart on nüüd topo
-      if (!Array.isArray(s.overlays)) s.basemap = DEFAULT_SETTINGS.basemap;
+      if (!Array.isArray(s.overlays)) s.basemap = 'topo';
       delete s.hybrid;
       const d = structuredClone(DEFAULT_SETTINGS);
+      // varem oli korraga üks aluskaart (basemap)
+      const bases = (Array.isArray(s.bases) ? s.bases : [s.basemap]).filter((x: unknown): x is string => typeof x === 'string').slice(0, 20);
+      delete s.basemap;
+      const showE = { ...d.showE }, who = WHO_KEYS.find((k) => k === s.who) ?? 'all';
+      for (const k of ENEMY_KEYS) if (typeof s.showE?.[k] === 'boolean') showE[k] = s.showE[k];
       const rel = { ...d.rel }, show = { ...d.show };
       for (const k of REL_KEYS) if (Number.isFinite(s.rel?.[k])) rel[k] = s.rel[k];
       for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
@@ -106,7 +117,7 @@ export function parseSettings(s: any): Settings {
         open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : [...new Set([...strs(u.open, d.ui.open), 'env', 'troops'])], news: UI_NEWS, pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false,
         top: TOP_TABS.includes(u.top) ? u.top : '', bottom: BOTTOM_TABS.includes(u.bottom) ? u.bottom : u.bottom === '' ? '' : d.ui.bottom,
       };
-      return { ...d, ...s, overlays, levels, rel, show, ui };
+      return { ...d, ...s, overlays, bases: bases.length ? bases : d.bases, levels, rel, show, showE, who, ui };
     }
   } catch { /* */ }
   return structuredClone(DEFAULT_SETTINGS);

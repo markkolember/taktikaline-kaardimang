@@ -32,11 +32,11 @@ const H: Record<string, Txt> = {
   'sec.org': { et: 'Struktuur: üksuste puu brigaadist lahingpaarini, nende masinad ja relvad. Admin muudab seda „Muuda struktuuri“ alt.', en: 'Structure: the unit tree from brigade to combat pair, with vehicles and weapons.' },
   'sec.layers': { et: 'Plaani kihid: joonistuste ja tingmärkide rühmad. Aktiivsele kihile (●) läheb kõik uus; linnuke peidab või näitab kihti.', en: 'Plan layers: groups of drawings and symbols.' },
   'sec.file': { et: 'Plaani salvestamine, avamine, eksport ja import failina.', en: 'Save, open, export and import plans.' },
-  'sec.config': { et: 'Kaardi ja vaate seaded: aluskaart, pealiskihid, 3D, koordinaatvõrk, tingmärkide suurus ja mis suumil mida koondatakse.', en: 'Map and view settings.' },
+  'sec.config': { et: 'Vaate seaded: 3D, tingmärkide suurus ja mis suumil mida koondatakse.', en: 'Map and view settings.' },
   'sec.game': { et: 'Mängu seaded ja mängud: mänguala, ilm, raskusaste, nähtavus ning mängu loomine ja jagamine.', en: 'Game settings and games.' },
   tools: { et: 'Tööriistad: vali ja nihuta, lisa tingmärk, marsruut, kustuta, võta tagasi. Valitud tööriist on kollane.', en: 'Tools. The active tool is yellow.' },
   // --- kaart ja kihid
-  basemap: { et: 'Aluskaart on alumine pilt. Korraga on üks: ortofoto, Eesti kaart, topograafiline, põhikaart jne.', en: 'The base map. One at a time.' },
+  basemap: { et: 'Aluskaart on alumine pilt: ortofoto, Eesti kaart, topograafiline, põhikaart jne. Korraga võib olla mitu; ülemise läbipaistvust muutes paistab alumine läbi.', en: 'The base map. You can stack several and change their transparency.' },
   overlays: { et: 'Pealiskihid on aluskaardi peal ja neid võib olla mitu korraga, näiteks teed, kõrgusjooned või mullakaart. Liuguriga saab muuta läbipaistvust.', en: 'Overlays on top of the base map; several at once.' },
   mgrs: { et: 'MGRS on NATO koordinaatide kirjapilt (nt 35V LF 72106 90881). Võrgu joonte vahe sõltub suumist: 100 km, 10 km, 1 km või 100 m. Joone number on ida- või põhjakoordinaat 100 km ruudu sees; ruudu tähis (35V LF) on ruudu keskel.', en: 'MGRS is the NATO grid reference. Line spacing follows zoom.' },
   relief: { et: '3D-kaart: maapind tõuseb kõrguste järgi ja kaart kallutatakse. Paremat hiireklahvi hoides saab pöörata ja kallutada.', en: '3D map: terrain is raised by height and the map tilts.' },
