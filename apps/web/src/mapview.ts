@@ -17,6 +17,7 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
     center: [24.05, 59.32],
     zoom: 13,
     maxZoom: 20,
+    maxPitch: 80,
     hash: false,
     attributionControl: { compact: true },
     canvasContextAttributes: { preserveDrawingBuffer: true },
@@ -25,7 +26,12 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
       version: 8,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       // ainult nähtava kihi ruudud laaditakse (peidetud kihid ei tee päringuid)
-      sources: Object.fromEntries([...BASEMAPS, ...OVERLAYS].map((l) => [l.id, l.source])),
+      sources: {
+        ...Object.fromEntries([...BASEMAPS, ...OVERLAYS].map((l) => [l.id, l.source])),
+        // 3D: maastiku kõrgused (samad, mida kasutab nähtavuse arvutus) ja OpenStreetMapi hooned
+        dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 15, tiles: [DEM_URL], attribution: 'Kõrgused: EU-DEM (Copernicus), AWS Terrain Tiles' },
+        ofm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenStreetMap' },
+      },
       layers: [
         { id: 'bg', type: 'background', paint: { 'background-color': '#dfe6e2' } },
         ...BASEMAPS.map((l) => ({ id: l.id, type: 'raster' as const, source: l.id, layout: { visibility: 'none' as const } })),
@@ -33,11 +39,12 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
       ],
     },
   });
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
   map.on('load', () => {
     addOverlayLayers(map);
     applyBasemap(map, s);
+    apply3d(map, s, false);
   });
   return map;
 }
@@ -52,11 +59,60 @@ export function applyBasemap(map: MLMap, s: Settings) {
   }
 }
 
+/** Maastiku kõrgusplaadid (terrarium PNG). */
+const DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+
+/** 3D-vaade: lülitab maastiku kõrgused ja hooned sisse/välja ning kallutab kaarti. animate=false lehe laadimisel. */
+export function apply3d(map: MLMap, s: Settings, animate = true) {
+  if (!map.getLayer('buildings3d')) return;
+  if (s.view3d) {
+    map.setTerrain({ source: 'dem', exaggeration: s.exag || 1 });
+    if (map.getPitch() < 20) animate ? map.easeTo({ pitch: 60, duration: 800 }) : map.setPitch(60);
+  } else {
+    map.setTerrain(null);
+    if (map.getPitch() > 0) animate ? map.easeTo({ pitch: 0, bearing: map.getBearing(), duration: 600 }) : map.setPitch(0);
+  }
+  map.setLayoutProperty('buildings3d', 'visibility', s.view3d && s.buildings3d ? 'visible' : 'none');
+}
+
+/** Kaardinupp "3D" (paremal üleval suumi nuppude all). */
+export class View3dControl {
+  private btn = document.createElement('button');
+  private box = document.createElement('div');
+  constructor(private isOn: () => boolean, private toggle: () => void, private title: string) {}
+  onAdd() {
+    this.box.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    this.btn.type = 'button';
+    this.btn.textContent = '3D';
+    this.btn.title = this.title;
+    this.btn.setAttribute('aria-label', this.title);
+    this.btn.style.fontWeight = '700';
+    this.btn.onclick = () => { this.toggle(); this.sync(); };
+    this.box.append(this.btn);
+    this.sync();
+    return this.box;
+  }
+  onRemove() { this.box.remove(); }
+  sync() { this.btn.setAttribute('aria-pressed', String(this.isOn())); this.btn.style.color = this.isOn() ? '#c8102e' : ''; }
+}
+
 const empty = { type: 'FeatureCollection' as const, features: [] as Feature[] };
 const FONT = ['Noto Sans Bold'];
 
 function addOverlayLayers(map: MLMap) {
   for (const id of SOURCES) map.addSource(id, { type: 'geojson', data: empty });
+
+  // 3D hooned (OpenStreetMapi kõrgus; kõrguseta hoone 6 m), ainult 3D-vaates
+  map.addLayer({
+    id: 'buildings3d', type: 'fill-extrusion', source: 'ofm', 'source-layer': 'building', minzoom: 14,
+    layout: { visibility: 'none' },
+    paint: {
+      'fill-extrusion-color': '#d9d2c5',
+      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
+      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+      'fill-extrusion-opacity': 0.85,
+    },
+  });
 
   // öö: tumendab aluskaarti, aga mitte tingmärke
   map.addLayer({ id: 'night', type: 'background', paint: { 'background-color': '#040a1c', 'background-opacity': 0 } });
