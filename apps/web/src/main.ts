@@ -237,11 +237,6 @@ function planSections(): Section[] {
   if (s?.phase === 'think') return [...tom, ord, env, sit, point('up', pointHtml(p, 'up', tr)), sol(false)];
   return [
     ...tom, ord,
-    { id: 'tools', title: t('sec_tools'), body: `<div class="tools">${[
-      btn('tSelect', t('select'), tool === 'select', ICON.select), btn('tSymbol', t('addSymbol'), tool === 'symbol', symbolSvg(sidcFor('inf', 'F', '-'), 12)),
-      btn('tRoute', t('route'), tool === 'route'), btn('tDelete', t('del'), tool === 'delete'), btn('aUndo', t('undo')), btn('aRedo', t('redo')),
-      btn('aArea', t('area'), false, ICON.dot, !tr.canWeather), btn('g_text', t('g_text'), tool === 'g:text'), lookButton()].join('')}</div>` },
-    ...(store.find(selected) ? [{ id: 'props', title: t('sec_props'), body: '<div id="lprops" data-keep></div>' }] : []),
     env, sit,
     point('up', pointHtml(p, 'up', tr), draw('objective')),
     point('bat', executionHtml(p, tr, units), `${draw('attack', 'axis', 'supatk', 'flank', 'boundary', 'area')}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}${btn('fWorks', `${t('worksGroup')} ▸`, fly === 'works')}`),
@@ -273,7 +268,6 @@ function playSections(): Section[] {
       <div class="chips" role="group" aria-label="${esc(t('speed'))}">${SPEEDS.map((x) => `<button data-sp="${x}" class="${state?.speed === x ? 'on' : ''}" ${off}>${x.toLocaleString(lang() === 'en' ? 'en' : 'et')}×</button>`).join('')}</div>
       <div class="chips" role="group" aria-label="${esc(t('jump'))}">${JUMP_MINUTES.map((x) => `<button data-jp="${x}" ${host && !state?.jumping && !v?.over ? '' : 'disabled'}>+${x < 60 ? `${x} min` : `${x / 60} h`}</button>`).join('')}</div>
       <p class="small">${esc(state?.jumping ? t('jumping') : t('jumpHelp'))}</p>` },
-    ...(gameSel ? [{ id: 'props', title: t('sec_props'), body: '<div id="lprops" data-keep></div>' }] : []),
     { id: 'orders', title: t('sec_orders'), body: `${ordersHtml(c)}<div class="tools">${lookButton()}</div><p class="small">${esc(isFireAim(aim) ? t('aimHelp') : own.length ? t('orderHelp') : t('nothingCommand'))}</p>` },
     { id: 'units', title: t('sec_units'), body: `${own.length > 1 ? `<div class="row"><button id="uAll">${esc(t('selectAll'))}</button><button id="uMulti" class="${multiSelect ? 'on' : ''}">${esc(t('multi'))}</button></div>` : ''}
       <div class="units">${own.map((u) => `<button data-u="${esc(u.id)}" class="${gameSet.has(u.id) ? 'on' : ''}"><span class="u"><b>${esc(u.name)}</b><small>${esc(unitStatus(u))}</small>
@@ -295,7 +289,6 @@ function replaySections(s: ReplaySession): Section[] {
   const nameOfUnit = (id: string) => s.scenario.units.find((u) => u.id === id)?.name || '–';
   return [
     { id: 'aar', title: t('aarTitle'), body: watchHtml(s, state?.speed ?? 0) },
-    ...(gameSel ? [{ id: 'props', title: t('sec_props'), body: '<div id="lprops" data-keep></div>' }] : []),
     ...(s.plan.length ? [{ id: 'aarplan', title: t('aarPlanT'), body: planStepsHtml(s) }] : []),
     { id: 'aarord', title: t('aarOrders'), body: ordersLogHtml(s, clockAt) },
     { id: 'aarcmp', title: t('aarCompare'), body: compareHtml(s, clockAt) },
@@ -370,20 +363,15 @@ function renderLeft() {
   document.body.classList.toggle('pins-left', list.some((x) => ui.pins.includes(x.id)));
   morph(el, sectionsHtml(list, ui, { pin: t('pin') }, esc));
   renderQuick();
-  const props = document.getElementById('lprops');
-  if (props) (mode === 'play' ? renderUnitInfo : renderProps)(props);
+  renderSide();
   if (mode === 'play') { const b = document.getElementById('gPause'); if (b) b.onclick = () => session?.control({ paused: !state?.paused }); return; }
   // planeerimise nupud (avatud osades)
   const on = (id: string, fn: () => void) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
-  on('tSelect', () => setTool('select'));
-  on('tSymbol', () => setTool('symbol'));
-  on('tRoute', routeTool);
   for (const [id, k] of [['fTasks', 'tasks'], ['fWorks', 'works']] as const) on(id, () => {
     fly = fly === k ? null : k;
     if (tool === 'symbol') tool = 'select';
     renderLeft(); renderFlyout();
   });
-  on('tDelete', () => setTool('delete'));
   for (const g of GRAPHIC_TYPES) on('g_' + g, () => setTool(`g:${g}`));
   if (inTom()) {
     const net = session as NetSession, s = net.tom!;
@@ -391,8 +379,6 @@ function renderLeft() {
     on('tomPause', () => net.control({ paused: !s.paused }));
   }
   on('aArea', () => { showTab('game'); renderRight(); setArea(); });
-  on('aUndo', () => store.undo());
-  on('aRedo', () => store.redo());
 }
 
 /** Käsunupud rühmade kaupa: sama loend on vasakus menüüs ja üksuse enda menüüs kaardil. */
@@ -503,7 +489,9 @@ function copyOrder(act: 'mine' | 'copy' | 'paste', id: PointId | 'all') {
   });
   toast(t(r.cut ? 'cpCut' : r.added || lines.length ? (act === 'mine' ? 'cpMineDone' : 'cpPasted') : 'cpSame'));
 }
-$('left').addEventListener('click', (e) => {
+$('left').addEventListener('click', playMenuClick);
+/** Mängu menüü klõpsud: vasak serv ja paremal valitud üksuse kaart. */
+function playMenuClick(e: Event) {
   if (mode !== 'play' || !state || !session) return;
   const rep = (e.target as HTMLElement).closest<HTMLElement>('[data-ev]');
   if (rep) return gotoReport(+rep.dataset.ev!);
@@ -527,7 +515,7 @@ $('left').addEventListener('click', (e) => {
   selectUnits([b.dataset.u], add);
   const u = state.view.units.find((x) => x.id === b.dataset.u);
   if (u && !add) map.easeTo({ center: toLngLat(session.scenario.bbox, u.x, u.y) });
-});
+}
 
 function runOrder(id: string) {
   const o = ORDERS.find((x) => x.id === id), c = orderContext();
@@ -647,6 +635,45 @@ function renderNatoGallery(el: HTMLElement, tabs: string) {
 }
 
 // ---------------------------------------------------------------- parem serv: üleval vähemtähtis (struktuur, kihid, fail), all seadistused
+/**
+ * Parem serv, ülemine osa (Markko paigutus): planeerimise tööriistad kiirvalikuna ja valitud üksuse andmed.
+ * Vasakule jääb ainult käsk ja käsu planeerimine.
+ */
+function renderSide() {
+  const right = $('right');
+  let top = document.getElementById('rtop');
+  if (!top) {
+    top = document.createElement('div'); top.id = 'rtop';
+    top.addEventListener('click', playMenuClick);
+    top.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-lookout]')) { if (look) closeLook(); else openLook(); } });
+    top.innerHTML = '<div id="rtools"></div><div id="rprops" hidden><div class="rph"></div><div id="lprops"></div></div>';
+  }
+  if (top.parentElement !== right || right.firstElementChild !== top) right.prepend(top);
+  const tr = mode === 'plan' ? tiers() : null, tl = $('rtools');
+  tl.hidden = !tr;
+  if (tr) {
+    const html = `<div class="rph">${esc(t('sec_tools'))}</div><div class="tools">${[
+      btn('tSelect', t('select'), tool === 'select', ICON.select), btn('tSymbol', t('addSymbol'), tool === 'symbol', symbolSvg(sidcFor('inf', 'F', '-'), 12)),
+      btn('tRoute', t('route'), tool === 'route'), btn('tDelete', t('del'), tool === 'delete'), btn('aUndo', t('undo')), btn('aRedo', t('redo')),
+      btn('aArea', t('area'), false, ICON.dot, !tr.canWeather), btn('g_text', t('g_text'), tool === 'g:text'), lookButton()].join('')}</div>`;
+    morph(tl, html);
+    const on = (id: string, fn: () => void) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+    on('tSelect', () => setTool('select'));
+    on('tSymbol', () => setTool('symbol'));
+    on('tRoute', routeTool);
+    on('tDelete', () => setTool('delete'));
+    on('aUndo', () => store.undo());
+    on('aRedo', () => store.redo());
+    on('g_text', () => setTool('g:text'));
+    on('aArea', () => { showTab('game'); renderRight(); setArea(); });
+  }
+  const sel = mode === 'plan' ? !!store.find(selected) : !!(session && gameSel);
+  const box = $('rprops');
+  box.hidden = !sel;
+  box.querySelector('.rph')!.textContent = t('sec_props');
+  if (sel) (mode === 'play' ? renderUnitInfo : renderProps)($('lprops'));
+}
+
 function renderRight() {
   const el = $('right');
   const zone = (name: string, tabs: readonly (TopTab | BottomTab)[], cur: string) => {
@@ -655,7 +682,9 @@ function renderRight() {
       <div class="zbody">${sectionsHtml(shown.map((k) => ({ id: k, title: t(k), body: `<div id="rb_${k}"></div>` })), { ...ui, open: shown }, { pin: t('pin') }, esc)}</div></div>`;
   };
   const scroll = [...el.querySelectorAll('.zbody')].map((x) => x.scrollTop);
+  const keep = document.getElementById('rtop');
   el.innerHTML = zone('ztop', TOP_TABS, ui.top) + zone('zbot', BOTTOM_TABS, ui.bottom);
+  if (keep) el.prepend(keep);
   document.body.classList.toggle('pins-right', [...TOP_TABS, ...BOTTOM_TABS].some((k) => ui.pins.includes(k)));
   el.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => (b.onclick = () => {
     const k = b.dataset.tab!, z = (TOP_TABS as readonly string[]).includes(k) ? 'top' : 'bottom';

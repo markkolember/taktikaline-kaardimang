@@ -347,3 +347,12 @@ dialog.tactic { width: min(960px, 97vw); max-height: 92vh; } .tactic h4 { margin
 /* käsu kopeerimise nupud iga punkti alguses */
 .cpbar { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; } #left .cpbar button { flex: 1 1 auto; width: auto; font-size: 12px; text-align: center; } #left .tools span { min-width: 0; overflow-wrap: anywhere; } #left .side2 { flex-wrap: wrap; } #left .side2 button { flex: 1 1 40%; }
 .sb h5 { margin: 10px 0 2px; font-size: 12px; color: var(--acc); }
+/* parem serv üleval: tööriistad kiirvalikuna ja valitud üksus; struktuur ja kihid nende all, seaded all paremal */
+#right { justify-content: flex-start; } #right .zbot { margin-top: auto; }
+#rtop { flex: none; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--line); }
+#rtop .rph { font-size: 11px; color: var(--dim); text-transform: uppercase; padding: 6px 8px 2px; }
+#rtools .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 0 6px 6px; }
+#rtools .tools button { font-size: 12px; padding: 4px; min-height: 30px; }
+#rtools[hidden], #rprops[hidden] { display: none; }
+#rprops #lprops { padding: 0 8px 8px; }
+body.hide-right.pins-right #rtop { display: none; }

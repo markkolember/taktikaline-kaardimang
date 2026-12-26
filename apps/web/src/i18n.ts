@@ -229,7 +229,7 @@ const et = {
   showLayers: 'Näita kaardil', show_sqd: 'Jaod', show_plt: 'Rühmad', show_coy: 'Kompaniid ja suuremad', show_works: 'Kaitserajatised', show_tasks: 'Tegevused', show_graphics: 'Joonised', show_objectives: 'Eesmärgid',
   showHelp: 'Kui jaod on peidus, näidatakse need struktuuri järgi rühmana, ja kui ka rühmad on peidus, kompaniina. Vastast näidatakse mängus alati.',
   relSize: 'Suhteline suurus', rel_part: 'Jao osad', rel_sqd: 'Jagu', rel_plt: 'Rühm', rel_coy: 'Kompanii', smaller: 'Väiksemad märgid', larger: 'Suuremad märgid',
-  toggleLeft: 'Käskude menüü', toggleRight: 'Seadete menüü', handleLeft: 'Käsud', handleRight: 'Seaded', quick: 'Kiirmenüü', quickNone: 'Vali üksus', quickView: 'Vaatlus', quickLines: 'Jooned ja alad', resetSizes: 'Taasta suurused',
+  toggleLeft: 'Käsu menüü', toggleRight: 'Struktuur, tööriistad ja seaded', handleLeft: 'Käsk', handleRight: 'Struktuur', quick: 'Kiirmenüü', quickNone: 'Vali üksus', quickView: 'Vaatlus', quickLines: 'Jooned ja alad', resetSizes: 'Taasta suurused',
   // kontod ja roll
   login: 'Logi sisse', register: 'Loo konto', createAccount: 'Loo konto', logout: 'Logi välja',
   username: 'Kasutajanimi', password: 'Parool', password2: 'Parool uuesti', passwordsDiffer: 'Paroolid ei ole samad.',
@@ -483,7 +483,7 @@ const en: Partial<Record<Key, string>> = {
   showLayers: 'Show on map', show_sqd: 'Squads', show_plt: 'Platoons', show_coy: 'Companies and larger', show_works: 'Fortifications', show_tasks: 'Mission tasks', show_graphics: 'Graphics', show_objectives: 'Objectives',
   showHelp: 'When squads are hidden they are merged into their platoon, and when platoons are hidden too, into the company. In a game the enemy is always shown.',
   relSize: 'Relative size', rel_part: 'Parts of a squad', rel_sqd: 'Squad', rel_plt: 'Platoon', rel_coy: 'Company', smaller: 'Smaller symbols', larger: 'Larger symbols',
-  toggleLeft: 'Orders menu', toggleRight: 'Settings menu', handleLeft: 'Orders', handleRight: 'Settings', quick: 'Quick menu', quickNone: 'Select a unit', quickView: 'Observation', quickLines: 'Lines and areas', resetSizes: 'Reset sizes',
+  toggleLeft: 'Orders menu', toggleRight: 'Structure, tools and settings', handleLeft: 'Order', handleRight: 'Structure', quick: 'Quick menu', quickNone: 'Select a unit', quickView: 'Observation', quickLines: 'Lines and areas', resetSizes: 'Reset sizes',
   login: 'Log in', register: 'Create account', createAccount: 'Create account', logout: 'Log out',
   username: 'Username', password: 'Password', password2: 'Password again', passwordsDiffer: 'Passwords do not match.',
   emailOptional: 'Email (optional)', noEmailHelp: 'No email needed, but a forgotten password can only be recovered through an address added here.',
