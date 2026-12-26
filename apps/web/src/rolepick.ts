@@ -55,7 +55,7 @@ export function pickRole(org: OrgNode[], cur: Role | null, what: 'side' | 'post'
 /** `locked`: mängu ajal rolli ei vahetata. */
 export function roleBarHtml(org: OrgNode[], role: Role | null, o: { admin: boolean; locked: boolean; about: (n: OrgNode) => string; esc: (s: unknown) => string }): string {
   const { esc } = o, dis = o.locked ? 'disabled' : '', side = role?.kind === 'side' ? role.side : null;
-  const btn = (v: string, label: Key, on: boolean) => `<button data-rp="side" data-v="${v}" class="p-${v}${on ? ' on' : ''}" aria-pressed="${on}" ${dis}>${esc(t(label))}</button>`;
+  const btn = (v: string, label: Key, on: boolean) => `<button data-rp="side" data-v="${v}" class="p-${v}${on ? ' on' : ''}" aria-pressed="${on}" ${dis}>${esc(t(label)).replace('/', '/<wbr>')}</button>`;
   const head = `<b class="rh">${esc(t('playAs'))}</b><div class="rs">${btn('b', 'playOwn', side === 'b')}${btn('r', 'playFoe', side === 'r')}${o.admin ? btn('admin', 'playAdmin', role?.kind === 'admin') : ''}</div>`;
   // mängu ajal ainult lühike rida, et käskudele jääks rohkem ruumi
   const short = (text: string, about = '') => `<div class="rolebar"><b class="rh">${esc(t('playAs'))}: ${esc(text)}</b>${about ? `<p class="small">${esc(about)}</p>` : ''}</div>`;

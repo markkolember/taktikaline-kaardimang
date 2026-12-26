@@ -3,7 +3,8 @@
  * korraga alles nupust "Salvesta" (POST /api/org/import), kus server kontrollib õigust ja puu õigsust (validateOrg).
  * Olemasolevate sõlmede id-d ei muutu, nii jäävad plaanide üksused oma ülema alla.
  */
-import { CHILD_KINDS, addBrigade, setPair, emptyKit, kitDef, kitEmpty, kitFromDef, sumKits, type KitKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { CHILD_KINDS, addBrigade, forceOf, setPair, emptyKit, kitDef, kitEmpty, kitFromDef, sumKits, type KitKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { kindName, roodNames } from './rood';
 import { info } from './help';
 import { kitEditHtml, kitTableHtml, readKitField } from './kitview';
 import { api, errText } from './account';
@@ -22,8 +23,11 @@ export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => voi
   let nodes: OrgNode[], tplName = tpl?.name ?? '';
   try {
     nodes = tpl ? (await api<{ nodes: OrgNode[]; name: string }>('/api/org/templates/get', tpl.key ? { key: tpl.key } : { id: tpl.id })).nodes : (await api<{ nodes: OrgNode[] }>('/api/org')).nodes;
+    if (!tpl) nodes = roodNames(nodes);
   } catch (e) { return toast(errText(e)); }
   if (tpl) start = 'b';
+  // mallil poolt ei ole: vastase tüüpüksuse puhul kasutatakse vastase nimetusi
+  const naming = (): Side => (tpl ? forceOf(tpl.key)?.side ?? 'b' : side);
   let side = start, pick: string = side, dirty = false, sure = '', count = 1;
   const past: OrgNode[][] = [], open = new Set<string>(nodes.filter((n) => n.kind === 'bde' || n.kind === 'bn' || n.kind === 'coy').map((n) => n.id));
   /** Lahti tehtud varustuse read (et joonistamine neid kinni ei paneks). */
@@ -43,7 +47,7 @@ export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => voi
     if (kind === 'pos') return like || (nodes.some((n) => n.parent === parent && n.lead) ? 'Laskur' : t(`lead_${node(parent)!.kind}` as Key));
     const used = new Set(nodes.filter((n) => n.parent === parent && n.kind === kind).map((n) => parseInt(n.name, 10)));
     let i = 1; while (used.has(i)) i++;
-    return /^\d+\./.test(like) ? like.replace(/^\d+/, String(i)) : like ? `${like} (${i})` : `${i}. ${t(`k_${kind}` as Key).toLowerCase()}`;
+    return /^\d+\./.test(like) ? like.replace(/^\d+/, String(i)) : like ? `${like} (${i})` : `${i}. ${kindName(kind, naming()).toLowerCase()}`;
   };
   const add = (kind: OrgKind) => change(() => {
     for (let i = 0; i < count; i++) {
@@ -74,7 +78,7 @@ export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => voi
     return list.length ? `<ul>${list.map((n) => {
       const has = nodes.some((x) => x.parent === n.id), isOpen = open.has(n.id);
       return `<li><div class="orow k-${n.kind}${n.id === pick ? ' on' : ''}">${has ? `<button data-fold="${esc(n.id)}" aria-expanded="${isOpen}" aria-label="${esc(n.name)}">${isOpen ? '▾' : '▸'}</button>` : '<span class="nofold"></span>'}
-        <button data-n="${esc(n.id)}" class="nm">${esc(n.name)}${n.lead ? ' ★' : ''}${n.pair ? ` <small>⇄ ${esc(node(n.pair)?.name ?? '')}</small>` : ''}</button>${n.kind === 'pos' ? '' : `<small>${esc(t(`k_${n.kind}` as Key))} · ${men(n.id)}</small>`}</div>${has && isOpen ? tree(n.id) : ''}</li>`;
+        <button data-n="${esc(n.id)}" class="nm">${esc(n.name)}${n.lead ? ' ★' : ''}${n.pair ? ` <small>⇄ ${esc(node(n.pair)?.name ?? '')}</small>` : ''}</button>${n.kind === 'pos' ? '' : `<small>${esc(kindName(n.kind, naming()))} · ${men(n.id)}</small>`}</div>${has && isOpen ? tree(n.id) : ''}</li>`;
     }).join('')}</ul>` : '';
   };
   const tools = () => {
@@ -82,10 +86,10 @@ export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => voi
     if (!n) return `<p class="small">${esc(t('oePick'))}</p>`;
     const parents = n.parent ? nodes.filter((x) => x.side === side && CHILD_KINDS[x.kind].includes(n.kind) && !below(n.id).includes(x.id)) : [];
     const path = (x: OrgNode): string => (x.parent && node(x.parent)?.parent ? `${path(node(x.parent)!)} › ` : '') + x.name;
-    return `<label for="oeName">${esc(t(`k_${n.kind}` as Key))}: ${esc(t('oeName'))}</label><input id="oeName" maxlength="60" list="oePosts" value="${esc(n.name)}">
+    return `<label for="oeName">${esc(kindName(n.kind, naming()))}: ${esc(t('oeName'))}</label><input id="oeName" maxlength="60" list="oePosts" value="${esc(n.name)}">
       ${n.kind === 'pos' ? `<label class="chk"><input type="checkbox" id="oeLead" ${n.lead ? 'checked' : ''}> ${esc(t('isLeader'))}${info('lead')}</label>` : ''}
       ${n.kind === 'pos' && ['sqd', 'half'].includes(node(n.parent ?? '')?.kind ?? '') ? `<label for="oePair">${esc(t('oePair'))}${info('pair')}</label><select id="oePair"><option value="">${esc(t('oePairNone'))}</option>${kids(n.parent).filter((x) => x.kind === 'pos' && x.id !== n.id).map((x) => `<option value="${esc(x.id)}" ${n.pair === x.id ? 'selected' : ''}>${esc(x.name)}${x.pair && x.pair !== n.id ? ` (${esc(t('oePairTaken'))})` : ''}</option>`).join('')}</select>` : ''}
-      ${CHILD_KINDS[n.kind].length ? `<label>${esc(t('addChild'))}</label><div class="acts">${CHILD_KINDS[n.kind].map((k) => `<button data-add="${k}">+ ${esc(t(`k_${k}` as Key))}</button>`).join('')}</div>` : ''}
+      ${CHILD_KINDS[n.kind].length ? `<label>${esc(t('addChild'))}</label><div class="acts">${CHILD_KINDS[n.kind].map((k) => `<button data-add="${k}">+ ${esc(kindName(k, naming()))}</button>`).join('')}</div>` : ''}
       <label for="oeCount">${esc(t('oeCount'))}${info('oeCount')}</label><input id="oeCount" type="number" min="1" max="12" value="${count}">
       ${n.parent ? `<div class="acts"><button data-do="copy">${esc(t('oeCopy'))}</button><button data-do="up" aria-label="${esc(t('oeUp'))}" title="${esc(t('oeUp'))}">↑</button><button data-do="down" aria-label="${esc(t('oeDown'))}" title="${esc(t('oeDown'))}">↓</button></div>
       <label for="oeParent">${esc(t('oeUnder'))}${info('oeUnder')}</label><select id="oeParent">${parents.map((x) => `<option value="${esc(x.id)}" ${x.id === n.parent ? 'selected' : ''}>${esc(path(x))}</option>`).join('')}</select>

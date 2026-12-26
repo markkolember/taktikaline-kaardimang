@@ -1,4 +1,5 @@
-import { MISSION_KINDS, ORG_KINDS, chain, crewOf, partSlots, type MissionKind, type OrgKind, type OrgNode } from '@tkm/engine';
+import { MISSION_KINDS, ORG_KINDS, chain, crewOf, partSlots, type MissionKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { kindName } from './rood';
 import { t, type Key } from './i18n';
 
 /**
@@ -59,6 +60,8 @@ export interface TroopsView {
   /** Plaanis ei saa jagu osadeks jagada. */
   plan: boolean;
   can: boolean;
+  /** Kelle üksusi juhitakse: vastase tasemete nimed on teised. */
+  side: Side;
 }
 
 const same = (a?: number[], b?: number[]) => (a ?? []).join() === (b ?? []).join();
@@ -68,7 +71,7 @@ export function troopsHtml(org: OrgNode[], v: TroopsView, esc: (s: unknown) => s
   const on = (x: Troop) => x.units.length > 0 && x.units.length === v.sel.size && x.units.every((id) => v.sel.has(id)) && same(x.slots, v.slots);
   const levels = TROOP_LEVELS.map((l) => {
     const small = l === 'half' || l === 'pair', none = small ? v.plan || !v.units.some((u) => u.slots) : !troopsAt(org, l, v.units).length;
-    return `<button data-trl="${l}" class="${v.level === l ? 'on' : ''}" ${none && v.level !== l ? 'disabled' : ''}>${esc(t((l === 'pair' ? 'tl_pair' : `k_${l}`) as Key))}</button>`;
+    return `<button data-trl="${l}" class="${v.level === l ? 'on' : ''}" ${none && v.level !== l ? 'disabled' : ''}>${esc(l === 'pair' ? t('tl_pair') : kindName(l, v.side))}</button>`;
   }).join('');
   const help = !v.sel.size ? t('trPickUnit') : v.aim ? t('trAim').replace('{m}', t(`ms_${v.aim}`).toLowerCase()) : v.now ? t(`msH_${v.now}`) : t('trPickMission');
   return `<h4>${esc(t('trLevel'))}</h4><div class="chips">${levels}</div>

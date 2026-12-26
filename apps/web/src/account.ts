@@ -4,6 +4,7 @@
  * ametikoht) või admin. Admin saab siin struktuuri ja kontosid muuta.
  */
 import { CHILD_KINDS, commandNode, squadOf, type OrgKind, type OrgNode, type Role, type Side } from '@tkm/engine';
+import { kindName, roodNames } from './rood';
 import { t, type Key } from './i18n';
 
 export interface Me { id: number; username: string; email: string | null; admin: boolean; pwDefault?: boolean; verified?: boolean }
@@ -47,7 +48,7 @@ export const orgNodes = () => org;
 
 /** Struktuuripuu muutus väljaspool rolli valikut (mall võeti kasutusele). Kui senist kohta enam pole, tuleb roll uuesti valida. */
 export function setOrg(nodes: OrgNode[]) {
-  org = nodes;
+  org = roodNames(nodes);
   if (role && !validRole(role)) { role = null; pick = null; showLobby(); }
 }
 
@@ -286,7 +287,7 @@ function showSetup(token: string) {
 
 async function afterLogin(auto: boolean) {
   if (me?.pwDefault) return showPwDefault();
-  org = (await api<{ nodes: OrgNode[] }>('/api/org')).nodes;
+  org = roodNames((await api<{ nodes: OrgNode[] }>('/api/org')).nodes);
   startAlerts();
   const saved = savedRole();
   // eelmine roll jääb meelde: kui see kehtib, minnakse otse äppi
@@ -367,7 +368,7 @@ function treeHtml(side: Side, parent: string | null): string {
     const sub = treeHtml(side, n.id);
     const open = pick && pathOf(pick).some((p) => p.id === n.id);
     const label = `<button type="button" data-node="${esc(n.id)}" class="node k-${n.kind} ${n.id === pick ? 'on' : ''}">
-      <span class="kind">${esc(t(('k_' + n.kind) as Key))}</span> ${esc(n.name)}${n.lead ? ' ★' : ''}</button>`;
+      <span class="kind">${esc(kindName(n.kind, side))}</span> ${esc(n.name)}${n.lead ? ' ★' : ''}</button>`;
     return sub ? `<li><details ${open || n.parent === null ? 'open' : ''}><summary>${label}</summary>${sub}</details></li>` : `<li>${label}</li>`;
   }).join('')}</ul>`;
 }
@@ -379,7 +380,7 @@ function editHtml(n: OrgNode): string {
     <div class="row"><input id="eName" value="${esc(n.name)}" maxlength="60" aria-label="${esc(t('label'))}"><button type="button" id="eRename" style="flex:none">${esc(t('saveBtn'))}</button></div>
     ${n.kind === 'pos' ? `<label><input type="checkbox" id="eLead" ${n.lead ? 'checked' : ''}> ${esc(t('isLeader'))}</label>` : ''}
     ${kinds.length ? `<label>${esc(t('addChild'))}</label>
-      <div class="row"><select id="eKind" style="flex:none;width:auto">${kinds.map((k) => `<option value="${k}">${esc(t(('k_' + k) as Key))}</option>`).join('')}</select>
+      <div class="row"><select id="eKind" style="flex:none;width:auto">${kinds.map((k) => `<option value="${k}">${esc(kindName(k, n.side))}</option>`).join('')}</select>
       <input id="eNew" maxlength="60" placeholder="${esc(t('label'))}"><button type="button" id="eAdd" style="flex:none">+</button></div>` : ''}
     ${n.parent ? `<button type="button" id="eDel" class="danger" style="margin-top:6px">${esc(t('deleteNode'))}</button>` : ''}
   </div>`;
@@ -482,6 +483,7 @@ function bindLobby(el: HTMLElement) {
     try {
       const raw = JSON.parse(await file.text());
       org = (await api<{ nodes: OrgNode[] }>('/api/org/import', { nodes: Array.isArray(raw) ? raw : raw.nodes })).nodes;
+      org = roodNames(org);
       pick = null;
       showLobby(t('orgImported'));
     } catch (ex) { showLobby(ex instanceof SyntaxError ? t('err_badOrg') : errText(ex)); }

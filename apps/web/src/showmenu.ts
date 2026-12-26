@@ -3,7 +3,7 @@
  * millised tasemed ja joonised on kaardil näha ning omade puhul ka kelle üksusi näidatakse. Valikud on seadetes (kasutaja kontol).
  * Vastase osa ainult peidab: see, mida server mängijale ei saada, ei tule siit ka nähtavale.
  */
-import { chain, type OrgNode } from '@tkm/engine';
+import { chain, type OrgNode, type Side } from '@tkm/engine';
 import { SHOW_KEYS, type ShowKey } from './aggregate';
 import { t } from './i18n';
 import type { Section } from './panels';
@@ -17,12 +17,14 @@ export const ENEMY_KEYS = ['sqd', 'plt', 'coy', 'contacts', 'sounds', 'works', '
 export type EnemyKey = (typeof ENEMY_KEYS)[number];
 
 export function showSections(s: Settings, me: OrgNode | null, esc: (x: unknown) => string): Section[] {
-  const box = (attr: string, k: ShowKey | EnemyKey, on: boolean) => `<label class="chk"><input type="checkbox" ${attr}="${k}" ${on ? 'checked' : ''}> ${esc(t(`show_${k}`))}</label>`;
+  // vastane on alati teine pool: punasena mängides on roodud omade all
+  const own: Side = me?.side ?? 'b';
+  const box = (attr: string, k: ShowKey | EnemyKey, on: boolean, side: Side) => `<label class="chk"><input type="checkbox" ${attr}="${k}" ${on ? 'checked' : ''}> ${esc(t(k === 'coy' && side === 'r' ? 'show_coy_r' : `show_${k}`))}</label>`;
   return [
     { id: 'showF', title: t('sec_showF'), body: `
       ${me ? `<div class="chips" role="group">${WHO_KEYS.map((k) => `<button data-who="${k}" class="${s.who === k ? 'on' : ''}">${esc(t(`who_${k}`))}</button>`).join('')}</div><p class="small">${esc(t('whoHelp').replace('{n}', me.name))}</p>` : ''}
-      ${SHOW_KEYS.map((k) => box('data-showf', k, s.show[k])).join('')}<p class="small">${esc(t('showHelp'))}</p>` },
-    { id: 'showH', title: t('sec_showH'), body: `${ENEMY_KEYS.map((k) => box('data-showh', k, s.showE[k])).join('')}<p class="small">${esc(t('showHelpE'))}</p>` },
+      ${SHOW_KEYS.map((k) => box('data-showf', k, s.show[k], own)).join('')}<p class="small">${esc(t('showHelp'))}</p>` },
+    { id: 'showH', title: t('sec_showH'), body: `${ENEMY_KEYS.map((k) => box('data-showh', k, s.showE[k], own === 'b' ? 'r' : 'b')).join('')}<p class="small">${esc(t('showHelpE'))}</p>` },
   ];
 }
 
