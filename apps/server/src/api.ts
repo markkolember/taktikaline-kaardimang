@@ -302,6 +302,25 @@ export class Api {
           if (!this.db.deleteOrgTemplate(Number(b.id))) throw new HttpError(404, 'noTemplate');
           return send(200, { templates: this.db.orgTemplates() });
         }
+        // malli avamine redaktoris: valmis tüüp (key) või enda salvestatud (id), alati siniste id-dega
+        if (act === 'get') {
+          const f = forceOf(b.key), nodes = f ? forceOrg(f, 'b') : this.db.orgTemplate(Number(b.id));
+          if (!nodes) throw new HttpError(404, 'noTemplate');
+          return send(200, { nodes, name: f ? f.et : this.db.orgTemplateName(Number(b.id)) });
+        }
+        // malli salvestamine redaktorist: sõlmed kaasas, id puudub = uus mall, id = olemasoleva muutmine
+        if (act === 'put') {
+          const name = String(b.name ?? '').trim().slice(0, 60), id = b.id == null ? null : Number(b.id);
+          if (!name) throw new HttpError(400, 'noName');
+          if (id == null && this.db.orgTemplates().length >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
+          let nodes;
+          try {
+            const own = orgToSide(validateOrg([...(Array.isArray(b.nodes) ? b.nodes : []).filter((n: any) => n?.side === 'b'), { id: 'r', side: 'r', parent: null, kind: 'bn', name: '-' }]).filter((n) => n.side === 'b'), 'b');
+            nodes = own;
+          } catch { throw new HttpError(400, 'badOrg'); }
+          if (!this.db.putOrgTemplate(id, name, nodes)) throw new HttpError(404, 'noTemplate');
+          return send(200, { templates: this.db.orgTemplates() });
+        }
         if (!side) throw new HttpError(400, 'badRequest');
         if (act === 'save') {
           const name = String(b.name ?? '').trim().slice(0, 60);

@@ -36,3 +36,21 @@ describe('brigaad', () => {
     expect(addBrigade(ok, 'b', 'x', 'y')).toBe(ok);
   });
 });
+
+describe('lahingpaar', () => {
+  it('setPair seob kaks sama jao võitlejat ja validateOrg hoiab ainult kehtiva paari', async () => {
+    const { setPair } = await import('../src/index.js');
+    let org = defaultOrg();
+    org = setPair(org, 'b.1.1.1.3', 'b.1.1.1.4');
+    expect(org.find((n) => n.id === 'b.1.1.1.3')!.pair).toBe('b.1.1.1.4');
+    expect(org.find((n) => n.id === 'b.1.1.1.4')!.pair).toBe('b.1.1.1.3');
+    // uus paar lahutab vana
+    org = setPair(org, 'b.1.1.1.3', 'b.1.1.1.5');
+    expect(org.find((n) => n.id === 'b.1.1.1.4')!.pair).toBeUndefined();
+    // teise jao võitlejaga paar ei kehti
+    const bad = org.map((n) => (n.id === 'b.1.1.1.6' ? { ...n, pair: 'b.1.1.2.6' } : n.id === 'b.1.1.2.6' ? { ...n, pair: 'b.1.1.1.6' } : n));
+    const ok = validateOrg(bad);
+    expect(ok.find((n) => n.id === 'b.1.1.1.6')!.pair).toBeUndefined();
+    expect(ok.find((n) => n.id === 'b.1.1.1.3')!.pair).toBe('b.1.1.1.5');
+  });
+});
