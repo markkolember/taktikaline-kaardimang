@@ -63,7 +63,7 @@ const et = {
   bt_mission: 'Ülesanne: kes, mida, kus, millal, miks', bt_intent: 'Ülema kavatsus', bt_concept: 'Manööverskeem', bt_coord: 'Koordineerivad juhised',
   bt_support: 'Laskemoon ja varustus', bt_signal: 'Side ja märguanded',
   // kõrgema üksuse lahinguplaani lisaväljad
-  bt_weather: 'Ilma ja pimeduse mõju', bt_civil: 'Tsiviilelanikud', bt_enemyCoa: 'Vastase tõenäoline tegevus', bt_attach: 'Juurde antud ja ära võetud üksused',
+  bt_weather: 'Ilma ja pimeduse mõju', bt_choke: 'Kitsaskohad: sillad, ristmikud, läbipääsud', bt_restrict: 'Piirangud keskkonnas: kus ei tohi liikuda või tuld anda', bt_civil: 'Elanikkond ja selle meelsus', bt_enemyCoa: 'Vastase tõenäoline tegevus', bt_attach: 'Juurde antud ja ära võetud üksused',
   bt_upAim: 'Kõrgema ülema eesmärk ja kavatsus', bt_upKey: 'Võtmetegevused', bt_upEnd: 'Soovitud lõppseis', bt_limits: 'Piirangud: mida peab ja mida ei tohi teha',
   bt_reserve: 'Reserv', bt_info: 'Ülema teabevajadus', bt_medic: 'Haavatute evakuatsioon', bt_command: 'Ülema asukoht ja asendaja',
   // lahenduskäik
@@ -337,7 +337,7 @@ const en: Partial<Record<Key, string>> = {
   pin: 'Keep visible', bt_terrain: 'Terrain assessment', bt_enemy: 'Enemy', bt_own: 'Own and neighbouring forces',
   bt_mission: 'Mission: who, what, where, when, why', bt_intent: 'Commander’s intent', bt_concept: 'Scheme of manoeuvre', bt_coord: 'Coordinating instructions',
   bt_support: 'Ammunition and supply', bt_signal: 'Signal and codewords',
-  bt_weather: 'Effect of weather and darkness', bt_civil: 'Civilians', bt_enemyCoa: 'Likely enemy action', bt_attach: 'Attached and detached units',
+  bt_weather: 'Effect of weather and darkness', bt_choke: 'Choke points: bridges, junctions, passages', bt_restrict: 'Restrictions in the area: no-go and no-fire areas', bt_civil: 'Population and its attitude', bt_enemyCoa: 'Likely enemy action', bt_attach: 'Attached and detached units',
   bt_upAim: 'Higher commander’s purpose and intent', bt_upKey: 'Key tasks', bt_upEnd: 'Desired end state', bt_limits: 'Limits: must do and must not do',
   bt_reserve: 'Reserve', bt_info: 'Commander’s information needs', bt_medic: 'Casualty evacuation', bt_command: 'Commander’s location and deputy',
   solveMake: 'Draw up', solveTell: 'Describe', solveTellHelp: 'The 5 most important conclusions of the initial estimate', solveNo: 'Conclusion', solveTasks: 'Tasks to subunits (squads)', solveKill: 'Concentrated fire area', solveKillAbbr: 'CFA',
