@@ -104,7 +104,7 @@ export function mergeSide(sc: Scenario, side: Side, part: SidePart): Scenario {
       const p = by.get(u.id);
       if (!p) return u;
       const [x, y] = inside([p.x, p.y]);
-      return { ...u, x, y, route: p.route.map(inside), roe: p.roe, dig: p.dig };
+      return { ...u, x, y, route: p.route.map(inside), roe: p.roe, dig: p.dig, task: p.task };
     })
     : [...by.values()];
   const others = sc.units.filter((u) => u.side !== side), taken = new Set(others.map((u) => u.id));

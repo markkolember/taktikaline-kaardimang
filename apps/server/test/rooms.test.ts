@@ -79,6 +79,19 @@ describe('kahe arvuti mäng', () => {
     await a.wait((m) => m.t === 'cmd' && m.cmd[0] === 'b1');
     a.ws.close();
   });
+  it('missioon lahingpaarile: paar eraldub, mängija juhib mõlemat osa ja vigast käsku ei võeta', async () => {
+    const a = client('alice');
+    await a.open;
+    a.send({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad });
+    await a.wait((m) => m.t === 'created');
+    a.send({ t: 'order', order: { kind: 'mission', unitId: 'b1', mission: 'recon', to: [600, 600], slots: [0, 1] } });
+    expect(((await a.wait((m) => m.t === 'cmd')) as any).cmd.sort()).toEqual(['b1', 'b1~2']);
+    a.send({ t: 'order', order: { kind: 'mission', unitId: 'b1', mission: 'vale' as any, to: [600, 600] } });
+    await a.wait((m) => m.t === 'error' && m.message === 'badOrder');
+    a.send({ t: 'order', order: { kind: 'stop', unitId: 'b1', slots: [-1] } });
+    await a.wait((m) => m.t === 'error' && m.message === 'badOrder');
+    a.ws.close();
+  });
   it('loob mängu, teine liitub, käsuõigus on struktuuri järgi ja udu kehtib', async () => {
     const a = client('alice'), b = client('bob');
     await Promise.all([a.open, b.open]);

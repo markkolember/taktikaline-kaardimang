@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  JUMP_MINUTES, MODES, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
+  JUMP_MINUTES, MODES, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
   type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
@@ -223,8 +223,13 @@ export class Rooms {
       if (m.t === 'plan' || m.t === 'ready') return this.tomMessage(room, player, m);
       if (m.t === 'order') {
         if (room.tom && tomPlanning(room.tom.phase)) return;
-        const o = sanitizeOrder(m.order);
-        if (!player.cmd.has(o.unitId)) return this.send(ws, { t: 'error', message: 'noCommand' });
+        const raw = sanitizeOrder(m.order);
+        if (!player.cmd.has(raw.unitId)) return this.send(ws, { t: 'error', message: 'noCommand' });
+        // käsk jao osale (pooljagu, lahingpaar): osa eraldub enne omaette üksuseks ja käsuõigused arvutatakse uuesti
+        const holder = room.game.units.find((x) => x.id === raw.unitId), count = room.game.units.length;
+        const o = holder && !room.game.over ? resolvePart(room.game, holder.side, raw) : raw;
+        if (room.game.units.length !== count) { room.dirty = true; this.updateCommands(room); }
+        if (!o) return;
         const u = room.game.units.find((x) => x.id === o.unitId);
         // käsk läheb järelarutelu salvestisse; nimi võetakse enne, sest ühinemisel üksus kaob
         const rec = room.rec, was = rec?.orders?.length ?? 0;
@@ -578,8 +583,19 @@ function encode(m: ServerMsg) {
   return m.t === 'state' ? JSON.stringify(m, (k, v) => (k !== 'speed' && typeof v === 'number' && !Number.isInteger(v) ? Math.round(v) : v)) : JSON.stringify(m);
 }
 
-function sanitizeOrder(o: Order): Order {
+function sanitizeOrder(raw: Order): Order {
+  const o = sanitizeBody(raw);
+  if (raw.slots === undefined) return o;
+  if (!Array.isArray(raw.slots) || !raw.slots.length || raw.slots.length > 200 || !raw.slots.every((i) => Number.isInteger(i) && i >= 0 && i < 200)) throw new Error('badOrder');
+  return { ...o, slots: raw.slots };
+}
+function sanitizeBody(o: Order): Order {
   const id = String(o?.unitId ?? '').slice(0, 64);
+  if (o?.kind === 'mission' && Array.isArray(o.to) && Number.isFinite(o.to[0]) && Number.isFinite(o.to[1])) {
+    const mission = parseMission(o.mission);
+    if (!mission) throw new Error('badOrder');
+    return { kind: 'mission', unitId: id, mission, to: [o.to[0], o.to[1]] };
+  }
   if (o?.kind === 'stop') return { kind: 'stop', unitId: id };
   if (o?.kind === 'dig') {
     if (o.level !== 1 && o.level !== 2 && o.level !== 3) throw new Error('badOrder');

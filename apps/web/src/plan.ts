@@ -2,7 +2,7 @@ import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseTom, parseWeather,
   parseDoctrine, parseTactics, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
-  DEFAULT_DIG_MIN, parseDigMin, parseDrones, type DigLevel, type DroneKit, type TerrainFile,
+  DEFAULT_DIG_MIN, parseDigMin, parseDrones, parseMission, type MissionKind, type DigLevel, type DroneKit, type TerrainFile,
 } from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
 import type { Aff, RoleKey } from './symbols';
@@ -29,6 +29,8 @@ export interface SymbolFeature {
   /** Planeeritud marsruut, mida üksus mängu alguses järgib. */
   route: LngLat[];
   roe: Roe;
+  /** Missioon, mida üksus marsruudi lõpus täidab. */
+  task?: MissionKind;
   /** Kaevumise tase (puudub = ainult kerge vari), kas positsioon on alguses valmis, ja droonid. */
   dig?: DigLevel;
   dugIn?: boolean;
@@ -235,6 +237,7 @@ export function validatePlan(raw: any): Plan {
         roe: ['free', 'return', 'hold'].includes(f.roe) ? f.roe : 'free',
         ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}),
         ...(parseDrones(f.drones) ? { drones: parseDrones(f.drones) } : {}),
+        ...(parseMission(f.task) ? { task: parseMission(f.task) } : {}),
         ...(typeof f.el === 'string' && f.el ? { el: f.el.slice(0, 24) } : {}),
         ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
         ...(typeof f.app6 === 'string' && /^\d{12}$/.test(f.app6) ? { app6: f.app6 } : {}),

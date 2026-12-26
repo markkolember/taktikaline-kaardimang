@@ -363,3 +363,18 @@ body.hide-right.pins-right #rtop { display: none; }
 #left .rolebar .rs .p-b.on { background: var(--blue); border-color: var(--blue); color: #06131f; } #left .rolebar .rs .p-r.on { background: var(--red); border-color: var(--red); color: #1c0605; }
 .rolebar select { width: 100%; } .rolebar p { margin: 6px 0 0; }
 body.hide-left.pins-left #left .rolebar { display: none; }
+/* üksuse varustus: masinad, relvad, laskekaugus ja mõju raadius */
+.kitr { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; margin: 3px 0; }
+.kitr summary { cursor: pointer; font-size: 12px; }
+.kitg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 4px; font-size: 11px; margin: 4px 0; }
+.kitg.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kitg span { color: var(--dim); } .kitg b { font-weight: 600; } .kitg input { width: 100%; min-width: 0; padding: 3px; }
+.kitrow { display: flex; gap: 4px; align-items: center; margin: 4px 0; } .kitrow input:first-child, .kitrow select { flex: 1; min-width: 0; }
+.kitrow input[type=number] { width: 62px; flex: none; } .kitrow button { flex: none; width: auto; }
+.kitbox { margin: 2px 0 4px; font-size: 12px; } .kitbox > summary { color: var(--acc); cursor: pointer; font-size: 11px; }
+.orged .side h4 { margin: 12px 0 2px; } .orged .side textarea { width: 100%; }
+.kitsum { margin-top: 8px; } .kitsum > summary { cursor: pointer; color: var(--acc); }
+.orged .side { max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+
+/* struktuur ja missioon: üksuste loend kerib omaette, et missiooni nupud jääksid nähtavale */
+.units.troops { max-height: 240px; overflow-y: auto; } .units.troops small { white-space: normal; }
