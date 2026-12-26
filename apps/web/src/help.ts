@@ -8,7 +8,9 @@ import { lang } from './i18n';
 type Txt = { et: string; en: string };
 const H: Record<string, Txt> = {
   // --- vasak: käsk ja selle punktid
-  'sec.ord': { et: 'Kõrgema üksuse käsk, mille alusel sa planeerid, ja sinu enda käsk alluvatele. Admin kirjutab kõrgema käsu; sina kirjutad oma käsu.', en: 'The higher unit’s order you plan from, and your own order to your subordinates.' },
+  'sec.ord': { et: 'Kõrgema ülema käsk, mille alusel sa planeerid. Ühises mängus kirjutab selle admin kummalegi poolele eraldi.', en: 'The higher commander’s order you plan from.' },
+  'sec.own': { et: 'Minu käsk: sinu enda käsk alluvatele. Tee enne lahenduskäik.', en: 'Your own order to your subordinates.' },
+  'sec.adm': { et: 'Admin: mida mängijad ja sina näed, korrektuurid pausi ajal ja hetke olukorra salvestamine.', en: 'Admin: visibility, corrections while paused and saving the situation.' },
   'sec.env': { et: '0. Keskkond: ilm, valgus, maastik ja muu, mis mõjutab kõiki pooli (nähtavus, liikumine, side).', en: '0. Environment: weather, light, terrain and anything else that affects all sides.' },
   'sec.sit': { et: '1. Olukord: vastase jõud, asukoht ja tõenäoline tegevus ning omade naaberüksused ja toetus.', en: '1. Situation: enemy forces, location and likely action, plus own neighbours and support.' },
   'sec.up': { et: '2. Kõrgema ülema tahe: mida ülem tahab saavutada ja miks. Selle järgi otsustad ka siis, kui olukord muutub.', en: '2. Higher commander’s intent: what is to be achieved and why.' },

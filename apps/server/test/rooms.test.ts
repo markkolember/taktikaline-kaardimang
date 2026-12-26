@@ -65,6 +65,33 @@ function client(u = 'alice') {
 }
 
 describe('kahe arvuti mäng', () => {
+  // õigused liiguvad: jao liige juhib jagu, jaoülema liitumisel lähevad need talle ja lahkumisel tulevad tagasi
+  it('kuulipildur juhib jagu, kuni jaoülem on mängust väljas', async () => {
+    const a = client('alice'), b = client('bob');
+    await Promise.all([a.open, b.open]);
+    a.send({ t: 'create', scenario: serializeScenario(scenario), role: { ...blueSquad, node: `${(blueSquad as any).node.split('.').slice(0, 4).join('.')}.3` } });
+    const made = (await a.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
+    expect(made.cmd).toEqual(['b1']);
+    b.send({ t: 'join', code: made.code, role: blueSquad });
+    expect(((await b.wait((m) => m.t === 'joined')) as any).cmd).toEqual(['b1']);
+    await a.wait((m) => m.t === 'cmd' && m.cmd.length === 0);
+    b.ws.close();
+    await a.wait((m) => m.t === 'cmd' && m.cmd[0] === 'b1');
+    a.ws.close();
+  });
+  it('missioon lahingpaarile: paar eraldub, mängija juhib mõlemat osa ja vigast käsku ei võeta', async () => {
+    const a = client('alice');
+    await a.open;
+    a.send({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad });
+    await a.wait((m) => m.t === 'created');
+    a.send({ t: 'order', order: { kind: 'mission', unitId: 'b1', mission: 'recon', to: [600, 600], slots: [0, 1] } });
+    expect(((await a.wait((m) => m.t === 'cmd')) as any).cmd.sort()).toEqual(['b1', 'b1~2']);
+    a.send({ t: 'order', order: { kind: 'mission', unitId: 'b1', mission: 'vale' as any, to: [600, 600] } });
+    await a.wait((m) => m.t === 'error' && m.message === 'badOrder');
+    a.send({ t: 'order', order: { kind: 'stop', unitId: 'b1', slots: [-1] } });
+    await a.wait((m) => m.t === 'error' && m.message === 'badOrder');
+    a.ws.close();
+  });
   it('loob mängu, teine liitub, käsuõigus on struktuuri järgi ja udu kehtib', async () => {
     const a = client('alice'), b = client('bob');
     await Promise.all([a.open, b.open]);
@@ -358,6 +385,103 @@ describe('aegumistähtaeg', () => {
     r.handle(ws, JSON.stringify({ t: 'join', code, role: blueSquad }), ALICE);
     expect(out.at(-1).message).toBe('gameExpired');
     expect(kept.has(code)).toBe(true);
+    r.close();
+  });
+});
+
+// --- Admini töövahendid: enda vaade, korrektuurid pausi ajal, järgmine etapp ja salvestatud olukorrad ---
+describe('admini vaade, korrektuurid ja salvestatud olukorrad', () => {
+  const setup = () => {
+    const saved: { owner: number; name: string; data: string }[] = [];
+    const r = new Rooms({ tickMs: 5, sendEvery: 1, org, snaps: { put: (owner, name, _m, data) => { saved.push({ owner, name, data }); }, get: (id, owner, admin) => (saved[id] && (admin || saved[id].owner === owner) ? saved[id].data : null) } });
+    const player = (acc: typeof ALICE) => {
+      const out: any[] = [], ws = { readyState: WebSocket.OPEN, send: (d: string) => out.push(JSON.parse(d)) } as unknown as WebSocket;
+      return { out, say: (m: object) => r.handle(ws, JSON.stringify(m), acc), last: (t: string) => out.filter((m) => m.t === t).at(-1), leave: () => r.leave(ws) };
+    };
+    return { r, player, saved };
+  };
+  const adminRole = { kind: 'admin' };
+
+  it('admin näeb arvuti vastu mängides mõlemat poolt ja saab valida, mida ta ise näeb', () => {
+    const { r, player } = setup(), a = player(ADMIN);
+    a.say({ t: 'create', scenario: serializeScenario({ ...scenario, friendlyAi: true }), role: adminRole, ai: 'r' });
+    expect(a.last('state').view.units.map((u: any) => u.id).sort()).toEqual(['b1', 'b2', 'r1']);
+    expect(a.last('state').eye).toEqual({ vision: 'all', side: 'b' });
+    // oma poolt juhib admin ise, mitte arvuti
+    expect(a.last('state').view.units.some((u: any) => u.side === 'b' && u.auto)).toBe(false);
+    a.say({ t: 'control', eye: { vision: 'seen', side: 'r' } });
+    expect(a.last('state').view.units.map((u: any) => u.id)).toEqual(['r1']);
+    expect(a.last('scene').scenario.graphics ?? []).toEqual([]);
+    a.say({ t: 'control', eye: { vision: 'all', side: 'b' } });
+    expect(a.last('scene').scenario.units).toHaveLength(3);
+    r.close();
+  });
+
+  it('mängija ei saa admini vaadet, korrektuuri ega järgmist etappi', () => {
+    const { r, player } = setup(), a = player(ALICE);
+    a.say({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad });
+    a.say({ t: 'control', eye: { vision: 'all', side: 'r' } });
+    expect(JSON.stringify(a.out)).not.toMatch(/Punane|"r1"/);
+    expect(a.last('state').eye).toBeUndefined();
+    a.say({ t: 'fix', fix: { unitId: 'b1', hp: 50 } });
+    expect(a.last('error').message).toBe('adminOnly');
+    a.say({ t: 'control', next: true });
+    expect(a.out.at(-1).message).toBe('adminOnly');
+    r.close();
+  });
+
+  it('korrektuure saab teha ainult pausi ajal ja pärast seda mäng jätkub', () => {
+    const { r, player } = setup(), a = player(ADMIN);
+    a.say({ t: 'create', scenario: serializeScenario(scenario), role: adminRole });
+    a.say({ t: 'control', paused: false });
+    a.say({ t: 'fix', fix: { unitId: 'b1', hp: 50 } });
+    expect(a.last('error').message).toBe('fixPause');
+    a.say({ t: 'control', paused: true });
+    a.say({ t: 'fix', fix: { unitId: 'b1', hp: 50, to: [900, 99999] } });
+    expect(a.last('state').view.units.find((u: any) => u.id === 'b1')).toMatchObject({ hp: 50, x: 900, y: 3000 });
+    a.say({ t: 'fix', fix: { unitId: 'b2', out: true } });
+    expect(a.last('state').view.units.map((u: any) => u.id)).toEqual(['b1', 'r1']);
+    // viimast üksust ei saa välja võtta: siis oleks lahing läbi
+    a.say({ t: 'fix', fix: { unitId: 'r1', out: true } });
+    expect(a.last('error').message).toBe('badFix');
+    a.say({ t: 'control', paused: false });
+    expect(a.last('state').paused).toBe(false);
+    r.close();
+  });
+
+  it('üksuse annab ära selle ülem, enda alla võtab iga oma poole ülem, laskur ei saa', () => {
+    const { r, player } = setup(), a = player(ALICE), b = player(BOB);
+    a.say({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad });
+    b.say({ t: 'join', code: a.last('created').code, role: { kind: 'side', side: 'b', node: 'b.1.1.2.1' } });
+    b.say({ t: 'attach', attach: { unitId: 'b1', to: 'b.1.1.2' } });
+    expect(b.last('error').message).toBe('noCommand');
+    a.say({ t: 'attach', attach: { unitId: 'b1', to: 'b.1.1.2' } });
+    expect([a.last('cmd').cmd, b.last('cmd').cmd]).toEqual([[], ['b1', 'b2']]);
+    a.say({ t: 'attach', attach: { unitId: 'b1', to: null }, take: true });
+    expect([a.last('cmd').cmd, b.last('cmd').cmd]).toEqual([['b1'], ['b2']]);
+    // vastase üksust enda alla võtta ei saa
+    a.say({ t: 'attach', attach: { unitId: 'r1', to: null }, take: true });
+    expect(a.last('error').message).toBe('noCommand');
+    r.close();
+  });
+
+  it('salvestatud olukorrast saab korduvalt uue mängu, võõras seda ei ava', () => {
+    const { r, player, saved } = setup(), a = player(ALICE), b = player(BOB);
+    a.say({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad, ai: 'r' });
+    const code = a.last('created').code;
+    a.say({ t: 'snapshot', name: ' ' });
+    expect(a.last('error').message).toBe('noName');
+    a.say({ t: 'snapshot', name: 'Enne rünnakut' });
+    expect(a.last('saved')).toEqual({ t: 'saved', name: 'Enne rünnakut' });
+    expect(saved).toHaveLength(1);
+    b.say({ t: 'create', snap: 0, role: blueSquad });
+    expect(b.last('error').message).toBe('noSnap');
+    a.say({ t: 'create', snap: 0, role: blueSquad });
+    expect(a.last('joined').code).not.toBe(code);
+    expect(a.last('joined').host).toBe(true);
+    expect(JSON.stringify(a.out)).not.toMatch(/Punane/);
+    a.say({ t: 'create', snap: 0, role: blueSquad });
+    expect(r.size).toBe(3);
     r.close();
   });
 });

@@ -1,4 +1,4 @@
-import type { Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
+import type { Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mission, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
@@ -15,7 +15,8 @@ import { runAI, thinkInterval } from './ai.js';
 import { assessDamage, digIn, hitTotal, hurt, noteBlast, noteDamage, protection, type Hits } from './damage.js';
 import { DRONE_HEARD, ISR_SEE, flyDrones, launch, orderDrop } from './drones.js';
 import { allUnits, bailOut, dismount, mount, shareCargoDamage } from './transport.js';
-import { mergeTeams, rootOf, shareOf, splitUnit } from './teams.js';
+import { runMissions, startMission } from './mission.js';
+import { mergeTeams, resolvePart, rootOf, shareOf, splitUnit } from './teams.js';
 
 /** Simulatsiooni samm sekundites. Mäng on deterministlik: sama algseis ja samad käsud annavad sama tulemuse. */
 export const TICK = 0.5;
@@ -82,7 +83,7 @@ export const UNIT_DEFAULTS = {
 };
 
 export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
-  return {
+  const g: GameState = {
     scenario,
     weather: startWeather(scenario),
     vision: scenario.vision ?? 'memory',
@@ -128,6 +129,9 @@ export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
     dead: [],
     found: { b: [], r: [] },
   };
+  // plaanis antud missioonid; arvuti juhitud pool otsustab ise
+  for (const u of g.units) if (u.task && u.route.length && !ai.includes(u.side)) startMission(u, u.task, u.route.at(-1)!);
+  return g;
 }
 
 /** Suitsugranaate terve üksuse kohta, meeskonnal vastavalt suurusele vähem. */
@@ -160,11 +164,22 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
  * Rakendab mängija või arvutivastase käsu. Vale poole üksusele antud käsk jäetakse vahele.
  * `byAi` eristab arvuti enda käske: mängija käsk peatab arvuti juhtimise selle üksuse üle 5 minutiks.
  */
-export function applyOrder(g: GameState, side: Side, o: Order, byAi = false): boolean {
+export function applyOrder(g: GameState, side: Side, order: Order, byAi = false): boolean {
+  const o = g.over ? null : resolvePart(g, side, order);
+  if (!o) return false;
   const u = g.units.find((x) => x.id === o.unitId);
   if (!u || u.side !== side || g.over) return false;
   if (!byAi) u.manualUntil = g.t + 300;
+  // uus liikumise või käitumise käsk lõpetab missiooni; tempo ja tulereegleid saab missiooni ajal muuta
+  if (o.kind === 'mode' || o.kind === 'stop' || o.kind === 'move' || o.kind === 'mount' || o.kind === 'fire') delete u.mission;
   switch (o.kind) {
+    case 'mission': {
+      const to: Pt = [clamp(o.to[0], 0, g.scenario.width), clamp(o.to[1], 0, g.scenario.height)];
+      u.route = [];
+      if (!setPath(g, u, to)) { say(g, u, 'noRoute'); return false; }
+      startMission(u, o.mission, to);
+      return true;
+    }
     case 'mode':
       u.mode = o.mode;
       u.manualUntil = 0;
@@ -250,7 +265,7 @@ function firePlans(g: GameState, vis: Record<Side, Set<string>>) {
   }
 }
 
-function setPath(g: GameState, u: Unit, to: Pt): boolean {
+export function setPath(g: GameState, u: Unit, to: Pt): boolean {
   const p = findPath(g.scenario.terrain, u.type, [u.x, u.y], to);
   if (!p) { u.path = []; return false; }
   u.path = p;
@@ -295,6 +310,7 @@ export function step(g: GameState, dt = TICK) {
   for (const s of g.smokes) { s.x += sx * dt; s.y += sy * dt; }
   const vis = { b: visibleTo(g, 'b'), r: visibleTo(g, 'r') };
   updateContacts(g, vis);
+  runMissions(g, vis);
   firePlans(g, vis);
   for (const s of ['b', 'r'] as Side[]) discover(g, s);
   const dmg: Hits = new Map();
@@ -315,7 +331,7 @@ export function step(g: GameState, dt = TICK) {
         const all = g.ai.includes(s);
         // määratud käitumisega üksus täidab enne mängija viimase käsu ja jätkab siis ise
         const units = g.units.filter((u) => u.side === s && (all || g.auto.includes(u.id) ? u.manualUntil <= g.t
-          : u.mode !== 'manual' && !u.fire && (u.manualUntil <= g.t || (!u.path.length && !u.route.length))));
+          : (!u.mission || u.mission.done) && u.mode !== 'manual' && !u.fire && (u.manualUntil <= g.t || (!u.path.length && !u.route.length))));
         if (units.length) runAI(g, s, units, vis[s]);
       }
     }
@@ -584,6 +600,31 @@ function checkOver(g: GameState) {
   if (g.over) report(g, 'over', { b: totalScore(g, 'b'), r: totalScore(g, 'r'), reason: g.over.reason });
 }
 
+// --- Admini korrektuurid: mäng on pausil ja admin parandab ühe üksuse asukohta, seisu või võtab selle mängust välja ---
+
+export interface Fix { unitId: string; to?: Pt; /** Elujõud ja laskemoon protsentides. */ hp?: number; ammo?: number; /** Üksus võetakse mängust välja (kaotuseks ega punktideks ei loeta). */ out?: boolean }
+/** Tagastab, kas midagi muutus. Üksuse enda pool saab muudatuse kohta ettekande. */
+export function fixUnit(g: GameState, f: Fix): boolean {
+  const u = g.units.find((x) => x.id === f.unitId);
+  if (!u || g.over) return false;
+  if (f.out) {
+    if (g.units.filter((x) => x.side === u.side).length < 2) return false;
+    g.units = g.units.filter((x) => x !== u);
+    for (const s of ['b', 'r'] as Side[]) g.contacts[s] = g.contacts[s].filter((c) => c.id !== u.id);
+    report(g, 'fixedOut', { unit: u.name }, u.side, u);
+    return true;
+  }
+  if (f.to) {
+    const x = Math.max(0, Math.min(g.scenario.width, f.to[0])), y = Math.max(0, Math.min(g.scenario.height, f.to[1]));
+    // uues kohas algab kõik puhtalt lehelt: vana teekond, tuleülesanne ja kaevik jäävad maha
+    if (dist(u, { x, y }) > 1) Object.assign(u, { x, y, path: [], route: [], fire: null, dug: 0 }), delete u.mission, delete u.fight;
+  }
+  if (f.hp !== undefined) u.hp = Math.max(1, Math.min(100, f.hp));
+  if (f.ammo !== undefined) u.ammo = Math.max(0, Math.min(100, f.ammo));
+  report(g, 'fixed', { unit: u.name }, u.side, u);
+  return true;
+}
+
 /** Lõpetab lahingu enne aega (mängu juhi otsus): võidab see, kellel on praegu rohkem punkte. */
 export function endGame(g: GameState) {
   if (g.over) return;
@@ -634,6 +675,9 @@ export interface UnitView {
   auto?: boolean;
   /** Jagunenud jao meeskond. */
   part?: TeamPart;
+  mission?: Pick<Mission, 'kind' | 'to' | 'done'>;
+  /** Kelle alla üksus on ajutiselt antud (struktuurisõlm). */
+  att?: string;
   /** Kes on masina peal (ainult oma üksusel). */
   cargo?: { id: string; name: string; men: number }[];
 }
@@ -712,7 +756,8 @@ function ownView(g: GameState, u: Unit): UnitView {
     fire: u.fire ? { x: u.fire.x, y: u.fire.y, shell: u.fire.shell, rounds: u.fire.rounds } : null,
     shelter: shelterAt(g, u) < 1,
     auto: u.manualUntil <= g.t && (g.ai.includes(u.side) || g.auto.includes(u.id)),
-    ...(u.part ? { part: u.part } : {}),
+    ...(u.part ? { part: u.part } : {}), ...(u.att ? { att: u.att } : {}),
+    ...(u.mission ? { mission: { kind: u.mission.kind, to: u.mission.to, ...(u.mission.done ? { done: true } : {}) } } : {}),
     ...(u.cargo?.length ? { cargo: u.cargo.map((c) => ({ id: c.id, name: c.name, men: men(c) })) } : {}),
   };
 }
@@ -728,10 +773,11 @@ function summary(g: GameState, s: Side): SideSummary {
   return { units: live.size + gone.size + old, unitsLost: gone.size + old, men: total, menLost: lostMen, score: totalScore(g, s) };
 }
 
-function build(g: GameState, side: Side, eventsAfter: number, all: boolean): SideView {
+/** `vision` on nähtavus, mille järgi see vaade tehakse: tavaliselt mängu oma, adminil tema enda valitud. */
+function build(g: GameState, side: Side, eventsAfter: number, all: boolean, vision: Vision = g.vision ?? 'memory'): SideView {
   const seen = all ? null : visibleTo(g, side);
   const units = g.units
-    .filter((u) => !seen || g.vision === 'all' || u.side === side || seen.has(u.id))
+    .filter((u) => !seen || vision === 'all' || u.side === side || seen.has(u.id))
     .map((u): UnitView => (!seen || u.side === side ? ownView(g, u) : {
       // nime asemel ainult tüüp ja tugevus on ligikaudne, sest vaatleja täpset seisu ei tea
       id: u.id, side: u.side, type: u.type, name: '', x: u.x, y: u.y, hp: Math.ceil(u.hp / 25) * 25, firing: u.firing, strength: UNITS[u.type].strength,
@@ -744,13 +790,13 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean): Sid
     weather: g.weather,
     fired: all ? g.fired : g.fired.filter((id) => firesOf(g.scenario, side).some((f) => f.id === id)),
     units,
-    contacts: all || g.vision === 'live' ? [] : g.contacts[side].filter((c) => !ids.has(c.id)),
+    contacts: all || vision === 'live' || vision === 'seen' ? [] : g.contacts[side].filter((c) => !ids.has(c.id)),
     drones: g.drones.filter((d) => all || d.side === side || g.units.some((u) => u.side === side && dist(u, d) <= DRONE_HEARD)).map((d) => (all || d.side === side
       ? { id: d.id, side: d.side, kind: d.kind, from: d.from, x: d.x, y: d.y, to: d.to, back: d.back, left: Math.max(0, Math.ceil((d.until - g.t) / 60)), drops: d.drops }
       : { id: d.id, side: d.side, kind: d.kind, x: d.x, y: d.y })),
-    sounds: all || g.vision === 'all' ? [] : heardBy(g, side).filter((x) => !ids.has(x.id)).map(({ kind, x, y }) => ({ kind, x, y })),
+    sounds: all || vision === 'all' || vision === 'seen' ? [] : heardBy(g, side).filter((x) => !ids.has(x.id)).map(({ kind, x, y }) => ({ kind, x, y })),
     vision: g.vision ?? 'memory',
-    works: (g.scenario.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || g.vision === 'all' || knows(g, side, w))),
+    works: (g.scenario.graphics ?? []).filter((w) => isWork(w.gtype) && w.color === otherSide(side) && (all || vision === 'all' || knows(g, side, w))),
     control: { ...g.control },
     // vastase üksuste kaotust võib mängija punktide järgi aimata, täpset seisu mitte
     score: { b: totalScore(g, 'b'), r: totalScore(g, 'r') },
@@ -760,18 +806,18 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean): Sid
     events: g.events.filter((e) => e.n > eventsAfter && (all || !e.to || e.to === side)),
     over: g.over,
     ...(all ? { all: true } : {}),
-    ...(g.vision === 'all' ? { noFog: true } : {}),
+    ...(vision === 'all' ? { noFog: true } : {}),
     ...(g.over ? { damage: g.damage } : {}),
     ...(g.over ? { summary: { b: summary(g, 'b'), r: summary(g, 'r') } } : {}),
   };
 }
 
 /** Poole vaade. Pärast mängu lõppu näevad mõlemad kogu kaarti, et lahingut arutada. */
-export function viewFor(g: GameState, side: Side, eventsAfter = 0): SideView {
-  return build(g, side, eventsAfter, !!g.over);
+export function viewFor(g: GameState, side: Side, eventsAfter = 0, vision?: Vision): SideView {
+  return build(g, side, eventsAfter, !!g.over, vision);
 }
 
-/** Admini vaade: mõlema poole kõik üksused ja kõik sündmused. */
-export function viewAll(g: GameState, eventsAfter = 0): SideView {
-  return build(g, 'b', eventsAfter, true);
+/** Admini vaade: mõlema poole kõik üksused ja kõik sündmused. `side` on pool, mida admin ise juhib. */
+export function viewAll(g: GameState, eventsAfter = 0, side: Side = 'b'): SideView {
+  return build(g, side, eventsAfter, true);
 }

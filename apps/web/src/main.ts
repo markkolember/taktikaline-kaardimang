@@ -1,3 +1,4 @@
+import { TROOP_LEVELS, troopsAt, troopsHtml, type TroopLevel, type TroopUnit } from './troops';
 import { info, initHelp } from './help';
 import { initMgrsGrid } from './mgrsgrid';
 import { kitTableHtml } from './kitview';
@@ -7,8 +8,9 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, ImageSource, MapMouseEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, tierSide, isWork, CLEAR, VISIONS, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewshed, HIDDEN,
+  CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewshed, HIDDEN,
   type AiLevel, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid, type Viewshed,
+  MISSION_KINDS, PART_ORDERS, crewOf, partSlots, rootOf, type MissionKind, type Order,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
@@ -18,6 +20,7 @@ import {
 import {
   GRAPHIC_TYPES, WORK_GRAPHICS, PlanStore, isArea, maxPoints, minPoints, emptyPlan, uid, validatePlan,
   type GraphicFeature, type GraphicType, type LngLat, type Plan, type SymbolFeature,
+  type GameArea,
 } from './plan';
 import {
   BOTTOM_TABS, DEFAULT_SETTINGS, REL_KEYS, SIZE_MAX, SIZE_MIN, TOP_TABS, loadSettings, onSettingsSave, parseSettings, saveSettings, sizeFor, splitUnit,
@@ -25,6 +28,7 @@ import {
 } from './settings';
 import { quickFrame, quickPlanHtml, quickPlayHtml } from './quickbar';
 import { openOrgEditor } from './orgedit';
+import { pickRole, roleBarHtml } from './rolepick';
 import { openTacticEditor } from './tacticedit';
 import { renderAdvice } from './adviser';
 import { applyRelief, loadOwnMaps } from './relief';
@@ -35,9 +39,12 @@ import {
 } from './orderbook';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
-import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpMeta } from './ops';
+import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
+import { fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
+import { attachHtml, nodeSymbols, sitSidesHtml, spareNodes, type SitSide } from './situation';
+import { presetPlan, presetsHtml } from './presets';
 import { ReplaySession, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
 import { SHOW_KEYS, mergeUnits, tierOf, type ShowKey } from './aggregate';
 import { TASKS, isTask, task, taskSvg } from './tasks';
@@ -54,7 +61,7 @@ import {
   GAME_KEY, LocalSession, NetSession, gameTypeOf, gameUnits, scenarioFromPlan, type Peers, type Session, type StateMsg, type TomEvent,
 } from './session';
 import {
-  api, currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, setOrg, showLobby, sideOfRole, startAccount,
+  api, currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, setOrg, setRole, describe, showLobby, sideOfRole, startAccount,
 } from './account';
 
 // ---------------------------------------------------------------- olek
@@ -122,6 +129,11 @@ let aim: Aim = 'move';
 let multiSelect = false;
 /** Kõik selle mängu ettekanded: server saadab iga ettekande üks kord. */
 let reports: GameEvent[] = [];
+/** Struktuur ja missioon (troops.ts): valitud tase, jao osa, missioon, millele näidatakse sihtkohta, ja plaanis valitud üksused. */
+let troopLevel: TroopLevel = 'sqd';
+let part: { id: string; root: string; slots: number[] } | null = null;
+let missionAim: MissionKind | null = null;
+let planTroops: string[] = [];
 let peers: Peers = { b: 0, r: 0, a: 0 };
 /** Kas teisel poolel on keegi (mängu looja ootab teist mängijat). */
 const peerConnected = () => !session || session.role.kind === 'admin' || peers.ai !== undefined || session instanceof LocalSession || peers[session.side === 'b' ? 'r' : 'b'] > 0;
@@ -233,33 +245,195 @@ function planSections(): Section[] {
   if (s?.phase === 'wait') return tom;
   // TOM-is näeb pool admini käsku ainult lugemiseks; enda plaanis (ilma ühise mänguta) saab kirjutada mõlemad
   const names = new Map(units.map((u) => [u.id, u.name]));
-  const ord = { id: 'ord', title: t('sec_ord'), body: who + cp('all') + orderTextHtml(p, adm, own, tr, solo, (id) => names.get(id) ?? '–') };
-  const env = point('env', environmentHtml(p, tr)), sit = point('sit', pointHtml(p, 'sit', tr));
+  const text = orderTextHtml(p, adm, own, tr, solo, (id) => names.get(id) ?? '–');
+  const ord = { id: 'ord', title: t('sec_ord'), body: who + cp('all') + text.higher }, mine = { id: 'own', title: t('sec_own'), body: text.own };
+  const env = point('env', environmentHtml(p, tr)), sit = point('sit', pointHtml(p, 'sit', tr) + planSitHtml());
   const mark = (g: GraphicType, label: Key, lab = '') => `<button data-draw="${g}" data-lab="${esc(lab)}" class="${tool === `g:${g}` && drawLabel === lab ? 'on' : ''}">${ICON.dot}<span>${esc(t(label))}</span></button>`;
   const sol = (draw: boolean): Section => ({ id: 'sol', title: t('sec_sol'), body: (isAdm ? who : '') + solutionHtml(p, own, tr, canOwn, units, draw ? {
     sPos: mark('trench', 'g_trench') + mark('strongpoint', 'g_strongpoint'), sHeavy: mark('bunker', 'g_bunker'), sKill: mark('area', 'solveKill', t('solveKillAbbr')),
     sEng: mark('wire', 'g_wire') + mark('minefield', 'g_minefield') + mark('atditch', 'g_atditch'),
   } : {}) });
-  if (s?.phase === 'think') return [...tom, ord, env, sit, point('up', pointHtml(p, 'up', tr)), sol(false)];
+  if (s?.phase === 'think') return [...tom, ord, sol(false), mine, env, sit, point('up', pointHtml(p, 'up', tr))];
   return [
-    ...tom, ord,
+    ...tom, troopsSection(), ord, sol(true), mine,
     env, sit,
     point('up', pointHtml(p, 'up', tr), draw('objective')),
     point('bat', executionHtml(p, tr, units), `${draw('attack', 'axis', 'supatk', 'flank', 'boundary', 'area')}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}${btn('fWorks', `${t('worksGroup')} ▸`, fly === 'works')}`),
     point('time', coordinationHtml(p, tr), draw('phase')),
     point('fire', firesHtml(p, tr, units, placing)),
     point('sup', pointHtml(p, 'sup', tr)), point('sig', pointHtml(p, 'sig', tr)),
-    sol(true),
   ];
 }
 
 /** Lahingu lõpetamine enne aega: mängu looja, TOM-is mängija vastu ainult admin (sama reegel on serveris). */
 let endSure = false;
 const canEnd = () => !!session?.isHost && !(session instanceof ReplaySession) && mode === 'play' && !!state && !state.view.over && (!session.tom || !!currentUser()?.admin || !!peers.ai);
-const visionSelect = (id: string, cur: Vision, dis = '') => `<select id="${id}" ${dis}>${VISIONS.map((k) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(t(`vis_${k}`))}</option>`).join('')}</select><p class="small">${esc(t(`visH_${cur}`))}</p>`;
 
 /** Aega juhib mängu looja; TOM-is saab lahingut peatada ainult admin. */
 const canPause = () => !!session?.isHost && !(session.tom && !state?.paused && !currentUser()?.admin);
+
+// --- Struktuur ja missioon: taseme ja üksuse valik ning missioon kaardile (sama osa plaanis ja mängus) ---
+
+/** Üksused, mida selles menüüs juhtida saab: mängus enda käsutada olevad, plaanis oma poole muudetavad märgid. */
+function troopUnits(): TroopUnit[] {
+  if (mode === 'play') return commandedUnits().map((u) => ({
+    id: u.id, root: rootOf(u), name: u.name, org: session!.scenario.units.find((x) => x.id === rootOf(u))?.org,
+    ...(UNITS[u.type].dismounted && !UNITS[u.type].indirect ? { slots: u.part?.slots ?? Array.from({ length: u.strength }, (_, i) => i) } : {}),
+  }));
+  const aff = planSide() === 'b' ? 'F' : 'H';
+  return gameUnits(store.plan).filter(({ f }) => f.aff === aff && canPlace(store.plan, f)).map(({ f, type }) => ({
+    id: f.id, root: f.id, name: [f.designation, t(`ut_${type}`)].filter(Boolean).join(' '), org: f.org,
+    ...(UNITS[type].dismounted && !UNITS[type].indirect ? { slots: f.roster.map((_, i) => i) } : {}),
+  }));
+}
+/** Plaanis valitud üksused: puust valitud või üks kaardilt valitud märk. */
+const plannedSel = () => { const ids = selected && !planTroops.includes(selected) ? [selected] : selected ? planTroops : [], ok = new Set(troopUnits().map((u) => u.id)); return ids.filter((id) => ok.has(id)); };
+function troopsSection(): Section {
+  const play = mode === 'play', sel = play ? selectedUnits().map((u) => u.id) : plannedSel();
+  const kinds = new Set(sel.map((id) => { const f = play ? null : store.find(id); return play ? state!.view.units.find((u) => u.id === id)?.mission?.kind : f?.kind === 'symbol' ? f.task : undefined; }));
+  return { id: 'troops', title: t('sec_troops'), body: troopsHtml(orgNodes(), {
+    level: troopLevel, units: troopUnits(), sel: new Set(sel), slots: play ? part?.slots : undefined, aim: missionAim, now: kinds.size === 1 && !part ? [...kinds][0] : undefined,
+    plan: !play, can: play || !store.locked,
+  }, esc) };
+}
+// --- 1. Olukord: vastase ja omade positsioonid, reserv ja ajutine allutamine (situation.ts) ---
+
+/** Kumma poole positsioonid on lahti ja millist kasutamata üksust oodatakse kaardile ("s:märk" või "n:struktuuri üksus"). */
+const sitOpen = new Set<Side>();
+let sitPut: { key: string; side: Side } | null = null;
+const affSide = (a: Aff): Side | null => (a === 'F' ? 'b' : a === 'H' ? 'r' : null);
+const nodeName = (id?: string) => orgNodes().find((n) => n.id === id)?.name;
+/** Struktuurist tohib uusi üksusi lisada enda plaanis ja admin; poole mängija saab lisada ainult vastast (oma hinnang). */
+const mayAdd = (side: Side) => !store.locked && !store.plan.op?.stage && (!store.plan.op || store.plan.op.as === 'a' || store.plan.op.as !== side);
+const unplaced = (side: Side) => spareNodes(orgNodes(), side, store.plan.features.flatMap((f) => (f.kind === 'symbol' && affSide(f.aff) === side ? [f.org] : [])));
+
+function planSitHtml(): string {
+  const p = store.plan, me = planSide(), on = new Set(plannedSel());
+  const side = (s: Side): SitSide => {
+    const mine = (r: boolean) => gameUnits(p, r).filter(({ f }) => affSide(f.aff) === s).map(({ f, type }) => ({
+      id: f.id, name: [f.designation, t(`ut_${type}`)].filter(Boolean).join(' '), on: on.has(f.id) || selected === f.id, can: !store.locked && canPlace(p, f),
+      sub: f.att ? `${t('attNow')}: ${nodeName(f.att) ?? '–'}` : nodeName(f.org),
+    }));
+    return { side: s, label: t(s === me ? 'sitOwn' : 'sitFoe'), open: sitOpen.has(s), map: mine(false), reserve: mine(true), spare: mayAdd(s) ? unplaced(s).list : [], placing: sitPut?.key ?? '', help: t('sitHelp') };
+  };
+  const f = store.find(selected), can = f?.kind === 'symbol' && affSide(f.aff) === me && !store.locked && canPlace(p, f) && !!gameTypeOf(f);
+  return `<h4>${esc(t('sitPos'))}</h4>${sitSidesHtml([side(me === 'b' ? 'r' : 'b'), side(me)], esc)}
+    ${sitOpen.has(me) && can ? attachHtml({ name: [(f as SymbolFeature).designation, t(`ut_${gameTypeOf(f as SymbolFeature)!}`)].filter(Boolean).join(' '), now: (f as SymbolFeature).att, nodes: orgOptions(me), give: true, take: false }, esc) : ''}`;
+}
+function gameSitHtml(): string {
+  const v = state?.view;
+  if (!v || !session) return '';
+  const me = session.side, sc = session.scenario, foe: Side = me === 'b' ? 'r' : 'b';
+  const orgOf = (u: UnitView) => sc.units.find((x) => x.id === rootOf(u))?.org;
+  const row = (u: UnitView) => ({ id: u.id, name: u.name || t(`ut_${u.type}`), on: gameSet.has(u.id), sub: u.att ? `${t('attNow')}: ${nodeName(u.att) ?? '–'}` : [nodeName(orgOf(u)), unitStatus(u)].filter(Boolean).join(' · ') });
+  const res = (s: Side) => (sc.reserve ?? []).filter((u) => u.side === s).map((u) => ({ id: u.id, name: u.name }));
+  const list: SitSide[] = [
+    { side: foe, label: t('sitFoe'), open: sitOpen.has(foe), placing: '', spare: [], reserve: res(foe),
+      map: [...v.units.filter((u) => u.side === foe).map(row), ...v.contacts.map((c) => ({ id: `c:${c.id}`, name: t(`ut_${c.type}`), sub: `${t('lastSeen')} ${clockAt(c.t)}` }))] },
+    { side: me, label: t('sitOwn'), open: sitOpen.has(me), placing: '', spare: [], reserve: res(me), map: v.units.filter((u) => u.side === me).map(row), help: t('sitGameHelp') },
+  ];
+  const u = v.units.find((x) => x.id === gameSel && x.side === me), take = session.role.kind === 'side' && !!u && !session.cmd.has(u.id);
+  const what = u && (part?.id === u.id ? `${u.name} (${part.slots.length} ${t('men')})` : u.name);
+  return `${sitSidesHtml(list, esc)}${sitOpen.has(me) && u && !v.over && session.attach ? attachHtml({ name: what!, now: part ? undefined : u.att, nodes: orgOptions(me), give: session.cmd.has(u.id), take }, esc) : ''}`;
+}
+function sitClick(b: HTMLElement): boolean {
+  const d = b.dataset;
+  if (d.sitside) { const s = d.sitside as Side; if (!sitOpen.delete(s)) sitOpen.add(s); renderLeft(); return true; }
+  if (d.sitgo) {
+    if (mode === 'plan') {
+      const f = store.find(d.sitgo);
+      if (f?.kind !== 'symbol') return true;
+      selected = f.id; planTroops = []; showProps(); renderLeft(); renderPlanMap();
+      if (!f.reserve) map.easeTo({ center: f.pos });
+      return true;
+    }
+    const v = state!.view, u = v.units.find((x) => x.id === d.sitgo) ?? v.contacts.find((c) => `c:${c.id}` === d.sitgo);
+    if (!u) return true;
+    if ('hp' in u) selectUnits([u.id], false);
+    map.easeTo({ center: toLngLat(session!.scenario.bbox, u.x, u.y) });
+    return true;
+  }
+  if (d.sitres) { store.change((p) => { const f = p.features.find((x) => x.id === d.sitres); if (f?.kind === 'symbol') { f.reserve = true; f.route = []; } }); return true; }
+  if (d.sitput) {
+    sitPut = sitPut?.key === d.sitput ? null : { key: d.sitput, side: d.side as Side };
+    tool = 'select'; placing = null; missionAim = null;
+    renderLeft(); renderFlyout();
+    if (sitPut && isNarrow()) togglePanel('left', false);
+    return true;
+  }
+  if (d.attake !== undefined && gameSel) { session?.attach?.({ unitId: gameSel, ...(part ? { slots: part.slots } : {}), to: null }, true); return true; }
+  return false;
+}
+/** Paneb valitud reservi või kasutamata üksuse klõpsatud kohta. */
+function putSpare(ll: LngLat) {
+  const { key, side } = sitPut!, id = key.slice(2);
+  sitPut = null;
+  if (key.startsWith('s:')) store.change((p) => { const f = p.features.find((x) => x.id === id); if (f?.kind === 'symbol') { delete f.reserve; f.pos = ll; } });
+  else store.change((p) => { p.features.push(...nodeSymbols(orgNodes(), unplaced(side).free, id, side, p.activeLayer, ll)); });
+  if (isNarrow()) togglePanel('left', true);
+}
+$('left').addEventListener('change', (e) => {
+  const el = e.target as HTMLSelectElement;
+  if (el.id !== 'attTo') return;
+  if (mode === 'play') { if (gameSel) session?.attach?.({ unitId: gameSel, ...(part ? { slots: part.slots } : {}), to: el.value || null }); return; }
+  store.change((p) => { const f = p.features.find((x) => x.id === selected); if (f?.kind === 'symbol') { if (el.value) f.att = el.value; else delete f.att; } });
+});
+
+/** Klõps selles osas. Tagastab, kas nupp kuulus siia. */
+function troopsClick(b: HTMLElement): boolean {
+  if (b.dataset.trl) { troopLevel = TROOP_LEVELS.find((l) => l === b.dataset.trl) ?? 'sqd'; renderLeft(); return true; }
+  if (b.dataset.tr) {
+    const x = troopsAt(orgNodes(), troopLevel, troopUnits()).find((k) => k.key === b.dataset.tr);
+    if (!x) return true;
+    let at: LngLat[];
+    if (mode === 'play') {
+      selectUnits(x.units, false);
+      if (x.slots) { part = { id: x.units[0], root: rootOf(state!.view.units.find((u) => u.id === x.units[0])!), slots: x.slots }; renderLeft(); renderGame(); }
+      at = state!.view.units.filter((u) => x.units.includes(u.id)).map((u) => toLngLat(session!.scenario.bbox, u.x, u.y));
+    } else {
+      planTroops = x.units; selected = x.units[0];
+      renderLeft(); renderPlanMap();
+      at = x.units.flatMap((id) => { const f = store.find(id); return f?.kind === 'symbol' ? [f.pos] : []; });
+    }
+    if (at.length) map.easeTo({ center: [at.reduce((n, p) => n + p[0], 0) / at.length, at.reduce((n, p) => n + p[1], 0) / at.length] });
+    return true;
+  }
+  if (b.dataset.ms === undefined) return false;
+  const m = MISSION_KINDS.find((k) => k === b.dataset.ms) ?? null;
+  if (!m) { const ids = plannedSel(); store.change((p) => { for (const f of p.features) if (f.kind === 'symbol' && ids.includes(f.id)) delete f.task; }); return true; }
+  missionAim = missionAim === m ? null : m;
+  if (mode === 'play') aim = 'move'; else { tool = 'select'; placing = null; draft = []; }
+  renderLeft(); renderFlyout();
+  if (missionAim && isNarrow()) togglePanel('left', false);
+  return true;
+}
+/** Sihtkoht iga üksuse jaoks: rühm hoiab oma paigutust, aga mitte laiemalt kui 150 m keskpunktist. */
+function spread<T extends { x: number; y: number }>(list: T[], to: Pt): [T, Pt][] {
+  const cx = list.reduce((n, u) => n + u.x, 0) / list.length, cy = list.reduce((n, u) => n + u.y, 0) / list.length;
+  const k = Math.min(1, 150 / Math.max(1, ...list.map((u) => Math.hypot(u.x - cx, u.y - cy))));
+  return list.map((u) => [u, [to[0] + (u.x - cx) * k, to[1] + (u.y - cy) * k]]);
+}
+/** Plaanis: missioon ja marsruut valitud üksustele. Tõstuklahviga jääb seni joonistatud marsruut alles ja koht lisatakse lõppu. */
+function planMission(kind: MissionKind, ll: LngLat, keep: boolean) {
+  const ids = plannedSel(), box = store.plan.area?.bbox, tr = tiers();
+  if (!box || !ids.length) return;
+  const list = ids.flatMap((id) => { const f = store.find(id); if (f?.kind !== 'symbol') return []; const [x, y] = toLocal(box, ...f.pos); return [{ id, x, y }]; });
+  const to = new Map(spread(list, toLocal(box, ...ll)).map(([u, p]) => [u.id, toLngLat(box, ...p)]));
+  const names = new Set(MISSION_KINDS.map((k) => t(`ms_${k}`)));
+  store.change((p) => {
+    for (const f of p.features) if (f.kind === 'symbol' && to.has(f.id)) { f.task = kind; f.route = [...(keep ? f.route : []), to.get(f.id)!]; }
+    // sama ülesanne läheb käsu punkti 3, kui seal pole juba oma sõnadega kirjutatud
+    if (tr.canEdit) for (const id of ids) {
+      const b = briefOf(p, tr.edit), x = b.tasks.find((k) => k.unit === id);
+      if (!x) b.tasks.push({ unit: id, what: t(`ms_${kind}`), with: '', why: '', end: '' }); else if (!x.what || names.has(x.what)) x.what = t(`ms_${kind}`);
+    }
+  });
+}
+/** Missiooni nimi sihtkoha juures kaardil. Sama koha ja missiooniga üksustel üks kord. */
+const missionMarks = (list: { kind: MissionKind; to: LngLat }[]): Feature[] => list.filter((x, i) => list.findIndex((y) => y.kind === x.kind && Math.hypot(y.to[0] - x.to[0], (y.to[1] - x.to[1]) * 2) < 0.006) === i)
+  .map((x) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: x.to }, properties: { role: 'label', color: '#9a6a00', text: t(`ms_${x.kind}`), size: 13, sel: 0 } }));
+/** Käsk serverile. Kui valitud on ainult osa jaost, läheb käsk sellele osale. */
+const give = (o: Order) => session?.order(part && o.unitId === part.id && PART_ORDERS.includes(o.kind) ? { ...o, slots: part.slots } : o);
 
 /** Mängu menüü: aeg, valitud üksus, käsud, üksused, tuletoetus, ettekanded ja kirjalik käsk. */
 function playSections(): Section[] {
@@ -274,6 +448,9 @@ function playSections(): Section[] {
       <div class="chips" role="group" aria-label="${esc(t('speed'))}">${SPEEDS.map((x) => `<button data-sp="${x}" class="${state?.speed === x ? 'on' : ''}" ${off}>${x.toLocaleString(lang() === 'en' ? 'en' : 'et')}×</button>`).join('')}</div>
       <div class="chips" role="group" aria-label="${esc(t('jump'))}">${JUMP_MINUTES.map((x) => `<button data-jp="${x}" ${host && !state?.jumping && !v?.over ? '' : 'disabled'}>+${x < 60 ? `${x} min` : `${x / 60} h`}</button>`).join('')}</div>
       <p class="small">${esc(state?.jumping ? t('jumping') : t('jumpHelp'))}</p>` },
+    ...adminSection(),
+    { id: 'sit', title: t('sec_sit'), body: gameSitHtml() },
+    troopsSection(),
     { id: 'orders', title: t('sec_orders'), body: `${ordersHtml(c)}<div class="tools">${lookButton()}</div><p class="small">${esc(isFireAim(aim) ? t('aimHelp') : own.length ? t('orderHelp') : t('nothingCommand'))}</p>` },
     { id: 'units', title: t('sec_units'), body: `${own.length > 1 ? `<div class="row"><button id="uAll">${esc(t('selectAll'))}</button><button id="uMulti" class="${multiSelect ? 'on' : ''}">${esc(t('multi'))}</button></div>` : ''}
       <div class="units">${own.map((u) => `<button data-u="${esc(u.id)}" class="${gameSet.has(u.id) ? 'on' : ''}"><span class="u"><b>${esc(u.name)}</b><small>${esc(unitStatus(u))}</small>
@@ -289,6 +466,40 @@ function playSections(): Section[] {
     { id: 'brief', title: t('sec_brief'), body: briefReadHtml(sides.flatMap(tiersOf).map((k) => [k, sc.briefs?.[k]]), nameOfUnit) },
   ];
 }
+
+// --- Admini osa mängu ajal (admin.ts): nähtavus, korrektuurid ja hetkeseisu salvestamine; salvestada saab ka mängu looja ---
+
+/** Kas korrektuurid on käsil: siis valib klõps kaardil üksuse ja klõps tühjal kohal viib selle sinna. */
+let fixing = false;
+const canFix = () => fixing && !!state?.paused && !!currentUser()?.admin && !!session?.fix;
+function adminSection(): Section[] {
+  const adm = !!state?.eye, over = !!state?.view.over, save = !!session?.isHost && session instanceof NetSession && !over;
+  if (!state || (!adm && !save)) return [];
+  const u = state.view.units.find((x) => x.id === gameSel);
+  return [{ id: 'adm', title: t(adm ? 'sec_adm' : 'snapTitle'), body: `${adm ? visionHtml(state.view.vision, state.eye!, session!.role.kind === 'admin', esc) : ''}
+    ${adm && !over && session!.isHost ? fixHtml({ paused: state.paused, on: fixing, unit: u, host: true }, esc) : ''}${save ? snapHtml(esc) : ''}` }];
+}
+function adminClick(b: HTMLElement): boolean {
+  const k = b.dataset.ad, val = (id: string) => Number((document.getElementById(id) as HTMLInputElement | null)?.value);
+  if (b.dataset.eyes) { session?.control({ eye: { vision: state!.eye!.vision, side: b.dataset.eyes as Side } }); return true; }
+  if (!k) return false;
+  if (k === 'stop') { fixing = true; session?.control({ paused: true }); }
+  if (k === 'fix') { fixing = true; renderLeft(); }
+  if (k === 'go') { fixing = false; session?.control({ paused: false }); }
+  if (k === 'save' && gameSel) session?.fix?.({ unitId: gameSel, hp: val('fixHp'), ammo: val('fixAmmo') });
+  if (k === 'out' && gameSel) { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('deleteSure'); } else session?.fix?.({ unitId: gameSel, out: true }); }
+  if (k === 'snap') {
+    const el = document.getElementById('snapName') as HTMLInputElement, name = el.value.trim();
+    if (!name) { toast(t('err_noName')); el.focus(); } else { (session as NetSession).snapshot(name); el.value = ''; }
+  }
+  return true;
+}
+$('left').addEventListener('change', (e) => {
+  const el = e.target as HTMLSelectElement;
+  if (mode !== 'play') return;
+  if (el.id === 'gVision') session?.control({ vision: el.value as Vision });
+  if (el.id === 'gEye') session?.control({ eye: { vision: el.value as Vision, side: state?.eye?.side ?? session.side } });
+});
 
 /** Järelarutelu menüü: kelle silmadega vaadata, plaan ja tegelikkus, pöördepunktid ning mõlema poole käsk. */
 function replaySections(s: ReplaySession): Section[] {
@@ -367,9 +578,11 @@ function renderLeft() {
   if (mode === 'play' && !session) return;
   const list = mode === 'plan' ? planSections() : playSections();
   document.body.classList.toggle('pins-left', list.some((x) => ui.pins.includes(x.id)));
-  morph(el, sectionsHtml(list, ui, { pin: t('pin') }, esc));
+  const bar = session instanceof ReplaySession ? '' : roleBarHtml(orgNodes(), session?.role ?? currentRole(), { admin: !!currentUser()?.admin, locked: !!session, about: describe, esc });
+  morph(el, `<div>${bar}</div>${sectionsHtml(list, ui, { pin: t('pin') }, esc)}`);
   renderQuick();
   renderSide();
+  renderWho();
   if (mode === 'play') { const b = document.getElementById('gPause'); if (b) b.onclick = () => session?.control({ paused: !state?.paused }); return; }
   // planeerimise nupud (avatud osades)
   const on = (id: string, fn: () => void) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
@@ -382,6 +595,7 @@ function renderLeft() {
   if (inTom()) {
     const net = session as NetSession, s = net.tom!;
     on('tomReady', tomReady);
+    on('tomNext', () => net.control({ next: true }));
     on('tomPause', () => net.control({ paused: !s.paused }));
   }
   on('aArea', () => { showTab('game'); renderRight(); setArea(); });
@@ -425,7 +639,7 @@ function orderContext(): OrderContext {
   return {
     units: selectedUnits(), aim,
     setAim: (a) => { aim = a; renderLeft(); renderGame(); },
-    send: (o) => session?.order(o),
+    send: give,
   };
 }
 
@@ -438,6 +652,7 @@ function unitStatus(u: UnitView): string {
 
 /** Valib üksused. `add` lisab valikule või eemaldab sealt. */
 function selectUnits(ids: string[], add: boolean) {
+  part = null;
   if (!add) gameSet = new Set(ids);
   else if (ids.every((id) => gameSet.has(id))) for (const id of ids) gameSet.delete(id);
   else for (const id of ids) gameSet.add(id);
@@ -456,7 +671,7 @@ for (const id of ['left', 'right']) $(id).addEventListener('click', (e) => {
 $('left').addEventListener('change', (e) => { if (mode === 'plan') applyField(e.target as HTMLInputElement, tiers().edit, (fn) => store.change(fn)); });
 $('left').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');
-  if (!b || mode !== 'plan') return;
+  if (!b || mode !== 'plan' || sitClick(b) || troopsClick(b)) return;
   if (b.dataset.bs) { const k = b.dataset.bs as BriefTier; briefSide = tierSide(k); briefOwn = !k.startsWith('a'); placing = null; renderLeft(); renderPlanMap(); return renderTimeline(); }
   if (b.dataset.b === 'weather') return void fetchWeather();
   if (b.dataset.cp) return copyOrder(b.dataset.cp as 'mine', b.dataset.pt as PointId | 'all');
@@ -469,6 +684,22 @@ $('left').addEventListener('click', (e) => {
   }
   if (b.dataset.b) applyButton(b.dataset.b, b.dataset.id ?? '', tiers().edit, (fn) => store.change(fn));
 });
+
+// --- Kellena mängin: poole, ametikoha ja üksuse valik vasaku menüü alguses (rolepick.ts) ---
+let roleBusy = false;
+async function changeRole(what: 'side' | 'post' | 'unit', value: string) {
+  const cur = currentRole(), next = pickRole(orgNodes(), cur, what, value);
+  if (session || roleBusy || !next || JSON.stringify(next) === JSON.stringify(cur)) return renderLeft();
+  roleBusy = true;
+  try {
+    // poole vahetusel laaditakse ühine plaan uuesti: enne salvestatakse senise poole töö, et see kaotsi ei läheks
+    const op = store.plan.op;
+    if (op && op.as !== (next.kind === 'admin' ? 'a' : next.side) && canSaveOp(store.plan) && !(await saveOp(false))) return renderLeft();
+    setRole(next);
+  } finally { roleBusy = false; }
+}
+$('left').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-rp]'); if (b) void changeRole('side', b.dataset.v!); });
+$('left').addEventListener('change', (e) => { const x = e.target as HTMLSelectElement; if (x.matches('select[data-rp]')) void changeRole(x.dataset.rp as 'post', x.value); });
 
 // --- Käsu kopeerimine ühe klikiga: oma plaani, lõikelauale või lõikelaualt avatud plaani ---
 function copyOrder(act: 'mine' | 'copy' | 'paste', id: PointId | 'all') {
@@ -509,7 +740,7 @@ function playMenuClick(e: Event) {
     if (at?.dataset.aar) { const k = at.dataset.aar as 'plan'; session.show[k] = !session.show[k]; return session.emit(); }
   }
   const b = (e.target as HTMLElement).closest('button');
-  if (!b) return;
+  if (!b || adminClick(b) || sitClick(b) || troopsClick(b)) return;
   if (b.dataset.sp) return session.control({ speed: +b.dataset.sp });
   if (b.dataset.jp) return session.control({ jump: +b.dataset.jp });
   if (b.dataset.fire) return session.order({ kind: 'fireTask', unitId: b.dataset.unit!, task: b.dataset.fire });
@@ -1036,7 +1267,7 @@ function renderGamePanel(body: HTMLElement) {
       <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => store.plan.op === undefined || store.plan.op.as === 'a' || store.plan.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.filter((k) => k !== 'custom' || p.tactics?.[x]).map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(k === 'custom' ? `${t('doc_custom')}: ${p.tactics![x]!.name}` : t(`doc_${k}`))}</option>`).join('')}</select>${p.doctrine?.[x] === 'custom' && p.tactics?.[x] ? `<select data-sty="${x}" ${dis} aria-label="${esc(t('tacStyle'))}">${(['book', 'free'] as const).map((k) => `<option value="${k}" ${k === p.tactics![x]!.style ? 'selected' : ''}>${esc(t(`style_${k}`))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>
       <label>${esc(t('defaultMode'))}</label><select id="gMode" ${dis}>${MODES.map((k) => `<option value="${k}" ${k === p.defaultMode ? 'selected' : ''}>${esc(t(`mode_${k}`))}</option>`).join('')}</select>
       <label class="chk"><input type="checkbox" id="gFriendly" ${dis} ${p.friendlyAi ? 'checked' : ''}> ${esc(t('friendlyAi'))}</label>
-      ${currentRole()?.kind === 'admin' ? `<label>${esc(t('visTitle'))}</label>${visionSelect('gVision', p.vision, dis)}` : ''}
+      ${currentRole()?.kind === 'admin' ? `<label>${esc(t('visTitle'))}</label>${visionSelect('gVision', p.vision, esc, dis)}` : ''}
       ${currentRole()?.kind === 'admin' && !lock ? tomSettingsHtml(p) : ''}
       <label>${esc(t('mySide'))}</label>
       ${currentRole()?.kind === 'admin'
@@ -1085,12 +1316,9 @@ function renderGamePanel(body: HTMLElement) {
       <p class="small">${esc(t('players'))}: <span style="color:var(--blue)">${esc(t('sideB'))} ${peers.b}</span> · <span style="color:var(--red)">${esc(t('sideR'))} ${peers.r}</span>${peers.a ? ` · ${esc(t('roleAdmin'))} ${peers.a}` : ''}</p>` : ''}
     ${session instanceof ReplaySession ? '' : `<p class="small">${esc(roleLabel(session.role))}</p>`}
     <div class="score"><div class="b">${esc(t('sideB'))} ${v?.score.b ?? 0}</div><div class="r">${esc(t('sideR'))} ${v?.score.r ?? 0}</div></div>
-    ${currentUser()?.admin && v && !(session instanceof ReplaySession) ? `<label>${esc(t('visTitle'))}</label>${visionSelect('gVision', v.vision)}` : ''}
     ${canEnd() ? `<button id="gEnd" style="width:100%;margin-top:6px">${esc(t(endSure ? 'deleteSure' : 'endNow'))}</button>` : ''}
     <button id="gQuit" style="width:100%;margin-top:6px">${esc(t(session instanceof ReplaySession ? 'aarClose' : 'quit'))}</button>
     ${v ? `<h3>${esc(t('weather'))}</h3><p class="small">${esc(weatherText(v.weather))}</p>` : ''}`);
-  const vis = document.getElementById('gVision') as HTMLSelectElement | null;
-  if (vis) vis.onchange = () => session?.control({ vision: vis.value as Vision });
   const end = document.getElementById('gEnd');
   if (end) end.onclick = () => { if (!endSure) { endSure = true; end.textContent = t('deleteSure'); setTimeout(() => { endSure = false; renderRight(); }, 4000); return; } endSure = false; session?.control({ end: true }); };
   $('gQuit').onclick = quitGame;
@@ -1187,7 +1415,7 @@ function renderUnitInfo(body: HTMLElement) {
 // ---------------------------------------------------------------- kaardi joonistamine (planeerimine)
 interface MapUnit {
   id: string; key: string; app6?: string; aff: Aff; echelon: string; hq: boolean; pos: LngLat; designation: string; higher?: string; info?: string;
-  roster: RoleKey[]; alive?: number; org?: string;
+  roster: RoleKey[]; slots?: number[]; alive?: number; org?: string;
   /** Tekst märgi all (tugevus, seisund või kui kaua aega tagasi nähti). */
   note?: string;
   /** Läbipaistvus: viimati nähtud vastane on poolläbipaistev. */
@@ -1197,30 +1425,42 @@ interface MapUnit {
 }
 /** Koondatud rühma või kompanii märk kaardil: id on "grp:<struktuurisõlm>". */
 let mergedMembers = new Map<string, string[]>();
+/** Sellest suumist lähemal on iga jagu eraldi märk ja eraldi juhitav ka siis, kui jaod on muidu rühmaks koondatud. */
+const SQUAD_ZOOM = 15;
+/** Jooned struktuuris seotud lahingpaaride vahel, kui üksikvõitlejad on kaardil näha. */
+let pairLinks: Feature[] = [];
 
 function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
   const z = map.getZoom();
   const out: Feature[] = [];
-  mergedMembers = new Map();
-  const add = (u: MapUnit, d: { pos: LngLat; sidc: string; designation: string; whole: boolean }, size: number, selected: boolean) => {
+  mergedMembers = new Map(); pairLinks = [];
+  const add = (u: MapUnit, d: { pos: LngLat; sidc: string; designation: string; whole: boolean; slots?: number[] }, size: number, selected: boolean) => {
     const img = symbolImage(d.sidc, size, d.whole ? { designation: d.designation, higher: u.higher, info: u.info } : { designation: d.designation });
     ensureImage(map, img);
     out.push({
       type: 'Feature', geometry: { type: 'Point', coordinates: d.pos },
       properties: {
-        fid: u.id, icon: img.id, off: img.offset, sel: selected ? 1 : 0, r: size * 0.9, z: selected ? 1 : 0, op: u.opacity ?? 1,
+        fid: u.id, ...(d.slots ? { slots: d.slots.join() } : {}), icon: img.id, off: img.offset, sel: selected ? 1 : 0, r: size * 0.9, z: selected ? 1 : 0, op: u.opacity ?? 1,
         ...(u.note && d.whole ? { hp: u.note, hpo: [0, (size * 0.65) / 11 + 0.2] } : {}),
       },
     });
   };
   const draw = (u: MapUnit) => {
-    splitUnit(u, z, settings, u.alive).forEach((d, i) => add(u, d, sizeFor(settings, d.whole ? tierOf(u.echelon) : 'part'), sel.has(u.id) && (d.whole || i === 0)));
+const parts = splitUnit(u, z, settings, u.alive, orgNodes());
+    const on = (d: { slots?: number[] }) => sel.has(u.id) && (!part || part.id !== u.id || !d.slots || d.slots.every((k) => part!.slots.includes(k)));
+    for (const d of parts) add(u, d, sizeFor(settings, d.whole ? tierOf(u.echelon) : 'part'), on(d));
+    if (parts[0].slots?.length !== 1) return;
+    const crew = crewOf(orgNodes(), u.org), at = new Map(parts.map((d) => [d.slots![0], d.pos]));
+    for (const [k, pos] of at) {
+      const m = crew[k]?.pair ? crew.findIndex((n) => n.id === crew[k].pair) : -1, to = m > k ? at.get(m) : undefined;
+      if (to) pairLinks.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [pos, to] }, properties: { color: '#f2b631' } });
+    }
   };
   for (const u of list) if (u.always) draw(u);
   for (const aff of ['F', 'H', 'N', 'U'] as Aff[]) {
     const units = list.filter((u) => !u.always && u.aff === aff);
     if (!units.length) continue;
-    const { single, merged } = mergeUnits(units, settings.show, orgNodes());
+    const { single, merged } = mergeUnits(units, z >= SQUAD_ZOOM && (settings.show.plt || settings.show.coy) ? { ...settings.show, sqd: true, plt: true } : settings.show, orgNodes());
     single.forEach(draw);
     for (const g of merged) {
       const id = `grp:${g.node.id}`;
@@ -1240,17 +1480,18 @@ function renderPlanMap() {
   if (!map.getSource('graphics') || mode !== 'plan') return;
   const p = store.plan;
   if (!app6 && p.features.some((f) => f.kind === 'symbol' && f.app6)) needApp6(() => { renderPlanMap(); renderRight(); });
-  const vis = p.features.filter((f) => layerVisible(f.layer));
+  // reservis olevat märki kaardil ei ole
+  const vis = p.features.filter((f) => layerVisible(f.layer) && !(f.kind === 'symbol' && f.reserve));
   const graphics = vis.filter((f): f is GraphicFeature => f.kind === 'graphic');
   const symbols = vis.filter((f): f is SymbolFeature => f.kind === 'symbol');
   const tr = tiers();
   setData(map, 'graphics', [...graphics.filter((g) => settings.show[showKeyOf(g.gtype)]).flatMap((g) => graphicToGeoJSON(g, g.id === selected)),
-    ...(settings.show.tasks ? fireMarks(firesOf(p, planSide())) : [])]);
-  setData(map, 'symbols', symbolFeatures(symbols, new Set(selected ? [selected] : [])));
-  setData(map, 'routes', symbols.filter((s) => s.route.length).flatMap((s) => [
+    ...(settings.show.tasks ? [...fireMarks(firesOf(p, planSide())), ...missionMarks(symbols.flatMap((x) => (x.task && x.route.length ? [{ kind: x.task, to: x.route.at(-1)! }] : [])))] : [])]);
+  setData(map, 'symbols', symbolFeatures(symbols, new Set(selected && planTroops.includes(selected) ? planTroops : selected ? [selected] : [])));
+  setData(map, 'routes', [...pairLinks, ...symbols.filter((s) => s.route.length).flatMap((s): Feature[] => [
     { type: 'Feature', geometry: { type: 'LineString', coordinates: [s.pos, ...s.route] }, properties: { color: affColor(s.aff) } },
     ...s.route.map((r) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: r }, properties: { color: affColor(s.aff) } })),
-  ]));
+  ])]);
   setData(map, 'area', p.area ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: bboxRing(p.area.bbox) }, properties: {} }] : []);
   const sel = store.find(selected);
   // TOM: kui kaugele valitud üksust algkohast nihutada tohib
@@ -1358,6 +1599,7 @@ map.on('click', (e) => {
   const ll: LngLat = [e.lngLat.lng, e.lngLat.lat];
   if (lookPicking) return lookFrom(ll);
   if (mode === 'play') return playClick(e, ll);
+  if (sitPut) return putSpare(ll);
   if (placing) {
     // tuleülesande sihtkoht
     const tr = tiers(), id = placing;
@@ -1370,7 +1612,8 @@ map.on('click', (e) => {
     if (isNarrow()) togglePanel('left', true);
     return;
   }
-  if (tool === 'select') { selected = hit(e); if (selected) showProps(); renderPlanMap(); renderLeft(); return; }
+  if (missionAim && plannedSel().length) { const m = missionAim; missionAim = null; return planMission(m, ll, e.originalEvent.shiftKey); }
+  if (tool === 'select') { selected = hit(e); planTroops = []; if (selected) showProps(); renderPlanMap(); renderLeft(); return; }
   if (tool === 'delete') {
     const fid = hit(e);
     const f = store.find(fid);
@@ -1457,6 +1700,7 @@ window.addEventListener('keydown', (e) => {
   if (mode === 'play') {
     if (e.code === 'Space' && session?.isHost) { e.preventDefault(); session.control({ paused: !state?.paused }); return; }
     if (e.code === 'Escape' && document.getElementById('unitMenu')) return closeUnitMenu();
+    if (e.code === 'Escape' && missionAim) { missionAim = null; return renderLeft(); }
     if (e.code === 'Escape') { if (aim !== 'move') { aim = 'move'; renderLeft(); renderGame(); } else selectUnits([], false); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') { e.preventDefault(); return selectUnits(commandedUnits().map((u) => u.id), false); }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1467,7 +1711,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? store.redo() : store.undo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo(); }
   else if (e.key === 'Enter') { if (tool === 'route') { tool = 'select'; renderLeft(); renderDraft(); } else finishDraft(); }
-  else if (e.key === 'Escape') { draft = []; const had = tool === 'force'; tool = 'select'; tacticPick = null; fly = null; placing = null; renderLeft(); renderFlyout(); renderDraft(); if (had) renderRight(); }
+  else if (e.key === 'Escape') { draft = []; missionAim = null; const had = tool === 'force'; tool = 'select'; tacticPick = null; fly = null; placing = null; renderLeft(); renderFlyout(); renderDraft(); if (had) renderRight(); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
     const id = selected, f = store.find(id);
     if (f && !canEdit(store.plan, f.layer)) return toast(t('opLocked'));
@@ -1480,7 +1724,19 @@ map.on('zoom', () => {
   const z = $('zoomNow');
   if (z) z.textContent = map.getZoom().toFixed(1);
 });
-map.on('zoomend', () => { renderPlanMap(); renderGame(); });
+// suum valib ka juhtimise taseme: jao sisse suumides juhitakse jagu, lähemal pooljagu ja kõige lähemal lahingpaar
+let zoomTier: TroopLevel | null = null;
+map.on('zoomend', () => {
+  const z = map.getZoom(), from = (k: string) => settings.levels.find((l) => l.key === k)?.minZoom ?? 99;
+  const tier: TroopLevel | null = z >= Math.min(from('pair'), from('ind')) ? 'pair' : z >= from('half') ? 'half' : z >= SQUAD_ZOOM ? 'sqd' : null;
+  if (tier !== zoomTier) {
+    const back = !tier && (troopLevel === 'half' || troopLevel === 'pair');
+    zoomTier = tier;
+    if (tier && (mode === 'play' || tier === 'sqd')) troopLevel = tier; else if (back) troopLevel = 'sqd';
+    renderLeft();
+  }
+  renderPlanMap(); renderGame();
+});
 
 // ---------------------------------------------------------------- fail, eksport, mänguala
 function download(name: string, url: string) {
@@ -1587,20 +1843,22 @@ async function loadOp(id: number) {
 }
 
 async function showOps() {
-  let ops: OpMeta[];
-  try { ops = await listOps(); } catch (e) { return toast(errText(e)); }
+  let ops: OpMeta[], open: OpenGame[];
+  let snaps: Snap[];
+  try { [{ ops, open }, snaps] = await Promise.all([listOps(), api<{ snaps: Snap[] }>('/api/snaps').then((x) => x.snaps)]); } catch (e) { return toast(errText(e)); }
   const adm = currentRole()?.kind === 'admin', p = store.plan;
   const orgText = (o: OpMeta) => esc(t(o.org === 'same' ? 'gmOrgSame' : o.org === 'other' ? 'gmOrgOther' : 'gmOrgNone'));
   const card = (o: OpMeta) => `<div class="card game${o.id === p.op?.id ? ' cur' : ''}"><b>${esc(o.name)}</b> ${o.tom ? '<span class="tag">TOM</span> ' : ''}${adm ? `<span class="tag${o.shared ? '' : ' off'}">${esc(t(o.shared ? 'gmShared' : 'gmDraft'))}</span> ` : ''}<span class="small">${esc(dateText(o.updated))}</span>
+    ${open.filter((g) => g.op === o.id).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>`).join('')}
     ${o.about ? `<p class="about">${esc(o.about)}</p>` : ''}
-    <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}${o.tom ? `<button data-ta="${o.id}">${esc(t('tomVsAI'))}</button><button data-th="${o.id}">${esc(t('tomHost'))}</button>` : ''}
+    <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}<button data-ta="${o.id}" ${session ? 'disabled' : ''}>${esc(t(o.tom ? 'tomVsAI' : 'opVsAI'))}</button><button data-th="${o.id}" ${session ? 'disabled' : ''}>${esc(t(o.tom ? 'tomHost' : 'opWith'))}</button>
       ${adm ? `<button data-gs="${o.id}" data-on="${o.shared ? '' : '1'}">${esc(t(o.shared ? 'gmUnshare' : 'gmShare'))}</button>` : ''}</div>
     ${adm ? `<details><summary class="small">${esc(t('gmEdit'))}</summary><label>${esc(t('gmName'))}</label><input data-gn maxlength="80" value="${esc(o.name)}"><label>${esc(t('gmAbout'))}</label><textarea data-gb rows="3" maxlength="1000">${esc(o.about)}</textarea>
       <div class="acts"><button data-gm="${o.id}">${esc(t('saveBtn'))}</button><button data-pd="${o.id}">${esc(t('del'))}</button></div>
       <p class="small">${orgText(o)}</p><div class="acts">${o.org === 'other' ? `<button data-go="${o.id}">${esc(t('gmOrgUse'))}</button>` : ''}${o.org === 'same' ? '' : `<button data-gk="${o.id}">${esc(t('gmOrgKeep'))}</button>`}</div></details>` : ''}</div>`;
   const dlg = dialog(`<h2>${esc(t('opsT'))}</h2><p class="small">${esc(t(adm ? 'gmHelpAdmin' : 'opsHelp'))}</p>
     ${adm ? `<details class="card" ${ops.length ? '' : 'open'}><summary><b>${esc(t('gmNew'))}</b></summary><label for="gmN">${esc(t('gmName'))}</label><input id="gmN" maxlength="80" value="${esc(p.name)}"><label for="gmA">${esc(t('gmAbout'))}</label><textarea id="gmA" rows="3" maxlength="1000"></textarea><div class="acts"><button id="gmAdd" class="on">${esc(t('gmCreate'))}</button></div></details>` : ''}
-    ${ops.map(card).join('') || `<p>${esc(t('opsEmpty'))}</p>`}${closeRow()}`);
+    ${ops.map(card).join('') || `<p>${esc(t('opsEmpty'))}</p>`}${snapsHtml(snaps, dateText, !!session, esc)}${presetsHtml(adm, !!session, esc)}${closeRow()}`);
   dlg.classList.add('games');
   const all = (sel: string, fn: (b: HTMLElement) => void) => dlg.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.onclick = () => fn(b)));
   const again = () => { dlg.close(); void showOps(); };
@@ -1613,7 +1871,26 @@ async function showOps() {
     store.change((x) => (x.name = name));
     if (await saveOp(true, $<HTMLTextAreaElement>('gmA').value)) { renderAll(); again(); }
   });
-  for (const [k, kind] of [['ta', 'ai'], ['th', 'host']] as const) all(`[data-${k}]`, (b) => { dlg.close(); void startOp(+b.dataset[k]!, kind, sideOfRole(currentRole())); });
+  for (const [k, kind] of [['ta', 'ai'], ['th', 'host']] as const) all(`[data-${k}]`, (b) => {
+    const id = +b.dataset[k]!, role = currentRole();
+    dlg.close();
+    // teine pool juba ootab samas mängus: liitutakse temaga, mitte ei tehta uut mängu
+    const wait = kind === 'host' && role?.kind === 'side' ? open.find((g) => g.op === id && !g.started && !g.ai && !g[role.side] && g[otherSide(role.side)]) : undefined;
+    if (wait) void joinGame(wait.code); else void startOp(id, kind, sideOfRole(role), !!ops.find((o) => o.id === id)?.tom);
+  });
+  all('[data-oj]', (b) => { dlg.close(); void joinGame(b.dataset.oj!); });
+  all('[data-pr]', async (b) => { if (store.plan.features.length && !sure(b)) return; dlg.close(); const p = await presetOn(b.dataset.pr!); store.reset(p); selected = null; setServerPlan(null); map.fitBounds([[p.area!.bbox[0], p.area!.bbox[1]], [p.area!.bbox[2], p.area!.bbox[3]]], { padding: 40 }); });
+  all('[data-pradd]', async (b) => {
+    dlg.close();
+    try {
+      const p = await presetOn(b.dataset.pradd!), op = await publishOp(p, true, t(`pr_${b.dataset.pradd}_b` as Key));
+      await api('/api/ops/meta', { id: op.id, shared: true });
+    } catch (e) { return toast(errText(e)); }
+    toast(t('prAdded'));
+    void showOps();
+  });
+  all('[data-so]', (b) => { dlg.close(); void startSnap(+b.dataset.so!); });
+  all('[data-sd]', (b) => { if (sure(b)) void post('/api/snaps/delete', { id: +b.dataset.sd! }); });
   all('[data-po]', async (b) => { try { await loadOp(+b.dataset.po!); dlg.close(); } catch (e) { toast(errText(e)); } });
   all('[data-gs]', (b) => void post('/api/ops/meta', { id: +b.dataset.gs!, shared: !!b.dataset.on }));
   all('[data-gk]', (b) => { if (sure(b)) void post('/api/ops/meta', { id: +b.dataset.gk!, org: true }); });
@@ -1750,6 +2027,10 @@ async function readArea(bbox: [number, number, number, number]) {
 
 // ---------------------------------------------------------------- mäng
 /** Admin mängib arvuti vastu valitud poole pataljoniülemana, et udu kehtiks ka temale. */
+/**
+ * Admin jääb mängus adminiks ja näeb mõlemat poolt. Ainult TOM-is arvuti vastu mängib ta valitud poole ülemana, sest keegi peab selle
+ * poole plaani kirjutama; lahingu ajal näeb ta ka siis vaikimisi kõike.
+ */
 const commander = (role: Role, side: Side): Role => (role.kind === 'admin' ? { kind: 'side', side, node: orgNodes().find((n) => n.side === side && !n.parent)?.id ?? side } : role);
 
 /** Mängu alustamine valitud rollis. Arvutivastase vastu mängides valib admin poole ise. */
@@ -1761,7 +2042,7 @@ async function startGame(kind: 'ai' | 'host', side: Side) {
   if (store.plan.op) {
     // ühine operatsioon: enne salvestatakse oma osa, stsenaariumi paneb kokku server
     if (canSaveOp(store.plan) && !(await saveOp(false))) return;
-    return startOp(store.plan.op.id, kind, side);
+    return startOp(store.plan.op.id, kind, side, store.plan.tom.on);
   }
   if (store.plan.weatherMode === 'real') await fetchWeather();
   let scn;
@@ -1769,12 +2050,11 @@ async function startGame(kind: 'ai' | 'host', side: Side) {
   try {
     if (kind === 'host') session = await NetSession.host(scn, role, undefined, keepH);
     else {
-      const as = commander(role, side);
       try {
-        session = await NetSession.host(scn, as, otherSide(side), keepH);
+        session = await NetSession.host(scn, role, otherSide(side), keepH);
       } catch (e) {
         if ((e as Error).message !== 'noServer') throw e;
-        session = new LocalSession(scn, side, as, orgNodes());
+        session = new LocalSession(scn, side, role, orgNodes());
         toast(t('localGame'));
       }
     }
@@ -1782,10 +2062,19 @@ async function startGame(kind: 'ai' | 'host', side: Side) {
   enterGame();
 }
 /** Mäng serveris olevast operatsioonist. */
-async function startOp(op: number, kind: 'ai' | 'host', side: Side) {
+async function startOp(op: number, kind: 'ai' | 'host', side: Side, tom: boolean) {
   const role = currentRole();
   if (!role) return showLobby();
-  try { session = await NetSession.hostOp(op, kind === 'ai' ? commander(role, side) : role, kind === 'ai' ? otherSide(side) : undefined, keepH); } catch (e) { return toast(netError(e)); }
+  const as = kind === 'ai' && tom ? commander(role, side) : role;
+  try { session = await NetSession.hostOp(op, as, kind === 'ai' ? otherSide(side) : undefined, keepH); } catch (e) { return toast(netError(e)); }
+  if (as !== role) { session.control({ eye: { vision: 'all', side } }); toast(t('adminPlays')); }
+  enterGame();
+}
+/** Uus mäng salvestatud olukorrast. */
+async function startSnap(id: number) {
+  const role = currentRole();
+  if (!role) return showLobby();
+  try { session = await NetSession.hostSnap(id, role, keepH); } catch (e) { return toast(netError(e)); }
   enterGame();
 }
 async function joinGame(code: string) {
@@ -1891,7 +2180,7 @@ store.onChange(() => { if (inTom() && !tomFill && !store.locked) queueDraft(); }
 $('left').addEventListener('input', () => { if (inTom() && !store.locked) queueDraft(); });
 
 /** Üksuse admini antud koht, millest nihutamise kaugust mõõdetakse. */
-const tomFrom = (id?: string): LngLat | undefined => (id && inTom() ? tomData?.data.features.find((f: any) => f.id === id && f.kind === 'symbol')?.pos : undefined);
+const tomFrom = (id?: string): LngLat | undefined => (id && inTom() ? tomData?.data.features.find((f: any) => f.id === id && f.kind === 'symbol' && !f.reserve)?.pos : undefined);
 function tomClamp(id: string, to: LngLat): LngLat {
   const from = tomFrom(id), b = store.plan.area?.bbox;
   return from && b ? clampPos(b, from, to, session!.tom!.set.moveM) : to;
@@ -1919,16 +2208,19 @@ function renderTomBar() {
 setInterval(() => { if (inTom()) renderTomBar(); }, 250);
 
 /** Näidisolukord praegusesse mänguala; kui ala pole, siis näidise enda alasse. */
+/** Mänguala näidismängu jaoks: praegune, kui see on olemas, muidu näidise enda ala. */
+async function sampleArea(): Promise<GameArea> {
+  if (store.plan.area) return store.plan.area;
+  busy = t('scanning'); renderTop(); renderRight();
+  const res = await scanTerrain(SAMPLE_BBOX);
+  busy = ''; renderTop();
+  if (!res.ok) toast(t('scanFailed'));
+  return { bbox: SAMPLE_BBOX, terrain: res.encoded };
+}
+const presetOn = async (key: string) => presetPlan(key, await sampleArea());
 async function loadSample(b: HTMLElement) {
   if (store.plan.features.length && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('tomSampleSure'); return; }
-  let area = store.plan.area;
-  if (!area) {
-    busy = t('scanning'); renderTop(); renderRight();
-    const res = await scanTerrain(SAMPLE_BBOX);
-    busy = ''; renderTop();
-    if (!res.ok) toast(t('scanFailed'));
-    area = { bbox: SAMPLE_BBOX, terrain: res.encoded };
-  }
+  const area = await sampleArea();
   store.reset(samplePlan(area));
   selected = null; setServerPlan(null);
   map.fitBounds([[area.bbox[0], area.bbox[1]], [area.bbox[2], area.bbox[3]]], { padding: 40 });
@@ -1984,7 +2276,7 @@ function refreshPanels() {
 
 function enterPlay() {
   if (!session) return;
-  mode = 'play'; gameSel = null; gameSet = new Set(); aim = 'move'; multiSelect = false; reports = []; fly = null; state = null; selected = null; tool = 'select'; draft = [];
+  mode = 'play'; gameSel = null; gameSet = new Set(); aim = 'move'; multiSelect = false; part = null; missionAim = null; planTroops = []; reports = []; fly = null; state = null; selected = null; tool = 'select'; draft = [];
   session.onState = (m) => {
     const wasOver = state?.view.over, wasJump = state?.jumping;
     state = m;
@@ -1995,6 +2287,11 @@ function enterPlay() {
     else if (fresh.length) reports = [...reports, ...fresh].slice(-400);
     for (const id of gameSet) if (!m.view.units.some((u) => u.id === id)) gameSet.delete(id);
     if (gameSel && !m.view.units.some((u) => u.id === gameSel)) gameSel = [...gameSet].at(-1) ?? null;
+    // eraldunud jao osa sai omaette üksuseks: valik jääb sellele
+    if (part) {
+      const p = part, u = m.view.units.find((x) => rootOf(x) === p.root && x.part?.slots.join() === [...p.slots].sort((a, b) => a - b).join());
+      if (u) { part = null; gameSet = new Set([u.id]); gameSel = u.id; } else if (!gameSet.has(p.id)) part = null;
+    }
     renderGame(); refreshPanels(); renderScrub();
     if (m.view.over && !wasOver) showOver();
     else if (wasJump && !m.jumping && reports.length && m.view.t - reports.at(-1)!.t < 1) toast(`${t('jumpStop')} ${clockAt(m.view.t)}. ${reportText(reports.at(-1)!)}`);
@@ -2020,6 +2317,7 @@ function bindInfo() {
       if (before && !peerConnected()) toast(t('peerLeft'));
     }
     if (k === 'error' && text) toast(errText(new Error(text)));
+    if (k === 'saved') toast(t('snapSaved').replace('{n}', text ?? ''));
     if (k === 'reconnecting') toast(t('reconnecting'));
     if (k === 'reconnected') {
       // server võis taastuda veidi varasemast seisust ja saadab kõik ettekanded uuesti
@@ -2038,6 +2336,7 @@ function quitGame() {
   removeFog(); closeLook();
   document.getElementById('banner')?.remove();
   document.getElementById('hud')?.remove();
+  fixing = false; renderWho();
   closeUnitMenu();
   renderRadio();
   setLight(map, 1);
@@ -2071,11 +2370,32 @@ function showOver() {
   document.getElementById('bnAar')?.addEventListener('click', () => void openReplay(code));
 }
 
+/** Jao osa, mille märgil klõpsati. Väikseim juhitav osa on lahingpaar, seega üksikvõitleja annab oma paari. */
+function partAt(e: MapMouseEvent, u: UnitView): number[] | null {
+  const f = map.queryRenderedFeatures([[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]], { layers: ['sym'] }).find((x) => x.properties?.fid === u.id);
+  const slots = f?.properties?.slots ? String(f.properties.slots).split(',').map(Number) : null, all = lookOf(u).slots;
+  if (!slots || slots.length >= all.length) return null;
+  if (slots.length > 1) return slots;
+  const pair = partSlots(orgNodes(), lookOf(u).org, all, 2).find((p) => p.includes(slots[0]));
+  return pair && pair.length < all.length ? pair : null;
+}
 function playClick(e: MapMouseEvent, ll: LngLat) {
   if (!session || !state) return;
   if (document.getElementById('unitMenu')) return closeUnitMenu();
   const to = toLocal(session.scenario.bbox, ll[0], ll[1]);
   const sel = selectedUnits();
+  // admini korrektuur: klõps üksusel valib selle (ka vastase), klõps mujal viib valitud üksuse sinna
+  if (canFix()) {
+    const id = hit(e, ['sym']);
+    if (id && state.view.units.some((u) => u.id === id)) return selectUnits([id], false);
+    if (gameSel) session.fix!({ unitId: gameSel, to });
+    return;
+  }
+  if (missionAim && sel.length) {
+    for (const [u, p] of spread(sel, to)) give({ kind: 'mission', unitId: u.id, mission: missionAim, to: p });
+    missionAim = null;
+    return renderLeft();
+  }
   if (aim === 'fpv' || aim === 'isr') return flyTo(sel, to, aim);
   if (isFireAim(aim)) return fireAt(sel, to, aim);
   const oe = e.originalEvent;
@@ -2084,12 +2404,17 @@ function playClick(e: MapMouseEvent, ll: LngLat) {
   // koondatud märk valib kõik selle all olevad üksused, mida mängija käsutab
   const group = fid ? mergedMembers.get(fid)?.filter((id) => session!.cmd.has(id)) : null;
   if (group?.length) return selectUnits(group, add);
-  if (fid && state.view.units.some((x) => x.id === fid)) return selectUnits([fid], add && session.cmd.has(fid));
+  const u0 = fid ? state.view.units.find((x) => x.id === fid) : null;
+  if (u0 && fid) {
+    // juba valitud jao märgil klõpsates valitakse see osa: pooljagu või lahingpaar, teine klõps samal osal valib jälle terve jao
+    const slots = gameSet.size === 1 && gameSet.has(fid) && session.cmd.has(fid) && !add ? partAt(e, u0) : null, was = part?.slots.join();
+    selectUnits([fid], add && session.cmd.has(fid));
+    if (slots && slots.join() !== was) { part = { id: fid, root: rootOf(u0), slots }; renderLeft(); renderGame(); }
+    return;
+  }
   if (!sel.length) return;
-  // mitu üksust liigub sama paigutust hoides, aga mitte laiemalt kui 150 m keskpunktist
-  const cx = sel.reduce((n, u) => n + u.x, 0) / sel.length, cy = sel.reduce((n, u) => n + u.y, 0) / sel.length;
-  const k = Math.min(1, 150 / Math.max(1, ...sel.map((u) => Math.hypot(u.x - cx, u.y - cy))));
-  for (const u of sel) session.order({ kind: 'move', unitId: u.id, to: [to[0] + (u.x - cx) * k, to[1] + (u.y - cy) * k], append: aim === 'waypoint' || oe.shiftKey });
+  // mitu üksust liigub sama paigutust hoides
+  for (const [u, p] of spread(sel, to)) give({ kind: 'move', unitId: u.id, to: p, append: aim === 'waypoint' || oe.shiftKey });
 }
 
 /** Saadab droonid valitud kohta. Mitme üksuse korral läheb teele üks: lähim, kes ulatub. */
@@ -2139,11 +2464,12 @@ function lookOf(u: UnitView) {
   const look = full ? plan?.look : undefined;
   const key = look?.key ?? GAME_KEY[u.type];
   const crew = ((full && plan?.roster?.length ? plan.roster : entry(GAME_KEY[u.type]).roster ?? []) as RoleKey[]);
+  const seats = (u.part?.slots ?? crew.map((_, i) => i)).filter((i) => crew[i] in ROLES);
   const known = look?.app6 || CATALOG.some((c) => c.key === key);
   return {
     key: known ? key : GAME_KEY[u.type], app6: look?.app6, echelon: u.part ? 'A' : look?.echelon ?? entry(GAME_KEY[u.type]).echelon ?? 'B', hq: false,
     designation: full ? (look?.designation || u.name.split(' ')[0]) + (u.part?.letter ?? '') : '', org: plan?.org,
-    roster: (u.part ? u.part.slots.map((i) => crew[i]) : crew).filter((x) => x in ROLES),
+    roster: seats.map((i) => crew[i]), slots: seats,
   };
 }
 /** Mängus on oma pool alati sinine märk; järelarutelus jäävad värvid samaks, kelle silmadega ka ei vaadataks. */
@@ -2185,10 +2511,10 @@ function renderGame() {
   setData(map, 'trails', lines.flatMap((x) => x.actual.map((l) => line(l, x.side))));
   // oma marsruudid
   setData(map, 'routes', session instanceof ReplaySession ? [...lines.flatMap((x) => x.planned.map((l) => line(l, x.side))),
-    ...session.orderLines().map((l): Feature => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.map((p) => ll(p[0], p[1])) }, properties: { color: '#f2b631' } }))] : v.units.filter((u) => (u.path?.length ?? 0) + (u.route?.length ?? 0) > 0).map((u) => ({
+    ...session.orderLines().map((l): Feature => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.map((p) => ll(p[0], p[1])) }, properties: { color: '#f2b631' } }))] : [...pairLinks, ...v.units.filter((u) => (u.path?.length ?? 0) + (u.route?.length ?? 0) > 0).map((u): Feature => ({
     type: 'Feature', geometry: { type: 'LineString', coordinates: [ll(u.x, u.y), ...[...u.path!, ...u.route!].map((p) => ll(p[0], p[1]))] },
     properties: { color: gameSet.has(u.id) ? '#f2b631' : affColor(affOf(u.side)) },
-  })));
+  }))]);
   // tulistamine
   const byId = new Map(v.units.map((u) => [u.id, u]));
   const shots: Feature[] = v.shots.flatMap((s) => {
@@ -2224,7 +2550,7 @@ function renderGame() {
     graphicToGeoJSON({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, label: g.label, coords: g.pts.map((p) => ll(p[0], p[1])) }));
   const mine: Side[] = v.all && session.role.kind === 'admin' ? ['b', 'r'] : [v.side];
   const targets = settings.show.tasks ? fireMarks(mine.flatMap((x) => firesOf(scn, x)).filter((x) => !v.fired.includes(x.id)).map((x) => ({ name: x.name, to: ll(x.to[0], x.to[1]) }))) : [];
-  setData(map, 'graphics', [...drawings, ...objs, ...targets]);
+  setData(map, 'graphics', [...drawings, ...objs, ...targets, ...(settings.show.tasks ? missionMarks(v.units.flatMap((u) => (u.mission && !u.mission.done ? [{ kind: u.mission.kind, to: ll(...u.mission.to) }] : []))) : [])]);
   setData(map, 'area', [{ type: 'Feature', geometry: { type: 'LineString', coordinates: bboxRing(b) }, properties: {} }]);
   drawFog(light);
   renderLook();
@@ -2279,6 +2605,17 @@ function drawFog(light: number) {
   (map.getSource('fog') as any)?.play?.();
 }
 
+/** Silt kaardi kohal: kas ma olen selles mängus admin või mängija ja mida ma näen. Mängu ajal alati ees. */
+function renderWho() {
+  let el = document.getElementById('whoami');
+  if (!session || session instanceof ReplaySession || session.tom?.phase === 'wait') { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'whoami'; $('map').appendChild(el); }
+  const r = session.role, eye = state?.eye, adm = r.kind === 'admin';
+  const sees = eye && mode === 'play' ? ` · ${t('youSee')}: ${t(`eye_${eye.vision}`)}${adm && eye.vision !== 'all' ? ` (${t(eye.side === 'b' ? 'sideB' : 'sideR')})` : ''}` : '';
+  const text = (adm ? t('whoAdmin') : `${t(eye ? 'whoBoth' : 'whoPlayer')} · ${roleLabel(r)}`) + sees;
+  el.className = adm ? 'adm' : r.kind === 'side' ? `p-${r.side}` : '';
+  if (el.textContent !== text) el.textContent = text;
+}
 function renderHud(light: number) {
   let el = document.getElementById('hud');
   if (!el) { el = document.createElement('div'); el.id = 'hud'; el.className = 'hud'; $('map').appendChild(el); }
@@ -2381,7 +2718,7 @@ function lookout(): (Lookout & { bbox: [number, number, number, number]; aim?: P
   if (planGrid?.key !== key) planGrid = { key, grid: decodeTerrain(p.area.terrain) };
   const at = (ll: LngLat) => { const [x, y] = toLocal(bbox, ll[0], ll[1]); return { x, y }; };
   const { x, y } = at(pos);
-  const vis = p.features.filter((k) => layerVisible(k.layer));
+  const vis = p.features.filter((k) => layerVisible(k.layer) && !(k.kind === 'symbol' && k.reserve));
   const objs = vis.flatMap((k) => (k.kind === 'graphic' && k.gtype === 'objective' && k.coords.length ? [{ ...at([0, 1].map((i) => k.coords.reduce((n, c) => n + c[i] / k.coords.length, 0)) as LngLat), name: `OBJ ${k.label}`, color: '#f2b631' }] : []));
   const nameOfSymbol = (k: SymbolFeature) => [k.designation, k.app6 ? '' : nameOf(entry(k.key))].filter(Boolean).join(' ');
   return { bbox, grid: planGrid.grid, x, y, name: (f?.kind === 'symbol' && nameOfSymbol(f)) || t('lookPoint'), vision: UNITS[type ?? 'inf'].vision, light: lightAt(planLight(p), 0),

@@ -88,4 +88,4 @@ export function limitPart(base: Scenario, side: Side, part: SidePart, moveM: num
 }
 
 /** Stsenaarium enne kella käivitumist: ainult nimi ja mänguala, mitte olukord. */
-export const hiddenScenario = (sc: Scenario): Scenario => ({ ...sc, units: [], objectives: [], graphics: [], briefs: {} });
+export const hiddenScenario = (sc: Scenario): Scenario => ({ ...sc, units: [], reserve: undefined, objectives: [], graphics: [], briefs: {} });

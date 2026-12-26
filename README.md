@@ -35,7 +35,7 @@ npm start          # http://localhost:8787
 Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisseloginud kasutaja.
 
 - **Konto loomine:** kasutajanimi ja parool, e-posti aadress on valikuline (selle saab hiljem lisada: rolli valiku all **Minu konto**). Kasutajanimi võib olla ka e-posti aadressi kujul.
-- **Rolli valik:** pärast sisselogimist vali pool (sinine või punane) ja struktuuripuust, kes sa oled: pataljon, kompanii, rühm, jagu või ametikoht (jaoülem, laskur jne). Ülem (★) juhib mängus kõiki oma üksuse all olevaid üksusi, teised ametikohad näevad oma poole olukorda, aga ei käsuta. Admin näeb mängus mõlemat poolt, käsutab kõiki üksusi ning juhib pausi ja kiirust.
+- **Rolli valik:** pärast sisselogimist vali pool (sinine või punane) ja struktuuripuust, kes sa oled: pataljon, kompanii, rühm, jagu või ametikoht (jaoülem, laskur jne). Ülem (★) juhib mängus kõiki oma üksuse all olevaid üksusi, teised ametikohad (näiteks kuulipildur) juhivad oma jagu siis, kui jaoülemat ei mängi keegi, muidu näevad oma poole olukorda, aga ei käsuta. Poolt (oma või VA), ametikohta ja üksust saab enne mängu algust vahetada ka vasaku menüü alguses (**Kellena mängin**). Admin näeb mängus mõlemat poolt, käsutab kõiki üksusi ning juhib pausi ja kiirust.
 - **Kes mida käsutab:** planeerimisel saab iga mänguüksuse (vasakul **Valitud → Allub**) panna struktuuri sõlme alla, näiteks 1. jagu. Kui seda pole määratud, käsutab üksust pataljoniülem.
 - **Esimene admin** luuakse serveris käsuga (veebis registreerudes ei saa keegi adminiks, sest aadress on avalik):
 
@@ -56,7 +56,7 @@ Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisselog
 
 ## Kuidas kasutada
 
-1. **Vasakul** on kõik, mida on vaja planeerimiseks ja mängimiseks: tööriistad, valitud märgi omadused ja kõrgema üksuse lahinguplaan punktide kaupa: 0 keskkond, 1 olukord, 2 kõrgema ülema tahe, 3 lahinguplaan ja ülesanded, 3.1 ajagraafik ja etapijooned, 3.2 tuletoetus, 4 tagamine, 5 side. Selle järel on **lahenduskäik** (KOOSTA ja KIRJELDA). Iga punkti või kogu käsu saab ühe klikiga kopeerida oma plaani või kleepida teise plaani; olemasolev tekst jääb alles. Mängus on seal aeg, käsud, üksused, tuletoetus ja ettekanded.
+1. **Vasakul** on kõik, mida on vaja planeerimiseks ja mängimiseks: tööriistad, valitud märgi omadused ja kõrgema üksuse lahinguplaan punktide kaupa: 0 keskkond, 1 olukord, 2 kõrgema ülema tahe, 3 lahinguplaan ja ülesanded, 3.1 ajagraafik ja etapijooned, 3.2 tuletoetus, 4 tagamine, 5 side. Selle järel on **lahenduskäik** (KOOSTA ja KIRJELDA). Iga punkti või kogu käsu saab ühe klikiga kopeerida oma plaani või kleepida teise plaani; olemasolev tekst jääb alles. Mängus on seal aeg, **Struktuur ja missioon**, käsud, üksused, tuletoetus ja ettekanded.
 2. **Paremal all** on seadistused (kaart, kihid ekraanil, mäng), **paremal üleval** vähemtähtis: struktuur, plaani kihid, failid, operatsioonid ja tulemused. Iga osa saab nööpnõelaga kinnitada, siis jääb see nähtavale ka suletud menüüga. Menüüde ja kaardi seaded on kasutaja kontol.
 3. Lisa tingmärgid. Iga mängus osaleva üksuse koosseisu saad vasakul muuta: lisa ja eemalda mehi ning muuda nende ametikohta.
    **Struktuur:** paremal üleval **Struktuur → Muuda struktuuri** (admin): lisa, kopeeri koos alluvatega, nimeta, järjesta ja tõsta teise ülema alla; kõik salvestub korraga ja enne saab tagasi võtta. **Tüüpskeemid** on samal vahekaardil: vali vastane, suurus ja skeem (rünnak, kaitse, varitsus, viivitus, varjestus või rännak, koondumisala, puhkelaager) ning klõpsa kaardil (`packages/engine/src/schemes.ts`).
@@ -66,6 +66,14 @@ Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisselog
 6. **Mäng → Mängi arvutivastase vastu** (käib serveris, nii et mäng jätkub ka pärast restarti ja teised saavad koodiga sinu poolele liituda) või **Loo mäng teisele arvutile**.
 
 Klaviatuur: `Ctrl+Z` võta tagasi, `Ctrl+Y` tee uuesti, `Delete` kustuta valitud, `Enter` või topeltklõps lõpetab joonise, `Esc` katkestab, mängus `tühik` paneb pausile.
+
+### Admin, valmis mängud ja salvestamine
+
+- **Kes ma olen:** kaardi kohal on kogu mängu aja märk ADMIN või MÄNGIJA. Admini jaoks on vasakul kaks eraldi valikut: kuidas mängijad näevad ja kuidas admin ise näeb (näen, näen ja kuulen, ka viimati nähtud, kõike). Vaate filtreerib server.
+- **Korrektuurid:** admin peatab mängu, liigutab üksust, muudab selle jõudu või võtab selle välja ja jätkab. TOM-is alustab nupp järgmise etapi enne aja lõppu.
+- **Valmis mängud:** aknas **Mängud…** saab admin lisada vaikimisi mänge (kaitse, rünnak, paiknemine, rännak, viivitus; `apps/web/src/presets.ts`) või enda plaani. Osaleja valib „Mängi arvuti vastu“ (teist poolt juhib arvuti admini plaaniga) või „Mängi teise poolega“. Kui teine pool juba ootab, liitutakse sama mänguga ilma koodita.
+- **Salvestamine:** alguspunkt on valmis mäng (`ops`), hetke olukord on nimega salvestis (`snaps`, andmebaasi versioon 10), mille saab uue mänguna avada nii mitu korda, kui vaja. Pooleli ja lõppenud mäng salvestuvad ise; lõppenud mängu taasesitus on järelarutelus.
+- **Olukord:** vasakul punktis 1 avanevad vastase ja omade positsioonid. Sealt pannakse struktuuri kasutamata üksusi kaardile või võetakse üksus reservi. Reserv mängus ei osale. Üksuse, pooljao või lahingpaari saab ajutiselt teisele allutada (`packages/engine/src/attach.ts`).
 
 ### Mida siit näeb
 
@@ -143,6 +151,8 @@ Salvestatakse kõik serveris peetud mängud (kaader iga 10 mänguaja sekundi jä
 
 ### Tingmärkide suurus ja üksuse tasemed
 
+**Struktuur ja missioon** (vasakul): vali tase brigaadist lahingpaarini, sellelt üksus ja missioon ning klõpsa kaardil sihtkohta. Missioon (võta koht, kaitse kohta, luura, toeta tulega, liigu, hiili, taandu) määrab tempo, tulereeglid ja selle, kuidas üksus teel ja kohal ise tegutseb. Struktuuri ennast muudetakse paremal. Jao sisse suumides juhitakse iga jagu eraldi, lähemal pooljagu ja kõige lähemal lahingpaari; siis on näha ka üksikvõitlejad ja struktuuris seotud lahingpaaride vahel joon. Valitud jao osa märgil klõpsates valitakse see osa ja esimene käsk eraldab ta jaost. Plaanis saab missiooni anda jaole ja suurematele üksustele; tõstuklahviga jääb joonistatud marsruut alles.
+
 **Seadistus** vahelehel saad muuta tingmärkide suurust ja määrata, millisest suumist alates on üksus jagatud väiksemateks osadeks: üksikvõitleja, lahingpaar, meeskond, pooljagu ja grupp. Igal tasemel saad muuta meeste arvu märgi kohta ja suumi, millest alates see tase on näha, või taseme välja lülitada. Üksikvõitleja tasemel on igal mehel oma relvaliigi märk ja ametikoha lühend (näiteks AJ on autojuht ja SAN sanitar).
 
 ## Ülesehitus
@@ -163,6 +173,7 @@ apps/web          veebiäpp: Vite, MapLibre GL, milsymbol
 - **Uus ametikoht:** lisa see `ROLES` objekti samas failis.
 - **Uus üksusetüüp mängus:** lisa see `packages/engine/src/units.ts` faili (kiirus maastiku kaupa, vaatlus- ja tuleulatus jne).
 - **Uus tüüpstruktuur või taktika:** struktuur `packages/engine/src/forces.ts`, taktika `doctrine.ts`. Enda mallid on andmebaasi tabelis `org_templates`.
+- **Uus missioon:** lisa see `MISSIONS` objekti failis `packages/engine/src/mission.ts`, tüüpi `MissionKind` ja sõnastikku võtmetega `ms_<võti>` ja `msH_<võti>`.
 - **Uus käsk:** lisa `Order` tüüp failis `packages/engine/src/types.ts`, selle täitmine `applyOrder` funktsiooni failis `sim.ts`, kontroll serveris (`sanitizeOrder` failis `apps/server/src/rooms.ts`) ja kirje massiivi `ORDERS` failis `apps/web/src/orders.ts` (nupp, kiirklahv, kiirmenüü ja üksuse menüü tekivad sellest ise).
 - **Uus menüü osa:** lisa kirje funktsiooni `planSections` või `playSections` failis `apps/web/src/main.ts`. Käsu vorm on failis `orderbook.ts`. Punktid, väljad ja nende kontroll on failis `packages/engine/src/brief.ts` (uue välja lisamiseks piisab võtmest seal ja tekstist `bt_<võti>` sõnastikus), kopeerimine failis `ordercopy.ts`.
 - **Uus tegevuse tingmärk:** lisa kirje massiivi `TASKS` failis `apps/web/src/tasks.ts` (kuju kahe punkti järgi, nimi ja täht).
