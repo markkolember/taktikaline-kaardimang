@@ -96,7 +96,8 @@ export function commandable(nodes: OrgNode[], role: Role, units: (UnitPlan | Uni
   return units
     .filter((u) => {
       if (u.side !== role.side) return false;
-      const c = chain(nodes, u.org);
+      // ajutiselt allutatud üksust käsutab uus ülem, tema tavaline ülem sel ajal mitte
+      const to = u.att ? chain(nodes, u.att) : [], c = to.length ? to : chain(nodes, u.org);
       const path = c.length && nodes.find((n) => n.id === c[c.length - 1])?.side === u.side ? c : [root];
       return path.includes(cmd.id);
     })

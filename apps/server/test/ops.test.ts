@@ -147,6 +147,11 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect(j.scenario.units).toMatchObject([{ id: 'b1', x: 900 }]);
     expect(j.scenario.graphics.map((g: any) => g.id)).toEqual(['k']);
     expect(Object.keys(j.scenario.briefs).sort()).toEqual(['ab', 'b']);
+    // käimasolev mäng on valmis mängude loendis koodiga näha, aga mustandi mängu näeb ainult admin
+    expect((await call('/api/ops', undefined, rob)).data.open).toEqual([{ op: op.id, code: j.code, b: 1, r: 0, a: 0, ai: 'r', started: false }]);
+    await call('/api/ops/meta', { id: op.id, shared: false }, boss);
+    expect((await call('/api/ops', undefined, rob)).data.open).toEqual([]);
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
     ws.send(JSON.stringify({ t: 'control', paused: false, speed: 30 }));
     await until((m) => m.t === 'state' && m.view.over);
     ws.close();

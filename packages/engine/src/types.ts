@@ -86,6 +86,8 @@ export interface UnitPlan {
   strength?: number;
   /** Struktuurisõlm (vt org.ts), mille alla üksus kuulub. Määrab, kes võib üksust käsutada. */
   org?: string;
+  /** Ajutine allutus: struktuurisõlm, mille ülem käsutab üksust praegu oma tavalise ülema asemel. */
+  att?: string;
   look?: UnitLook;
   /** Millise tasemeni üksus oma positsioonil kaevub (marsruudi korral pärast kohalejõudmist). */
   dig?: DigLevel;
@@ -186,11 +188,13 @@ export interface Brief {
 export type BriefTier = 'ab' | 'ar' | 'b' | 'r';
 
 /**
- * Mida mängijad vastasest näevad (admini valik): 'all' kõik mõlemalt poolt, 'live' ainult see, mida oma üksused praegu näevad
+ * Mida mängijad vastasest näevad (admini valik): 'all' kõik mõlemalt poolt, 'seen' ainult praegu nähtav, 'live' ainult see, mida oma üksused praegu näevad
  * või kuulevad (silmist kadunud vastane kaob ka kaardilt, aga tegutseb edasi), 'memory' lisaks viimati nähtud koht.
  */
-export type Vision = 'all' | 'live' | 'memory';
-export const VISIONS: Vision[] = ['all', 'live', 'memory'];
+export type Vision = 'all' | 'seen' | 'live' | 'memory';
+export const VISIONS: Vision[] = ['all', 'seen', 'live', 'memory'];
+/** Admini enda vaade: mõlemad pooled korraga ('all') või ühe poole pilt sama täpselt, nagu see pool ise näeks. */
+export interface Eye { vision: Vision; side: Side }
 
 export interface Scenario {
   id: string;
@@ -201,6 +205,8 @@ export interface Scenario {
   height: number;
   terrain: TerrainGrid;
   units: UnitPlan[];
+  /** Reserv: need üksused on olemas, aga ei ole kaardil ega osale mängus. */
+  reserve?: UnitPlan[];
   objectives: Objective[];
   durationMin: number;
   /** Mitu minutit kestab kaeviku (tase 2) valmimine. Kerge vari on valmis kolmandiku, katvari kahekordse ajaga. */
@@ -377,7 +383,7 @@ export interface Contact {
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
 export type EventCode =
   | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
-  | 'missionDone' | 'mount' | 'mountNone' | 'dismount' | 'bailOut'
+  | 'missionDone' | 'fixed' | 'fixedOut' | 'attached' | 'detached' | 'mount' | 'mountNone' | 'dismount' | 'bailOut'
   | 'firePlan' | 'firePlanFail' | 'split' | 'merge' | 'mergeFar' | 'dugIn'
   | 'droneUp' | 'noFly' | 'droneDown' | 'droneLost' | 'droneBack' | 'fpvMiss' | 'dropMiss' | 'dropNone'
   /** Oma kahju ning hinnang vastase kahjule (bda). */

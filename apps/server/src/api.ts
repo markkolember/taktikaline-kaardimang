@@ -7,6 +7,7 @@ import {
   Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
 } from './auth.js';
 import { Ops } from './ops.js';
+import type { OpenGame } from './rooms.js';
 import { WeatherSource } from './weather.js';
 import { MapFiles } from './maps.js';
 import { createMailer, publicUrl, type Mailer } from './mail.js';
@@ -53,6 +54,8 @@ export class Api {
   private streams = new Set<{ res: ServerResponse; user: number }>();
   readonly ops: Ops;
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
+  /** Käimasolevad mängud, mille saab valmis mängude loendist valida (rooms.ts). */
+  openGames: () => OpenGame[] = () => [];
   onOrgChange: () => void = () => {};
 
   constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly maps = new MapFiles(null)) {
@@ -398,7 +401,7 @@ export class Api {
       }
 
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
-      if (route === 'GET /api/ops') return send(200, { ops: this.ops.list(need().admin) });
+      if (route === 'GET /api/ops') { const ops = this.ops.list(need().admin), seen = new Set(ops.map((o) => o.id)); return send(200, { ops, open: this.openGames().filter((g) => seen.has(g.op)) }); }
       if (path.startsWith('/api/ops/') && method === 'POST') {
         const u = need();
         const b = await body(req, 2 * PLAN_MAX);
@@ -438,6 +441,13 @@ export class Api {
 
       // ------------------------------------------------ mängude tulemused ja kasutaja vaate seaded
       if (route === 'GET /api/results') { const u = need(); return send(200, { results: this.db.results(u.id, u.admin) }); }
+      // salvestatud olukorrad: loend ja kustutamine; salvestamine ja avamine käib mänguühenduse kaudu (rooms.ts)
+      if (route === 'GET /api/snaps') { const u = need(); return send(200, { snaps: this.db.snaps(u.id, u.admin) }); }
+      if (route === 'POST /api/snaps/delete') {
+        const u = need();
+        if (!this.db.deleteSnap(Number((await body(req)).id), u.id, u.admin)) throw new HttpError(404, 'noSnap');
+        return send(200, { ok: true });
+      }
       // järelarutelu: mõlema poole vaated, seega alles pärast mängu lõppu ja ainult osalejatele ning adminile
       if (route === 'POST /api/aar') {
         const u = need(), code = String((await body(req)).code ?? ''), r = this.db.resultOf(code);

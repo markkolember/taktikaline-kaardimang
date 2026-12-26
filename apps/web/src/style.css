@@ -281,7 +281,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
   .handle.side { z-index: 9; width: 30px; } #flyout:not([hidden]):not(.atright) ~ .handle.left { left: var(--left); } body.hide-left:not(.pins-left) #flyout:not([hidden]):not(.atright) ~ .handle.left { left: 0; top: auto; bottom: 12px; transform: none; }
   #flyout:not([hidden]):not(.atright) ~ #mapBtns { display: none; }
   #mapBtns { z-index: 9; }
-  #compass { left: 58px; top: 48px; width: 76px; } #compass button { width: 76px; height: 76px; }
+  #compass { left: 58px; top: 68px; width: 76px; } #compass button { width: 76px; height: 76px; }
   #radio { left: 34px; width: calc(100% - 72px); max-width: 340px; } #radio.open .rlist { max-height: 96px; }
   #mapBtns button { width: 42px; min-height: 42px; }
   #top { overflow-x: auto; gap: 6px; padding: 4px 6px; }
@@ -389,14 +389,28 @@ body.hide-left.pins-left #left .rolebar { display: none; }
 .orged .side h4 { margin: 12px 0 2px; } .orged .side textarea { width: 100%; }
 .kitsum { margin-top: 8px; } .kitsum > summary { cursor: pointer; color: var(--acc); }
 .orged .side { max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+
+/* struktuur ja missioon: üksuste loend kerib omaette, et missiooni nupud jääksid nähtavale */
+.units.troops { max-height: 240px; overflow-y: auto; } .units.troops small { white-space: normal; }
 /* selgitused: i-täht kirje taga ja selle aken */
 .info { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 5px; border-radius: 50%; border: 1px solid var(--dim); color: var(--dim); font: italic 700 10px/1 Georgia, serif; cursor: help; vertical-align: middle; flex: none; user-select: none; }
 .info:hover, .info:focus { color: var(--acc); border-color: var(--acc); outline: none; }
 .infopop { position: fixed; z-index: 100; max-width: 300px; background: #0e1519; color: var(--ink); border: 1px solid var(--acc); border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 .sec header .info { align-self: center; margin: 0 2px; }
 
-/* struktuur ja missioon: üksuste loend kerib omaette, et missiooni nupud jääksid nähtavale */
-.units.troops { max-height: 240px; overflow-y: auto; } .units.troops small { white-space: normal; }
+/* Admin: käsu nupud (aktiivne sinine või punane, muidu taustaga sama värvi), silt kaardi kohal ja loendid */
+#left .side2 button { background: transparent; color: var(--ink); }
+#left .side2 button[data-bs$=b].on, #left .side2 .p-b.on { background: var(--blue); border-color: var(--blue); color: #06131f; }
+#left .side2 button[data-bs$=r].on, #left .side2 .p-r.on { background: var(--red); border-color: var(--red); color: #1c0605; }
+#whoami { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 110px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 12px; border-radius: 6px; font-size: 13px; font-weight: 700; pointer-events: none; background: var(--panel); color: var(--ink); }
+#whoami.adm { background: var(--acc); color: #201600; } #whoami.p-b { background: var(--blue); color: #06131f; } #whoami.p-r { background: var(--red); color: #1c0605; }
+@media (max-width: 700px) { #whoami { top: 40px; font-size: 11px; padding: 2px 8px; } }
+ul.how { margin: 2px 0 8px; padding-left: 18px; font-size: 12px; } ul.how li { margin: 2px 0; }
+
+/* 1. Olukord: vastane ja omad noolega, positsioonid ja kasutamata üksused */
+#left .sitside { justify-content: space-between; margin-top: 4px; border-left: 4px solid var(--blue); } #left .sitside.p-r { border-left-color: var(--red); } .sitside small { margin-left: auto; opacity: .7; } .sitside i { font-style: normal; font-size: 16px; }
+.sitbox { padding: 2px 0 6px 6px; } .srow { display: flex; gap: 4px; margin-bottom: 4px; align-items: center; } .srow .nm { flex: 1; font-size: 12px; } .srow > button { min-width: 0; }
+#left .srow .act { flex: none; width: auto; font-size: 11px; min-height: 30px; } .srow .u { display: flex; flex-direction: column; min-width: 0; } .srow small { opacity: .75; } .sitbox details summary { font-size: 12px; margin: 6px 0; cursor: pointer; }
 
 /* tingmärgi valik parema menüü kõrval */
 #flyout.atright { left: auto !important; right: var(--right); border-right: 0; border-left: 1px solid var(--line); box-shadow: -4px 0 16px rgba(0,0,0,.35); }

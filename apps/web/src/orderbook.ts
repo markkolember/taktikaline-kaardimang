@@ -85,17 +85,18 @@ export const environmentHtml = (p: Plan, tr: Tiers) => `
   ${fields(p, 'env', tr)}`;
 /** Punktid, kus on ainult tekst: olukord, kõrgema ülema tahe, tagamine ja side. */
 export const pointHtml = (p: Plan, id: 'sit' | 'up' | 'sup' | 'sig', tr: Tiers) => fields(p, id, tr);
-/** Kõrgema üksuse käsk ja minu üksuse käsk vaba tekstina. `solo` = enda plaan, kus mõlemad tohib ise kirjutada. */
-export function orderTextHtml(p: Plan, adm: BriefTier, own: BriefTier, tr: Tiers, solo: boolean, name: (id: string) => string): string {
+/** Kõrgema ülema käsk ja minu käsk vaba tekstina, kaks eraldi osa, mille vahel on lahenduskäik. `solo` = enda plaan, kus mõlemad tohib ise kirjutada. */
+export function orderTextHtml(p: Plan, adm: BriefTier, own: BriefTier, tr: Tiers, solo: boolean, name: (id: string) => string): { higher: string; own: string } {
   const box = (k: BriefTier, title: Key, can: boolean, rows: number) => {
     const v = p.briefs[k]?.text.order ?? '';
-    return `<h4>${esc(t(title))}</h4>${can ? `<textarea data-bt="order" data-tier="${k}" rows="${rows}" aria-label="${esc(t(title))}" placeholder="${esc(t(title === 'ordHigher' ? 'ordHigherPh' : 'ordOwnPh'))}">${esc(v)}</textarea>`
+    return `${can ? `<textarea data-bt="order" data-tier="${k}" rows="${rows}" aria-label="${esc(t(title))}" placeholder="${esc(t(title === 'ordHigher' ? 'ordHigherPh' : 'ordOwnPh'))}">${esc(v)}</textarea>`
       : v ? `<blockquote>${esc(v).replace(/\n/g, '<br>')}</blockquote>` : `<p class="small">${esc(t('ordNone'))}</p>`}`;
   };
   const may = (k: BriefTier) => tr.canEdit && (solo || tr.edit === k);
   // admini punktide kaupa kirjutatud käsk samas kohas lugemiseks
   const b = p.briefs[adm], rest = b && !may(adm) ? briefReadHtml([[adm, { ...b, text: { ...b.text, order: undefined } }]], name) : '';
-  return `${box(adm, 'ordHigher', may(adm), 8)}${rest && (b!.tasks.length || b!.timeline.length || BRIEF_TEXTS.some((x) => x !== 'order' && b!.text[x])) ? rest : ''}${box(own, 'ordOwn', may(own), 10)}`;
+  const higher = `${box(adm, 'ordHigher', may(adm), 8)}${rest && (b!.tasks.length || b!.timeline.length || BRIEF_TEXTS.some((x) => x !== 'order' && b!.text[x])) ? rest : ''}`;
+  return { higher, own: box(own, 'ordOwn', may(own), 10) };
 }
 
 // --- Punkt 3: lahinguplaan ja ülesanded üksuste kaupa ---
@@ -186,7 +187,7 @@ export function solutionHtml(p: Plan, own: BriefTier, tr: Tiers, can: boolean, u
     <textarea data-bt="${k}" data-tier="${own}" rows="${rows}" aria-label="${esc(label)}" ${can ? '' : 'disabled'}>${esc(p.briefs[own]?.text[k] ?? '')}</textarea>${draw[k] ? `<div class="tools">${draw[k]}</div>` : ''}`;
   const tasks = `<h4>${esc(t('solveTasks'))}</h4>${tasksHtml(p, { ...tr, edit: own, read: own === 'b' ? 'ab' : 'ar', canEdit: can }, units)}`;
   return `<h4>${esc(t('solveMake'))}</h4>${SOLVE_MAKE.map((k) => `${k === 'sPos' ? tasks : ''}${box(k, 2)}`).join('')}
-    <h4>${esc(t('solveTell'))}</h4><p class="small">${esc(t('solveTellHelp'))}</p>${SOLVE_TELL.map((k, i) => box(k, 1, `${t('solveNo')} ${i + 1}`)).join('')}`;
+    <h4>${esc(t('solveTell'))}</h4><p class="small">${esc(t('solveTellHelp'))}</p>${SOLVE_TELL.map((k, i) => (i < 5 ? box(k, 1, `${t('solveNo')} ${i + 1}`) : box(k, 2))).join('')}`;
 }
 
 // --- Vormi muudatused plaani: tagastab, kas väli kuulus käsule ---
@@ -253,10 +254,10 @@ export function briefReadHtml(briefs: [BriefTier, Brief | undefined][], name: (i
   const out = briefs.filter(([, b]) => b).map(([k, b]) => {
     const texts = (keys: readonly BriefText[]) => keys.filter((x) => b!.text[x]).map((x) => `<p><b>${esc(t(`bt_${x}`))}</b><br>${esc(b!.text[x]).replace(/\n/g, '<br>')}</p>`).join('');
     const part = (title: string, body: string) => (body ? `<h5>${esc(title)}</h5>${body}` : '');
-    const body = texts(['order']) + ORDER_POINTS.map((x) => part(t(`sec_${x.id}`), texts(x.texts)
+    // sama järjekord mis planeerimisel: kõrgema ülema käsk, lahenduskäik, minu käsk
+    const body = part(t('sec_sol'), texts([...SOLVE_MAKE, ...SOLVE_TELL])) + texts(['order']) + ORDER_POINTS.map((x) => part(t(`sec_${x.id}`), texts(x.texts)
       + ('tasks' in x ? b!.tasks.map((y) => `<p><b>${esc(name(y.unit))}</b><br>${esc(taskLine(y))}</p>`).join('') : '')
-      + ('timeline' in x ? b!.timeline.map((y) => `<p>${hhmm(y.start)}–${hhmm(y.end)} ${esc(y.text)}${y.who ? ` (${esc(y.who)})` : ''}</p>`).join('') : ''))).join('')
-      + part(t('sec_sol'), texts([...SOLVE_MAKE, ...SOLVE_TELL]));
+      + ('timeline' in x ? b!.timeline.map((y) => `<p>${hhmm(y.start)}–${hhmm(y.end)} ${esc(y.text)}${y.who ? ` (${esc(y.who)})` : ''}</p>`).join('') : ''))).join('');
     return body ? `<h4>${esc(t(`tier_${k}`))}</h4>${body}` : '';
   }).join('');
   return out || `<p class="small">${esc(t('noBrief'))}</p>`;

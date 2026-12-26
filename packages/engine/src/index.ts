@@ -26,6 +26,7 @@ export * from './ai.js';
 export * from './geo.js';
 export * from './scenario.js';
 export * from './org.js';
+export * from './attach.js';
 export * from './equipment.js';
 export * from './tom.js';
 export * from './planlog.js';
