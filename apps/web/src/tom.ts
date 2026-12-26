@@ -109,9 +109,9 @@ export function samplePlan(area: GameArea): Plan {
       unit('inf', 'r', '?', at(40, -20), '', { layer: known.id, game: 'none', roster: [], info: t('tomKnownInfo') }),
     ],
     briefs: {
-      ab: { ...emptyBrief(), text: { enemy: t('tomS_benemy'), own: t('tomS_bown'), mission: t('tomS_bmission'), intent: t('tomS_bintent'), coord: t('tomS_bcoord') },
+      ab: { ...emptyBrief(), text: { enemy: t('tomS_benemy'), own: t('tomS_bown'), mission: t('tomS_bmission'), upAim: t('tomS_bintent'), coord: t('tomS_bcoord') },
         timeline: [{ id: uid(), start: start + 45, end: start + 45, text: t('tomS_btl'), who: t('tomS_who'), indirect: false }] },
-      ar: { ...emptyBrief(), text: { enemy: t('tomS_renemy'), own: t('tomS_rown'), mission: t('tomS_rmission'), intent: t('tomS_rintent') } },
+      ar: { ...emptyBrief(), text: { enemy: t('tomS_renemy'), own: t('tomS_rown'), mission: t('tomS_rmission'), upAim: t('tomS_rintent') } },
     },
   };
 }

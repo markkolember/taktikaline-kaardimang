@@ -332,3 +332,7 @@ dialog.tactic { width: min(960px, 97vw); max-height: 92vh; } .tactic h4 { margin
 .adv { display: flex; gap: 6px; align-items: center; border-left: 3px solid var(--acc); padding-left: 8px; margin: 6px 0; } .adv.warn { border-color: #e2604f; } .adv .tx { flex: 1; height: auto; border: 0; background: none; text-align: left; white-space: normal; padding: 2px 0; font-size: 13px; color: var(--ink); opacity: 1; } .adv [data-ok] { flex: none; }
 @media (max-width: 900px) { #advice .adv:nth-of-type(n+2) { display: none; } }
 @media print { #advice { display: none; } }
+
+/* käsu kopeerimise nupud iga punkti alguses */
+.cpbar { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; } #left .cpbar button { flex: 1 1 auto; width: auto; font-size: 12px; text-align: center; } #left .tools span { min-width: 0; overflow-wrap: anywhere; } #left .side2 { flex-wrap: wrap; } #left .side2 button { flex: 1 1 40%; }
+.sb h5 { margin: 10px 0 2px; font-size: 12px; color: var(--acc); }

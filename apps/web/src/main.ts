@@ -3,8 +3,8 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, ImageSource, MapMouseEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, isWork, CLEAR, VISIONS, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewshed, HIDDEN,
-  type AiLevel, type BriefTier, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid, type Viewshed,
+  CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, tierSide, isWork, CLEAR, VISIONS, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning, viewshed, HIDDEN,
+  type AiLevel, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid, type Viewshed,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import {
@@ -26,9 +26,10 @@ import { renderAdvice } from './adviser';
 import { applyRelief, loadOwnMaps } from './relief';
 import { panelClick, sectionsHtml, type Section } from './panels';
 import {
-  applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, executionHtml, firesHtml, missionHtml, orderTextHtml, newFire, planLight, sideUnits, situationHtml,
+  applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, copyBarHtml, environmentHtml, executionHtml, firesHtml, hasPoint, orderTextHtml, newFire, planLight, pointHtml, pts, sideUnits, solutionHtml,
   hhmm, triggerText, weatherText, type Tiers,
 } from './orderbook';
+import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
 import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
@@ -67,6 +68,10 @@ let selected: string | null = null;
 const ui = settings.ui;
 /** Kelle käsku admin parajasti kirjutab. */
 let briefSide: Side = 'b';
+/** Enda plaanis (ilma ühise mänguta) saab kirjutada mõlemat kihti: kas praegu on lahti enda plaan või kõrgema üksuse käsk. */
+let briefOwn: boolean | null = null;
+/** Kaardile joonistatava ala nimi (koondtuleala). */
+let drawLabel = '';
 /** Tuleülesanne, mille sihtkohta kaardil oodatakse ('new' = uus). */
 let placing: string | null = null;
 /** Uue mängu aegumistähtaeg tundides. */
@@ -182,26 +187,45 @@ function btn(id: string, label: string, on = false, icon = ICON.dot, disabled = 
 }
 
 // --- Kelle käsku praegune kasutaja kirjutab ja kelle oma ta selle kohal näeb ---
+const soloPlan = () => !session && !store.plan.op;
 function tiers(): Tiers {
   const as = store.plan.op?.as ?? (currentRole()?.kind === 'side' ? sideOfRole(currentRole()) : 'a');
+  if (soloPlan()) {
+    const side = as === 'a' ? briefSide : as, adm: BriefTier = side === 'b' ? 'ab' : 'ar', own = briefOwn ?? as !== 'a';
+    return { edit: own ? side : adm, read: own ? adm : side, canEdit: !store.locked, canWeather: true };
+  }
   const side = as === 'a' ? briefSide : as, adm: BriefTier = side === 'b' ? 'ab' : 'ar';
   return { edit: as === 'a' ? adm : side, read: as === 'a' ? side : adm, canEdit: !store.locked, canWeather: !session && (!store.plan.op || as === 'a') };
 }
 const planSide = (): Side => (tiers().edit.endsWith('r') ? 'r' : 'b');
 
-/** Planeerimise menüü: tööriistad ja seejärel viie punkti käsk ülevalt alla. Joonistamise nupud on selle punkti all, mille juurde nad kuuluvad. */
+/** Planeerimise menüü: tööriistad, kõrgema üksuse lahinguplaan (punktid 0–5) ülevalt alla ja selle järel lahenduskäik. Joonistamise nupud on selle punkti all, mille juurde nad kuuluvad. */
 function planSections(): Section[] {
-  const p = store.plan, tr = tiers(), units = sideUnits(p, planSide()), isAdm = tr.edit.startsWith('a');
+  const p = store.plan, tr = tiers(), units = sideUnits(p, planSide()), solo = soloPlan(), isAdm = tr.edit.startsWith('a');
+  const own = planSide(), adm: BriefTier = own === 'b' ? 'ab' : 'ar', canOwn = tr.canEdit && (solo || tr.edit === own), clip = loadOrder();
   const draw = (...g: GraphicType[]) => g.map((k) => btn('g_' + k, t(('g_' + k) as Key), tool === `g:${k}`)).join('');
-  const who = isAdm ? `<div class="row side2">${(['b', 'r'] as Side[]).map((x) => `<button data-bs="${x}" class="${briefSide === x ? 'on' : ''}">${esc(t(`tier_a${x}`))}</button>`).join('')}</div>` : '';
+  // kelle käsku kirjutatakse: admin valib poole, enda plaanis saab valida ka kõrgema üksuse käsu ja oma plaani vahel
+  const sides: Side[] = store.plan.op || currentRole()?.kind !== 'side' ? ['b', 'r'] : [own];
+  const who = isAdm || solo ? `<div class="row side2">${sides.flatMap((x) => (solo ? [`a${x}`, x] : [`a${x}`]) as BriefTier[]).map((k) => `<button data-bs="${k}" class="${tr.edit === k ? 'on' : ''}">${esc(t(`tier_${k}`))}</button>`).join('')}</div>` : '';
+  // iga punkti all kopeerimise nupud: kõrgema üksuse käsust oma plaani, lõikelauale ja sealt siia
+  const has = (k: BriefTier, id: PointId | 'all') => hasPoint(p.briefs[k], id) || ((id === 'time' || id === 'all') && phaseLines(p, k, solo).length > 0);
+  const cp = (id: PointId | 'all') => copyBarHtml(id, { mine: canOwn && hasPoint(p.briefs[adm], id) || canOwn && !solo && has(adm, id), copy: has(tr.edit, id) || has(tr.read, id),
+    paste: tr.canEdit && !!clip && (hasPoint(clip.brief, id) || ((id === 'time' || id === 'all') && clip.lines.length > 0)) });
+  const point = (id: PointId, body: string, tools = ''): Section => ({ id, title: t(`sec_${id}`), body: `${who}${cp(id)}${tools && `<div class="tools">${tools}</div>`}${body}` });
   // TOM: kõigepealt etapp ja valmisolek; lahtimõtlemise ajal ainult olukord ja ülesanne, sest kaarti see etapp ei muuda
-  const s = inTom() ? session!.tom! : null, sit = { id: 'sit', title: t('sec_sit'), body: who + situationHtml(p, tr) };
+  const s = inTom() ? session!.tom! : null;
   const tom = s ? [{ id: 'tom', title: t('tomTitle'), body: tomSectionHtml(s, session!.role.kind === 'side' ? session!.side : null, session!.isHost, !!currentUser()?.admin) }] : [];
   if (s?.phase === 'wait') return tom;
   // TOM-is näeb pool admini käsku ainult lugemiseks; enda plaanis (ilma ühise mänguta) saab kirjutada mõlemad
-  const own = planSide(), names = new Map(units.map((u) => [u.id, u.name]));
-  const ord = { id: 'ord', title: t('sec_ord'), body: who + orderTextHtml(p, own === 'b' ? 'ab' : 'ar', own, tr, !session && !p.op, (id) => names.get(id) ?? '–') };
-  if (s?.phase === 'think') return [...tom, ord, sit, { id: 'mis', title: t('sec_mis'), body: `${who}${missionHtml(p, tr)}` }];
+  const names = new Map(units.map((u) => [u.id, u.name]));
+  const ord = { id: 'ord', title: t('sec_ord'), body: who + cp('all') + orderTextHtml(p, adm, own, tr, solo, (id) => names.get(id) ?? '–') };
+  const env = point('env', environmentHtml(p, tr)), sit = point('sit', pointHtml(p, 'sit', tr));
+  const mark = (g: GraphicType, label: Key, lab = '') => `<button data-draw="${g}" data-lab="${esc(lab)}" class="${tool === `g:${g}` && drawLabel === lab ? 'on' : ''}">${ICON.dot}<span>${esc(t(label))}</span></button>`;
+  const sol = (draw: boolean): Section => ({ id: 'sol', title: t('sec_sol'), body: (isAdm ? who : '') + solutionHtml(p, own, tr, canOwn, units, draw ? {
+    sPos: mark('trench', 'g_trench') + mark('strongpoint', 'g_strongpoint'), sHeavy: mark('bunker', 'g_bunker'), sKill: mark('area', 'solveKill', t('solveKillAbbr')),
+    sEng: mark('wire', 'g_wire') + mark('minefield', 'g_minefield') + mark('atditch', 'g_atditch'),
+  } : {}) });
+  if (s?.phase === 'think') return [...tom, ord, env, sit, point('up', pointHtml(p, 'up', tr)), sol(false)];
   return [
     ...tom, ord,
     { id: 'tools', title: t('sec_tools'), body: `<div class="tools">${[
@@ -209,11 +233,13 @@ function planSections(): Section[] {
       btn('tRoute', t('route'), tool === 'route'), btn('tDelete', t('del'), tool === 'delete'), btn('aUndo', t('undo')), btn('aRedo', t('redo')),
       btn('aArea', t('area'), false, ICON.dot, !tr.canWeather), btn('g_text', t('g_text'), tool === 'g:text'), lookButton()].join('')}</div>` },
     ...(store.find(selected) ? [{ id: 'props', title: t('sec_props'), body: '<div id="lprops" data-keep></div>' }] : []),
-    sit,
-    { id: 'mis', title: t('sec_mis'), body: `${who}${missionHtml(p, tr)}<div class="tools">${draw('objective')}</div>` },
-    { id: 'exe', title: t('sec_exe'), body: `${who}<div class="tools">${draw('attack', 'axis')}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}</div>${executionHtml(p, tr, units)}` },
-    { id: 'coo', title: t('sec_coo'), body: `${who}<div class="tools">${draw('phase', 'boundary', 'area')}${btn('fWorks', `${t('worksGroup')} ▸`, fly === 'works')}</div>${coordinationHtml(p, tr)}` },
-    { id: 'fir', title: t('sec_fir'), body: who + firesHtml(p, tr, units, placing) },
+    env, sit,
+    point('up', pointHtml(p, 'up', tr), draw('objective')),
+    point('bat', executionHtml(p, tr, units), `${draw('attack', 'axis', 'boundary', 'area')}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}${btn('fWorks', `${t('worksGroup')} ▸`, fly === 'works')}`),
+    point('time', coordinationHtml(p, tr), draw('phase')),
+    point('fire', firesHtml(p, tr, units, placing)),
+    point('sup', pointHtml(p, 'sup', tr)), point('sig', pointHtml(p, 'sig', tr)),
+    sol(true),
   ];
 }
 
@@ -274,7 +300,7 @@ function replaySections(s: ReplaySession): Section[] {
 function setTool(x: Tool) {
   const had = tool === 'force';
   if (x !== 'force') tacticPick = null;
-  fly = null; placing = null; tool = x; draft = [];
+  fly = null; placing = null; tool = x; draft = []; drawLabel = '';
   renderLeft(); renderFlyout(); renderDraft();
   if (had) renderRight();
 }
@@ -430,8 +456,10 @@ $('left').addEventListener('change', (e) => { if (mode === 'plan') applyField(e.
 $('left').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');
   if (!b || mode !== 'plan') return;
-  if (b.dataset.bs) { briefSide = b.dataset.bs as Side; placing = null; renderLeft(); renderPlanMap(); return renderTimeline(); }
+  if (b.dataset.bs) { const k = b.dataset.bs as BriefTier; briefSide = tierSide(k); briefOwn = !k.startsWith('a'); placing = null; renderLeft(); renderPlanMap(); return renderTimeline(); }
   if (b.dataset.b === 'weather') return void fetchWeather();
+  if (b.dataset.cp) return copyOrder(b.dataset.cp as 'mine', b.dataset.pt as PointId | 'all');
+  if (b.dataset.draw) { setTool(`g:${b.dataset.draw as GraphicType}`); drawLabel = b.dataset.lab ?? ''; return renderLeft(); }
   if (b.dataset.b === 'ftAdd' || b.dataset.b === 'ftPlace') {
     const want = b.dataset.b === 'ftAdd' ? 'new' : b.dataset.id!;
     placing = placing === want ? null : want; tool = 'select';
@@ -440,6 +468,32 @@ $('left').addEventListener('click', (e) => {
   }
   if (b.dataset.b) applyButton(b.dataset.b, b.dataset.id ?? '', tiers().edit, (fn) => store.change(fn));
 });
+
+// --- Käsu kopeerimine ühe klikiga: oma plaani, lõikelauale või lõikelaualt avatud plaani ---
+function copyOrder(act: 'mine' | 'copy' | 'paste', id: PointId | 'all') {
+  const p = store.plan, tr = tiers(), solo = soloPlan(), own = planSide(), adm: BriefTier = own === 'b' ? 'ab' : 'ar', units = sideUnits(p, own);
+  const lined = id === 'time' || id === 'all';
+  const take = (k: BriefTier): OrderClip => ({ brief: p.briefs[k] ?? emptyBrief(), lines: lined ? phaseLines(p, k, solo) : [], units: Object.fromEntries(units.map((u) => [u.id, u.name])) });
+  if (act === 'copy') {
+    // kopeeritakse see käsk, mida praegu kirjutatakse; kui see punkt on seal tühi, siis kõrval nähtav
+    const filled = (k: BriefTier) => hasPoint(p.briefs[k], id) || (lined && phaseLines(p, k, solo).length > 0), c = take(filled(tr.edit) ? tr.edit : tr.read);
+    const { brief } = copyBrief(c.brief, emptyBrief(), { points: pts(id), uid, unit: (x) => x, name: (x) => c.units[x] ?? '–', link: false });
+    toast(t(storeOrder({ ...c, brief }) ? 'cpDone' : 'cpFail'));
+    return renderLeft();
+  }
+  const clip = act === 'mine' ? take(adm) : loadOrder(), to = act === 'mine' ? own : tr.edit;
+  if (!clip) return;
+  // teises plaanis on samal üksusel teine id: siis leitakse ta nime järgi
+  const ids = new Set(units.map((u) => u.id)), unit = (x: string) => (ids.has(x) ? x : units.find((u) => u.name === clip.units[x])?.id ?? null);
+  const r = copyBrief(clip.brief, p.briefs[to] ?? emptyBrief(), { points: pts(id), uid, unit, name: (x) => clip.units[x] ?? '–', link: act === 'mine' });
+  const color = own, layer = p.activeLayer, had = p.features.filter((f): f is GraphicFeature => f.kind === 'graphic' && f.gtype === 'phase' && canEdit(p, f.layer));
+  const lines = lined && canEdit(p, layer) ? clip.lines.filter((l) => !had.some((f) => samePts(f.coords, l.coords))) : [];
+  if (r.added || lines.length) store.change((x) => {
+    x.briefs[to] = r.brief;
+    for (const l of lines) x.features.push({ id: uid(), kind: 'graphic', layer, gtype: 'phase', color, label: l.label, coords: l.coords });
+  });
+  toast(t(r.cut ? 'cpCut' : r.added || lines.length ? (act === 'mine' ? 'cpMineDone' : 'cpPasted') : 'cpSame'));
+}
 $('left').addEventListener('click', (e) => {
   if (mode !== 'play' || !state || !session) return;
   const rep = (e.target as HTMLElement).closest<HTMLElement>('[data-ev]');
@@ -1139,7 +1193,7 @@ function renderPlanMap() {
   const symbols = vis.filter((f): f is SymbolFeature => f.kind === 'symbol');
   const tr = tiers();
   setData(map, 'graphics', [...graphics.filter((g) => settings.show[showKeyOf(g.gtype)]).flatMap((g) => graphicToGeoJSON(g, g.id === selected)),
-    ...(settings.show.tasks ? fireMarks([tr.edit, tr.read].flatMap((k) => p.briefs[k]?.fires ?? [])) : [])]);
+    ...(settings.show.tasks ? fireMarks(firesOf(p, planSide())) : [])]);
   setData(map, 'symbols', symbolFeatures(symbols, new Set(selected ? [selected] : [])));
   setData(map, 'routes', symbols.filter((s) => s.route.length).flatMap((s) => [
     { type: 'Feature', geometry: { type: 'LineString', coordinates: [s.pos, ...s.route] }, properties: { color: affColor(s.aff) } },
@@ -1337,7 +1391,7 @@ function finishDraft() {
   if (!tool.startsWith('g:')) return;
   const g = tool.slice(2) as GraphicType;
   if (draft.length < minPoints(g)) { draft = []; renderDraft(); return; }
-  const f: GraphicFeature = { id: uid(), kind: 'graphic', layer: store.plan.activeLayer, gtype: g, color: g === 'objective' || (g === 'minefield' && !store.plan.op) ? 'k' : planSide(), label: '', coords: draft };
+  const f: GraphicFeature = { id: uid(), kind: 'graphic', layer: store.plan.activeLayer, gtype: g, color: g === 'objective' || (g === 'minefield' && !store.plan.op) ? 'k' : planSide(), label: drawLabel && `${drawLabel} ${1 + store.plan.features.filter((x) => x.kind === 'graphic' && x.label.startsWith(`${drawLabel} `)).length}`, coords: draft };
   draft = [];
   selected = f.id;
   showProps();
@@ -1718,7 +1772,7 @@ function enterTom() {
   session.onTom = onTom;
   store.temp = true; store.locked = true;
   showTomPlan();
-  for (const k of ['tom', 'sit', 'mis']) if (!ui.open.includes(k)) ui.open.push(k);
+  for (const k of ['tom', 'sit', 'up']) if (!ui.open.includes(k)) ui.open.push(k);
   const b = session.scenario.bbox;
   map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, duration: 600 });
   togglePanel('left', session.tom!.phase !== 'wait');
@@ -1755,7 +1809,7 @@ function onTom(e: TomEvent) {
     if (s.phase !== e.before.phase && s.phase === 'think') togglePanel('left', true);
     if (s.phase !== e.before.phase && s.phase === 'plan') {
       if (store.plan.op?.stage === 'think') delete store.plan.op.stage;
-      for (const k of ['tools', 'exe']) if (!ui.open.includes(k)) ui.open.push(k);
+      for (const k of ['tools', 'bat', 'sol']) if (!ui.open.includes(k)) ui.open.push(k);
       toast(t('tomNowPlan'));
       renderPlanMap();
     }

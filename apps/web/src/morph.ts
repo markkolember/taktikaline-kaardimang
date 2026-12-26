@@ -21,7 +21,8 @@ function sync(cur: Node, next: Node) {
     for (const { name } of [...oe.attributes]) if (!ne.hasAttribute(name) && !(name === 'open' && oe.nodeName === 'DETAILS')) oe.removeAttribute(name);
     for (const { name, value } of [...ne.attributes]) if (oe.getAttribute(name) !== value) oe.setAttribute(name, value);
     if (ne.hasAttribute('data-keep')) return;
-    sync(oe, ne);
+    // tekstivälja sisu on tema väärtus: tekstisõlme ümber tõstmine teeks uue välja tühjaks ja kopeeritud tekst ei paistaks
+    if (oe.nodeName !== 'TEXTAREA') sync(oe, ne);
     syncValue(oe, ne);
   });
   for (const o of a.slice(b.length)) o.remove();
