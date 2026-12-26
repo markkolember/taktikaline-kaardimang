@@ -7,6 +7,7 @@ import { Db } from './db.js';
 import { Sessions, sameOrigin } from './auth.js';
 import { Api } from './api.js';
 import { WeatherSource } from './weather.js';
+import { Tiles } from './tiles.js';
 import type { Mailer } from './mail.js';
 
 const MIME: Record<string, string> = {
@@ -46,6 +47,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
   api.onOrgChange = () => rooms.refreshCommands();
+  const tiles = new Tiles(opts.dataDir);
   const WEB = opts.webDir;
 
   const http = createServer(async (req, res) => {
@@ -56,6 +58,8 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     catch { res.writeHead(400).end(); return; }
     if (path === '/health') { res.end('ok'); return; }
     if (path.startsWith('/api/')) { await api.handle(req, res, path); return; }
+    // oma serveri kaardiplaadid (Maa-ameti kõrgused ja hooned), vt tiles.ts
+    if (path.startsWith('/tiles/') && tiles.handle(path, res)) return;
     let p = normalize(join(WEB, path));
     if (!p.startsWith(WEB)) { res.writeHead(403).end(); return; }
     try {
@@ -64,7 +68,9 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
       res.writeHead(200, { 'content-type': MIME[extname(p)] || 'application/octet-stream' }).end(body);
     } catch {
       try {
-        res.writeHead(200, { 'content-type': MIME['.html'] }).end(await readFile(join(WEB, 'index.html')));
+        // fail loetakse enne päise saatmist, muidu jääks puuduva faili korral päring rippuma
+        const index = await readFile(join(WEB, 'index.html'));
+        res.writeHead(200, { 'content-type': MIME['.html'] }).end(index);
       } catch {
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Veebiäpp pole ehitatud. Käivita "npm run build" või kasuta "npm run dev".');
       }

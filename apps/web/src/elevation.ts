@@ -1,4 +1,5 @@
 import { bboxSize, elevSize, toLngLat, type BBox, type TerrainGrid } from '@tkm/engine';
+import { tileSet } from './tilesets';
 
 /**
  * Maapinna kõrgused avalikest kõrgusruutudest (Terrain Tiles, Eestis on allikaks EU-DEM, umbes 25–30 m samm).
@@ -6,12 +7,25 @@ import { bboxSize, elevSize, toLngLat, type BBox, type TerrainGrid } from '@tkm/
  * Teise allika kasutamiseks (näiteks täpsem mudel oma serveris) piisab aadressi vahetamisest.
  */
 const TILE_URL = (z: number, x: number, y: number) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+/** Kui serveris on Maa-ameti kõrgusmudel (korgus.mbtiles), loetakse kõrgused sealt. */
+const LOCAL_URL = (z: number, x: number, y: number) => `/tiles/korgus/${z}/${x}/${y}.png`;
 export const ELEV_CREDIT = 'EU-DEM (Copernicus, EL)';
+let usedLocal = false;
+/** Viimati kasutatud kõrgusallikas (näidatakse vaatevälja selgituses). */
+export const elevSource = () => (usedLocal ? 'Maa- ja Ruumiamet (täpne)' : `${ELEV_CREDIT}, ligikaudne`);
 const PX = 256;
 
 /** Üks ruut kõrgustena. Värve ei tohi brauser muuta, muidu läheb kõrgus valeks. */
 async function loadTile(z: number, x: number, y: number): Promise<Float32Array> {
-  const r = await fetch(TILE_URL(z, x, y), { signal: AbortSignal.timeout(15_000) });
+  const local = await tileSet('korgus');
+  let r: Response | null = null;
+  if (local && z >= local.minzoom && z <= local.maxzoom) {
+    r = await fetch(LOCAL_URL(z, x, y), { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    // plaati pole (nt väljaspool Eestit): võetakse avalikust allikast
+    if (r && (!r.ok || r.status === 204)) r = null;
+    if (r) usedLocal = true;
+  }
+  r ??= await fetch(TILE_URL(z, x, y), { signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const img = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const ctx = new OffscreenCanvas(PX, PX).getContext('2d', { willReadFrequently: true })!;
