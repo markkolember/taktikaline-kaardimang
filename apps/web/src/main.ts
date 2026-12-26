@@ -53,6 +53,7 @@ import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type S
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
 import { attachHtml, nodeSymbols, sitSidesHtml, spareNodes, type SitSide } from './situation';
+import { echelonName } from './rood';
 import { presetPlan, presetsHtml } from './presets';
 import { ReplaySession, commandHtml, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
 import { centreUnits, manImage, moveArrow, watchArrow } from './soldierview';
@@ -331,6 +332,7 @@ function troopsSection(): Section {
   return { id: 'troops', title: t('sec_troops'), body: troopsHtml(orgNodes(), {
     level: troopLevel, units: troopUnits(), sel: new Set(sel), slots: play ? part?.slots : undefined, aim: missionAim, now: kinds.size === 1 && !part ? [...kinds][0] : undefined,
     plan: !play, can: play || !store.locked,
+    side: play ? session!.side : planSide(),
   }, esc) };
 }
 // --- 1. Olukord: vastase ja omade positsioonid, reserv ja ajutine allutamine (situation.ts) ---
@@ -888,7 +890,7 @@ function renderFlyout() {
     <label>${esc(t('affiliation'))}</label>
     <select id="galAff">${(['F', 'H', 'N', 'U'] as Aff[]).map((a) => `<option value="${a}" ${a === gal.aff ? 'selected' : ''}>${esc(t(('aff_' + a) as Key))}</option>`).join('')}</select>
     <label>${esc(t('echelon'))}</label>
-    <select id="galEch">${ECHELONS.map((e) => `<option value="${e.code}" ${e.code === gal.echelon ? 'selected' : ''}>${esc(nameOf(e))}</option>`).join('')}</select>
+    <select id="galEch">${ECHELONS.map((e) => `<option value="${e.code}" ${e.code === gal.echelon ? 'selected' : ''}>${esc(echelonName(e, gal.aff))}</option>`).join('')}</select>
     ${groups}`;
   const qEl = $<HTMLInputElement>('galQ');
   qEl.oninput = () => { gal.q = qEl.value; renderFlyout(); const n = $<HTMLInputElement>('galQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
@@ -943,7 +945,7 @@ function renderNatoGallery(el: HTMLElement, tabs: string) {
     <label>${esc(t('symbolSet'))}</label>
     <select id="galSet">${sets.map((s) => `<option value="${s.code}" ${s.code === set.code ? 'selected' : ''}>${esc(setName(s.code))} (${s.items.length})</option>`).join('')}</select>
     <div class="row"><div><label>${esc(t('affiliation'))}</label><select id="galAff">${(['F', 'H', 'N', 'U'] as Aff[]).map((a) => `<option value="${a}" ${a === gal.aff ? 'selected' : ''}>${esc(t(('aff_' + a) as Key))}</option>`).join('')}</select></div>
-    <div><label>${esc(t('echelon'))}</label><select id="galEch">${ECHELONS.map((e) => `<option value="${e.code}" ${e.code === gal.echelon ? 'selected' : ''}>${esc(nameOf(e))}</option>`).join('')}</select></div></div>
+    <div><label>${esc(t('echelon'))}</label><select id="galEch">${ECHELONS.map((e) => `<option value="${e.code}" ${e.code === gal.echelon ? 'selected' : ''}>${esc(echelonName(e, gal.aff))}</option>`).join('')}</select></div></div>
     ${mods(set.mod1, gal.mod1, 'galM1', 'mod1')}${mods(set.mod2, gal.mod2, 'galM2', 'mod2')}
     <p class="small">${esc(t('natoNote'))}</p>
     ${found.length > NATO_LIMIT ? `<p class="small">${esc(t('shownOf').replace('{n}', String(NATO_LIMIT)).replace('{m}', String(found.length)))}</p>` : ''}
@@ -1183,7 +1185,7 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
       <label>${esc(t('type'))}</label>
       <select id="pKey">${f.app6 ? `<option value="nato" selected>NATO: ${esc(app6Name(f.app6))}</option>` : ''}${CATALOG.map((c) => `<option value="${c.key}" ${c.key === f.key ? 'selected' : ''}>${esc(nameOf(BRANCHES[c.branch]))}: ${esc(nameOf(c))}</option>`).join('')}</select>
       <div class="row"><div><label>${esc(t('affiliation'))}</label><select id="pAff">${(['F', 'H', 'N', 'U'] as Aff[]).map((a) => `<option value="${a}" ${a === f.aff ? 'selected' : ''}>${esc(t(('aff_' + a) as Key))}</option>`).join('')}</select></div>
-      <div><label>${esc(t('echelon'))}</label><select id="pEch">${ECHELONS.map((x) => `<option value="${x.code}" ${x.code === f.echelon ? 'selected' : ''}>${esc(nameOf(x))}</option>`).join('')}</select></div></div>
+      <div><label>${esc(t('echelon'))}</label><select id="pEch">${ECHELONS.map((x) => `<option value="${x.code}" ${x.code === f.echelon ? 'selected' : ''}>${esc(echelonName(x, f.aff))}</option>`).join('')}</select></div></div>
       <label><input type="checkbox" id="pHq" ${f.hq ? 'checked' : ''}> ${esc(t('hq'))}</label>
       <label>${esc(t('designation'))}</label><input id="pDes" value="${esc(f.designation)}">
       <label>${esc(t('higher'))}</label><input id="pHigh" value="${esc(f.higher)}">
