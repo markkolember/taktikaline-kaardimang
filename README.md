@@ -81,7 +81,7 @@ Silma nupp kaardi vasakus servas (sama nupp on tööriistade, käskude ja üksus
 Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**). Sinine ja punane avavad selle, kirjutavad oma käsu, joonistavad oma kihtidele ja paigutavad oma üksused. Server saadab poolele ainult tema osa; vastase märke näeb siis, kui admin on nende kihi märkinud mõlemale nähtavaks. Mängu stsenaariumi paneb kokku server.
 
 - **Ilm** määratakse käsitsi, valitakse juhuslikult kuu järgi või loetakse Keskkonnaagentuuri vaatlustest ([ilmateenistus.ee](https://www.ilmateenistus.ee), aadressi saab muuta muutujaga `WEATHER_URL`). Udu piirab nähtavust, vihm ja lumi aeglustavad liikumist, tuul viib suitsu ja hajutab kaudtuld.
-- **Tuletoetus:** ülesande päästik on kellaaeg, vastane sihtkohas või käsk. Kellaaja ja vastase peale avab miinipilduja tule ise.
+- **Tuletoetus:** ülesande päästik on kellaaeg, vastane sihtkohas või käsk. Kellaaja ja vastase peale avab miinipilduja tule ise, muidu ootab ta käsku: tulereegel „Vaba tuli“ kaudtuld ei käivita. Arvuti juhitav pool tellib kaudtuld ainult nähtava sihtmärgi pihta, mis ohustab tema üksusi või eesmärki.
 - **Ajagraafik** kaardi all näitab valget ja pimedat aega, määratud, enda ja kaudseid tegevusi ning mängu ajal praegust hetke.
 - **Kella väli** ülemisel ribal näitab mängu aega või päris kohalikku kellaaega, klõps vahetab.
 - **Aeg mängus:** kiirus 1× kuni 30× ja ajahüpe 15 minutist 3 tunnini. Hüpe peatub olulise sündmuse peale. Aega juhivad mängu looja ja admin.

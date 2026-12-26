@@ -12,6 +12,7 @@ export * from './works.js';
 export * from './teams.js';
 export * from './transport.js';
 export * from './doctrine.js';
+export * from './fires.js';
 export * from './forces.js';
 export * from './schemes.js';
 export * from './tactics.js';
