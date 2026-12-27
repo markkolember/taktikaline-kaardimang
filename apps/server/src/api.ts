@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { ORG_KINDS, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, type OrgKind } from '@tkm/engine';
+import { ORG_KINDS, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
@@ -118,6 +118,23 @@ export class Api {
       'Kui sa seda ei küsinud, ära tee midagi. Sinu parool jääb samaks.', '',
       'Use the link above to set a new password (valid for 2 hours, once). If you did not ask for this, ignore this email.', '',
     ].join('\n'));
+  }
+
+  /** Lõppenud mängu salvestis (jupid JSON-tekstina). Avada tohib osaleja või admin: seal on mõlema poole andmed. */
+  private replayFile(u: { id: number; admin: boolean }, code: string) {
+    const r = this.db.resultOf(code);
+    if (!r) throw new HttpError(404, 'noAar');
+    if (!u.admin && !r.data.who?.includes(u.id)) throw new HttpError(403, 'forbidden');
+    const [head, ...parts] = this.db.replay(code).map((x) => inflateRawSync(x).toString());
+    if (!head) throw new HttpError(404, 'noAar');
+    return { r, head, parts };
+  }
+  /** Sama salvestis uue mängu alustamiseks (rooms.ts); null, kui seda pole või kasutaja seda avada ei tohi. */
+  replayFor(u: { id: number; admin: boolean }, code: string): Replay | null {
+    try {
+      const { head, parts } = this.replayFile(u, code), h = JSON.parse(head);
+      return { scenario: parseScenario(h.scenario), ai: h.ai ?? [], command: h.command, frames: parts.flatMap((x) => JSON.parse(x)), over: null };
+    } catch { return null; }
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, path: string) {
@@ -454,11 +471,7 @@ export class Api {
       }
       // järelarutelu: mõlema poole vaated, seega alles pärast mängu lõppu ja ainult osalejatele ning adminile
       if (route === 'POST /api/aar') {
-        const u = need(), code = String((await body(req)).code ?? ''), r = this.db.resultOf(code);
-        if (!r) throw new HttpError(404, 'noAar');
-        if (!u.admin && !r.data.who?.includes(u.id)) throw new HttpError(403, 'forbidden');
-        const [head, ...parts] = this.db.replay(code).map((x) => inflateRawSync(x).toString());
-        if (!head) throw new HttpError(404, 'noAar');
+        const { r, head, parts } = this.replayFile(need(), String((await body(req)).code ?? ''));
         const { who: _who, summary: _summary, ...info } = r.data;
         // jupid on JSON-massiivid: need liidetakse üheks ilma lahti lugemata
         const json = `{"name":${JSON.stringify(r.name)},"ended":${r.ended},"info":${JSON.stringify(info)},"head":${head},"frames":[${parts.map((x) => x.slice(1, -1)).join()}]}`;

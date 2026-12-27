@@ -52,6 +52,20 @@ export function pickRole(org: OrgNode[], cur: Role | null, what: 'side' | 'post'
 
 // --- Vaade ---
 
+/** Üksuse teekond ilma pataljonita; pataljoniülemal pataljon ise. */
+function pathOf(org: OrgNode[], n: OrgNode): string {
+  const by = new Map(org.map((x) => [x.id, x])), up: string[] = [];
+  for (let c = n.kind === 'pos' ? by.get(n.parent!) : n; c; c = c.parent ? by.get(c.parent) : undefined) if (c.parent || !up.length) up.unshift(c.name);
+  return up.join(' › ');
+}
+/** Tehtud valik ühe reana (pool, ametikoht, üksus): suletud menüü pealkirja alla ja mängu ajaks. */
+export function roleLine(org: OrgNode[], role: Role | null): string {
+  if (!role) return '';
+  if (role.kind !== 'side') return t('playAdmin');
+  const at = postAt(org, postsOf(org, role.side), role.node);
+  return [t(role.side === 'b' ? 'playOwn' : 'playFoe'), ...(at ? [at.post.label, pathOf(org, at.node)] : [])].join(' · ');
+}
+
 /** `locked`: mängu ajal rolli ei vahetata. */
 export function roleBarHtml(org: OrgNode[], role: Role | null, o: { admin: boolean; locked: boolean; about: (n: OrgNode) => string; esc: (s: unknown) => string }): string {
   const { esc } = o, dis = o.locked ? 'disabled' : '', side = role?.kind === 'side' ? role.side : null;
@@ -60,17 +74,11 @@ export function roleBarHtml(org: OrgNode[], role: Role | null, o: { admin: boole
   // mängu ajal ainult lühike rida, et käskudele jääks rohkem ruumi
   const short = (text: string, about = '') => `<div class="rolebar"><b class="rh">${esc(text)}</b>${about ? `<p class="small">${esc(about)}</p>` : ''}</div>`;
   if (role?.kind !== 'side') return o.locked && role ? short(t('playAdmin')) : `<div class="rolebar">${head}</div>`;
-  const posts = postsOf(org, role.side), at = postAt(org, posts, role.node), by = new Map(org.map((n) => [n.id, n]));
-  /** Üksuse teekond ilma pataljonita; pataljoniülemal pataljon ise. */
-  const path = (n: OrgNode): string => {
-    const up: string[] = [];
-    for (let c = n.kind === 'pos' ? by.get(n.parent!) : n; c; c = c.parent ? by.get(c.parent) : undefined) if (c.parent || !up.length) up.unshift(c.name);
-    return up.join(' › ');
-  };
-  if (o.locked && at) return short([t(role.side === 'b' ? 'playOwn' : 'playFoe'), at.post.label, path(at.node)].join(' · '), o.about(at.node));
+  const posts = postsOf(org, role.side), at = postAt(org, posts, role.node);
+  if (o.locked && at) return short(roleLine(org, role), o.about(at.node));
   const seen = new Map<string, number>();
   const units = (at?.post.nodes ?? []).map((n) => {
-    const p = path(n), k = (seen.get(p) ?? 0) + 1;
+    const p = pathOf(org, n), k = (seen.get(p) ?? 0) + 1;
     seen.set(p, k);
     return `<option value="${esc(n.id)}" ${n.id === at?.node.id ? 'selected' : ''}>${esc(k > 1 ? `${p} (${k})` : p)}</option>`;
   });

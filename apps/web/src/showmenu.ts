@@ -1,11 +1,13 @@
 /**
- * KIHT: FRONTEND. Parema menüü osad „Omad: näita kaardil“ ja „Vastane: näita kaardil“:
+ * KIHT: FRONTEND. Kaks läbikumavat menüüd kaardil kompassist paremal, „Omad kaardil“ ja „VA kaardil“ (planeerimisel, mängus ja järelarutelus):
  * millised tasemed ja joonised on kaardil näha ning omade puhul ka kelle üksusi näidatakse. Valikud on seadetes (kasutaja kontol).
  * Vastase osa ainult peidab: see, mida server mängijale ei saada, ei tule siit ka nähtavale.
  */
 import { chain, type OrgNode, type Side } from '@tkm/engine';
 import { SHOW_KEYS, type ShowKey } from './aggregate';
+import { info } from './help';
 import { t } from './i18n';
+import { codeHtml, sectionCode } from './labels';
 import type { Section } from './panels';
 import type { Settings } from './settings';
 
@@ -16,7 +18,7 @@ export type WhoKey = (typeof WHO_KEYS)[number];
 export const ENEMY_KEYS = ['sqd', 'plt', 'coy', 'contacts', 'sounds', 'works', 'tasks', 'graphics'] as const;
 export type EnemyKey = (typeof ENEMY_KEYS)[number];
 
-export function showSections(s: Settings, me: OrgNode | null, esc: (x: unknown) => string): Section[] {
+function showSections(s: Settings, me: OrgNode | null, esc: (x: unknown) => string): Section[] {
   // vastane on alati teine pool: punasena mängides on roodud omade all
   const own: Side = me?.side ?? 'b';
   const box = (attr: string, k: ShowKey | EnemyKey, on: boolean, side: Side) => `<label class="chk"><input type="checkbox" ${attr}="${k}" ${on ? 'checked' : ''}> ${esc(t(k === 'coy' && side === 'r' ? 'show_coy_r' : `show_${k}`))}</label>`;
@@ -28,8 +30,25 @@ export function showSections(s: Settings, me: OrgNode | null, esc: (x: unknown) 
   ];
 }
 
+/** Lahti olev menüü. Korraga on lahti üks, et kaarti jääks rohkem näha; avaneb klõpsuga ja sulgub teise klõpsuga. */
+let opened: string | null = null;
+/** Joonistab menüüd kaardi peale. `change` kutsutakse, kui kasutaja muutis mõnda valikut. */
+export function renderShowMenus(host: HTMLElement, s: Settings, me: OrgNode | null, esc: (x: unknown) => string, change: () => void) {
+  let el = document.getElementById('mapshow');
+  if (!el) { el = document.createElement('div'); el.id = 'mapshow'; host.appendChild(el); }
+  const box = el, list = showSections(s, me, esc), scroll = box.querySelector('.msb')?.scrollTop ?? 0, now = list.find((x) => x.id === opened);
+  box.innerHTML = `<div class="mst">${list.map((x) => `<div class="msh ${x.id}${x === now ? ' on' : ''}"><button type="button" data-ms="${x.id}" aria-expanded="${x === now}">${codeHtml(sectionCode(x.id))}<span>${esc(x.title)}</span></button>${info(`sec.${x.id}`, x.title)}</div>`).join('')}</div>${now ? `<div class="msb">${now.body}</div>` : ''}`;
+  if (now) box.querySelector('.msb')!.scrollTop = scroll;
+  const again = () => renderShowMenus(host, s, me, esc, change);
+  box.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-ms],[data-who]');
+    if (b?.dataset.ms) { opened = opened === b.dataset.ms ? null : b.dataset.ms; again(); box.querySelector<HTMLElement>(`[data-ms=${b.dataset.ms}]`)?.focus(); } else if (b && showChange(b, s)) change();
+  };
+  box.onchange = (e) => { if (showChange(e.target as HTMLElement, s)) change(); };
+}
+
 /** Muudab seadet vajutatud nupu või linnukese järgi. Tagastab, kas see kuulus siia. */
-export function showChange(el: HTMLElement, s: Settings): boolean {
+function showChange(el: HTMLElement, s: Settings): boolean {
   const d = el.dataset, on = (el as HTMLInputElement).checked;
   if (d.who) s.who = WHO_KEYS.find((k) => k === d.who) ?? 'all';
   else if (d.showf) s.show[d.showf as ShowKey] = on;

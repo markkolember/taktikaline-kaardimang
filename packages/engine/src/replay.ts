@@ -1,6 +1,6 @@
 import type { Command, Contact, DamageEntry, Drone, EventCode, GameEvent, GameState, Order, Pt, Scenario, Side, TeamPart, UnitType, Vision } from './types.js';
 import { otherSide } from './types.js';
-import { CONTACT_TTL, heardBy, totalScore, visibleTo, type SideView, type Sound, type UnitView } from './sim.js';
+import { CONTACT_TTL, createGame, heardBy, totalScore, visibleTo, type SideView, type Sound, type UnitView } from './sim.js';
 import { UNITS } from './units.js';
 import { firesOf } from './brief.js';
 import { distToLine, isWork, shelterAt } from './works.js';
@@ -194,6 +194,35 @@ export const replayOrders = (r: Replay, who: Side | 'all'): OrderEntry[] => r.fr
 /** Pöördepunktid ajajoonele. */
 const KEY: EventCode[] = ['contact', 'lost', 'captured', 'firePlan', 'firePlanFail', 'mines', 'over'];
 export const keyEvents = (r: Replay, who: Side | 'all') => replayEvents(r, who).filter((e) => KEY.includes(e.code));
+
+// --- Uuesti mängimine: salvestise hetkest tehakse uus pooleli mäng ---
+
+/**
+ * Mängu seis salvestise hetkel `t` (sekundites). Üksuste kohad, kaotused, laskemoon, kaevumine, punktid ja eesmärgid on nagu tol hetkel;
+ * plaanitud marsruudist jääb alles läbimata osa. Salvestises ei ole õhus olevaid mürske, droone ega vaadeldud vastase kohti: need algavad
+ * tühjalt. Masina peal olijad seisavad masina kõrval. `ai` on pooled, mida uues mängus juhib arvuti.
+ */
+export function gameAt(r: Replay, t: number, ai: Side[]): GameState {
+  const i = frameAt(r, t), f = r.frames[i], g = createGame(r.scenario, ai), meta = metaAt(r, i), plan = new Map(g.units.map((u) => [u.id, u]));
+  const gone = new Set(plan.keys());
+  g.t = f.t;
+  g.units = f.u.flatMap(([id, x, y, hp, supp, ammo, dug]) => {
+    const m = meta.get(id), root = m && plan.get(rootOf({ id, part: m.part }));
+    if (!m || !root) return [];
+    gone.delete(root.id);
+    const passed = r.frames.slice(0, i + 1).flatMap((k) => k.u.filter((u) => u[0] === id)), p = r.scenario.units.find((u) => u.id === root.id)!;
+    const next = p.route.reduce((n, q, k) => (k === n && passed.some((u) => Math.hypot(u[1] - q[0], u[2] - q[1]) <= REACHED_M) ? n + 1 : n), 0);
+    return [{ ...structuredClone(root), id, name: m.name, strength: m.strength, ...(m.part ? { part: m.part } : {}), x, y, hp, supp, ammo, dug: dug / 100, route: structuredClone(p.route.slice(next)) }];
+  });
+  g.dead = [...gone].map((id) => plan.get(id)!).map((u) => ({ id: u.id, side: u.side, type: u.type, name: u.name, t: f.t, strength: u.strength! }));
+  g.control = { ...g.control, ...f.c };
+  g.score = { b: f.p[0], r: f.p[1] };
+  g.fired = [...f.f];
+  g.found = { b: [...f.wb], r: [...f.wr] };
+  g.smokes = f.k.map(([x, y, rad]) => ({ x, y, r: rad, until: f.t + 60 }));
+  if (f.v) g.vision = f.v;
+  return g;
+}
 
 // --- Plaan ja tegelik käik ---
 

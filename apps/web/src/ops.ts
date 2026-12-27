@@ -1,7 +1,7 @@
 import { BRIEF_TIERS, commandNode, emptyBrief, serializeScenario, tierSide, type Role, type Side } from '@tkm/engine';
 import { api, currentRole, orgNodes } from './account';
 import { validatePlan, type Layer, type LngLat, type OpLink, type Plan, type SymbolFeature } from './plan';
-import { scenarioFromPlan } from './session';
+import { scenarioFromPlan, type AiSide } from './session';
 
 /**
  * Ühine operatsioon serveris kahes kihis. Admin avaldab algplaani, kumbki pool teeb selle peale oma plaani.
@@ -28,7 +28,7 @@ export const canPlace = (p: Plan, f: Plan['features'][number]) =>
 // --- Avamine: admini plaan ja selle peal poole oma kihid ---
 
 /** Käimasolev mäng valmis mängust: kes on kohal ja kas see on juba alanud. */
-export interface OpenGame { op: number; code: string; b: number; r: number; a: number; ai?: Side; started: boolean }
+export interface OpenGame { op: number; code: string; b: number; r: number; a: number; ai?: AiSide; started: boolean }
 export const listOps = () => api<{ ops: OpMeta[]; open: OpenGame[] }>('/api/ops');
 
 export async function openOp(id: number): Promise<Plan> {
