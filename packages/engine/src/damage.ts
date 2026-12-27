@@ -32,9 +32,14 @@ const PROTECTION: Record<DamageCause, [number, number, number, number]> = {
   mine: [1, 1, 1, 1],
 };
 
-/** Kui suur osa kahjust kaevunud üksuseni jõuab. Pooleli tase loeb osaliselt. */
-export function protection(dug: number, cause: DamageCause): number {
-  const p = PROTECTION[cause], d = Math.max(0, Math.min(3, dug)), i = Math.min(2, Math.floor(d));
+/** Sama tabel relva enda väärtusega kaeviku (tase 2) kohta. Madalam tase muutub samas suhtes, katvari ei kaitse kaevikust halvemini. */
+function scaled(p: number[], trench: number): number[] {
+  return [1, Math.min(1, 1 - ((1 - p[1]) * (1 - trench)) / (1 - p[2])), trench, Math.min(p[3], trench)];
+}
+
+/** Kui suur osa kahjust kaevunud üksuseni jõuab. Pooleli tase loeb osaliselt; `trench` on relva enda väärtus kaeviku kohta (arms.ts). */
+export function protection(dug: number, cause: DamageCause, trench?: number): number {
+  const p = trench === undefined ? PROTECTION[cause] : scaled(PROTECTION[cause], trench), d = Math.max(0, Math.min(3, dug)), i = Math.min(2, Math.floor(d));
   return p[i] + (p[i + 1] - p[i]) * (d - i);
 }
 

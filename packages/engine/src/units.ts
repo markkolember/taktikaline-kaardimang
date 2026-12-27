@@ -38,6 +38,8 @@ export interface UnitSpec {
   tough: number;
   /** Mitu meest peale mahub. */
   seats: number;
+  /** Kui kaugele laseb kaartult ja ebatäpselt relv, mis laseb muidu otse (m). */
+  lob?: number;
   /** Kaudtule omadused. */
   gun?: GunSpec;
   /** Kas üksust saab kaardil jagada üksikvõitlejateks (sõidukid ja paadid mitte). */
@@ -119,6 +121,13 @@ const SPECS: Record<UnitType, UnitSpec> = {
     name: '81/82 mm miinipildujad', speed: 1.3, terrainSpeed: [1, 0.65, 0.4, 0, 0.8, 1.1],
     vision: 500, range: 5000, minRange: 150, firepower: 0.25, armored: false, sidc: 'SFGPUCFML--B---', strength: 6, dismounted: true, indirect: true, ammoTime: 200,
     role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 4, rounds: 8, blast: 45, dmg: 6, spread: 30, flight: 18, safe: 120 },
+  },
+
+  // automaatgranaadiheitja: otse kuni 700 m, kaartult ja ebatäpselt kuni 1700 m
+  ags: {
+    name: 'Automaatgranaadiheitja', speed: 1.2, terrainSpeed: [1, 0.65, 0.4, 0, 0.8, 1.1],
+    vision: 700, range: 700, minRange: 0, firepower: 0.45, armored: false, sidc: 'SFGPEWZM-------', strength: 3, dismounted: true, indirect: false, ammoTime: 300,
+    role: 'inf', anti: 0.2, tough: 1, seats: 0, lob: 1700, gun: { interval: 2, rounds: 12, blast: 15, dmg: 2, spread: 55, flight: 12, safe: 100 },
   },
 
   // --- Iseliikuv kaudtuli ---

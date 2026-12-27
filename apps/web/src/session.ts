@@ -57,7 +57,7 @@ const APP6_GAME: [RegExp, UnitType][] = [
 export const app6GameType = (code: string) => APP6_GAME.find(([re]) => re.test(code))?.[1];
 /** Koosseis märgile, millel seda plaanis pole: vaikimisi koosseis mänguüksuse järgi. */
 export const GAME_KEY: Record<UnitType, string> = { inf: 'inf', mech: 'mechinf', rec: 'recon', mor: 'mortar', boat: 'patrol',
-  pasi: 'pasi', cv90: 'cv90', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm: 'brdm', nona: 'nona', spg: 'spg', mlrs: 'mlrs', tank: 'armor', eng: 'engineer', mor81: 'mortar81' };
+  pasi: 'pasi', cv90: 'cv90', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm: 'brdm', nona: 'nona', spg: 'spg', mlrs: 'mlrs', tank: 'armor', eng: 'engineer', mor81: 'mortar81', ags: 'ags' };
 
 /** Mängus osalevad plaani tingmärgid: oma ja vastase lahinguüksused mängualal. `reserve` annab nende asemel reservi pandud. */
 export function gameUnits(plan: Plan, reserve = false): { f: SymbolFeature; type: UnitType }[] {

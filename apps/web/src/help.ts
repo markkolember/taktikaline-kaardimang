@@ -87,6 +87,18 @@ const H: Record<string, Txt> = {
   'sec.templates': { et: 'Varem salvestatud ja tüüpstruktuurid: võta kasutusele, muuda või pane tüüpüksus kaardile.', en: 'Saved and ready-made structures.' },
   'sec.kits': { et: 'Relvade ja masinate võimekus ja mõju: mängus kehtivad arvud ning struktuuri varustus.', en: 'Weapon and vehicle capability and effect.' },
   'sec.arms': { et: 'Arvud, millega mäng arvestab, üksuse liigi kaupa. Admin saab iga arvu muuta; tühi lahter taastab vaikeväärtuse.', en: 'The numbers the game uses, by unit type. The admin can change them; an empty cell restores the default.' },
+  'arm.range': { et: 'Kaugeim kaugus, kuhu relv laseb. Otsetulel väheneb täpsus kauguse kasvades.', en: 'Farthest range.' },
+  'arm.minRange': { et: 'Sellest lähemale relv lasta ei saa.', en: 'The weapon cannot fire closer than this.' },
+  'arm.lob': { et: 'Kaugus, kuhu see relv laseb kaartult ehk ebatäpselt. Tuli antakse mängus käsuga „Kaudtuli punkti“.', en: 'Range of inaccurate lobbed fire, given with a fire mission.' },
+  'arm.effect': { et: 'Efektiivne mõju: kui palju kaotusi tuli tekitab. 100 on tavaline, 200 kahekordne.', en: 'Effective fire: how many losses it causes. 100 is the usual value.' },
+  'arm.harass': { et: 'Häiriv mõju: kui tugevalt tuli vastase maha surub, ka siis, kui kaotusi ei ole. 100 on tavaline.', en: 'Harassing fire: how strongly it pins the target. 100 is the usual value.' },
+  'arm.area': { et: 'Kui kaugele plahvatusest mõju ulatub. Kaotused vähenevad serva poole; häiriv mõju ulatub poolteist korda kaugemale.', en: 'How far the effect of a burst reaches.' },
+  'arm.trees': { et: 'Kui suur osa mõjust jõuab metsas oleva sihtmärgini.', en: 'Share of the effect that reaches a target in forest.' },
+  'arm.dug': { et: 'Kui suur osa mõjust jõuab kaevikus oleva sihtmärgini. Kaudtulel kehtib see maapinnal lõhkeva moona kohta.', en: 'Share of the effect that reaches a target in a trench.' },
+  'arm.air': { et: 'Sama, kui moon lõhkeb õhus: killud jõuavad kaevikusse paremini kui maapinnal lõhkedes, aga vähem kui kaevumata sihtmärgini. Kaetud varjend kaitseb ka selle eest.', en: 'The same for an air burst; a covered shelter still protects.' },
+  'arm.norm': { et: 'Kui palju laskemoona on üks DOS ehk päevanorm. Väiksem norm tähendab, et varu saab kiiremini otsa.', en: 'How much ammunition one day of supply holds.' },
+  'arm.dos': { et: 'Mitu päevanormi on üksusel varus lisaks kaasas olevale laskemoonale. Täiendada saab algkohas, kui on rahulik.', en: 'Days of supply in stock besides the ammunition carried.' },
+  'arm.refill': { et: 'Mitu minutit kestab tühja laskemoonavaru täitmine.', en: 'Minutes to refill from empty.' },
   'sec.kitlist': { et: 'Poole kõik relvad ja masinad struktuuri järgi: kogus, laskekaugused ja mõju kaitse järgi. Admin muudab neid struktuuri redaktoris üksuse juures.', en: 'All weapons and vehicles of the side from the structure; the admin edits them in the structure editor.' },
   'sec.shown': { et: 'Milliseid üksusi, jooniseid ja kihte kaardil näidatakse.', en: 'Which units, drawings and layers are shown.' },
   'sec.showF': { et: 'Omad kaardil: ainult minu üksus, minu üksus ja alluvad või kõik omad ning mis tasemed.', en: 'Own units on the map.' },
@@ -146,7 +158,7 @@ const head = (key: string, title: string) => ['Inf', infoCode(key), title].filte
 /** i-nupp kirje taha. Span (mitte nupp), et see ei segaks nuppude klõpsukäsitlejaid. */
 export const info = (key: string, title = '') => {
   const h = head(key, title), s = helpText(key) && `${h}: ${helpText(key)}`;
-  return s ? `${/^(sec|bt)\./.test(key) ? '' : codeHtml(infoCode(key))}<span class="info" role="button" tabindex="0" data-info="${esc(key)}" data-head="${esc(h)}" title="${esc(s)}" aria-label="${esc(s)}">i</span>` : '';
+  return s ? `${/^(sec|bt|arm)\./.test(key) ? '' : codeHtml(infoCode(key))}<span class="info" role="button" tabindex="0" data-info="${esc(key)}" data-head="${esc(h)}" title="${esc(s)}" aria-label="${esc(s)}">i</span>` : '';
 };
 
 let pop: HTMLDivElement | null = null;

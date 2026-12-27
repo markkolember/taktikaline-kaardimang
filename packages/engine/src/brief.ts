@@ -1,3 +1,4 @@
+import { parseShell } from './types.js';
 import type { Brief, BriefTier, FireTask, Graphic, Pt, Scenario, Side, TimelineItem, UnitPlan } from './types.js';
 
 // --- Kaks plaanikihti: admini algplaan kummalegi poolele (ab, ar) ja poole enda plaan (b, r) ---
@@ -49,7 +50,7 @@ export function parseBrief(raw: unknown): Brief {
     text,
     tasks: list(b.tasks, 200).map((x) => ({ unit: str(x.unit, 64), what: str(x.what, 500), why: str(x.why, 500), end: str(x.end, 500), with: str(x.with, 300) })),
     fires: list(b.fires, 60).filter((x) => Array.isArray(x.to) && Number.isFinite(x.to[0]) && Number.isFinite(x.to[1])).map((x): FireTask => ({
-      id: str(x.id, 64), name: str(x.name, 40), unit: str(x.unit, 64), to: [x.to[0], x.to[1]], shell: x.shell === 'smoke' ? 'smoke' : 'he',
+      id: str(x.id, 64), name: str(x.name, 40), unit: str(x.unit, 64), to: [x.to[0], x.to[1]], shell: parseShell(x.shell),
       rounds: Math.round(num(x.rounds, 1, 20, 6)), what: str(x.what, 300), why: str(x.why, 300), end: str(x.end, 300),
       trigger: x.trigger?.kind === 'time' ? { kind: 'time', at: Math.round(num(x.trigger.at, 0, 1440, 0)) }
         : x.trigger?.kind === 'enemy' ? { kind: 'enemy', r: Math.round(num(x.trigger.r, 25, 2000, 150)) } : { kind: 'manual' },

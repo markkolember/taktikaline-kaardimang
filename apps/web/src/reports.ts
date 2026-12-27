@@ -1,4 +1,5 @@
-import type { GameEvent } from '@tkm/engine';
+import { parseShell, type GameEvent } from '@tkm/engine';
+import { SHELL_NAME } from './orders';
 import { t, type Key } from './i18n';
 
 /** Ettekande tähtsus: värvib rea ja otsustab, kas seda kaardil raadiosõnumina näidata. */
@@ -14,7 +15,7 @@ export function reportText(e: GameEvent): string {
   const v: Record<string, string> = Object.fromEntries(Object.entries(e.p).map(([k, x]) => [k, String(x)]));
   if (v.type) v.type = t(('ut_' + v.type) as Key).toLowerCase();
   if (e.code === 'contact') v.dir = t(('dir_' + v.dir) as Key);
-  if (v.shell) v.shell = t(v.shell === 'smoke' ? 'smoke' : 'shellHe').toLowerCase();
+  if (v.shell) v.shell = t(SHELL_NAME[parseShell(v.shell)]).toLowerCase();
   if (v.drone) v.drone = t(('dr_' + v.drone) as Key);
   if (v.cause) v.cause = t(('cause_' + v.cause) as Key);
   if (v.grade) v.grade = t(('grade_' + v.grade) as Key);

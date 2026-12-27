@@ -9,12 +9,12 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  AI_LEVELS, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, parseArms, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
-  type AiLevel, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
+  AI_LEVELS, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  type AiLevel, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsTo, crewOf, partSlots, rootOf, type MissionKind, type Order, type Stance,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
-import { armsHtml } from './armsview';
+import { armsHtml, armsToggle } from './armsview';
 import {
   BRANCHES, CATALOG, ECHELONS, ROLES, app6Sidc, entry, loadApp6, nameOf, sidcFor, symbolImage, symbolSvg, unitSidc,
   type Aff, type RoleKey,
@@ -61,7 +61,7 @@ import { ReplaySession, commandHtml, compareHtml, damageListHtml, loadReplay, or
 import { centreUnits, manImage, moveArrow, watchArrow } from './soldierview';
 import { mergeUnits, tierOf, type ShowKey } from './aggregate';
 import { TASKS, isTask, task, taskSvg } from './tasks';
-import { ORDERS, ORDER_GROUPS, canAim, canFireAt, isFireAim, keyLabel, orderEnabled, type Aim, type OrderContext } from './orders';
+import { ORDERS, ORDER_GROUPS, canAim, canFireAt, SHELL_NAME, isFireAim, keyLabel, orderEnabled, type Aim, type OrderContext } from './orders';
 import { morph } from './morph';
 import { damageHtml, reportLevel, reportText } from './reports';
 import { COLORS, bboxRing, graphicToGeoJSON } from './geometry';
@@ -535,7 +535,7 @@ function playSections(): Section[] {
       <span class="bars"><i class="hp" style="width:${Math.max(0, u.hp)}%"></i><i class="am" style="width:${u.ammo ?? 0}%"></i><i class="su" style="width:${u.supp ?? 0}%"></i></span></span></button>`).join('')}</div>` };
   const fir: Section = { id: 'fir', title: t('sec_fir'), body: fires.length ? fires.map((x) => {
       const done = v?.fired.includes(x.id);
-      return `<div class="card"><b>${esc(x.name)}</b> <span class="small">${esc(triggerText(x, sc.startMin ?? 600))}</span><p>${esc(nameOfUnit(x.unit))}: ${x.rounds} × ${esc(t(x.shell === 'smoke' ? 'smoke' : 'shellHe').toLowerCase())}. ${esc(x.what)}</p>
+      return `<div class="card"><b>${esc(x.name)}</b> <span class="small">${esc(triggerText(x, sc.startMin ?? 600))}</span><p>${esc(nameOfUnit(x.unit))}: ${x.rounds} × ${esc(t(SHELL_NAME[x.shell]).toLowerCase())}. ${esc(x.what)}</p>
         ${x.why || x.end ? `<p class="small">${esc([x.why, x.end].filter(Boolean).join('. '))}</p>` : ''}
         <button data-fire="${esc(x.id)}" data-unit="${esc(x.unit)}" ${done || !session!.cmd.has(x.unit) || !v?.units.some((u) => u.id === x.unit) ? 'disabled' : ''}>${esc(t(done ? 'fireDoneT' : 'fireNow'))}</button></div>`;
     }).join('') : `<p class="small">${esc(t('noFires'))}</p>` };
@@ -1098,6 +1098,7 @@ function renderArms(body: HTMLElement) {
   const arms = session ? session.scenario.arms : store.plan.arms;
   const used = session ? state?.view.units.map((u) => u.type) ?? [] : gameUnits(store.plan).map((x) => x.type);
   body.innerHTML = armsHtml(arms, used, !session && !rulesLock()) || `<p class="small">${esc(t('armsNone'))}</p>`;
+  body.querySelectorAll<HTMLDetailsElement>('[data-armt]').forEach((d) => (d.ontoggle = () => armsToggle(d.dataset.armt!, d.open)));
   // tühi lahter taastab vaikeväärtuse
   body.querySelectorAll<HTMLInputElement>('[data-arm]').forEach((x) => (x.onchange = () => store.change((pl) => {
     const type = x.dataset.arm as UnitType, own = { ...pl.arms?.[type], [x.dataset.k!]: x.value === '' ? undefined : +x.value };
@@ -2782,10 +2783,10 @@ function flyTo(sel: UnitView[], to: Pt, kind: 'fpv' | 'isr') {
   renderLeft(); renderGame();
 }
 
-function fireAt(sel: UnitView[], to: Pt, shell: 'he' | 'smoke') {
+function fireAt(sel: UnitView[], to: Pt, shell: Shell) {
   const able = sel.filter((u) => {
-    const d = Math.hypot(u.x - to[0], u.y - to[1]), s = specOf(session!.scenario, u.type);
-    return canFireAt(u) && (u.ammo ?? 0) > 0 && d <= s.range && d >= s.minRange;
+    const d = Math.hypot(u.x - to[0], u.y - to[1]), r = fireRange(session!.scenario, u.type);
+    return canFireAt(u, shell) && !!r && (u.ammo ?? 0) > 0 && d >= r[0] && d <= r[1];
   });
   if (!able.length) return toast(t('outOfRange'));
   for (const u of able) session!.order({ kind: 'fire', unitId: u.id, to, shell });

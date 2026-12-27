@@ -1,5 +1,5 @@
 import {
-  BRIEF_TEXTS, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefMax, pointFilled, Terrain, UNITS, specOf, clockMin, decodeTerrain, emptyBrief, lightAt, parseWeather, sunTimes,
+  parseShell, BRIEF_TEXTS, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefMax, pointFilled, Terrain, UNITS, specOf, clockMin, decodeTerrain, emptyBrief, lightAt, parseWeather, sunTimes,
   type Brief, type BriefText, type BriefTier, type FireTask, type PointId, type Side, type TimelineItem, type Weather, type WeatherMode,
 } from '@tkm/engine';
 import { lang, t, type Key } from './i18n';
@@ -159,7 +159,7 @@ export function firesHtml(p: Plan, tr: Tiers, units: UnitName[], placing: string
       ${g.kind === 'enemy' ? `<label class="f">${esc(t('fRadius'))}<input type="number" min="25" max="2000" step="25" data-ft="${id}" data-k="r" value="${g.r}" ${dis}></label>` : ''}
       <label class="f">${esc(t('fWho'))}<select data-ft="${id}" data-k="unit" ${dis}><option value="">–</option>${mortars.map((m) => opt(m.id, m.name, f.unit)).join('')}</select></label>
       <button data-b="ftPlace" data-id="${id}" class="${placing === f.id ? 'on' : ''}" ${dis}>${esc(t(placing === f.id ? 'fPlaceNow' : 'fPlace'))}</button>
-      <div class="two"><label class="f">${esc(t('fWith'))}<select data-ft="${id}" data-k="shell" ${dis}>${opt('he', t('shellHe'), f.shell)}${opt('smoke', t('smoke'), f.shell)}</select></label>
+      <div class="two"><label class="f">${esc(t('fWith'))}<select data-ft="${id}" data-k="shell" ${dis}>${opt('he', t('shellHe'), f.shell)}${opt('air', t('shellAir'), f.shell)}${opt('smoke', t('smoke'), f.shell)}</select></label>
       <label class="f">${esc(t('fRounds'))}<input type="number" min="1" max="20" data-ft="${id}" data-k="rounds" value="${f.rounds}" ${dis}></label></div>
       ${text('what', 'fWhat')}${text('why', 'fWhy')}${text('end', 'fEnd')}${bad ? `<p class="warnp">${esc(bad)}</p>` : ''}</div>`;
   };
@@ -241,7 +241,7 @@ export function applyField(el: HTMLInputElement, cur: BriefTier, change: (fn: (p
     else if (d.k === 'at') { const m = minutes(v); if (m !== null) f.trigger = { kind: 'time', at: Math.min(1440, dayMin(p, m) - p.startMin) }; }
     else if (d.k === 'r') f.trigger = { kind: 'enemy', r: Math.max(25, Math.min(2000, +v || 150)) };
     else if (d.k === 'rounds') f.rounds = Math.max(1, Math.min(20, Math.round(+v || 6)));
-    else if (d.k === 'shell') f.shell = v === 'smoke' ? 'smoke' : 'he';
+    else if (d.k === 'shell') f.shell = parseShell(v);
     else f[d.k as 'name'] = v.slice(0, 300);
   });
   else return false;
