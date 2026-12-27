@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COURSES, createGame, elevSize, flankPoint, flatTerrain, parseGame, ruleCommand, serializeGame, step, viewFor, type AiLevel, type Scenario, type UnitPlan } from '../src/index.js';
+import { COURSES, createGame, endGame, elevSize, flankPoint, flatTerrain, parseGame, ruleCommand, serializeGame, step, viewFor, type AiLevel, type Scenario, type UnitPlan } from '../src/index.js';
 
 // --- Olukord: punane jagude salk ründab ida poolt lääne pool olevat eesmärki ---
 const unit = (id: string, side: 'b' | 'r', x: number, y: number, type: UnitPlan['type'] = 'inf'): UnitPlan => ({ id, side, type, name: id, x, y, route: [] });
@@ -69,6 +69,7 @@ describe('arvuti juhitava poole ülem ja raskusaste', () => {
       expect(parseGame(JSON.parse(JSON.stringify(serializeGame(g)))).command).toEqual(g.command);
       expect(JSON.stringify(viewFor(g, 'b'))).not.toContain('SALAJANE');
       run(g, 30 * 60);
+      endGame(g);
       expect(g.over).not.toBeNull();
     }
   });

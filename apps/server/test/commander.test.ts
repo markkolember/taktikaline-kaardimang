@@ -87,6 +87,7 @@ describe('vastase ülem serveris', () => {
     b.ws.send(JSON.stringify({ t: 'control', paused: false, speed: 30 }));
     await until(() => room().game.t > 20);
     expect(b.inbox.join()).not.toContain('MUDELI-SALADUS');
+    b.ws.send(JSON.stringify({ t: 'control', end: true }));
     await until(() => !!room().game.over);
     const code = room().code;
     await until(() => app.db.resultOf(code) !== null);

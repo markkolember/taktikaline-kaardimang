@@ -138,6 +138,8 @@ describe('taktikaline otsustusmäng', () => {
     // järelarutelu ei ole enne lõppu saadaval
     expect((await call('/api/aar', { code: j.code }, boss)).status).toBe(404);
     a2.send({ t: 'control', speed: 30 });
+    await a2.until((m) => m.t === 'state' && m.view.t > 60);
+    a2.send({ t: 'control', end: true });
     await a2.until((m) => m.t === 'state' && m.view.over);
     await a2.until((m) => m.t === 'tom' && m.tom.phase === 'done');
 
@@ -154,7 +156,7 @@ describe('taktikaline otsustusmäng', () => {
     expect(head.scenario.units.map((u: any) => u.id).sort()).toEqual(['b1', 'r1']);
     expect(head.scenario.briefs.b.text.concept).toBe('SALAJANE MÕTE');
     expect(frames[0]).toMatchObject({ t: 0 });
-    expect(frames.at(-1).t).toBe(120);
+    expect(frames.at(-1).t).toBeGreaterThan(60);
     expect(frames.map((f: any) => f.t)).toEqual([...frames.map((f: any) => f.t)].sort((x: number, y: number) => x - y));
     a2.ws.close(); b2.ws.close();
   }, 20_000);

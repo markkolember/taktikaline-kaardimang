@@ -116,13 +116,13 @@ Plaani kirjutab poole kõrgeim kohalolev ülem, teised näevad tema tööd. Admi
 
 ### Järelarutelu
 
-Esitus hõlmab kogu mängu: TOM-i **planeerimise käiku** sammhaaval (kes, millal ja mida muutis) ning lahingut koos iga mängija antud **käskudega**. Lahingu saab enne aega lõpetada (**Mäng → Lõpeta lahing ja ava järelarutelu**), TOM-is teise mängija vastu ainult admin.
+Esitus hõlmab kogu mängu: TOM-i **planeerimise käiku** sammhaaval (kes, millal ja mida muutis) ning lahingut koos iga mängija antud **käskudega**. Ajapiirangut lahingul ei ole: see kestab, kuni üks pool on hävitatud või mängu juht selle lõpetab (**K → Lõpeta lahing ja ava järelarutelu**). Lõpetada saab mängu looja või admin.
 
 Pärast lahingu lõppu avaneb **Järelarutelu** lõpuaknast või tulemuste loendist (paremal **M → Mängitud mängud ja taasesitus**). Lahingut saab ajajoonel edasi ja tagasi kerida ning vaadata kolme moodi: mõlemad pooled, nagu tegelikult oli, või ainult see, mida üks pool sel hetkel nägi. Plaanitud marsruut on katkendjoon, tegelik teekond pidev. Vasakul on iga üksuse kohta plaan ja tegelikkus: millal jõudis kohale, suurim kõrvalekalle, millal hävis. **Kahjud** loetleb mõlema poole tabamused: aeg, põhjus, kaotus, ründaja (kui see on teada) ja kaevumise tase.
 
 **Uuesti mängimine:** keri salvestis sobivale hetkele ja vajuta osas **M** nuppu **Mängi uuesti alates …**. Tekib uus mäng uue koodiga, mis algab pausil: üksuste kohad, kaotused, laskemoon, kaevumine ja punktid on nagu tol hetkel (`gameAt` failis `packages/engine/src/replay.ts`). Õhus olnud mürsud, droonid ja vastase varem nähtud kohad algavad tühjalt. Alustada saab see, kes tohib salvestist vaadata.
 
-Salvestatakse kõik serveris peetud mängud (kaader iga 10 mänguaja sekundi järel, pikas mängus harvem). Vaadata saavad ainult selles mängus osalenud ja admin ning alles pärast mängu lõppu.
+Salvestatakse kõik serveris peetud mängud (esimesel tunnil kaader iga 10 mänguaja sekundi järel, edasi harvem). Vaadata saavad ainult selles mängus osalenud ja admin ning alles pärast mängu lõppu.
 
 ### Soomustehnika, tüüpüksused ja vastase struktuur
 

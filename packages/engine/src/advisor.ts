@@ -11,7 +11,7 @@ import { Terrain, terrainAt } from './terrain.js';
 import { dist } from './sim.js';
 import { DRONE_RANGE, canFly } from './drones.js';
 
-export type AdviceCode = 'pullBack' | 'gunsKnown' | 'gunsMaybe' | 'armorAlone' | 'openGround' | 'ammoLow' | 'ownFires' | 'droneFpv' | 'droneIsr' | 'holdFire' | 'timeLow';
+export type AdviceCode = 'pullBack' | 'gunsKnown' | 'gunsMaybe' | 'armorAlone' | 'openGround' | 'ammoLow' | 'ownFires' | 'droneFpv' | 'droneIsr' | 'holdFire';
 export interface Advice {
   /** Sama olukorra vihje id ei muutu, nii saab mängija selle ära peita. */
   id: string;
@@ -76,11 +76,9 @@ export function advise(g: GameState, side: Side, mine: Set<string>): Advice[] {
       if (u.drones.isr && !up('isr') && u.isrReady <= g.t && !g.drones.some((d) => d.side === side && d.kind === 'isr')) add('droneIsr', false, u);
     }
   }
-  const left = g.scenario.durationMin * 60 - g.t, open = g.scenario.objectives.filter((o) => g.control[o.id] !== side);
-  if (own.length && open.length && left < g.scenario.durationMin * 60 * 0.2) add('timeLow', false, null, { min: Math.ceil(left / 60), n: open.length });
   // üht liiki vihjet ei korrata iga üksuse kohta: jääb kõige olulisem ja arv
   const kinds = new Map<AdviceCode, Advice>();
   for (const a of out) { const x = kinds.get(a.code); if (!x) kinds.set(a.code, { ...a, p: { ...a.p, more: 0 } }); else x.p.more = +x.p.more + 1; }
-  const rank: AdviceCode[] = ['pullBack', 'holdFire', 'gunsKnown', 'armorAlone', 'gunsMaybe', 'droneFpv', 'ownFires', 'droneIsr', 'ammoLow', 'openGround', 'timeLow'];
+  const rank: AdviceCode[] = ['pullBack', 'holdFire', 'gunsKnown', 'armorAlone', 'gunsMaybe', 'droneFpv', 'ownFires', 'droneIsr', 'ammoLow', 'openGround'];
   return [...kinds.values()].sort((a, b) => rank.indexOf(a.code) - rank.indexOf(b.code)).slice(0, MAX_ADVICE);
 }

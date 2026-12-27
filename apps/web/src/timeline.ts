@@ -7,7 +7,7 @@ import { esc, hhmm, triggerText, type LightInput } from './orderbook';
  * ning kellaajaga tuleülesanded. Mängu ajal näitab joon praegust hetke.
  */
 export interface TimelineData {
-  sc: LightInput; durationMin: number; side: Side;
+  sc: LightInput; /** Ajagraafiku pikkus; mängu ajal vähemalt nii pikk, kui lahing on kestnud. */ durationMin: number; side: Side;
   briefs: Partial<Record<BriefTier, Brief>>;
   /** Mänguaeg sekundites, planeerimisel puudub. */
   now?: number;

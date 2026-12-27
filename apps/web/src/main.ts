@@ -160,7 +160,8 @@ function toast(text: string) {
   clearTimeout((toast as any).t);
   (toast as any).t = setTimeout(() => (el.style.display = 'none'), 3500);
 }
-const fmtTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+/** Kui kaua mäng on kestnud: minutid ja sekundid, tunni täitudes ka tunnid. */
+const fmtTime = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}` : String(Math.floor(s / 60)).padStart(2, '0')) + `:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const toMgrs = (p: LngLat) => { try { return mgrs.forward(p, 5).replace(/^(\d+[A-Z])([A-Z]{2})(\d{5})(\d{5})$/, '$1 $2 $3 $4'); } catch { return ''; } };
 const fromMgrs = (s: string): LngLat | null => { try { const p = mgrs.toPoint(s.replace(/\s+/g, '')); return [p[0], p[1]]; } catch { return null; } };
 const affColor = (a: Aff) => (a === 'F' ? COLORS.b : a === 'H' ? COLORS.r : '#2a9d3a');
@@ -324,9 +325,9 @@ const editBar = () => `<div class="tools tbar">${[
   btn('tSelect', t('select'), tool === 'select', ICON.select), btn('tDelete', t('del'), tool === 'delete', ICON.del), btn('g_text', t('g_text'), tool === 'g:text', ICON.text),
   btn('aUndo', t('undo'), false, ICON.undo), btn('aRedo', t('redo'), false, ICON.redo)].join('')}</div>`;
 
-/** Lahingu lõpetamine enne aega: mängu looja, TOM-is mängija vastu ainult admin (sama reegel on serveris). */
+/** Lahingu lõpetab mängu looja või admin, sest ajapiirangut ei ole (sama reegel on serveris). */
 let endSure = false;
-const canEnd = () => !!session?.isHost && !(session instanceof ReplaySession) && mode === 'play' && !!state && !state.view.over && (!session.tom || !!currentUser()?.admin || !!peers.ai);
+const canEnd = () => !!session?.isHost && !(session instanceof ReplaySession) && mode === 'play' && !!state && !state.view.over;
 
 /** Aega juhib mängu looja; TOM-is saab lahingut peatada ainult admin. */
 const canPause = () => !!session?.isHost && !(session.tom && !state?.paused && !currentUser()?.admin);
@@ -477,7 +478,7 @@ function playSections(): Section[] {
   const sides: Side[] = v?.all && session!.role.kind === 'admin' ? ['b', 'r'] : [session!.side], sc = session!.scenario;
   const nameOfUnit = (id: string) => v?.units.find((u) => u.id === id)?.name || sc.units.find((u) => u.id === id)?.name || '–';
   const fires = sides.flatMap((x) => firesOf(sc, x));
-  const run: Section = { id: 'run', title: t('sec_run'), body: `<div class="clock"><b>${v ? clockAt(v.t) : ''}</b><button id="gPause" class="${state?.paused ? '' : 'on'}" ${noPause}>${esc(state?.paused ? t('resume') : t('pause'))}</button></div>
+  const run: Section = { id: 'run', title: t('sec_run'), body: `<p class="small">${esc(t('hudClock'))} <b>${v ? clockAt(v.t) : ''}</b> · ${esc(t('hudElapsed'))} <b>${v ? fmtTime(v.t) : ''}</b></p><div class="clock"><button id="gPause" class="${state?.paused ? '' : 'on'}" ${noPause}>${esc(state?.paused ? t('resume') : t('pause'))}</button></div>
       <div class="chips" role="group" aria-label="${esc(t('speed'))}">${SPEEDS.map((x) => `<button data-sp="${x}" class="${state?.speed === x ? 'on' : ''}" ${off}>${x.toLocaleString(lang() === 'en' ? 'en' : 'et')}×</button>`).join('')}</div>
       <div class="chips" role="group" aria-label="${esc(t('jump'))}">${JUMP_MINUTES.map((x) => `<button data-jp="${x}" ${host && !state?.jumping && !v?.over ? '' : 'disabled'}>+${x < 60 ? `${x} min` : `${x / 60} h`}</button>`).join('')}</div>
       <div class="tools wide">${state?.jumping ? `<button data-jx="stop" class="on" ${off}>${esc(t('jumpCancel'))}</button>` : `<button data-jx="toggle" role="switch" aria-checked="${!state?.jumpThrough}" class="${state?.jumpThrough ? '' : 'on'}" ${off}>${state?.jumpThrough ? '☐' : '☑'} ${esc(t('jumpStopBtn'))}</button>`}</div>
@@ -1401,7 +1402,7 @@ let playMode: (typeof PLAY_MODES)[number] = 'ah';
 /** Kas mängu seadeid tohib muuta: ühises operatsioonis ainult admin. */
 const rulesLock = () => !tiers().canWeather;
 
-/** T1. Mänguala, algus ja pikkus. */
+/** T1. Mänguala, algus ja planeeritud kestus (mängu see ei lõpeta). */
 function renderArea(body: HTMLElement) {
   const p = store.plan, n = gameUnits(p), lock = rulesLock(), dis = lock ? 'disabled' : '';
   body.innerHTML = `<p class="small">${esc(t('areaHelp'))}</p>
@@ -1410,7 +1411,7 @@ function renderArea(body: HTMLElement) {
     <p class="small">${p.area ? `✓ ${esc(t('areaReady'))} · ${n.filter((x) => x.f.aff === 'F').length} / ${n.filter((x) => x.f.aff === 'H').length}` : esc(t('needArea'))}</p>
     <div class="row"><div><label for="gStart">${esc(t('startTime'))}</label><input type="time" id="gStart" ${dis} value="${hhmm(p.startMin)}"></div>
     <div><label for="gDate">${esc(t('gameDate'))}</label><input type="date" id="gDate" min="1900-01-01" max="2099-12-31" ${dis} value="${gameDate(p)}"></div></div>
-    <label for="gDur">${esc(t('duration'))}</label><input type="number" id="gDur" min="1" max="1440" ${dis} value="${p.durationMin}">`;
+    <label for="gDur">${esc(t('duration'))}</label><input type="number" id="gDur" min="1" max="1440" ${dis} value="${p.durationMin}"><p class="small">${esc(t('durationH'))}</p>`;
   $('gArea').onclick = setArea;
   document.getElementById('gScan')?.addEventListener('click', () => void readArea(store.plan.area!.bbox));
   $<HTMLInputElement>('gDur').onchange = (e) => store.change((pl) => (pl.durationMin = Math.max(1, Math.min(1440, +(e.target as HTMLInputElement).value || 30))));
@@ -1628,7 +1629,7 @@ function digPlanText(f: SymbolFeature): string {
   if (f.dugIn) return '';
   const p = store.plan, min = digMinutes(p.digMin)[(f.dig ?? 1) - 1], at = (p.startMin + Math.round(min)) % 1440;
   const clock = `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
-  return t('digAfter').replace('{h}', hoursText(min)).replace('{t}', clock) + (min > p.durationMin ? ` ${t('digLate')}` : '');
+  return t('digAfter').replace('{h}', hoursText(min)).replace('{t}', clock);
 }
 
 function renderUnitInfo(body: HTMLElement) {
@@ -2299,7 +2300,7 @@ function renderTimeline() {
   const el = $('timeline');
   el.hidden = !ui.timeline;
   if (el.hidden) return;
-  if (mode === 'play' && session && state) morph(el, timelineHtml({ sc: session.scenario, durationMin: session.scenario.durationMin, side: session.side, briefs: session.scenario.briefs ?? {}, now: state.view.t }));
+  if (mode === 'play' && session && state) morph(el, timelineHtml({ sc: session.scenario, durationMin: Math.max(session.scenario.durationMin, state.view.t / 60), side: session.side, briefs: session.scenario.briefs ?? {}, now: state.view.t }));
   else if (mode === 'plan') morph(el, timelineHtml({ sc: planLight(store.plan), durationMin: store.plan.durationMin, side: planSide(), briefs: store.plan.briefs }));
 }
 
@@ -2924,7 +2925,7 @@ function renderHud(light: number) {
   let el = document.getElementById('hud');
   if (!el) { el = document.createElement('div'); el.id = 'hud'; el.className = 'hud'; $('map').appendChild(el); }
   const v = state!.view;
-  const html = `<div>${clockAt(v.t)} <small>${esc(t(light > 0.95 ? 'day' : light > 0.05 ? 'dusk' : 'night'))}</small></div><div>${fmtTime(Math.max(0, v.duration - v.t))}${state!.paused ? ' · ' + esc(t('pause')) : ''}</div><div style="color:var(--blue)">${v.score.b}</div><div style="color:var(--red)">${v.score.r}</div><div>${state!.jumping ? '»' : `${state!.speed}×`}</div><div class="wx">${esc(weatherText(v.weather, false))}</div>`;
+  const html = `<div title="${esc(t('clockGame'))}"><small class="lb">${esc(t('hudClock'))}</small> ${clockAt(v.t)} <small>${esc(t(light > 0.95 ? 'day' : light > 0.05 ? 'dusk' : 'night'))}</small></div><div title="${esc(t('hudElapsedH'))}"><small class="lb">${esc(t('hudElapsed'))}</small> ${fmtTime(v.t)}${state!.paused ? ' · ' + esc(t('pause')) : ''}</div><div style="color:var(--blue)">${v.score.b}</div><div style="color:var(--red)">${v.score.r}</div><div>${state!.jumping ? '»' : `${state!.speed}×`}</div><div class="wx">${esc(weatherText(v.weather, false))}</div>`;
   if (el.innerHTML !== html) el.innerHTML = html;
 }
 

@@ -305,9 +305,8 @@ export class Rooms {
           if (!m.paused && room.tom.phase === 'wait') this.advance(room); else this.sendTom(room);
           return;
         }
-        // enne aega lõpetamine: TOM-is mängija vastu otsustab ainult admin
+        // ajapiirangut ei ole, seega lõpetab lahingu selle looja või admin
         if (m.end === true && !room.game.over) {
-          if (room.tom && !account.admin && !room.game.ai.length) return this.send(ws, { t: 'error', message: 'tomPause' });
           endGame(room.game); room.jumpTo = null; room.paused = true; room.dirty = true;
           this.capture(room); this.record(room); this.broadcast(room);
           return;
@@ -434,7 +433,7 @@ export class Rooms {
       paused: ai !== 'both', speed: ai === 'both' ? WATCH_SPEED : 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
       expires: expiry(keepH), eyes: new Map(), ...(fromOp ? { op: Number(from.op) } : {}),
       // ilma inimmängijata ei ole kellelegi lahtimõtlemise aega vaja
-      tom: tom && ai !== 'both' ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder(scenario) : null, who: [], command: null,
+      tom: tom && ai !== 'both' ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder() : null, who: [], command: null,
     };
     this.rooms.set(code, room);
     const p = this.addPlayer(ws, account, room, role);
@@ -492,7 +491,7 @@ export class Rooms {
     if (!data) throw new Error('noSnap');
     const room = this.revive({ ...JSON.parse(data), code: this.newCode(), host: account.id, expires: expiry(keepH) });
     if (!room) throw new Error('noSnap');
-    room.rec = this.opts.replay ? newRecorder(room.game.scenario) : null;
+    room.rec = this.opts.replay ? newRecorder() : null;
     room.dirty = true; room.emptySince = null;
     const p = this.addPlayer(ws, account, room, role);
     this.rooms.set(room.code, room);
@@ -505,11 +504,11 @@ export class Rooms {
   private createFromReplay(ws: WebSocket, account: Account, from: string, at: number, role: Role, ai?: AiSide, keepH?: number) {
     const sides = aiSides(ai, role), replay = this.opts.loadReplay?.(account, from);
     if (!replay?.frames.length) throw new Error('noAar');
-    if (!Number.isFinite(at) || at < 0 || at >= replay.scenario.durationMin * 60) throw new Error('badMessage');
+    if (!Number.isFinite(at) || at < 0 || at > replay.frames.at(-1)!.t) throw new Error('badMessage');
     const code = this.newCode(), game = gameAt(replay, at, sides);
     const room: Room = {
       code, game, host: account.id, players: new Set(), paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
-      expires: expiry(keepH), eyes: new Map(), tom: null, rec: this.opts.replay ? newRecorder(game.scenario) : null, who: [], command: null,
+      expires: expiry(keepH), eyes: new Map(), tom: null, rec: this.opts.replay ? newRecorder() : null, who: [], command: null,
     };
     for (const s of sides) if (replay.command?.[s]) this.setCommand(room, s, replay.command[s]!); else this.planEnemy(room, s);
     const p = this.addPlayer(ws, account, room, role);
@@ -644,7 +643,7 @@ export class Rooms {
       room.game = { ...createGame(lockPlan(tom, room.game.scenario), ai), vision };
       if (room.command) room.game.command = room.command;
       room.acc = 0;
-      room.rec = this.opts.replay ? newRecorder(room.game.scenario) : null;
+      room.rec = this.opts.replay ? newRecorder() : null;
       this.assign(room);
       for (const p of room.players) { p.seen = 0; p.last = ''; }
       this.updateAuto(room);

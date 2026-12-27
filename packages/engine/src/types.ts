@@ -235,6 +235,7 @@ export interface Scenario {
   /** Reserv: need üksused on olemas, aga ei ole kaardil ega osale mängus. */
   reserve?: UnitPlan[];
   objectives: Objective[];
+  /** Planeeritud kestus minutites: ajagraafiku pikkus ja arvuti tempo. Mängu see ei lõpeta. */
   durationMin: number;
   /** Mitu minutit kestab kaeviku (tase 2) valmimine. Kerge vari on valmis kolmandiku, katvari kahekordse ajaga. */
   digMin?: number;

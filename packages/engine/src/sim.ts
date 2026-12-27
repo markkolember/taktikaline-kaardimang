@@ -610,15 +610,13 @@ function holdObjectives(g: GameState, dt: number) {
   }
 }
 
+/** Ajapiirangut ei ole: mäng kestab, kuni ühe poole üksused on hävitatud või mängu juht selle lõpetab (endGame). */
 function checkOver(g: GameState) {
   const nb = g.units.some((u) => u.side === 'b'), nr = g.units.some((u) => u.side === 'r');
   if (!nb || !nr) {
     g.over = { winner: nb ? 'b' : nr ? 'r' : null, reason: 'destroyed' };
-  } else if (g.t >= g.scenario.durationMin * 60) {
-    const b = totalScore(g, 'b'), r = totalScore(g, 'r');
-    g.over = { winner: b > r ? 'b' : r > b ? 'r' : null, reason: 'time' };
+    report(g, 'over', { b: totalScore(g, 'b'), r: totalScore(g, 'r'), reason: g.over.reason });
   }
-  if (g.over) report(g, 'over', { b: totalScore(g, 'b'), r: totalScore(g, 'r'), reason: g.over.reason });
 }
 
 // --- Admini korrektuurid: mäng on pausil ja admin parandab ühe üksuse asukohta, seisu või võtab selle mängust välja ---
@@ -646,7 +644,7 @@ export function fixUnit(g: GameState, f: Fix): boolean {
   return true;
 }
 
-/** Lõpetab lahingu enne aega (mängu juhi otsus): võidab see, kellel on praegu rohkem punkte. */
+/** Lõpetab lahingu (mängu juhi otsus): võidab see, kellel on praegu rohkem punkte. */
 export function endGame(g: GameState) {
   if (g.over) return;
   const b = totalScore(g, 'b'), r = totalScore(g, 'r');
@@ -717,7 +715,6 @@ export interface SideSummary { units: number; unitsLost: number; men: number; me
  */
 export interface SideView {
   t: number;
-  duration: number;
   side: Side;
   weather: Weather;
   /** Juba käivitunud oma tuletoetuse ülesanded. */
@@ -820,7 +817,6 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean, visi
   const ids = new Set(units.map((u) => u.id));
   return {
     t: g.t,
-    duration: g.scenario.durationMin * 60,
     side,
     weather: g.weather,
     fired: all ? g.fired : g.fired.filter((id) => firesOf(g.scenario, side).some((f) => f.id === id)),

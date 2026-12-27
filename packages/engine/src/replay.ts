@@ -58,10 +58,9 @@ export interface Replay { scenario: Scenario; ai: Side[]; command?: Partial<Reco
 
 // --- Salvestaja: serveris kutsutakse iga simulatsiooni sammu järel, kaader tehakse harva ---
 
-/** Kaadreid on ühe mängu kohta kõige rohkem umbes nii palju, seega pikal mängul on vahe suurem. */
-const MAX_FRAMES = 360, MIN_EVERY = 10;
+/** Vahe kahe kaadri vahel: esimesel tunnil 10 s, edasi kasvab koos mängu kestusega, et piiramata pikkusega mängu salvestis ei paisuks (ööpäev on umbes 1500 kaadrit). */
+export const frameGap = (t: number) => Math.max(10, Math.ceil(t / 360));
 export interface Recorder {
-  every: number;
   next: number;
   eventN: number;
   damageN: number;
@@ -76,8 +75,8 @@ export interface Recorder {
   /** Viimane kaader on tehtud. */
   done: boolean;
 }
-export const newRecorder = (sc: Pick<Scenario, 'durationMin'>): Recorder =>
-  ({ every: Math.max(MIN_EVERY, Math.ceil((sc.durationMin * 60) / MAX_FRAMES)), next: 0, eventN: 0, damageN: 0, names: {}, chunks: 0, frames: [], done: false });
+export const newRecorder = (): Recorder =>
+  ({ next: 0, eventN: 0, damageN: 0, names: {}, chunks: 0, frames: [], done: false });
 
 /** Jätab mängija käsu meelde; see läheb järgmisesse kaadrisse. */
 export function noteOrder(rec: Recorder, g: GameState, by: string, o: Order) {
@@ -118,7 +117,7 @@ export function record(rec: Recorder, g: GameState): boolean {
   rec.orders = [];
   rec.eventN = g.eventN;
   rec.damageN = hurt.at(-1)?.n ?? rec.damageN;
-  rec.next = g.t + rec.every;
+  rec.next = g.t + frameGap(g.t);
   rec.done = !!g.over;
   return true;
 }
@@ -169,7 +168,7 @@ export function replayView(r: Replay, i: number, who: Side | 'all'): SideView {
   for (const [x, y, at, s] of [...before.b, ...f.b]) if (at > Math.min(before.t, f.t - 4) && (all || s === side || at <= f.t)) blasts.set(`${x},${y},${at}`, { x, y, eta: Math.max(0, at - f.t) });
   const found = side === 'b' ? f.wb : f.wr;
   return {
-    t: f.t, duration: sc.durationMin * 60, side, weather: sc.weather!,
+    t: f.t, side, weather: sc.weather!,
     fired: all ? f.f : f.f.filter((id) => firesOf(sc, side).some((x) => x.id === id)),
     units, contacts: [...contacts.values()], smokes: f.k.map(([x, y, rad]) => ({ x, y, r: rad })),
     // vastase drooni kuuleb pool ainult oma üksuse lähedal ja selle sihtkohta ta ei tea
