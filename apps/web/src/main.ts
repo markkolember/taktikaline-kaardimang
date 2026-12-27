@@ -280,7 +280,7 @@ function planSections(): Section[] {
   } : {}) });
   if (s?.phase === 'think') return [...tom, ord, sol(false), mine, env, sit, point('up', pointHtml(p, 'up', tr))];
   return [
-    ...tom, troopsSection(), ...showSections(settings, myNode(), esc), ord, sol(true), mine,
+    ...tom, toolsSection(tr), troopsSection(), ...showSections(settings, myNode(), esc), ord, sol(true), mine,
     env, sit,
     point('up', pointHtml(p, 'up', tr), draw('objective')),
     point('bat', executionHtml(p, tr, units), `${draw('attack', 'axis', 'supatk', 'reserve', 'flank', 'boundary', 'area')}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}${btn('fWorks', `${t('worksGroup')} ▸`, fly === 'works')}`),
@@ -288,6 +288,14 @@ function planSections(): Section[] {
     point('fire', firesHtml(p, tr, units, placing)),
     point('sup', pointHtml(p, 'sup', tr)), point('sig', pointHtml(p, 'sig', tr)),
   ];
+}
+
+/** Tööriistad vasakus menüüs: siit lisatakse tingmärke; mänguala saab määrata see, kes tohib keskkonda muuta. */
+function toolsSection(tr: Tiers): Section {
+  return { id: 'tools', title: t('sec_tools'), body: `<div class="tools">${[
+    btn('tSelect', t('select'), tool === 'select', ICON.select), btn('tSymbol', t('addSymbol'), tool === 'symbol', symbolSvg(sidcFor('inf', 'F', '-'), 12)),
+    btn('tRoute', t('route'), tool === 'route'), btn('tDelete', t('del'), tool === 'delete'), btn('aUndo', t('undo')), btn('aRedo', t('redo')),
+    btn('aArea', t('area'), false, ICON.dot, !tr.canWeather), btn('g_text', t('g_text'), tool === 'g:text'), lookButton()].join('')}</div>` };
 }
 
 /** Lahingu lõpetamine enne aega: mängu looja, TOM-is mängija vastu ainult admin (sama reegel on serveris). */
@@ -636,6 +644,13 @@ function renderLeft() {
     if (tool === 'symbol') tool = 'select';
     renderLeft(); renderFlyout();
   });
+  on('tSelect', () => setTool('select'));
+  // telefonis läheb menüü eest ära, et tingmärgi valik ja kaart oleksid korraga näha
+  on('tSymbol', () => { setTool('symbol'); if (isNarrow()) togglePanel('left', false); });
+  on('tRoute', routeTool);
+  on('tDelete', () => setTool('delete'));
+  on('aUndo', () => store.undo());
+  on('aRedo', () => store.redo());
   for (const g of GRAPHIC_TYPES) on('g_' + g, () => setTool(`g:${g}`));
   if (inTom()) {
     const net = session as NetSession, s = net.tom!;
@@ -870,8 +885,6 @@ function runOrder(id: string) {
 function renderFlyout() {
   const el = $('flyout');
   el.hidden = !(mode === 'plan' && (tool === 'symbol' || fly));
-  // tingmärgi lisamine avatakse paremalt, seega on ka valik parema menüü kõrval; joonised on vasaku menüü kõrval
-  el.classList.toggle('atright', !fly);
   if (el.hidden) return;
   if (fly) return renderDrawGallery(el);
   const tabs = `<div class="tabs">${(['main', 'nato'] as const).map((k) => `<button data-gt="${k}" class="${gal.tab === k ? 'on' : ''}">${esc(t(k === 'main' ? 'galMain' : 'galNato'))}</button>`).join('')}</div>`;
@@ -980,8 +993,7 @@ function renderNatoGallery(el: HTMLElement, tabs: string) {
 
 // ---------------------------------------------------------------- parem serv: üleval vähemtähtis (struktuur, kihid, fail), all seadistused
 /**
- * Parem serv, ülemine osa (Markko paigutus): planeerimise tööriistad kiirvalikuna ja valitud üksuse andmed.
- * Vasakule jääb ainult käsk ja käsu planeerimine.
+ * Parem serv, ülemine osa: valitud tingmärgi või üksuse andmed. Tööriistad on vasakus menüüs (toolsSection) ja kiirmenüüs.
  */
 function renderSide() {
   const right = $('right');
@@ -989,28 +1001,9 @@ function renderSide() {
   if (!top) {
     top = document.createElement('div'); top.id = 'rtop';
     top.addEventListener('click', playMenuClick);
-    top.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-lookout]')) { if (look) closeLook(); else openLook(); } });
-    top.innerHTML = `<div id="rtools"></div><div id="rprops" hidden><div class="rph"></div>${info('sec.props')}<div id="lprops"></div></div>`;
+    top.innerHTML = `<div id="rprops" hidden><div class="rph"></div>${info('sec.props')}<div id="lprops"></div></div>`;
   }
   if (top.parentElement !== right || right.firstElementChild !== top) right.prepend(top);
-  const tr = mode === 'plan' ? tiers() : null, tl = $('rtools');
-  tl.hidden = !tr;
-  if (tr) {
-    const html = `<div class="rph">${esc(t('sec_tools'))}${info('tools')}</div><div class="tools">${[
-      btn('tSelect', t('select'), tool === 'select', ICON.select), btn('tSymbol', t('addSymbol'), tool === 'symbol', symbolSvg(sidcFor('inf', 'F', '-'), 12)),
-      btn('tRoute', t('route'), tool === 'route'), btn('tDelete', t('del'), tool === 'delete'), btn('aUndo', t('undo')), btn('aRedo', t('redo')),
-      btn('aArea', t('area'), false, ICON.dot, !tr.canWeather), btn('g_text', t('g_text'), tool === 'g:text'), lookButton()].join('')}</div>`;
-    morph(tl, html);
-    const on = (id: string, fn: () => void) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
-    on('tSelect', () => setTool('select'));
-    on('tSymbol', () => { setTool('symbol'); if (isNarrow()) togglePanel('right', false); });
-    on('tRoute', routeTool);
-    on('tDelete', () => setTool('delete'));
-    on('aUndo', () => store.undo());
-    on('aRedo', () => store.redo());
-    on('g_text', () => setTool('g:text'));
-    on('aArea', () => { showTab('game'); renderRight(); setArea(); });
-  }
   const sel = mode === 'plan' ? !!store.find(selected) : !!(session && gameSel);
   const box = $('rprops');
   box.hidden = !sel;
