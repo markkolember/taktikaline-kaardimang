@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { copyName, shortName } from './names.js';
 import { randomBytes } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
 import { ORG_KINDS, coverReplay, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
@@ -24,17 +25,6 @@ const TEMPLATES_MAX = 50;
 const TACTICS_MAX = 100;
 /** Ühe plaani suurim maht (JSON) ja plaanide arv konto kohta. */
 const PLAN_MAX = 2 * 1024 * 1024, PLANS_PER_USER = 200;
-
-// --- Avaliku plaani koopia nimi: algne nimi, avaja kasutajanimi ja aeg (aasta, kuu, päev, kellaaeg Eesti aja järgi) ---
-
-/** Kasutajanimi võib olla e-posti aadress: teistele näidatakse ainult osa enne @-märki. */
-export const shortName = (username: string) => username.split('@')[0];
-export function copyName(name: string, username: string, now: Date): string {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Tallinn', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map((x) => [x.type, x.value]));
-  const tail = ` ${shortName(username).slice(0, 30)} ${p.year}${p.month}${p.day} ${p.hour}${p.minute}`;
-  // koopia koopiast ei kogu nimesid järjest: eelmise avaja nimi ja aeg asendatakse
-  return name.replace(/ \S+ \d{8} \d{4}$/, '').slice(0, 80 - tail.length).trimEnd() + tail;
-}
 
 /** Nii kaua pärast mängu aegumist küsitakse adminilt kustutamise kohta, ja nii palju antakse mängule vajadusel aega juurde. */
 const ASK_AFTER = 7 * 24 * 3600_000, EXTEND = 30 * 24 * 3600_000;
@@ -136,6 +126,8 @@ export class Api {
     const r = this.db.resultOf(code);
     if (!r) throw new HttpError(404, 'noAar');
     if (!u.admin && !r.data.who?.includes(u.id)) throw new HttpError(403, 'forbidden');
+    // salvestis näitab mõlemat poolt: mängija saab selle alles siis, kui mängu enam jätkata ei saa
+    if (r.data.running && !u.admin && !this.db.closedGame(code)) throw new HttpError(403, 'aarRunning');
     const [head, ...parts] = this.db.replay(code).map((x) => inflateRawSync(x).toString());
     if (!head) throw new HttpError(404, 'noAar');
     return { r, head, parts };

@@ -135,8 +135,12 @@ describe('taktikaline otsustusmäng', () => {
     expect((await b2.until((m) => m.t === 'scenario')).scenario.units.map((u: any) => u.id)).toEqual(['r1']);
     await a2.until((m) => m.t === 'state' && m.view.t > 0 && !m.paused);
     a2.send(draft({ x: 300 }));
-    // järelarutelu ei ole enne lõppu saadaval
-    expect((await call('/api/aar', { code: j.code }, boss)).status).toBe(404);
+    // salvestus tekib kohe lahingu alguses, aga mängija ei näe seda enne lõppu, muidu oleks vastane näha
+    expect((await call('/api/aar', { code: j.code }, rob)).data.error).toBe('aarRunning');
+    const live = (await call('/api/results', undefined, rob)).data.results;
+    expect(live).toMatchObject([{ running: true }]);
+    expect(live[0].aar).toBeUndefined();
+    expect((await call('/api/aar', { code: j.code }, boss)).status).toBe(200);
     a2.send({ t: 'control', speed: 30 });
     await a2.until((m) => m.t === 'state' && m.view.t > 60);
     a2.send({ t: 'control', end: true });
@@ -145,7 +149,9 @@ describe('taktikaline otsustusmäng', () => {
 
     // osalejad ja admin näevad mõlemat poolt, kõrvaline mitte
     const res = (await call('/api/results', undefined, ann)).data.results[0];
-    expect(res).toMatchObject({ name: 'TOM', aar: j.code });
+    expect(res).toMatchObject({ name: expect.stringMatching(/^TOM .*\bann\b.* \d{8} \d{4}$/), aar: j.code });
+    expect((await call('/api/results', undefined, ann)).data.results).toHaveLength(1);
+    expect(res.running).toBeUndefined();
     expect(res.who).toBeUndefined();
     const zed = await login('zed');
     expect((await call('/api/results', undefined, zed)).data.results[0].aar).toBeUndefined();

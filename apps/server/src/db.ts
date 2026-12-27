@@ -433,18 +433,24 @@ export class Db {
   }
 
   // ------------------------------------------------------------ mängude tulemused (kustutatakse koos mänguga, alles hoitakse kuni 500)
-  addResult(name: string, data: object, game: string) {
+  /** Igal mängul on üks kirje: sama mängu uus seis kirjutatakse eelmise asemele. */
+  putResult(name: string, data: object, game: string) {
+    if (this.sql.prepare('UPDATE results SET ended = ?, name = ?, data = ? WHERE game = ?').run(Date.now(), name, JSON.stringify(data), game).changes) return;
     const id = Number(this.sql.prepare('INSERT INTO results (ended, name, data, game) VALUES (?, ?, ?, ?)').run(Date.now(), name, JSON.stringify(data), game).lastInsertRowid);
     this.sql.prepare('DELETE FROM replay WHERE game IN (SELECT game FROM results WHERE id <= ?)').run(id - 500);
     this.sql.prepare('DELETE FROM results WHERE id <= ?').run(id - 500);
   }
   /** Tulemused. `aar` on mängu kood, kui antud kasutaja tohib selle järelarutelu avada (osales mängus või on admin). */
   results(user: number, admin: boolean, limit = 50): object[] {
-    return (this.sql.prepare('SELECT id, ended, name, data, game, EXISTS (SELECT 1 FROM replay WHERE replay.game = results.game AND n = 0) AS rec FROM results ORDER BY id DESC LIMIT ?').all(limit) as any[]).map((r) => {
-      const { who, ...data } = JSON.parse(r.data);
-      return { ...data, id: r.id, ended: r.ended, name: r.name, ...(r.rec && (admin || who?.includes(user)) ? { aar: r.game } : {}) };
+    return (this.sql.prepare('SELECT id, ended, name, data, game, EXISTS (SELECT 1 FROM replay WHERE replay.game = results.game AND n = 0) AS rec FROM results ORDER BY id DESC LIMIT ?').all(limit) as any[]).flatMap((r) => {
+      const { who, ...data } = JSON.parse(r.data), mine = admin || who?.includes(user);
+      // pooleli mängu näevad ainult osalejad ja admin
+      if (data.running && !mine) return [];
+      return { ...data, id: r.id, ended: r.ended, name: r.name, ...(r.rec && mine && (!data.running || admin || this.closedGame(r.game)) ? { aar: r.game } : {}) };
     });
   }
+  /** Lõpetamata mäng, mille tähtaeg on möödas: seda enam edasi mängida ei saa. */
+  closedGame(code: string) { return (this.game(code)?.expires ?? Infinity) <= Date.now(); }
   /** Lõppenud mängu tulemus koodi järgi koos osalejate kontodega. */
   resultOf(game: string): { ended: number; name: string; data: any } | null {
     const r = this.sql.prepare('SELECT ended, name, data FROM results WHERE game = ? ORDER BY id DESC LIMIT 1').get(game) as any;

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/app.js';
-import { copyName } from '../src/api.js';
+import { copyName, gameName } from '../src/names.js';
 import { hashPassword } from '../src/auth.js';
 
 const mailer = { enabled: false, send: async () => false };
@@ -100,6 +100,8 @@ describe('plaanid serveris', () => {
     const at = new Date('2026-12-27T15:34:00Z');
     expect(copyName('Algseis', 'markko', at)).toBe('Algseis markko 20261227 1734');
     expect(copyName('Algseis ann 20261226 0915', 'markko', at)).toBe('Algseis markko 20261227 1734');
+    expect(gameName('Algseis', ['markko@example.com', 'ann'], at)).toBe('Algseis markko ann 20261227 1734');
+    expect(gameName('A', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], at)).toBe('A a b c d e f +2 20261227 1734');
     expect(copyName('x'.repeat(80), 'markko', at)).toHaveLength(80);
   });
 

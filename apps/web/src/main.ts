@@ -1393,17 +1393,17 @@ function renderReplays(body: HTMLElement) {
   if (!again) return;
   body.querySelectorAll<HTMLElement>('[data-am]').forEach((b) => (b.onclick = () => { playMode = b.dataset.am as typeof playMode; renderRight(); }));
   document.getElementById('amSide')?.addEventListener('change', (e) => { againSide = (e.target as HTMLSelectElement).value as Side; });
-  $('amGo').onclick = () => void playAgain(again);
+  $('amGo').onclick = () => void playAgain(again.game, state?.view.t ?? 0);
 }
 /** Kumba poolt admin uuesti mängides juhib. */
 let againSide: Side = 'b';
 /** Uus mäng järelarutelu praegusest hetkest: algab pausil samade kohtade, kaotuste ja laskemoonaga. */
-async function playAgain(from: ReplaySession) {
+async function playAgain(game: string, at: number) {
   const role = currentRole();
   if (!role) return showLobby();
-  const at = state?.view.t ?? 0, me = role.kind === 'side' ? role.side : againSide;
+  const me = role.kind === 'side' ? role.side : againSide;
   let next: NetSession;
-  try { next = await NetSession.hostReplay(from.game, at, role, playMode === 'aa' ? 'both' : playMode === 'ah' ? otherSide(me) : undefined, keepH); } catch (e) { return toast(netError(e)); }
+  try { next = await NetSession.hostReplay(game, at, role, playMode === 'aa' ? 'both' : playMode === 'ah' ? otherSide(me) : undefined, keepH); } catch (e) { return toast(netError(e)); }
   quitGame();
   session = next;
   enterGame();
@@ -2634,15 +2634,16 @@ async function fetchWeather() {
   } catch (e) { toast(errText(e)); }
 }
 
-interface Result { aar?: string; tom?: number; id: number; ended: number; name: string; winner: Side | null; minutes: number; ai: Side[]; players: { name: string; side: string }[]; summary?: Record<Side, { score: number; unitsLost: number; units: number }> }
+interface Result { /** Mäng ei ole lõppenud. */ running?: boolean; aar?: string; tom?: number; id: number; ended: number; name: string; winner: Side | null; minutes: number; ai: Side[]; players: { name: string; side: string }[]; summary?: Record<Side, { score: number; unitsLost: number; units: number }> }
 async function showResults() {
   let list: Result[];
   try { list = (await api<{ results: Result[] }>('/api/results')).results; } catch (e) { return toast(errText(e)); }
   const who = (r: Result, s: Side) => r.players.filter((p) => p.side === s).map((p) => p.name).join(', ') || (r.ai.includes(s) ? t('resAi') : '–');
-  const dlg = dialog(`<h2>${esc(t('results'))}</h2>${list.length ? `<table><tr><td></td><td></td><td class="s-b">${esc(t('sideB'))}</td><td class="s-r">${esc(t('sideR'))}</td></tr>${list.map((r) => `<tr>
-    <td>${r.tom !== undefined ? '<span class="tag">TOM</span> ' : ''}${esc(r.name)}<br><span class="small">${esc(dateText(r.ended))} · ${r.minutes} ${esc(t('resMin'))}</span></td><td>${esc(r.winner ? t(r.winner === 'b' ? 'sideB' : 'sideR') : t('draw'))}</td>
-    ${(['b', 'r'] as Side[]).map((s) => `<td>${esc(who(r, s))}<br><span class="small">${r.summary?.[s].score ?? 0} · −${r.summary?.[s].unitsLost ?? 0}/${r.summary?.[s].units ?? 0}</span></td>`).join('')}<td>${r.aar ? `<button data-aar="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('aarTitle'))}</button>` : ''}</td></tr>`).join('')}</table>` : `<p>${esc(t('resEmpty'))}</p>`}${closeRow()}`);
+  const dlg = dialog(`<h2>${esc(t('results'))}</h2><p class="small">${esc(t('resHelp'))}</p>${list.length ? `<table><tr><td></td><td></td><td class="s-b">${esc(t('sideB'))}</td><td class="s-r">${esc(t('sideR'))}</td></tr>${list.map((r) => `<tr>
+    <td>${r.tom !== undefined ? '<span class="tag">TOM</span> ' : ''}${esc(r.name)}<br><span class="small">${esc(dateText(r.ended))} · ${r.minutes} ${esc(t('resMin'))}</span></td><td>${esc(r.running ? t('resRunning') : r.winner ? t(r.winner === 'b' ? 'sideB' : 'sideR') : t('draw'))}</td>
+    ${(['b', 'r'] as Side[]).map((s) => `<td>${esc(who(r, s))}<br><span class="small">${r.summary?.[s].score ?? 0} · −${r.summary?.[s].unitsLost ?? 0}/${r.summary?.[s].units ?? 0}</span></td>`).join('')}<td>${r.aar ? `<button data-aar="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('aarTitle'))}</button> <button data-ag="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('resAgain'))}</button>` : ''}</td></tr>`).join('')}</table>` : `<p>${esc(t('resEmpty'))}</p>`}${closeRow()}`);
   dlg.querySelectorAll<HTMLElement>('[data-aar]').forEach((b) => (b.onclick = () => { dlg.close(); void openReplay(b.dataset.aar!); }));
+  dlg.querySelectorAll<HTMLElement>('[data-ag]').forEach((b) => (b.onclick = () => { dlg.close(); void playAgain(b.dataset.ag!, 0); }));
 }
 
 /** Admin: 7 päeva pärast mängu aegumist küsitakse, kas see kustutada. Ise midagi ei kustutata. */
