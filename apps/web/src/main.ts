@@ -184,9 +184,16 @@ const WORK_SVG: Record<(typeof WORK_GRAPHICS)[number], string> = {
   minefield: workSvg('<rect x="9" y="8" width="56" height="24" stroke-dasharray="5 3"/><g fill="currentColor"><circle cx="23" cy="20" r="3.5"/><circle cx="37" cy="20" r="3.5"/><circle cx="51" cy="20" r="3.5"/></g>'),
 };
 
+/** Tööriista joonikoon nupu teksti värviga. */
+const line = (d: string) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICON = {
   select: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 2l9 6-4 1 2 5-2 1-2-5-3 3z" fill="currentColor"/></svg>',
-  dot: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="currentColor"/></svg>',
+  route: line('<path d="M3 13c0-5 9-3 9-8"/><path d="M9.5 6.5 12 3.5l2.5 3"/><circle cx="3" cy="13" r="1"/>'),
+  del: line('<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 8.5h5.600l.7-8.5"/>'),
+  undo: line('<path d="M6 3 3 6l3 3"/><path d="M3 6h6a3.5 3.5 0 0 1 0 7H6"/>'),
+  redo: line('<path d="m10 3 3 3-3 3"/><path d="M13 6H7a3.5 3.5 0 0 0 0 7h3"/>'),
+  area: line('<rect x="2.5" y="3.5" width="11" height="9" stroke-dasharray="2.5 1.800"/>'),
+  text: line('<path d="M3.5 5V3.5h9V5M8 3.5v9M6.5 12.5h3"/>'),
 };
 
 // ---------------------------------------------------------------- ülemine riba
@@ -234,7 +241,7 @@ function renderTop() {
 }
 
 // ---------------------------------------------------------------- vasak serv: tegevusmenüü
-function btn(id: string, label: string, on = false, icon = ICON.dot, disabled = false) {
+function btn(id: string, label: string, on = false, icon = '', disabled = false) {
   return `<button id="${id}" class="${on ? 'on' : ''}" ${disabled ? 'disabled' : ''}>${icon}<span>${esc(label)}</span></button>`;
 }
 
@@ -273,7 +280,7 @@ function planSections(): Section[] {
   const text = orderTextHtml(p, adm, own, tr, solo, (id) => names.get(id) ?? '–');
   const ord = { id: 'ord', title: t('sec_ord'), body: who + cp('all') + text.higher }, mine = { id: 'own', title: t('sec_own'), body: text.own };
   const env = point('env', environmentHtml(p, tr)), sit = point('sit', pointHtml(p, 'sit', tr) + planSitHtml());
-  const mark = (g: GraphicType, label: Key, lab = '') => `<button data-draw="${g}" data-lab="${esc(lab)}" class="${tool === `g:${g}` && drawLabel === lab ? 'on' : ''}">${ICON.dot}<span>${esc(t(label))}</span></button>`;
+  const mark = (g: GraphicType, label: Key, lab = '') => `<button data-draw="${g}" data-lab="${esc(lab)}" class="${tool === `g:${g}` && drawLabel === lab ? 'on' : ''}"><span>${esc(t(label))}</span></button>`;
   const sol = (draw: boolean): Section => ({ id: 'sol', title: t('sec_sol'), body: (isAdm ? who : '') + solutionHtml(p, own, tr, canOwn, units, draw ? {
     sPos: mark('trench', 'g_trench') + mark('strongpoint', 'g_strongpoint'), sHeavy: mark('bunker', 'g_bunker'), sKill: mark('area', 'solveKill', t('solveKillAbbr')),
     sEng: mark('wire', 'g_wire') + mark('minefield', 'g_minefield') + mark('atditch', 'g_atditch'),
@@ -292,10 +299,10 @@ function planSections(): Section[] {
 
 /** Tööriistad vasakus menüüs: siit lisatakse tingmärke; mänguala saab määrata see, kes tohib keskkonda muuta. */
 function toolsSection(tr: Tiers): Section {
-  return { id: 'tools', title: t('sec_tools'), body: `<div class="tools">${[
+  return { id: 'tools', title: t('sec_tools'), body: `<div class="tools tbar">${[
     btn('tSelect', t('select'), tool === 'select', ICON.select), btn('tSymbol', t('addSymbol'), tool === 'symbol', symbolSvg(sidcFor('inf', 'F', '-'), 12)),
-    btn('tRoute', t('route'), tool === 'route'), btn('tDelete', t('del'), tool === 'delete'), btn('aUndo', t('undo')), btn('aRedo', t('redo')),
-    btn('aArea', t('area'), false, ICON.dot, !tr.canWeather), btn('g_text', t('g_text'), tool === 'g:text'), lookButton()].join('')}</div>` };
+    btn('tRoute', t('route'), tool === 'route', ICON.route), btn('tDelete', t('del'), tool === 'delete', ICON.del), btn('aUndo', t('undo'), false, ICON.undo), btn('aRedo', t('redo'), false, ICON.redo),
+    btn('aArea', t('area'), false, ICON.area, !tr.canWeather), btn('g_text', t('g_text'), tool === 'g:text', ICON.text), lookButton()].join('')}</div>` };
 }
 
 /** Lahingu lõpetamine enne aega: mängu looja, TOM-is mängija vastu ainult admin (sama reegel on serveris). */
@@ -1001,13 +1008,13 @@ function renderSide() {
   if (!top) {
     top = document.createElement('div'); top.id = 'rtop';
     top.addEventListener('click', playMenuClick);
-    top.innerHTML = `<div id="rprops" hidden><div class="rph"></div>${info('sec.props')}<div id="lprops"></div></div>`;
+    top.innerHTML = `<div id="rprops" hidden><div class="rph"><span></span>${info('sec.props')}</div><div id="lprops"></div></div>`;
   }
   if (top.parentElement !== right || right.firstElementChild !== top) right.prepend(top);
   const sel = mode === 'plan' ? !!store.find(selected) : !!(session && gameSel);
   const box = $('rprops');
   box.hidden = !sel;
-  box.querySelector('.rph')!.textContent = t('sec_props');
+  box.querySelector('.rph span')!.textContent = t('sec_props');
   if (sel) (mode === 'play' ? renderUnitInfo : renderProps)($('lprops'));
 }
 
@@ -1179,7 +1186,7 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
       <select id="pKey">${f.app6 ? `<option value="nato" selected>NATO: ${esc(app6Name(f.app6))}</option>` : ''}${CATALOG.map((c) => `<option value="${c.key}" ${c.key === f.key ? 'selected' : ''}>${esc(nameOf(BRANCHES[c.branch]))}: ${esc(nameOf(c))}</option>`).join('')}</select>
       <div class="row"><div><label>${esc(t('affiliation'))}</label><select id="pAff">${(['F', 'H', 'N', 'U'] as Aff[]).map((a) => `<option value="${a}" ${a === f.aff ? 'selected' : ''}>${esc(t(('aff_' + a) as Key))}</option>`).join('')}</select></div>
       <div><label>${esc(t('echelon'))}</label><select id="pEch">${ECHELONS.map((x) => `<option value="${x.code}" ${x.code === f.echelon ? 'selected' : ''}>${esc(echelonName(x, f.aff))}</option>`).join('')}</select></div></div>
-      <label><input type="checkbox" id="pHq" ${f.hq ? 'checked' : ''}> ${esc(t('hq'))}</label>
+      <label class="chk"><input type="checkbox" id="pHq" ${f.hq ? 'checked' : ''}> ${esc(t('hq'))}</label>
       <label>${esc(t('designation'))}</label><input id="pDes" value="${esc(f.designation)}">
       <label>${esc(t('higher'))}</label><input id="pHigh" value="${esc(f.higher)}">
       <label>${esc(t('info'))}</label><input id="pInfo" value="${esc(f.info)}">
