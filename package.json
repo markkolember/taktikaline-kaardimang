@@ -11,7 +11,7 @@
     "dev": "concurrently -k -n server,web -c blue,green \"npm run dev -w @tkm/server\" \"npm run dev -w @tkm/web\"",
     "build": "npm run build -w @tkm/engine && npm run build -w @tkm/web && npm run build -w @tkm/server",
     "start": "npm run start -w @tkm/server",
-    "test": "npm test -w @tkm/engine && npm test -w @tkm/server",
+    "test": "npm test -w @tkm/engine && npm test -w @tkm/server && npm test -w @tkm/web",
     "typecheck": "tsc -p packages/engine && tsc -p apps/server --noEmit && tsc -p apps/web --noEmit",
     "admin": "npm run admin -w @tkm/server --"
   },
