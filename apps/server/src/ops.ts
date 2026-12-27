@@ -112,12 +112,18 @@ export class Ops {
     return { op: meta, data: planForSide(JSON.parse(op.data), side), sides: { [side]: part(side) } };
   }
 
-  /** Admini algplaani avaldamine. Poolte plaanid jäävad alles. */
-  publish(id: number | null, name: string, data: any, scenario: unknown, about = '') {
+  /**
+   * Admini algplaani avaldamine. Poolte plaanid jäävad alles. `rev` on salvestus, mille pealt admin muutis: vahepeal mujal
+   * salvestatud algseisu üle ei kirjutata. Uus mäng (id puudub) saab mängust `from` kaasa poolte plaanid.
+   */
+  publish(id: number | null, name: string, data: any, scenario: unknown, about = '', o: { rev?: number | null; from?: number | null } = {}) {
     if (!data || data.version !== 1 || !Array.isArray(data.features)) fail('badPlan');
     let sc: Scenario;
     try { sc = parseScenario(scenario); } catch { return fail('badPlan'); }
-    return this.db.saveOp(id, name, JSON.stringify(data), JSON.stringify(serializeScenario(sc)), about) ?? fail('noOp');
+    if (id != null && o.rev != null && (this.db.op(id)?.updated ?? o.rev) !== o.rev) fail('baseChanged');
+    const op = this.db.saveOp(id, name, JSON.stringify(data), JSON.stringify(serializeScenario(sc)), about) ?? fail('noOp');
+    if (id == null && o.from != null) this.db.copyOpSides(o.from, op.id);
+    return op;
   }
 
   /** Poole plaan. `rev` on versioon, mille pealt mängija muutis: teise mängija vahepealset tööd ei kirjutata üle. */

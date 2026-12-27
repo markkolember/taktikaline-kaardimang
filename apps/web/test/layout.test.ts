@@ -1,5 +1,5 @@
 // Kujunduse test päris brauseris: käivitab ajutise mänguserveri, avab menüüd eri ekraanilaiustega
-// ja kukub läbi, kui nupud kattuvad või nupu kiri ulatub nupust välja.
+// ja kukub läbi, kui nupud kattuvad või nupu kiri ulatub nupust välja. Samas brauseris kontrollitakse ka algseisu kaitset.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -7,6 +7,8 @@ import { createServer } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { blankTerrain } from './blank';
+import { presetPlan } from '../src/presets';
 
 const root = resolve(import.meta.dirname, '../../..');
 
@@ -90,4 +92,67 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     }
     await ctx.close();
   }, 60_000);
+
+  // Markko 2026-12-27: kui algne seadistus on paika pandud, ei tohi seda miski ise üle salvestada.
+  it('algseisu kirjutab üle ainult kinnitus: mängu alustamine ja poole vahetus küsivad, uus plaan hoiatab', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 }, reducedMotion: 'reduce' });
+    await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
+    await ctx.request.post(`${base}/api/password/keep`, { data: {} });
+    const plan = { ...presetPlan('defend', blankTerrain()), name: 'Algseis' };
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' }));
+      localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify(plan));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    const chip = page.locator('#saveNow'), ask = page.locator('dialog:has(.ask)');
+    const rename = async (name: string) => { await page.fill('#planName', name); await page.press('#planName', 'Enter'); await page.locator('#planName').blur(); };
+    const ops = async () => (await (await ctx.request.get(`${base}/api/ops`)).json()).ops as { id: number; name: string; updated: number }[];
+    await chip.waitFor();
+    // salvestamise olek mahub ülaribal nuppu ära
+    expect(await chip.evaluate((e: HTMLElement) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    expect(await chip.getAttribute('class')).toContain('none');
+
+    // uus plaan ei viska salvestamata tööd ära ilma küsimata
+    await chip.click();
+    await page.click('#fNew'); await ask.locator('[data-x]').click();
+    expect(await page.inputValue('#planName')).toBe('Algseis');
+
+    // mäng algseisust: salvestatud, muutmisel „muudetud“, ka pärast lehe uuesti laadimist
+    await page.click('#fOps'); await page.click('#gmAdd');
+    await page.waitForSelector('#saveNow.saved', { state: 'attached' });
+    await page.locator('dialog.games [data-x]').click();
+    await page.reload(); await page.waitForSelector('#saveNow.saved');
+    const first = (await ops())[0];
+    await rename('Muudetud'); await page.waitForSelector('#saveNow.dirty');
+    await page.reload(); await page.waitForSelector('#saveNow.dirty');
+
+    // poole vahetus ja salvestamise nupp küsivad; „Tagasi“ ei muuda midagi
+    await page.locator('#left [data-rp="side"][data-v="b"]').first().click(); await ask.locator('[data-x]').click();
+    if (!(await page.locator('#fOpSave').isVisible())) await chip.click();
+    await page.click('#fOpSave'); await ask.locator('[data-x]').click();
+    expect(await ops()).toEqual([first]);
+
+    // koopia uue nimega jätab algseisu puutumata, ülekirjutamine käib eraldi nupust
+    await page.click('#fOpSave'); await ask.locator('[data-ask="copy"]').click(); await page.waitForSelector('#saveNow.saved');
+    const two = await ops();
+    expect(two.map((o) => o.name).sort()).toEqual(['Algseis', 'Muudetud 2']);
+    expect(two.find((o) => o.id === first.id)!.updated).toBe(first.updated);
+
+    // mängu alustamine salvestatud algseisust: serveris ei muutu midagi ja muudatused on pärast mängu mustandis alles
+    await rename('Proov'); await page.waitForSelector('#saveNow.dirty');
+    await page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
+    await page.locator('#gAI, #gHost').first().click();
+    await ask.locator('[data-ask="asis"]').click();
+    await page.waitForSelector('#gQuit');
+    expect(await ops()).toEqual(two);
+    await page.click('#gQuit'); await page.waitForSelector('#saveNow.dirty');
+    expect(await page.inputValue('#planName')).toBe('Proov');
+    await page.click('#fOpSave'); await ask.locator('[data-ask="over"]').click(); await page.waitForSelector('#saveNow.saved');
+    expect((await ops()).map((o) => o.name).sort()).toEqual(['Algseis', 'Proov']);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
 });

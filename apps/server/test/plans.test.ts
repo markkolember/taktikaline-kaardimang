@@ -50,6 +50,14 @@ describe('plaanid serveris', () => {
     expect((await call('/api/plans', undefined, a)).data.plans).toEqual([]);
   });
 
+  it('vahepeal mujal salvestatud plaani ei kirjutata üle', async () => {
+    const a = await login('mangija3');
+    const { id, updated } = (await call('/api/plans/save', { name: 'Algseis', data: plan(1) }, a)).data.plan;
+    expect((await call('/api/plans/save', { id, rev: updated - 1, name: 'Algseis', data: plan(2) }, a)).data.error).toBe('baseChanged');
+    expect((await call('/api/plans/get', { id }, a)).data.plan.data.name).toBe('P1');
+    expect((await call('/api/plans/save', { id, rev: updated, name: 'Algseis', data: plan(2) }, a)).status).toBe(200);
+  });
+
   it('struktuuri import: ainult admin, vigane puu lükatakse tagasi ja vana jääb alles', async () => {
     const admin = await login('ylem', true), user = await login('reamees');
     const before = (await call('/api/org', undefined, admin)).data.nodes;

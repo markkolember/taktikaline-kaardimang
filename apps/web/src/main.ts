@@ -54,6 +54,7 @@ import { timeLines } from './timelines';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
 import { arrangeGroup, arrangedText, frontMark, placeStructure, structureHtml, structureShown } from './group';
+import { baseOf, markSaved, nextName, saveState } from './saved';
 import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
@@ -237,7 +238,7 @@ function renderTop() {
     <button id="clockBtn" title="${esc(t('clockSwitch'))}">${clockHtml()}</button>
     <label for="planName" class="small pn">${esc(t('planNameL'))}</label><input id="planName" value="${esc(store.plan.name)}" title="${esc(t('planNameH'))}" ${mode === 'play' || session ? 'disabled' : ''}>
     <span class="grow small">${esc(busy)}</span>
-    ${store.plan.op && mode === 'plan' && !session ? `<span class="opnow" title="${esc(t('opNow'))}">${esc(t('opNow'))}: ${esc(store.plan.op.name)} (${esc(t(`own_${store.plan.op.as}`))})</span>` : ''}
+    ${mode === 'plan' && !session ? `<button id="saveNow" class="savenow ${savedKind()}" title="${esc(savedText().join(' '))}">${esc(savedShort())}</button>` : ''}
     <button id="tlBtn" class="${ui.timeline ? 'on' : ''}" aria-pressed="${ui.timeline}">${esc(t('timeline'))}</button>
     ${currentUser() ? `<button id="roleBtn" class="role" title="${esc(t('switchRole'))}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(currentUser()!.username)} · ${esc(roleLabel())}</button>
     <button id="logoutBtn">${esc(t('logout'))}</button>` : ''}
@@ -246,10 +247,11 @@ function renderTop() {
   $('clockBtn').onclick = () => { realClock = !realClock; try { localStorage.setItem('tkm-clock', realClock ? 'real' : 'game'); } catch { /* */ } renderClock(); };
   $('mPlan').onclick = () => { if (mode === 'play') quitGame(); };
   $('mPlay').onclick = () => { openSec('players'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); };
+  document.getElementById('saveNow')?.addEventListener('click', () => { openSec('games'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); $('right').querySelector('#saveInfo')?.scrollIntoView({ block: 'center' }); });
   $('tlBtn').onclick = () => { ui.timeline = !ui.timeline; saveSettings(settings); renderTop(); renderTimeline(); };
   $<HTMLInputElement>('planName').onchange = (e) => store.change((p) => (p.name = (e.target as HTMLInputElement).value.slice(0, 80)));
   $<HTMLSelectElement>('langSel').onchange = (e) => { setLang((e.target as HTMLSelectElement).value); renderAll(); };
-  document.getElementById('roleBtn')?.addEventListener('click', () => showLobby());
+  document.getElementById('roleBtn')?.addEventListener('click', async () => { if (!store.plan.op || await settle('role')) showLobby(); });
   document.getElementById('logoutBtn')?.addEventListener('click', () => { quitGame(); logout(); });
 }
 
@@ -999,9 +1001,9 @@ async function changeRole(what: 'side' | 'post' | 'unit', value: string) {
   if (session || roleBusy || !next || JSON.stringify(next) === JSON.stringify(cur)) return renderLeft();
   roleBusy = true;
   try {
-    // poole vahetusel laaditakse ühine plaan uuesti: enne salvestatakse senise poole töö, et see kaotsi ei läheks
+    // poole vahetusel laaditakse ühine plaan uuesti: salvestamata töö kohta küsitakse enne, algseisu ise üle ei kirjutata
+    if (store.plan.op && store.plan.op.as !== (next.kind === 'admin' ? 'a' : next.side) && !(await settle('role'))) return renderLeft();
     const op = store.plan.op;
-    if (op && op.as !== (next.kind === 'admin' ? 'a' : next.side) && canSaveOp(store.plan) && !(await saveOp(false))) return renderLeft();
     // kui server teist poolt ei luba (mängija on selles mängus juba ühe poole eest), jääb roll ja plaan alles
     if (op && next.kind === 'side' && op.as !== next.side) try { await api('/api/ops/get', { id: op.id, role: next }); } catch (e) { toast(errText(e)); return renderLeft(); }
     setRole(next);
@@ -1374,6 +1376,7 @@ function renderGames(body: HTMLElement) {
   const b = (id: string, label: Key, ok = plan) => `<button id="${id}" ${ok ? '' : 'disabled'}>${esc(t(label))}</button>`;
   body.innerHTML = `<p class="small">${esc(t('opsHelp'))}</p>
     ${op ? `<p><b>${esc(op.name)}</b> (${esc(t(`own_${op.as}`))})</p>` : ''}
+    ${plan ? `<div id="saveInfo" class="saveinfo ${savedKind()}">${savedHtml()}</div>` : ''}
     <div class="col">${b('fOps', 'opsT')}${op ? b('fOpSave', 'opUpdate', plan && canSaveOp(store.plan)) + b('fOpLeave', 'opLeave') : ''}</div>
     <h4>${esc(t('planGroup'))}</h4><div class="col">${b('fNew', 'newPlan')}${b('fSrvSave', 'srvSave')}${b('fSrvList', 'srvList')}</div>`;
   bindFiles();
@@ -1416,10 +1419,10 @@ function bindFiles() {
   const on = (id: string, fn: () => void) => { const x = document.getElementById(id); if (x) x.onclick = fn; };
   on('fOps', showOps);
   on('fSnaps', () => void showSnaps());
-  on('fOpSave', () => void saveOp(false));
+  on('fOpSave', () => void askSaveOp());
   on('fOpLeave', () => { store.change((p) => { delete p.op; for (const l of p.layers) delete l.owner; }); });
-  on('fNew', () => { store.reset(emptyPlan()); selected = null; setServerPlan(null); });
-  on('fSrvSave', () => void saveToServer(false));
+  on('fNew', async () => { if (!(await settle('open'))) return; setServerPlan(null); selected = null; store.reset(emptyPlan()); });
+  on('fSrvSave', () => void askSavePlan());
   on('fSrvList', () => void showPlans());
   on('fSave', savePlanFile);
   on('fOpen', () => $('fileInput').click());
@@ -1680,10 +1683,10 @@ function renderPlayers(body: HTMLElement) {
     body.querySelectorAll<HTMLElement>('[data-stredge]').forEach((x) => (x.onclick = () => pickStructure(x.dataset.stredge as Side, structureShown(store.plan, orgNodes(), x.dataset.stredge as Side))));
     body.querySelectorAll<HTMLElement>('[data-stract]').forEach((x) => (x.onclick = () => groupAct(`all-${x.dataset.stract}`)));
     body.querySelectorAll<HTMLElement>('[data-pm]').forEach((b) => (b.onclick = () => { playMode = b.dataset.pm as typeof playMode; renderRight(); }));
-    // mängija valik kehtib alustatava mängu kohta; kes tohib plaani muuta, selle plaani jääb see ka kirja
+    // valik kehtib alustatava mängu kohta; oma plaani jääb see ka kirja, aga valmis mängu algseisu ei muuda
     document.getElementById('gLevel')?.addEventListener('change', (e) => {
       aiPick = (e.target as HTMLSelectElement).value as AiLevel;
-      if (!rulesLock()) store.change((pl) => (pl.aiLevel = aiPick!));
+      if (!rulesLock() && !store.plan.op) store.change((pl) => (pl.aiLevel = aiPick!));
       renderRight();
     });
     $<HTMLSelectElement>('gKeep').onchange = (e) => { keepH = +(e.target as HTMLSelectElement).value; };
@@ -1691,8 +1694,8 @@ function renderPlayers(body: HTMLElement) {
     on('gHost', () => {
       // arvuti abi on mängu seade: seda muudab ainult see, kes tohib mängu reegleid muuta
       const help = playMode === 'hha';
-      if (!rulesLock() && store.plan.friendlyAi !== help) store.change((pl) => (pl.friendlyAi = help));
-      void startGame('host', side());
+      if (!rulesLock() && !store.plan.op && store.plan.friendlyAi !== help) store.change((pl) => (pl.friendlyAi = help));
+      void startGame('host', side(), help);
     });
     on('gJoin', () => joinGame($<HTMLInputElement>('gCode').value.trim().toUpperCase()));
     return;
@@ -2297,9 +2300,11 @@ $<HTMLInputElement>('fileInput').onchange = async (e) => {
   (e.target as HTMLInputElement).value = '';
   if (!file) return;
   try {
-    store.reset(validatePlan(JSON.parse(await file.text())));
-    selected = null;
+    const p = validatePlan(JSON.parse(await file.text()));
+    if (!(await settle('open'))) return;
     setServerPlan(null);
+    selected = null;
+    store.reset(p);
     const b = store.plan.area?.bbox;
     if (b) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40 });
   } catch (err) { toast((err as Error).message); }
@@ -2308,19 +2313,29 @@ $<HTMLInputElement>('fileInput').onchange = async (e) => {
 interface PlanMeta { id: number; name: string; updated: number; size: number }
 /** Millise serveris oleva plaaniga praegune plaan seotud on (salvestamine kirjutab selle üle). */
 let serverPlanId: number | null = Number(localStorage.getItem('tkm-plan-srv')) || null;
-function setServerPlan(id: number | null) {
-  serverPlanId = id;
+/** Avatud plaani salvestuse aeg: server ei kirjuta üle seisu, mis on vahepeal mujal salvestatud. */
+let planRev: number | null = Number(localStorage.getItem('tkm-plan-rev')) || null;
+function setServerPlan(id: number | null, rev: number | null = null) {
+  serverPlanId = id; planRev = rev;
+  if (rev) localStorage.setItem('tkm-plan-rev', String(rev)); else localStorage.removeItem('tkm-plan-rev');
+  queueSaved();
   if (id) localStorage.setItem('tkm-plan-srv', String(id)); else localStorage.removeItem('tkm-plan-srv');
 }
-async function saveToServer(asNew: boolean) {
+async function saveToServer(asNew: boolean): Promise<boolean> {
   try {
-    const r = await api<{ plan: PlanMeta }>('/api/plans/save', { id: asNew ? null : serverPlanId, name: store.plan.name || t('newPlan'), data: store.plan });
-    setServerPlan(r.plan.id);
+    const p = structuredClone(store.plan), id = asNew ? null : serverPlanId;
+    const r = await api<{ plan: PlanMeta }>('/api/plans/save', { id, ...(id ? { rev: planRev } : {}), name: p.name || t('newPlan'), data: p });
+    setServerPlan(r.plan.id, r.plan.updated);
+    // salvestamise ajal tehtud muudatus jääb salvestamata
+    markSaved('plan', p, r.plan.id, r.plan.updated);
+    renderSaved();
     toast(t('srvSaved'));
+    return true;
   } catch (e) {
     // plaan kustutati vahepeal serverist: salvestame uuena
     if ((e as Error).message === 'noPlan' && !asNew) return saveToServer(true);
     toast(errText(e));
+    return false;
   }
 }
 async function showPlans() {
@@ -2343,9 +2358,12 @@ async function showPlans() {
   dlg.querySelectorAll<HTMLElement>('[data-po]').forEach((b) => (b.onclick = async () => {
     try {
       const r = await api<{ plan: PlanMeta & { data: unknown } }>('/api/plans/get', { id: +b.dataset.po! });
-      store.reset(validatePlan(r.plan.data));
+      if (!(await settle('open'))) return;
+      setServerPlan(r.plan.id, r.plan.updated);
       selected = null;
-      setServerPlan(r.plan.id);
+      const p = validatePlan(r.plan.data);
+      markSaved('plan', p, r.plan.id, r.plan.updated);
+      store.reset(p);
       const bb = store.plan.area?.bbox;
       if (bb) map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: 40 });
       dlg.close();
@@ -2379,8 +2397,10 @@ const closeRow = () => `<div class="row"><button data-x class="on">${esc(t('clos
 
 async function loadOp(id: number) {
   const p = await openOp(id);
-  store.reset(p);
+  // poolel, kes pole veel midagi salvestanud, on salvestuse aeg 0
+  markSaved('op', p, id, p.op!.rev ?? 0);
   selected = null; placing = null; setServerPlan(null);
+  store.reset(p);
   if (p.area) map.fitBounds([[p.area.bbox[0], p.area.bbox[1]], [p.area.bbox[2], p.area.bbox[3]]], { padding: 40 });
 }
 
@@ -2443,7 +2463,7 @@ async function showOps() {
     toast(t('prAdded'));
     void showOps();
   });
-  all('[data-po]', async (b) => { try { await loadOp(+b.dataset.po!); dlg.close(); } catch (e) { toast(errText(e)); } });
+  all('[data-po]', async (b) => { try { if (!(await settle('open'))) return; await loadOp(+b.dataset.po!); dlg.close(); } catch (e) { toast(errText(e)); } });
   all('[data-gs]', (b) => void post('/api/ops/meta', { id: +b.dataset.gs!, shared: !!b.dataset.on }));
   all('[data-gk]', (b) => { if (sure(b)) void post('/api/ops/meta', { id: +b.dataset.gk!, org: true }); });
   all('[data-go]', (b) => { if (sure(b)) void post('/api/ops/org', { id: +b.dataset.go! }); });
@@ -2452,7 +2472,12 @@ async function showOps() {
   all('[data-gm]', (b) => {
     const box = b.closest('details')!, id = +b.dataset.gm!, name = box.querySelector<HTMLInputElement>('[data-gn]')!.value.trim();
     // avatud mängu nimi muutub ka plaanis, muidu paneks järgmine salvestus vana nime tagasi
-    if (name && store.plan.op?.id === id) store.change((x) => { x.name = name; x.op!.name = name; });
+    if (name && store.plan.op?.id === id) {
+      const base = saveState(store.plan, null) === 'saved' ? baseOf(store.plan, null) : null;
+      store.change((x) => { x.name = name; x.op!.name = name; });
+      // nimi läheb serverisse kohe: ainult selle pärast ei ole algseis veel muudetud
+      if (base) markSaved('op', store.plan, id, base.at);
+    }
     void post('/api/ops/meta', { id, name, about: box.querySelector<HTMLTextAreaElement>('[data-gb]')!.value });
   });
   all('[data-pd]', async (b) => {
@@ -2468,11 +2493,100 @@ async function saveOp(asNew: boolean, about?: string): Promise<boolean> {
   const p = store.plan;
   if (!p.area) { toast(t('opNeedArea')); return false; }
   try {
-    const link = asNew || p.op!.as === 'a' ? await publishOp(p, asNew, about) : await saveSide(p);
+    const was = structuredClone(p), link = asNew || p.op!.as === 'a' ? await publishOp(p, asNew, about) : await saveSide(p);
+    markSaved('op', { ...was, op: link }, link.id, link.rev!);
     store.live((x) => { x.op = link; for (const l of x.layers) l.owner ??= 'a'; });
     toast(t('opSaved'));
     return true;
   } catch (e) { toast(errText(e)); return false; }
+}
+
+// --- Algseisu kaitse: üle kirjutatakse ainult kasutaja kinnitusel ja ekraanil on näha, mis on salvestatud ---
+
+/** Viimati arvutatud seis; plaani sisu võrreldakse salvestatuga väikese viivitusega, et joonistamine ei aeglustuks. */
+let savedNow: ReturnType<typeof saveState> | null = null, savedTimer = 0;
+const savedKind = () => (store.draftFail ? 'bad' : (savedNow ??= saveState(store.plan, serverPlanId)));
+function queueSaved() {
+  clearTimeout(savedTimer);
+  savedTimer = window.setTimeout(renderSaved, 300);
+}
+/** Uuendab ainult salvestuse teksti, et pooleli kirjutamine ei katkeks. */
+function renderSaved() {
+  savedNow = null;
+  const chip = document.getElementById('saveNow'), info = document.getElementById('saveInfo');
+  if (chip) { chip.className = `savenow ${savedKind()}`; chip.textContent = savedShort(); chip.title = savedText().join(' '); }
+  if (info) { info.className = `saveinfo ${savedKind()}`; info.innerHTML = savedHtml(); }
+}
+const savedShort = () => t(`sv_${savedKind()}` as Key).replace('{t}', baseWhen());
+const baseWhen = () => { const b = baseOf(store.plan, serverPlanId); return b?.at ? dateText(b.at) : '–'; };
+/** Mida muudetakse, mis on serveris ja mis ainult selles brauseris. */
+function savedText(): string[] {
+  const k = savedKind(), p = store.plan, name = p.op?.name ?? p.name;
+  return [
+    t(p.op ? 'svEditGame' : 'svEditPlan').replace('{n}', name),
+    firstSave() ? t('svNoSide') : serverPlanId || p.op ? t('svBase').replace('{t}', baseWhen()) : t('svNoBase'),
+    k === 'bad' ? t('svDraftBad') : k === 'saved' || (k === 'none' && p.op) ? t('svSame') : t('svDraft').replace('{t}', store.draftAt ? new Date(store.draftAt).toLocaleTimeString('et-EE', { hour: '2-digit', minute: '2-digit' }) : t('svEarlier')),
+  ];
+}
+const savedHtml = () => savedText().map((x) => `<p>${esc(x)}</p>`).join('');
+
+/** Küsimus mitme vastusega. Akna sulgemine tähendab „Tagasi“ (null). */
+function choose<T extends string>(title: string, text: string, options: [T, string][]): Promise<T | null> {
+  return new Promise((done) => {
+    const dlg = dialog(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="ask">${options.map(([k, label], i) => `<button data-ask="${k}" class="${i ? '' : 'on'}">${esc(label)}</button>`).join('')}<button data-x>${esc(t('svBack'))}</button></div>`);
+    let got: T | null = null;
+    dlg.querySelectorAll<HTMLElement>('[data-ask]').forEach((b) => (b.onclick = () => { got = b.dataset.ask as T; dlg.close(); }));
+    dlg.addEventListener('close', () => done(got));
+  });
+}
+
+/** Salvestab praeguse seisu uue nimega; vana algseis jääb puutumata. Ebaõnnestumisel tuleb vana nimi tagasi. */
+async function saveCopy(kind: 'op' | 'plan'): Promise<boolean> {
+  const old = store.plan.name;
+  store.live((p) => { p.name = nextName(p.name || t('newPlan')); });
+  const ok = kind === 'op' ? await saveOp(true) : await saveToServer(true);
+  if (!ok) store.live((p) => { p.name = old; });
+  renderTop();
+  return ok;
+}
+/** Mitte kunagi varem salvestatud osa: midagi üle kirjutada ei ole. */
+const firstSave = () => !!store.plan.op && store.plan.op.as !== 'a' && !store.plan.op.rev;
+
+/** Nupp „Salvesta mäng“. */
+async function askSaveOp() {
+  const p = store.plan;
+  if (firstSave()) return void saveOp(false);
+  if (saveState(p, null) === 'saved') return toast(t('svNothing'));
+  const a = await choose(t('svOverT').replace('{n}', p.op!.name), t('svOverH').replace('{t}', baseWhen()), [...(p.op!.as === 'a' ? [['copy', t('svCopy')] as ['copy', string]] : []), ['over', t('svOver')] as ['over', string]]);
+  if (a === 'copy') await saveCopy('op'); else if (a) await saveOp(false);
+}
+/** Nupp „Salvesta serverisse“. */
+async function askSavePlan() {
+  if (!serverPlanId) return void saveToServer(true);
+  const base = baseOf({ ...store.plan, op: undefined }, serverPlanId);
+  if (base && saveState({ ...store.plan, op: undefined }, serverPlanId) === 'saved') return toast(t('svNothing'));
+  const a = await choose(t('svOverT').replace('{n}', store.plan.name), t('svOverH').replace('{t}', base ? dateText(base.at) : '–'), [['copy', t('svCopy')], ['over', t('svOver')]]);
+  if (a === 'copy') await saveCopy('plan'); else if (a) await saveToServer(false);
+}
+
+/**
+ * Enne mängu alustamist (play), poole vahetamist (role) või millegi muu avamist (open): mida teha salvestamata muudatustega.
+ * false = kasutaja jäi siia, 'ok' = kõik on salvestatud, 'asis' = salvestatud algseis jääb nagu oli.
+ */
+async function settle(why: 'play' | 'role' | 'open'): Promise<false | 'ok' | 'asis'> {
+  const p = store.plan, st = saveState(p, serverPlanId), mine = !!p.op && canSaveOp(p);
+  if (st === 'saved' || (st === 'none' && p.op) || (why === 'open' && !p.op && !serverPlanId && !p.features.length && !Object.keys(p.briefs).length)) return 'ok';
+  if (why === 'open') {
+    const a = await choose(t('svLoseT'), t(st === 'none' ? 'svLoseNew' : 'svLoseH').replace('{t}', baseWhen()), [['copy', t('svCopy')], ['drop', t('svDrop')]]);
+    return a === 'copy' ? (await saveCopy(mine && p.op!.as === 'a' ? 'op' : 'plan')) && 'ok' : a ? 'asis' : false;
+  }
+  // vaataja ei saa midagi salvestada
+  if (!mine) return 'asis';
+  if (firstSave()) return (await saveOp(false)) && 'ok';
+  const asis: ['asis', string] = ['asis', t(why === 'play' ? 'svPlayBase' : 'svDrop')], copy: ['copy', string][] = p.op!.as === 'a' ? [['copy', t('svCopy')]] : [];
+  const a = await choose(t('svChangedT').replace('{n}', p.op!.name), t(why === 'play' ? 'svPlayH' : 'svRoleH').replace('{t}', baseWhen()), [...(why === 'play' ? [asis, ...copy] : [...copy]), ['over', t('svOver')] as ['over', string], ...(why === 'play' ? [] : [asis])]);
+  if (!a || a === 'asis') return a ?? false;
+  return (await (a === 'copy' ? saveCopy('op') : saveOp(false))) && 'ok';
 }
 
 /** Päris ilm serverist (mänguala keskpunkti lähim vaatlusjaam). */
@@ -2606,15 +2720,16 @@ async function readArea(bbox: [number, number, number, number]) {
 const commander = (role: Role, side: Side): Role => (role.kind === 'admin' ? { kind: 'side', side, node: orgNodes().find((n) => n.side === side && !n.parent)?.id ?? side } : role);
 
 /** Mängu alustamine valitud rollis. Arvutivastase vastu mängides valib admin poole ise. */
-async function startGame(kind: 'ai' | 'host' | 'watch', side: Side) {
+async function startGame(kind: 'ai' | 'host' | 'watch', side: Side, help?: boolean) {
   const role = currentRole();
   if (!role) return showLobby();
   // TOM käib alati serveris oleva olukorra järgi, sest server hoiab olukorda kuni kella käivitumiseni peidus
   if (store.plan.tom.on && kind !== 'watch' && !store.plan.op && !(await saveOp(true))) return;
   if (store.plan.op) {
-    // ühine operatsioon: enne salvestatakse oma osa, stsenaariumi paneb kokku server
-    if (canSaveOp(store.plan) && !(await saveOp(false))) return;
-    return startOp(store.plan.op.id, kind, side, store.plan.tom.on && kind !== 'watch');
+    // valmis mäng: stsenaariumi paneb kokku server oma koopiast. Algseisu alustamine üle ei kirjuta, muudatuste kohta küsitakse
+    const go = await settle('play'), p = store.plan;
+    if (!go) return;
+    return startOp(p.op!.id, kind, side, (go === 'asis' ? baseOf(p, null)?.tom ?? p.tom.on : p.tom.on) && kind !== 'watch', help);
   }
   if (store.plan.weatherMode === 'real') await fetchWeather();
   let scn;
@@ -2635,11 +2750,11 @@ async function startGame(kind: 'ai' | 'host' | 'watch', side: Side) {
   enterGame();
 }
 /** Mäng serveris olevast operatsioonist. */
-async function startOp(op: number, kind: 'ai' | 'host' | 'watch', side: Side, tom: boolean) {
+async function startOp(op: number, kind: 'ai' | 'host' | 'watch', side: Side, tom: boolean, help?: boolean) {
   const role = currentRole();
   if (!role) return showLobby();
   const as = kind === 'ai' && tom ? commander(role, side) : role;
-  try { session = await NetSession.hostOp(op, as, kind === 'watch' ? 'both' : kind === 'ai' ? otherSide(side) : undefined, keepH, aiPick ?? undefined); } catch (e) { return toast(netError(e)); }
+  try { session = await NetSession.hostOp(op, as, kind === 'watch' ? 'both' : kind === 'ai' ? otherSide(side) : undefined, keepH, aiPick ?? undefined, help); } catch (e) { return toast(netError(e)); }
   if (as !== role) { session.control({ eye: { vision: 'all', side } }); toast(t('adminPlays')); }
   enterGame();
 }
@@ -3430,6 +3545,7 @@ store.onChange(() => {
   if (mode !== 'plan') return;
   renderPlanMap(); renderTerrainOverlay();
   if (!drag) { renderLeft(); renderRight(); renderTop(); renderTimeline(); }
+  queueSaved();
 });
 
 map.on('load', () => {

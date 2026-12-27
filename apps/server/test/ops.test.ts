@@ -114,6 +114,26 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect(app.db.op(id)).toEqual(was);
     await post('delete', { id });
   });
+  it('algseis: vahepeal mujal salvestatut üle ei kirjutata, koopia saab poolte plaanid kaasa ja käivitamine algseisu ei muuda', async () => {
+    const adm = await login('algseis', true), sc = serializeScenario(scenario);
+    const post = (act: string, b: object) => call(`/api/ops/${act}`, b, adm);
+    const op = (await post('publish', { name: 'Algseis', data, scenario: sc })).data.op;
+    await post('side', { id: op.id, role: blue, data: sideData, part: part(700), rev: null });
+    expect((await post('publish', { id: op.id, rev: op.updated - 1, name: 'Muu', data, scenario: sc })).data.error).toBe('baseChanged');
+    expect(app.db.op(op.id)!.name).toBe('Algseis');
+    const copy = (await post('publish', { from: op.id, name: 'Algseis 2', data, scenario: sc })).data.op;
+    expect(app.db.opSide(copy.id, 'b')).toEqual(app.db.opSide(op.id, 'b'));
+    // admini valik „arvuti aitab“ jõuab mängu, aga mitte algseisu
+    const was = app.db.op(op.id), ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: adm } });
+    await new Promise((r) => ws.on('open', r));
+    const joined = new Promise<any>((r) => ws.on('message', (d) => { const m = JSON.parse(d.toString()); if (m.t === 'joined') r(m); }));
+    ws.send(JSON.stringify({ t: 'create', op: op.id, role: { kind: 'admin' }, help: false }));
+    expect((await joined).scenario.friendlyAi).toBe(false);
+    ws.close();
+    expect(app.db.op(op.id)).toEqual(was);
+    app.db.deleteOp(op.id); app.db.deleteOp(copy.id);
+    for (const c of [...(app.rooms as any).rooms.keys()]) (app.rooms as any).rooms.delete(c);
+  });
   it('kaks plaanikihti: õigused, vastase osa peitmine, versioonid ja mäng', async () => {
     const boss = await login('boss', true), ann = await login('ann'), rob = await login('rob');
     expect((await call('/api/ops')).status).toBe(401);

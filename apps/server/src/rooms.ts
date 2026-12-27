@@ -267,7 +267,7 @@ export class Rooms {
     let m: ClientMsg;
     try { m = JSON.parse(raw); } catch { return this.send(ws, { t: 'error', message: 'badMessage' }); }
     try {
-      if (m.t === 'create') return this.create(ws, account, m, this.checkRole(m.role, account), 'ai' in m ? m.ai : undefined, m.keepH, 'level' in m ? m.level : undefined);
+      if (m.t === 'create') return this.create(ws, account, m, this.checkRole(m.role, account), 'ai' in m ? m.ai : undefined, m.keepH, 'level' in m ? m.level : undefined, 'help' in m ? m.help === true : undefined);
       if (m.t === 'join') return this.join(ws, account, String(m.code || '').toUpperCase(), this.checkRole(m.role, account));
       const at = this.where.get(ws);
       if (!at) return this.send(ws, { t: 'error', message: 'notInGame' });
@@ -439,7 +439,7 @@ export class Rooms {
     return p;
   }
 
-  private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number; snap?: number; replay?: string; at?: number }, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel) {
+  private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number; snap?: number; replay?: string; at?: number }, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel, help?: boolean) {
     if (from.snap !== undefined) return this.createFromSnap(ws, account, Number(from.snap), role, keepH);
     if (from.replay !== undefined) return this.createFromReplay(ws, account, String(from.replay), Number(from.at), role, ai, keepH);
     const fromOp = 'op' in from;
@@ -447,7 +447,9 @@ export class Rooms {
     const loaded: OpGame = fromOp ? this.opts.loadOp!(Number(from.op), account.admin) : { scenario: parseScenario(from.scenario) };
     const { tom } = loaded;
     // mängu looja valitud raskusaste kehtib ainult arvuti juhitavale vastasele
-    const scenario = ai && AI_LEVELS.includes(level!) ? { ...loaded.scenario, aiLevel: level } : loaded.scenario;
+    const base = ai && AI_LEVELS.includes(level!) ? { ...loaded.scenario, aiLevel: level } : loaded.scenario;
+    // admini valik „arvuti aitab“ kehtib ainult selles mängus, valmis mängu algseisu see ei muuda
+    const scenario = fromOp && account.admin && typeof help === 'boolean' ? { ...base, friendlyAi: help } : base;
     // kogu vastast tohib algusest peale näidata ainult admin
     if (!fromOp && !account.admin && scenario.vision === 'all') scenario.vision = 'memory';
     const sides = aiSides(ai, role);

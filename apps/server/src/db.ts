@@ -385,6 +385,10 @@ export class Db {
     else if (!this.sql.prepare('UPDATE ops SET name = ?, data = ?, scenario = ?, updated = ? WHERE id = ?').run(name, data, scenario, updated, id).changes) return null;
     return { id, name, updated };
   }
+  /** Uus mäng olemasolevast: poolte plaanid tulevad kaasa. */
+  copyOpSides(from: number, to: number) {
+    this.sql.prepare('INSERT OR IGNORE INTO op_sides (op, side, data, part, updated, by_user) SELECT ?, side, data, part, updated, by_user FROM op_sides WHERE op = ?').run(to, from);
+  }
   deleteOp(id: number) { return this.sql.prepare('DELETE FROM ops WHERE id = ?').run(id).changes > 0; }
   opSide(op: number, side: string): { data: string; part: string; updated: number; by: string } | null {
     return (this.sql.prepare('SELECT data, part, updated, by_user AS by FROM op_sides WHERE op = ? AND side = ?').get(op, side) as any) ?? null;

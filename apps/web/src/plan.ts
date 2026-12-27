@@ -180,6 +180,9 @@ export class PlanStore {
   temp = false;
   /** Plaani ainult vaadatakse (kaaslane kirjutab või olukord pole veel avatud). */
   locked = false;
+  /** Millal mustand viimati brauserisse jõudis; `draftFail` = brauser ei võtnud seda vastu (täis või keelatud). */
+  draftAt = 0;
+  draftFail = false;
 
   constructor() {
     this.plan = load() ?? emptyPlan();
@@ -236,7 +239,7 @@ export class PlanStore {
   find(id: string | null) { return id ? this.plan.features.find((f) => f.id === id) ?? null : null; }
 
   private emit() {
-    if (!this.temp) save(this.plan);
+    if (!this.temp) { this.draftFail = !save(this.plan); if (!this.draftFail) this.draftAt = Date.now(); }
     for (const l of this.listeners) l();
   }
 }
@@ -248,8 +251,8 @@ function load(): Plan | null {
     return s ? validatePlan(JSON.parse(s)) : null;
   } catch { return null; }
 }
-function save(p: Plan) {
-  try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* täis või puudub */ }
+function save(p: Plan): boolean {
+  try { localStorage.setItem(KEY, JSON.stringify(p)); return true; } catch { return false; /* täis või puudub */ }
 }
 
 const isLL = (p: unknown): p is LngLat => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);

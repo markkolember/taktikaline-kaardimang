@@ -39,7 +39,7 @@ export async function openOp(id: number): Promise<Plan> {
 }
 
 /** Paneb kokku plaani, mida redaktoris näidatakse: admini kihid ja nende peal poolte omad. Sama kasutab ka TOM. */
-export function composeOp(op: { id: number; name: string }, as: OpLink['as'], data: any, sides: Partial<Record<Side, { data: SideData; rev: number | null } | null>>): Plan {
+export function composeOp(op: { id: number; name: string; updated?: number }, as: OpLink['as'], data: any, sides: Partial<Record<Side, { data: SideData; rev: number | null } | null>>): Plan {
   const r = { op, data, sides };
   const layers: Layer[] = (r.data.layers ?? []).map((l: Layer) => ({ ...l, owner: 'a' }));
   const features = [...(r.data.features ?? [])], briefs = { ...r.data.briefs };
@@ -57,12 +57,12 @@ export function composeOp(op: { id: number; name: string }, as: OpLink['as'], da
   // igal poolel on alati vähemalt üks oma kiht, kuhu joonistada
   if (!layers.some((l) => l.owner === as)) layers.push({ id: `op-${as}`, name: as === 'a' ? 'Admin' : as === 'b' ? 'Sinise plaan' : 'Punase plaan', visible: true, owner: as });
   const activeLayer = layers.find((l) => l.owner === as)!.id;
-  return validatePlan({ ...r.data, layers, features, briefs, activeLayer, name: r.op.name, op: { id: r.op.id, name: r.op.name, as, rev: as === 'a' ? null : r.sides[as]?.rev ?? null } });
+  return validatePlan({ ...r.data, layers, features, briefs, activeLayer, name: r.op.name, op: { id: r.op.id, name: r.op.name, as, rev: as === 'a' ? op.updated ?? null : r.sides[as]?.rev ?? null } });
 }
 
 // --- Salvestamine: admin avaldab algplaani, pool oma osa ---
 
-/** Algplaan läheb serverisse ilma poolte kihtide ja käskudeta. */
+/** Algplaan läheb serverisse ilma poolte kihtide ja käskudeta. Uus mäng avatud mängust saab poolte plaanidest koopia. */
 export async function publishOp(p: Plan, asNew: boolean, about?: string): Promise<OpLink> {
   const layers = p.layers.filter((l) => ownerOf(l) === 'a').map((l) => ({ ...l, owner: 'a' as const })), ids = new Set(layers.map((l) => l.id));
   const { op: _op, ...rest } = p;
@@ -70,8 +70,8 @@ export async function publishOp(p: Plan, asNew: boolean, about?: string): Promis
     ...rest, layers, features: p.features.filter((f) => ids.has(f.layer)), activeLayer: ids.has(p.activeLayer) ? p.activeLayer : layers[0]?.id ?? '',
     briefs: Object.fromEntries(BRIEF_TIERS.filter((k) => k.startsWith('a') && p.briefs[k]).map((k) => [k, p.briefs[k]!])),
   };
-  const r = await api<{ op: OpMeta }>('/api/ops/publish', { id: asNew ? null : p.op?.id ?? null, name: p.name, about, data, scenario: serializeScenario(scenarioFromPlan(data, true)) });
-  return { id: r.op.id, name: r.op.name, as: 'a', rev: null };
+  const r = await api<{ op: OpMeta }>('/api/ops/publish', { id: asNew ? null : p.op?.id ?? null, ...(asNew ? { from: p.op?.id } : { rev: p.op?.rev }), name: p.name, about, data, scenario: serializeScenario(scenarioFromPlan(data, true)) });
+  return { id: r.op.id, name: r.op.name, as: 'a', rev: r.op.updated };
 }
 
 /** Poole osa plaanist: `data` redaktori jaoks ja `part` mängu jaoks. */
