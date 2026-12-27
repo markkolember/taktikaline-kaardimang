@@ -22,6 +22,7 @@ export * from './tactics.js';
 export * from './column.js';
 export * from './advisor.js';
 export * from './damage.js';
+export * from './odds.js';
 export * from './drones.js';
 export * from './fires.js';
 export * from './sim.js';

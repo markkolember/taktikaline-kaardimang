@@ -53,6 +53,7 @@ import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type S
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
 import { attachHtml, nodeSymbols, sitSidesHtml, spareNodes, type SitSide } from './situation';
+import { oddsChange, oddsHtml } from './oddsview';
 import { echelonName } from './rood';
 import { presetPlan, presetsHtml } from './presets';
 import { ReplaySession, commandHtml, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
@@ -525,7 +526,7 @@ function adminSection(): Section[] {
   const adm = !!state?.eye, over = !!state?.view.over, save = !!session?.isHost && session instanceof NetSession && !over;
   if (!state || (!adm && !save)) return [];
   const u = state.view.units.find((x) => x.id === gameSel);
-  return [{ id: 'adm', title: t(adm ? 'sec_adm' : 'snapTitle'), body: `${adm ? visionHtml(state.view.vision, state.eye!, session!.role.kind === 'admin', esc) : ''}
+  return [{ id: 'adm', title: t(adm ? 'sec_adm' : 'snapTitle'), body: `${adm ? visionHtml(state.view.vision, state.eye!, session!.role.kind === 'admin', esc) : ''}${adm && !over ? oddsHtml(state.odds, esc) : ''}
     ${adm && !over && session!.isHost ? fixHtml({ paused: state.paused, on: fixing, unit: u, host: true }, esc) : ''}${save ? snapHtml(esc) : ''}` }];
 }
 function adminClick(b: HTMLElement): boolean {
@@ -546,6 +547,8 @@ function adminClick(b: HTMLElement): boolean {
 $('left').addEventListener('change', (e) => {
   const el = e.target as HTMLSelectElement;
   if (mode !== 'play') return;
+  const odds = oddsChange(el, state?.odds);
+  if (odds) session?.control({ odds });
   if (el.id === 'gVision') session?.control({ vision: el.value as Vision });
   if (el.id === 'gEye') session?.control({ eye: { vision: el.value as Vision, side: state?.eye?.side ?? session.side } });
 });
@@ -1344,6 +1347,7 @@ function renderGamePanel(body: HTMLElement) {
       <label>${esc(t('duration'))}</label><input type="number" id="gDur" min="1" max="1440" ${dis} value="${p.durationMin}">
       <label>${esc(t('digTime'))}</label><input type="number" id="gDig" min="0.5" max="12" step="0.5" ${dis} value="${p.digMin / 60}">
       <p class="small">${esc(t('digTimeHelp'))}</p>
+      ${oddsHtml(p.odds, esc, dis)}
       <div class="row"><div><label>${esc(t('startTime'))}</label><input type="time" id="gStart" ${dis} value="${hhmm(p.startMin)}"></div>
       <div><label for="gDate">${esc(t('gameDate'))}</label><input type="date" id="gDate" min="1900-01-01" max="2099-12-31" ${dis} value="${gameDate(p)}"></div></div>
       <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => store.plan.op === undefined || store.plan.op.as === 'a' || store.plan.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.filter((k) => k !== 'custom' || p.tactics?.[x]).map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(k === 'custom' ? `${t('doc_custom')}: ${p.tactics![x]!.name}` : t(`doc_${k}`))}</option>`).join('')}</select>${p.doctrine?.[x] === 'custom' && p.tactics?.[x] ? `<select data-sty="${x}" ${dis} aria-label="${esc(t('tacStyle'))}">${(['book', 'free'] as const).map((k) => `<option value="${k}" ${k === p.tactics![x]!.style ? 'selected' : ''}>${esc(t(`style_${k}`))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>
@@ -1367,6 +1371,7 @@ function renderGamePanel(body: HTMLElement) {
     $('gArea').onclick = setArea;
     document.getElementById('gScan')?.addEventListener('click', () => void readArea(store.plan.area!.bbox));
     $<HTMLInputElement>('gDig').onchange = (e) => store.change((pl) => (pl.digMin = parseDigMin(60 * +(e.target as HTMLInputElement).value || undefined)));
+    body.querySelectorAll<HTMLElement>('[data-odds]').forEach((x) => (x.onchange = () => store.change((pl) => { const o = oddsChange(x, pl.odds); if (o) pl.odds = o; })));
     $<HTMLInputElement>('gDur').onchange = (e) => store.change((pl) => (pl.durationMin = Math.max(1, Math.min(1440, +(e.target as HTMLInputElement).value || 30))));
     $<HTMLInputElement>('gStart').onchange = (e) => {
       const [h, m] = (e.target as HTMLInputElement).value.split(':').map(Number);

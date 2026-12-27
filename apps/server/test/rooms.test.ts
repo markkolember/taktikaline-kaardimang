@@ -414,6 +414,10 @@ describe('admini vaade, korrektuurid ja salvestatud olukorrad', () => {
     expect(a.last('scene').scenario.graphics ?? []).toEqual([]);
     a.say({ t: 'control', eye: { vision: 'all', side: 'b' } });
     expect(a.last('scene').scenario.units).toHaveLength(3);
+    // jõudude suhe kehtib kohe, vigane väärtus parandatakse
+    expect(a.last('state').odds).toEqual({ need: 3, effect: 100 });
+    a.say({ t: 'control', odds: { need: 50, effect: 150 } });
+    expect(a.last('state').odds).toEqual({ need: 10, effect: 150 });
     r.close();
   });
 
@@ -423,6 +427,9 @@ describe('admini vaade, korrektuurid ja salvestatud olukorrad', () => {
     a.say({ t: 'control', eye: { vision: 'all', side: 'r' } });
     expect(JSON.stringify(a.out)).not.toMatch(/Punane|"r1"/);
     expect(a.last('state').eye).toBeUndefined();
+    a.say({ t: 'control', odds: { need: 1, effect: 0 } });
+    expect(a.last('state').odds).toBeUndefined();
+    expect([...(r as any).rooms.values()][0].game.scenario.odds).toEqual({ need: 3, effect: 100 });
     a.say({ t: 'fix', fix: { unitId: 'b1', hp: 50 } });
     expect(a.last('error').message).toBe('adminOnly');
     a.say({ t: 'control', next: true });

@@ -205,6 +205,9 @@ export const VISIONS: Vision[] = ['all', 'seen', 'live', 'memory'];
 /** Admini enda vaade: mõlemad pooled korraga ('all') või ühe poole pilt sama täpselt, nagu see pool ise näeks. */
 export interface Eye { vision: Vision; side: Side }
 
+/** Jõudude suhe (odds.ts): mitu korda peab ründaja olema kaevunud kaitsjast tugevam ja kui tugevalt see mõjub (%). */
+export interface Odds { need: number; effect: number }
+
 export interface Scenario {
   id: string;
   name: string;
@@ -220,6 +223,8 @@ export interface Scenario {
   durationMin: number;
   /** Mitu minutit kestab kaeviku (tase 2) valmimine. Kerge vari on valmis kolmandiku, katvari kahekordse ajaga. */
   digMin?: number;
+  /** Ründaja vajalik ülekaal kaitstud positsiooni vastu; puudumisel ODDS_DEFAULTS. */
+  odds?: Odds;
   seed: number;
   graphics?: Graphic[];
   /** Mängu algusaeg minutites keskööst (kohalik aeg) ja kuu 1–12. Neist sõltub valgus. */
