@@ -451,3 +451,5 @@ ul.how { margin: 2px 0 8px; padding-left: 18px; font-size: 12px; } ul.how li { m
 .hud .lb { color: var(--dim); font-weight: 500; } @container map (max-width: 620px) { .hud .lb { display: none; } }
 /* S1 ja S2 on kompassi ülaservaga tasa; laial kaardil on mängu riba, TOM-i kell ja silt nende all */
 @container map (min-width: 621px) { .hud, #tombar { top: 48px; } #whoami { top: 85px; } #advice { top: 118px; } }
+/* Poole nimi on alati poole värvi: sinine on oma, punane on vastane */
+.t-b, .sec .sh span small.t-b, #left .rolebar .rs .p-b:not(.on) { color: var(--blue); } .t-r, .sec .sh span small.t-r, #left .rolebar .rs .p-r:not(.on) { color: var(--red); }
