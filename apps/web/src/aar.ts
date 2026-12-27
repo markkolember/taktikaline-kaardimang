@@ -2,6 +2,7 @@ import {
   COURSE_TEXT, damageOf, firstSeen, fireOutcome, frameAt, keyEvents, parseScenario, planAt, planOutcome, replayOrders, replayView, trails,
   type FireOutcome, type OrderEntry, type PlanAct, type PlanStep, type Pt, type Replay, type Role, type Scenario, type Side, type UnitOutcome,
 } from '@tkm/engine';
+import { SHELL_NAME } from './orders';
 import { api } from './account';
 import { t, type Key } from './i18n';
 import { esc } from './orderbook';
@@ -204,7 +205,7 @@ function orderText(x: OrderEntry, s: ReplaySession): string {
     case 'pace': return `${t('og_pace')}: ${t(`pace_${o.pace}`).toLowerCase()}`;
     case 'mode': return `${t('og_mode')}: ${t(`mode_${o.mode}`).toLowerCase()}`;
     case 'dig': return `${t('og_dig')}: ${t(`dig_${o.level}`).toLowerCase()}`;
-    case 'fire': return `${t('oFire')} (${t(o.shell === 'smoke' ? 'smoke' : 'shellHe').toLowerCase()})${far}`;
+    case 'fire': return `${t('oFire')} (${t(SHELL_NAME[o.shell]).toLowerCase()})${far}`;
     case 'fireTask': return `${t('oFireTask')}: ${(['ab', 'ar', 'b', 'r'] as const).flatMap((k) => s.scenario.briefs?.[k]?.fires ?? []).find((z) => z.id === o.task)?.name ?? ''}`;
     case 'fpv': return t('droneFpv') + far;
     case 'isr': return t('droneIsr') + far;

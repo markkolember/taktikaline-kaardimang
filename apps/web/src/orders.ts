@@ -1,5 +1,5 @@
 import type { DigLevel, Mode, Order, Pace, Roe, Shell, UnitView } from '@tkm/engine';
-import { UNITS, canSplit } from '@tkm/engine';
+import { UNITS, canShell, canSplit } from '@tkm/engine';
 import type { Key } from './i18n';
 import { t } from './i18n';
 
@@ -40,7 +40,9 @@ export const ORDER_GROUPS: { id: OrderDef['group']; label: Key }[] = [
 
 const all = (c: OrderContext, f: (u: UnitView) => boolean) => c.units.length > 0 && c.units.every(f);
 const each = (c: OrderContext, make: (id: string) => Order) => { for (const u of c.units) c.send(make(u.id)); };
-export const canFireAt = (u: UnitView) => UNITS[u.type].indirect;
+/** Kas üksus saab lasta kaartult selle moonaga: automaatgranaadiheitja laseb ainult tavalist. */
+export const canFireAt = (u: UnitView, shell: Shell = 'he') => (UNITS[u.type].indirect || !!UNITS[u.type].lob) && canShell(u.type, shell);
+export const SHELL_NAME: Record<Shell, Key> = { he: 'shellHe', air: 'shellAir', smoke: 'smoke' };
 
 const aimOrder = (id: string, aim: Aim, label: Key, key: string, group: OrderDef['group'], extra: Partial<OrderDef> = {}): OrderDef => ({
   id, group, key, label: () => t(label), active: (c) => c.units.length > 0 && c.aim === aim, run: (c) => c.setAim(c.aim === aim ? 'move' : aim), ...extra,
@@ -63,14 +65,14 @@ const dig = (level: DigLevel, key: string): OrderDef => ({
   run: (c) => { for (const u of c.units) if (UNITS[u.type].dismounted) c.send({ kind: 'dig', unitId: u.id, level }); },
 });
 /** Üksus saab selle sihtimisega käsu täita: miinipilduja kaudtuli, droonidega üksus FPV või luuredroon. */
-export const canAim = (u: UnitView, a: Aim) => (a === 'fpv' || a === 'isr' ? (u.drones?.[a] ?? 0) > 0 : !isFireAim(a) || canFireAt(u));
+export const canAim = (u: UnitView, a: Aim) => (a === 'fpv' || a === 'isr' ? (u.drones?.[a] ?? 0) > 0 : !isFireAim(a) || canFireAt(u, a));
 const drone = (k: 'fpv' | 'isr', label: Key, key: string): OrderDef => aimOrder(k, k, label, key, 'drone', {
   label: (c) => `${t(label)} (${c.units.reduce((n, u) => n + (u.drones?.[k] ?? 0), 0)})`,
   visible: (c) => c.units.some((u) => u.drones), enabled: (c) => c.units.some((u) => canAim(u, k)),
 });
-const indirect: Partial<OrderDef> = {
-  visible: (c) => c.units.some(canFireAt), enabled: (c) => c.units.some((u) => canFireAt(u) && (u.ammo ?? 0) > 0),
-};
+const indirect = (shell: Shell): Partial<OrderDef> => ({
+  visible: (c) => c.units.some((u) => canFireAt(u, shell)), enabled: (c) => c.units.some((u) => canFireAt(u, shell) && (u.ammo ?? 0) > 0),
+});
 
 export const ORDERS: OrderDef[] = [
   aimOrder('move', 'move', 'move', 'KeyM', 'move'),
@@ -95,8 +97,9 @@ export const ORDERS: OrderDef[] = [
     enabled: (c) => c.units.some((u) => (u.smoke ?? 0) > 0),
     run: (c) => { for (const u of c.units) if (u.smoke) c.send({ kind: 'smoke', unitId: u.id }); },
   },
-  aimOrder('fire-he', 'he', 'fireHe', 'KeyT', 'support', indirect),
-  aimOrder('fire-smoke', 'smoke', 'fireSmoke', 'KeyY', 'support', indirect),
+  aimOrder('fire-he', 'he', 'fireHe', 'KeyT', 'support', indirect('he')),
+  aimOrder('fire-air', 'air', 'fireAir', 'KeyQ', 'support', indirect('air')),
+  aimOrder('fire-smoke', 'smoke', 'fireSmoke', 'KeyY', 'support', indirect('smoke')),
   dig(1, 'KeyK'), dig(2, 'KeyL'), dig(3, 'KeyO'),
   drone('isr', 'droneIsr', 'KeyI'),
   { id: 'drop', group: 'drone', key: 'KeyB', label: () => t('droneDrop'), visible: (c) => c.units.some((u) => u.drones?.isr), run: (c) => { for (const u of c.units) if (u.drones?.isr) c.send({ kind: 'drop', unitId: u.id }); } },

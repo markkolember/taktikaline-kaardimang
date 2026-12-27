@@ -107,7 +107,7 @@ export function record(rec: Recorder, g: GameState): boolean {
     sb: [...seen.b], sr: [...seen.r],
     c: { ...g.control }, p: [totalScore(g, 'b'), totalScore(g, 'r')],
     k: g.smokes.map((s) => [r(s.x), r(s.y), s.r]),
-    b: g.rounds.filter((s) => s.shell === 'he').map((s) => [r(s.x), r(s.y), r(s.at), s.side]),
+    b: g.rounds.filter((s) => s.shell !== 'smoke').map((s) => [r(s.x), r(s.y), r(s.at), s.side]),
     s: g.shots.map((s) => [s.from, s.to]),
     e: g.events.filter((e) => e.n > rec.eventN),
     f: [...g.fired], wb: [...g.found.b], wr: [...g.found.r],

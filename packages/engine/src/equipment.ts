@@ -55,7 +55,7 @@ export const KIT_CATALOG: KitDef[] = [
   { key: 'svd', kind: 'wpn', side: 'r', name: 'Täpsuspüss SVD (7,62 mm)', cap: 'Üksikud sihtmärgid kuni ~800 m.', rng: [0, 500, 800], eff: [0, 0, null, null] },
   { key: 'rpg7', kind: 'wpn', side: 'r', name: 'Granaadiheitja RPG-7', cap: 'Soomustehnika kuni ~300 m, elavjõud ja kindlustused kuni ~500 m.', rng: [5, 200, 500], eff: [5, 3, 0, 0] },
   { key: 'rpg26', kind: 'wpn', side: 'r', name: 'Ühekordne granaadiheitja RPG-26', cap: 'Kerge soomus ja kindlustused kuni ~250 m. Üks lask.', rng: [5, 150, 250], eff: [3, 2, 0, 0] },
-  { key: 'ags17', kind: 'wpn', side: 'r', name: 'Automaatgranaadiheitja AGS-17 (30 mm)', cap: 'Elavjõud ka varje taga kuni ~1700 m.', rng: [50, 800, 1700], eff: [7, 3, 0, null] },
+  { key: 'ags17', kind: 'wpn', side: 'r', name: 'Automaatgranaadiheitja AGS-17 (30 mm)', cap: 'Otse kuni ~700 m, kaartult ja ebatäpselt kuni ~1700 m.', rng: [50, 700, 1700], eff: [7, 3, 0, null] },
   { key: 'kord', kind: 'wpn', side: 'r', name: 'Raskekuulipilduja Kord/NSV (12,7 mm)', cap: 'Elavjõud ja kerge soomus kuni ~1500 m.', rng: [0, 800, 1500], eff: [0, 0, 0, 0] },
   { key: 'fagot', kind: 'wpn', side: 'r', name: 'Tankitõrjerakett 9K111 Fagot', cap: 'Soomustehnika kuni ~2500 m. Juhitav, laskur peab sihtmärki lõpuni jälgima.', rng: [70, 1500, 2500], eff: [3, 3, 0, 0] },
   { key: 'kornet', kind: 'wpn', side: 'r', name: 'Tankitõrjerakett 9M133 Kornet', cap: 'Tankid ja kindlustused kuni ~5500 m. Laserjuhtimine.', rng: [100, 3000, 5500], eff: [5, 5, 2, 0] },

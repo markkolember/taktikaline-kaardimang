@@ -3,7 +3,7 @@ import { firstLook, lookAt, postSoldier, stepFormation, type Post } from './form
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
-import { armsOf, specOf } from './arms.js';
+import { armsOf, canShell, fireRange, loadOf, specOf } from './arms.js';
 import { findPath } from './path.js';
 import { lightAt } from './light.js';
 import { visionFactor } from './light.js';
@@ -223,8 +223,8 @@ export function applyOrder(g: GameState, side: Side, order: Order, byAi = false)
       say(g, u, 'smoke');
       return true;
     case 'fire': {
-      const d = dist(u, { x: o.to[0], y: o.to[1] }), spec = specOf(g.scenario, u.type);
-      if (!spec.indirect || d > spec.range || d < spec.minRange || u.ammo <= 0) return false;
+      const d = dist(u, { x: o.to[0], y: o.to[1] }), spec = UNITS[u.type], reach = fireRange(g.scenario, u.type);
+      if (!reach || !canShell(u.type, o.shell) || d < reach[0] || d > reach[1] || u.ammo <= 0) return false;
       u.route = []; u.path = [];
       u.fire = { x: o.to[0], y: o.to[1], shell: o.shell, rounds: Math.max(1, Math.min(20, o.rounds ?? spec.gun!.rounds)), next: g.t + 10 };
       say(g, u, 'fireMission', 0, { shell: o.shell, dist: Math.round(d / 10) * 10 });
@@ -443,7 +443,8 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
   for (const u of g.units) u.firing = false;
   for (const u of g.units) {
     const spec = specOf(g.scenario, u.type);
-    if (spec.indirect || u.roe === 'hold' || u.ammo <= 0) continue;
+    // kaartult laskmise ajal see relv otse ei lase
+    if (spec.indirect || u.fire || u.roe === 'hold' || u.ammo <= 0) continue;
     let best: Unit | null = null, bd = Infinity;
     for (const e of g.units) {
       if (e.side === u.side || !vis[u.side].has(e.id)) continue;
@@ -460,7 +461,8 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
     g.shots.push({ from: u.id, to: t.id });
     attackers.set(t.id, [...(attackers.get(t.id) ?? []), u.id]);
     useAmmo(g, u, dt);
-    let k = aim * coverAt(ter, t, armsOf(g.scenario, u.type).trees / 100) * Math.min(protection(t.dug, 'direct'), shelterAt(g, t)) * PACE[t.path.length ? t.pace : 'normal'].hurt;
+    const arms = armsOf(g.scenario, u.type);
+    let k = aim * coverAt(ter, t, arms.trees / 100) * Math.min(protection(t.dug, 'direct', arms.dug / 100), shelterAt(g, t)) * PACE[t.path.length ? t.pace : 'normal'].hurt;
     k *= armorFactor(g, u, t, bd);
     // paigal olev soomuk pöörab esikülje sihtmärgi poole, umbes 10 kraadi sekundis
     if (isArmor(u) && !u.path.length) {
@@ -471,8 +473,8 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
     k *= 1 - 0.5 * (bd / spec.range);
     const power = shareOf(u) * spec.firepower * (0.4 + 0.6 * (u.hp / 100)) * (1 - 0.7 * (u.supp / 100));
     // sama tuli teeb väiksemale meeskonnale protsentides suurema kahju (sama palju mehi)
-    hurt(dmg, t, 'direct', (power * dt * k * (0.75 + 0.5 * random(g))) / shareOf(t));
-    suppress(g, t, power * dt * k * 9);
+    hurt(dmg, t, 'direct', (power * (arms.effect / 100) * dt * k * (0.75 + 0.5 * random(g))) / shareOf(t));
+    suppress(g, t, power * dt * k * 9 * (arms.harass / 100));
   }
   for (const u of g.units) u.attackedBy = attackers.get(u.id) ?? [];
 }
@@ -524,7 +526,9 @@ function indirectFire(g: GameState, dmg: Hits) {
       && lineOfSight(ter, x.x, x.y, f.x, f.y));
     const spread = gun.spread * (spotted ? 1 : 2.3) * windSpread(g.weather);
     const a = random(g) * Math.PI * 2, r = spread * Math.sqrt(random(g)) * 1.4;
-    g.rounds.push({ x: f.x + Math.cos(a) * r, y: f.y + Math.sin(a) * r, at: g.t + gun.flight, side: u.side, from: u.id, shell: f.shell, r: gun.blast, dmg: gun.dmg, trees: armsOf(g.scenario, u.type).trees / 100 });
+    const arms = armsOf(g.scenario, u.type);
+    g.rounds.push({ x: f.x + Math.cos(a) * r, y: f.y + Math.sin(a) * r, at: g.t + gun.flight, side: u.side, from: u.id, shell: f.shell, r: arms.area, dmg: (gun.dmg * arms.effect) / 100,
+      trees: arms.trees / 100, dug: (f.shell === 'air' ? arms.air : arms.dug) / 100, harass: arms.harass / 100 });
     useAmmo(g, u, gun.interval);
     f.rounds--;
     f.next = g.t + gun.interval;
@@ -539,10 +543,10 @@ function indirectFire(g: GameState, dmg: Hits) {
       const d = dist(u, s);
       if (d > blast * 1.5) continue;
       const near = Math.max(0, 1 - d / blast);
-      const k = coverAt(ter, u, s.trees) * Math.min(protection(u.dug, 'indirect'), shelterAt(g, u)) * (UNITS[u.type].armored ? 0.4 : 1);
+      const k = coverAt(ter, u, s.trees) * Math.min(protection(u.dug, 'indirect', s.dug), shelterAt(g, u)) * (UNITS[u.type].armored ? 0.4 : 1);
       if (near > 0) hurt(dmg, u, 'indirect', (s.dmg ?? BLAST_DAMAGE) * near * k, s.from);
       // sügavamal kaevikus surub tuli vähem maha
-      suppress(g, u, (12 + 25 * near) * (1 - 0.2 * Math.max(0, u.dug - 1)));
+      suppress(g, u, (12 + 25 * near) * (1 - 0.2 * Math.max(0, u.dug - 1)) * (s.harass ?? 1));
     }
   }
   g.rounds = g.rounds.filter((s) => s.at > g.t - BLAST_SHOW);
@@ -564,9 +568,11 @@ function applyDamage(g: GameState, dt: number, dmg: Hits, vis: Record<Side, Set<
       && Math.hypot(u.x - u.home[0], u.y - u.home[1]) <= RESUPPLY_RADIUS) {
       // täiendamise kiirus ja varu sõltuvad relvastusest; ilma varuta laskemoona juurde ei tule
       const arms = armsOf(g.scenario, u.type), left = u.dos ?? arms.dos;
-      const add = Math.min(100 - u.ammo, left * 100, (100 * dt) / (60 * arms.refill));
+      // mitu päevanormi (DOS) läheb ühe täis laskemoonavaru täitmiseks
+      const cost = loadOf(u.type) / arms.norm;
+      const add = Math.min(100 - u.ammo, (left / cost) * 100, (100 * dt) / (60 * arms.refill));
       u.ammo = 100 - (u.ammo + add) < 1e-6 ? 100 : u.ammo + add;
-      u.dos = Math.max(0, left - add / 100);
+      u.dos = Math.max(0, left - (add / 100) * cost);
       if (u.ammo >= 100) { u.smoke = maxSmoke(u.type, shareOf(u)); say(g, u, 'resupplied'); }
     }
   }
@@ -831,7 +837,7 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean, visi
     tally: all ? { b: summary(g, 'b'), r: summary(g, 'r') } : { [side]: summary(g, side) },
     shots: g.shots.filter((s) => ids.has(s.from) && ids.has(s.to)),
     smokes: g.smokes.map((s) => ({ x: s.x, y: s.y, r: s.r })),
-    blasts: g.rounds.filter((s) => s.shell === 'he' && (s.at <= g.t || all || s.side === side)).map((s) => ({ x: s.x, y: s.y, eta: Math.max(0, Math.ceil(s.at - g.t)) })),
+    blasts: g.rounds.filter((s) => s.shell !== 'smoke' && (s.at <= g.t || all || s.side === side)).map((s) => ({ x: s.x, y: s.y, eta: Math.max(0, Math.ceil(s.at - g.t)) })),
     events: g.events.filter((e) => e.n > eventsAfter && (all || !e.to || e.to === side)),
     over: g.over,
     ...(all ? { all: true } : {}),

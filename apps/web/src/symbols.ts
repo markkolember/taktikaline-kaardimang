@@ -80,6 +80,7 @@ export const CATALOG: CatalogEntry[] = [
   { key: 'recon', et: 'Luure', en: 'Reconnaissance', branch: 'recon', dim: 'G', func: 'UCR---', game: 'rec', roster: ['sl', 'scout', 'scout', 'radio', 'sniper', 'driver'] },
   { key: 'mortar', et: 'Miinipildujad', en: 'Mortars', branch: 'fires', dim: 'G', func: 'UCFM--', game: 'mor', echelon: 'C', roster: ['sl', 'mortar', 'mortar', 'mortar', 'radio', 'driver'] },
   { key: 'mortar81', et: '81 mm miinipildujad', en: '81 mm mortars', branch: 'fires', dim: 'G', func: 'UCFML-', game: 'mor81', echelon: 'B', roster: ['sl', 'mortar', 'mortar', 'mortar', 'mortar', 'radio'] },
+  { key: 'ags', et: 'Automaatgranaadiheitja (AGM)', en: 'Automatic grenade launcher', branch: 'inf', dim: 'G', func: 'EWZM--', game: 'ags', echelon: '-', roster: ['sl', 'gunner', 'crew'] },
   { key: 'artillery', et: 'Suurtükivägi', en: 'Field artillery', branch: 'fires', dim: 'G', func: 'UCF---', echelon: 'D' },
   { key: 'engineer', et: 'Pioneerid', en: 'Engineers', branch: 'eng', dim: 'G', func: 'UCE---', game: 'eng', roster: ['sl', 'eng', 'eng', 'eng', 'eng', 'driver'] },
   { key: 'hq', et: 'Staap', en: 'Headquarters', branch: 'signal', dim: 'G', func: 'UH----', echelon: 'D' },

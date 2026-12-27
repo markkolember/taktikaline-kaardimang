@@ -57,17 +57,11 @@ export interface Settings {
   assist: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
-  /** Menüüde olek: avatud ja kinnitatud osad, parema serva valitud lehed, ajagraafik, kinni lükatud küljemenüüd, kiirmenüü. */
-  ui: { open: string[]; pins: string[]; top: TopTab | ''; bottom: BottomTab | ''; timeline: boolean; hidden: string[]; quick: boolean; news: number; /** Sündmuste logi on lahti. */ log: boolean };
+  /** Menüüde olek: avatud ja kinnitatud osad, ajagraafik, kinni lükatud küljemenüüd, kiirmenüü. */
+  ui: { open: string[]; pins: string[]; timeline: boolean; hidden: string[]; quick: boolean; news: number; /** Sündmuste logi on lahti. */ log: boolean };
 }
-/** Parema serva ülemised (vähemtähtsad) ja alumised (seadistus) lehed. */
-export const TOP_TABS = ['org', 'layers', 'file'] as const;
-export const BOTTOM_TABS = ['config', 'game'] as const;
-export type TopTab = (typeof TOP_TABS)[number];
-export type BottomTab = (typeof BOTTOM_TABS)[number];
-
-/** Kui menüüsse tuleb uus osa, suurenda seda: varem salvestatud seadetega kasutajal avatakse uued osad üks kord ise. */
-const UI_NEWS = 2;
+/** Kui menüüde ülesehitus muutub, suurenda seda: siis algavad avatud ja kinnitatud osad kõigil üks kord algusest. */
+const UI_NEWS = 3;
 export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
   rel: { part: 1, sqd: 1, plt: 1.15, coy: 1.3 },
@@ -85,7 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mgrs: false,
   assist: true,
   sound: true,
-  ui: { open: ['props', 'ord', 'env', 'troops', 'tools', 'sit', 'run', 'orders', 'units', 'adm', 'sol', 'own'], pins: [], top: '', bottom: 'game', timeline: true, hidden: [], quick: true, news: 2, log: true },
+  ui: { open: ['role', 'own', 'run', 'troops', 'orders', 'props', 'players'], pins: [], timeline: true, hidden: [], quick: true, news: UI_NEWS, log: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
     { key: 'pair', abbr: 'LP', label: 'l_pair', size: 2, minZoom: 17.3, enabled: true, echelon: '-' },
@@ -119,10 +113,9 @@ export function parseSettings(s: any): Settings {
       const rel = { ...d.rel }, show = { ...d.show };
       for (const k of REL_KEYS) if (Number.isFinite(s.rel?.[k])) rel[k] = s.rel[k];
       for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
-      const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).slice(0, 40) : def), u = s.ui ?? {};
+      const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).slice(0, 80) : def), u = s.ui ?? {};
       const ui: Settings['ui'] = {
-        open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : [...new Set([...strs(u.open, d.ui.open), 'env', 'troops', 'adm', 'sol', 'own'])], news: UI_NEWS, pins: strs(u.pins, d.ui.pins), timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false, log: u.log !== false,
-        top: TOP_TABS.includes(u.top) ? u.top : '', bottom: BOTTOM_TABS.includes(u.bottom) ? u.bottom : u.bottom === '' ? '' : d.ui.bottom,
+        open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : d.ui.open, news: UI_NEWS, pins: u.news === UI_NEWS ? strs(u.pins, d.ui.pins) : [], timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false, log: u.log !== false,
       };
       return { ...d, ...s, overlays, analysis: ANALYSIS_KEYS.filter((k) => Array.isArray(s.analysis) && s.analysis.includes(k)), bases: bases.length ? bases : d.bases, levels, rel, show, showE, who, ui };
     }
