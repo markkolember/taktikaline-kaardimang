@@ -4,6 +4,7 @@
  */
 import type { Contact, GameState, Side, Unit } from './types.js';
 import { UNITS } from './units.js';
+import { specOf } from './arms.js';
 import { dist } from './sim.js';
 
 // --- Tulekutse: arvuti tellib tule ainult siis, kui keegi sihtmärki näeb ja see oma jõude või eesmärki ohustab ---
@@ -17,7 +18,7 @@ const SAME_TARGET = 200;
 
 /** Parim sihtmärk nähtavate (`seen`) vastaste seast või null, kui tulekutseks pole põhjust. */
 export function callForFire(g: GameState, side: Side, u: Unit, seen: Contact[]): Contact | null {
-  const spec = UNITS[u.type];
+  const spec = specOf(g.scenario, u.type);
   if (!spec.gun || g.t - (u.said.call ?? -Infinity) < CALL_PAUSE) return null;
   const own = g.units.filter((f) => f.side === side), fighters = own.filter((f) => !UNITS[f.type].indirect && UNITS[f.type].role !== 'truck');
   let best: Contact | null = null, score = 0;

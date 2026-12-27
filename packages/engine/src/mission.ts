@@ -1,5 +1,6 @@
 import type { DigLevel, GameState, MissionKind, Mode, Pace, Pt, Roe, Side, Unit } from './types.js';
 import { UNITS } from './units.js';
+import { specOf } from './arms.js';
 import { PINNED, dist, say, setPath } from './sim.js';
 
 // --- Missioonid: üks valik määrab liikumisviisi, tulereeglid, käitumise teel ja tegevuse kohal ---
@@ -46,7 +47,7 @@ export function runMissions(g: GameState, vis: Record<Side, Set<string>>) {
     // arvuti juhitud üksusel on oma otsused
     if (g.ai.includes(u.side) || (g.auto.includes(u.id) && u.manualUntil <= g.t)) { delete u.mission; continue; }
     if (u.supp >= PINNED) continue;
-    const spec = MISSIONS[m.kind], range = UNITS[u.type].range;
+    const spec = MISSIONS[m.kind], range = specOf(g.scenario, u.type).range;
     const near = spec.meet === 'go' || UNITS[u.type].indirect ? Infinity
       : Math.min(...g.units.filter((e) => e.side !== u.side && vis[u.side].has(e.id)).map((e) => dist(u, e)));
     const met = near <= range * (spec.meet === 'watch' ? 1.2 : 0.8);
