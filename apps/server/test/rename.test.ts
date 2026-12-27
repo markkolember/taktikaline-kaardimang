@@ -7,7 +7,7 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { WebSocket } from 'ws';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/auth.js';
-import { renameIn } from '../src/rename.js';
+import { renameGame, renameIn, renameTitle } from '../src/rename.js';
 
 const OLD = 'eraisik@example.com', NEW = 'mang.konto@example.com', PW = 'testparool1';
 const mails: { to: string; text: string }[] = [];
@@ -40,6 +40,14 @@ describe('kasutajanime ja e-posti vahetamine', () => {
     expect(renameIn(x, 'puudub', 'uus')).toBe(false);
   });
 
+  it('salvestuse pealkirjas asendub ainult kasutaja, mitte sama sõna plaani nimes', () => {
+    expect(renameTitle('Öine kaitse kaitse 20261227 1734', 'kaitse@example.com', 'uus@example.com')).toBe('Öine kaitse uus 20261227 1734');
+    expect(renameTitle('Öine kaitse homme', 'kaitse', 'uus')).toBe('Öine kaitse homme');
+    expect(renameGame('Öine kaitse kaitse teine 20261227 1734', 'kaitse', 'uus')).toBe('Öine kaitse uus teine 20261227 1734');
+    expect(renameGame('Algseis ann 20261227 1200 ann teine 20261227 1734', 'ann', 'uus')).toBe('Algseis uus 20261227 1200 uus teine 20261227 1734');
+    expect(renameGame('Kaitse', 'kaitse', 'uus')).toBe('Kaitse');
+  });
+
   it('plaanid, mängud, admini õigus, parool ja sisselogimine jäävad, vana nimi kaob kõikjalt', async () => {
     const me = app.db.createUser(OLD, await hashPassword(PW), OLD, true), other = app.db.createUser('teine', await hashPassword(PW), 'teine@example.com', true);
     const mine = await login(OLD), his = await login('teine'), db = app.db;
@@ -47,7 +55,10 @@ describe('kasutajanime ja e-posti vahetamine', () => {
     const plan = db.savePlan(me.id, null, 'Plaan', '{}')!;
     const op = db.saveOp(null, 'Mäng', '{}', '{}')!;
     db.saveOpSide(op.id, 'b', '{}', '{}', OLD);
-    db.addResult('Mäng', { winner: 'b', who: [me.id, other.id], players: [{ name: OLD, side: 'b' }, { name: 'teine', side: 'r' }] }, 'AAAA');
+    const title = 'Algseis eraisik 20261227 1200', copy = db.savePlan(me.id, null, title, JSON.stringify({ name: title }), { shared: true })!;
+    const foreign = db.savePlan(other.id, null, 'Öine eraisik', '{}')!;
+    db.putResult('Öine eraisik teine 20261227 1300', { winner: 'b', who: [other.id], players: [] }, 'CCCC');
+    db.putResult(`${title} eraisik teine 20261227 1734`, { winner: 'b', who: [me.id, other.id], players: [{ name: OLD, side: 'b' }, { name: 'teine', side: 'r' }] }, 'AAAA');
     const pack = (x: unknown) => deflateRawSync(JSON.stringify(x));
     db.putReplay('AAAA', 0, pack({ plan: [{ t: 0, phase: 'plan', side: 'b', by: OLD, acts: [], u: [] }] }));
     db.putReplay('AAAA', 1, pack([{ t: 1, o: [{ t: 1, side: 'b', by: OLD, name: '1. jagu', o: {} }] }, { t: 2, o: [{ t: 2, side: 'r', by: 'teine', name: 'x', o: {} }] }]));
@@ -82,8 +93,13 @@ describe('kasutajanime ja e-posti vahetamine', () => {
     expect(await login(OLD)).toBe('');
     expect(await login(NEW)).not.toBe('');
     expect(db.plan(me.id, plan.id)?.name).toBe('Plaan');
+    // plaani koopia ja mängu salvestuse nimes on uus nimi, muutmise aeg ja teiste omad jäid samaks
+    expect(db.plan(me.id, copy.id)).toMatchObject({ name: 'Algseis mang.konto 20261227 1200', updated: copy.updated, shared: true, data: JSON.stringify({ name: 'Algseis mang.konto 20261227 1200' }) });
+    expect(db.plan(other.id, foreign.id)!.name).toBe('Öine eraisik');
+    expect(db.resultOf('AAAA')!.name).toBe('Algseis mang.konto 20261227 1200 mang.konto teine 20261227 1734');
+    expect(db.resultOf('CCCC')!.name).toBe('Öine eraisik teine 20261227 1300');
     expect(db.resultOf('AAAA')!.data.who).toEqual([me.id, other.id]);
-    expect(db.results(me.id, false)).toMatchObject([{ aar: 'AAAA' }]);
+    expect(db.results(me.id, false)).toMatchObject([{ aar: 'AAAA' }, {}]);
 
     // vana nime ei ole üheski tabelis (peale e-posti välja), käivas mängus ega selle failis
     const dump = ['op_sides', 'results', 'games', 'snaps', 'alerts'].map((t) => JSON.stringify(db.sql.prepare(`SELECT * FROM ${t}`).all())).join() + db.replay('AAAA').map((x) => inflateRawSync(x).toString()).join();
@@ -92,6 +108,7 @@ describe('kasutajanime ja e-posti vahetamine', () => {
     expect(dump).toContain('"by":"teine"');
     expect([...room.players][0].account.username).toBe(NEW);
     expect(room.rec.orders[0].by).toBe(NEW);
+    expect(room.names).toEqual([NEW]);
     expect(readFileSync(join(dir, 'rooms.json'), 'utf8')).not.toContain(OLD);
     ws.close();
 
