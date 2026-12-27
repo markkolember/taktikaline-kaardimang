@@ -105,7 +105,7 @@ const H: Record<string, Txt> = {
   'sec.showF': { et: 'Omad kaardil: ainult minu üksus, minu üksus ja alluvad või kõik omad ning mis tasemed.', en: 'Own units on the map.' },
   'sec.showH': { et: 'VA kaardil. Siin saab ainult peita: näha on niikuinii vaid see, mida sinu pool teab.', en: 'Enemy on the map; you can only hide here.' },
   'sec.setup': { et: 'Kõik seadistused: mänguala, reeglid, TOM, vaade ja failid.', en: 'All settings.' },
-  'sec.area': { et: 'Mänguala, mängu pikkus, algusaeg ja kuupäev.', en: 'Game area, length, start time and date.' },
+  'sec.area': { et: 'Mänguala, algusaeg, kuupäev ja planeeritud kestus. Ajapiirangut ei ole: mäng kestab, kuni üks pool on hävitatud või mängu juht selle lõpetab.', en: 'Game area, start time, date and planned length. There is no time limit: the game lasts until one side is destroyed or the game leader ends it.' },
   'sec.rules': { et: 'Mängu reeglid: kaevumise aeg, poolte taktika, vaikimisi käitumine ja mida mängijad VA-st näevad.', en: 'Game rules.' },
   'sec.tomset': { et: 'Taktikaline otsustusmäng: lahtimõtlemise ja plaani tegemise aeg.', en: 'Tactical decision game settings.' },
   'bt.terrain': { et: 'Kuidas maastik liikumist, varjet ja vaatlust mõjutab.', en: '' },

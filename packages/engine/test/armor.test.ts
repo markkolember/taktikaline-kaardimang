@@ -49,7 +49,7 @@ describe('peale- ja mahaminek', () => {
 
   it('peal olija jääb käsutatavaks ja järelarutelus ei loeta teda hävinuks', () => {
     const g = createGame(scenario([unit('jagu', 'b', 'inf', 500, 500), unit('pasi', 'b', 'pasi', 530, 500), far]));
-    const rec = newRecorder(g.scenario);
+    const rec = newRecorder();
     applyOrder(g, 'b', { kind: 'mount', unitId: 'jagu' });
     record(rec, g);
     expect(planOutcome({ scenario: g.scenario, ai: [], frames: rec.frames, over: null }, 'b').find((u) => u.id === 'jagu')).toMatchObject({ lostAt: null, men: 8 });

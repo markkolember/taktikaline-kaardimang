@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  endGame, heardBy, noteOrder, notePlan, planActs, planAt, replayOrders, sunTimes, viewAll, type PlanStep, type SidePart,
-  applyOrder, clampMove, gameAt, serializeGame, parseGame, damageOf, createGame, emptyBrief, fireOutcome, flatTerrain, frameAt, limitPart, newRecorder, parseTom, planOutcome, record, replayView, step, trails, viewFor,
+  heardBy, noteOrder, notePlan, planActs, planAt, replayOrders, sunTimes, viewAll, type PlanStep, type SidePart,
+  applyOrder, clampMove, gameAt, frameGap, endGame, serializeGame, parseGame, damageOf, createGame, emptyBrief, fireOutcome, flatTerrain, frameAt, limitPart, newRecorder, parseTom, planOutcome, record, replayView, step, trails, viewFor,
   type GameState, type Recorder, type Replay, type Scenario,
 } from '../src/index.js';
 
@@ -22,7 +22,7 @@ const replay = (g: GameState, rec: Recorder): Replay => JSON.parse(JSON.stringif
 
 describe('järelarutelu salvestis', () => {
   it('kummagi poole vaade on sama, mida pool mängu ajal nägi', () => {
-    const g = createGame(scenario()), rec = newRecorder(g.scenario);
+    const g = createGame(scenario()), rec = newRecorder();
     const live: Record<number, { b: string[]; r: string[] }> = {};
     record(rec, g);
     for (let i = 0; i < 2400; i++) {
@@ -47,7 +47,7 @@ describe('järelarutelu salvestis', () => {
   });
 
   it('kahjud ja droonid: loend on täielik ja vastase drooni näeb ainult lähedalt', () => {
-    const g = createGame(scenario()), rec = newRecorder(g.scenario);
+    const g = createGame(scenario()), rec = newRecorder();
     record(rec, g);
     const hit = (side: 'b' | 'r', unit: string, src: string) => g.damage.push({ n: g.damage.length + 1, t: g.t, side, unit, name: unit, cause: 'fpv', lost: 1, hp: 90, dug: 0, x: 0, y: 0, src });
     const fly = (id: string, x: number) => g.drones.push({ id, side: 'r', kind: 'isr', from: 'r1', x, y: 1500, to: [100, 100], back: false, until: 9999, drops: 2 });
@@ -63,7 +63,7 @@ describe('järelarutelu salvestis', () => {
   });
 
   it('võrdleb plaani ja tegelikku käiku', () => {
-    const g = createGame(scenario()), rec = newRecorder(g.scenario);
+    const g = createGame(scenario()), rec = newRecorder();
     play(g, 30, rec);
     applyOrder(g, 'b', { kind: 'move', unitId: 'b1', to: [800, 2200] });
     play(g, 600, rec);
@@ -76,7 +76,7 @@ describe('järelarutelu salvestis', () => {
     expect(Math.abs(fireOutcome(r, 'b')[0].firedAt! - 300)).toBeLessThan(2);
     expect(trails(r, r.frames.length - 1).get('b1')!.length).toBeGreaterThan(20);
     // plaani järgi liikudes jõuab kohale
-    const g2 = createGame(scenario()), rec2 = newRecorder(g2.scenario);
+    const g2 = createGame(scenario()), rec2 = newRecorder();
     play(g2, 900, rec2);
     const ok = planOutcome(replay(g2, rec2), 'b')[0];
     expect(ok.off).toBeLessThan(50); // teeotsing ümardab ruudustikule
@@ -84,17 +84,20 @@ describe('järelarutelu salvestis', () => {
   });
 
   it('jagunenud jagu loetakse üheks üksuseks ja pika mängu kaadrid on hõredamad', () => {
-    const g = createGame(scenario()), rec = newRecorder(g.scenario);
+    const g = createGame(scenario()), rec = newRecorder();
     applyOrder(g, 'b', { kind: 'split', unitId: 'b1' });
     play(g, 60, rec);
     expect(planOutcome(replay(g, rec), 'b')[0]).toMatchObject({ men: 8, of: 8, lostAt: null });
-    expect(newRecorder({ durationMin: 1440 }).every).toBe(240);
-    expect(newRecorder({ durationMin: 30 }).every).toBe(10);
+    expect([0, 1800, 3600, 86400].map(frameGap)).toEqual([10, 10, 10, 240]);
   });
 
   it('viimane kaader tehakse mängu lõpus üks kord', () => {
-    const g = createGame(scenario({ durationMin: 1 })), rec = newRecorder(g.scenario);
+    const g = createGame(scenario({ durationMin: 1 })), rec = newRecorder();
     play(g, 90, rec);
+    // planeeritud kestus on läbi, aga mäng kestab, kuni juht selle lõpetab
+    expect(g.over).toBeNull();
+    endGame(g);
+    play(g, 1, rec);
     expect(g.over).not.toBeNull();
     expect(rec.done).toBe(true);
     expect(rec.frames.filter((f) => f.e.some((e) => e.code === 'over'))).toHaveLength(1);
@@ -147,7 +150,7 @@ describe('nähtavus ja kuulmine', () => {
 
 describe('oma tegevuse analüüs', () => {
   it('käsud jäävad salvestisse ja pool näeb ainult enda omi, lahingu saab enne aega lõpetada', () => {
-    const g = createGame(scenario({ vision: 'live' })), rec = newRecorder(g.scenario);
+    const g = createGame(scenario({ vision: 'live' })), rec = newRecorder();
     record(rec, g);
     noteOrder(rec, g, 'ann', { kind: 'move', unitId: 'b1', to: [900, 900] });
     noteOrder(rec, g, 'rob', { kind: 'stop', unitId: 'r1' });
@@ -183,7 +186,7 @@ describe('oma tegevuse analüüs', () => {
   });
 
   it('salvestise hetkest saab uuesti mängida: kohad, tugevus ja punktid on samad ning läbitud marsruuti ei korrata', () => {
-    const g = createGame(scenario()), rec = newRecorder(g.scenario);
+    const g = createGame(scenario()), rec = newRecorder();
     play(g, 600, rec);
     const r = { ...replay(g, rec), scenario: g.scenario }, f = r.frames[frameAt(r, 400)], again = gameAt(r, 400, ['r']);
     expect(again.t).toBe(f.t);

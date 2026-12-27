@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Terrain, applyOrder, createGame, findPath, flatTerrain, parseScenario, serializeScenario, step,
+  Terrain, applyOrder, createGame, endGame, findPath, flatTerrain, parseScenario, serializeScenario, step,
   PINNED, lightAt, lineOfSight, mergeSide, parseBriefs, parseGame, parseSidePart, parseWeather, randomWeather, scenarioForSide, serializeGame, startWeather,
   digLeft, men, protection, viewFor, visibleTo, type GameState, type Scenario, type TerrainGrid,
 } from '../src/index.js';
@@ -107,10 +107,11 @@ describe('simulatsioon', () => {
     expect(vr.units.find((u) => u.id === 'r1')!.path!.length).toBeGreaterThan(0);
   });
 
-  it('kaks arvutivastast mängivad mängu lõpuni', () => {
+  it('kaks arvutivastast mängivad, ajapiirangut ei ole ja mängu lõpetab juht', () => {
     const g = createGame(scenario(), ['b', 'r']);
     let i = 0;
-    while (!g.over && i++ < 30 * 60 * 2 + 10) step(g);
+    while (!g.over && i++ < 40 * 60 * 2) step(g);
+    if (!g.over) { expect(g.t).toBeGreaterThan(g.scenario.durationMin * 60); endGame(g); }
     expect(g.over).not.toBeNull();
     expect(g.events.length).toBeGreaterThan(0);
   });
@@ -277,6 +278,7 @@ describe('lahingu reeglid', () => {
     for (const aiLevel of ['easy', 'normal', 'hard'] as const) {
       const g = createGame(scenario({ aiLevel }), ['b', 'r']);
       run(g, 30 * 60 + 5);
+      endGame(g);
       expect(g.over).not.toBeNull();
       const v = viewFor(g, 'b');
       expect(v.all).toBe(true);

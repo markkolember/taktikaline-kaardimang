@@ -153,6 +153,8 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect((await call('/api/ops', undefined, rob)).data.open).toEqual([]);
     await call('/api/ops/meta', { id: op.id, shared: true }, boss);
     ws.send(JSON.stringify({ t: 'control', paused: false, speed: 30 }));
+    await until((m) => m.t === 'state' && m.view.t >= 60);
+    ws.send(JSON.stringify({ t: 'control', end: true }));
     await until((m) => m.t === 'state' && m.view.over);
     ws.close();
     const res = (await call('/api/results', undefined, rob)).data.results;
