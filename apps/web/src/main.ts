@@ -318,7 +318,7 @@ function planSections(): Section[] {
 }
 
 /** A. Kes ma olen: pool, ametikoht ja üksus (rolepick.ts). */
-const roleSection = (): Section => ({ id: 'role', title: t('sec_role'), note: roleLine(orgNodes(), session?.role ?? currentRole()), body: roleBarHtml(orgNodes(), session?.role ?? currentRole(), { admin: !!currentUser()?.admin, locked: !!session, about: describe, esc }) });
+const roleSection = (role = session?.role ?? currentRole()): Section => ({ id: 'role', title: t('sec_role'), note: roleLine(orgNodes(), role), ...(role?.kind === 'side' ? { noteSide: role.side } : {}), body: roleBarHtml(orgNodes(), role, { admin: !!currentUser()?.admin, locked: !!session, about: describe, esc }) });
 
 /** Kõigi käsu punktide ühine rida: valimine, kustutamine, tagasivõtmine ja tekst kaardil. Etapi enda tööriistad on punkti all. */
 const editBar = () => `<div class="tools tbar">${[
