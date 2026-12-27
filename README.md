@@ -98,7 +98,7 @@ Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**
 - **Kaotused märgil:** kaotustega üksuse raam on sinine või punane ja sisemus nii palju läbipaistvam, kui palju on kaotatud.
 - **Ajagraafik (W)** kaardi all näitab suletult ainult kellaaegu ja rõhutatult hetke kellaaega. Kolmnurk avab sündmused. Need leitakse käskudest ise: kellaajad (10:30, kell 10.30), H-tunni ajad (H+30) ja „45 minutit pärast lahingu algust“, lisaks ajagraafiku tegevused ja kellaajaga tuleülesanded.
 - **Kella väli** ülemisel ribal näitab mängu aega või päris kohalikku kellaaega, klõps vahetab.
-- **Aeg mängus:** kiirus 1× kuni 30× ja ajahüpe 15 minutist 3 tunnini. Hüpe peatub olulise sündmuse peale. Aega juhivad mängu looja ja admin.
+- **Aeg mängus:** kiirus 1× kuni 30× ja ajahüpe 15 minutist 3 tunnini. Hüpe peatub olulise sündmuse peale. Sama üksuse sama liiki uudis (näiteks tuli) ei peata hüpet 5 mänguminuti jooksul uuesti; üksuse häving ja eesmärgi vahetus peatavad alati. Aega juhivad mängu looja ja admin.
 - **Aegumine:** mängu loomisel valitakse, millal see aegub. Aegunud mängu avada ei saa, aga andmed jäävad alles. 7 päeva pärast aegumist küsitakse adminilt, kas mäng kustutada või pikendada. Server ise midagi ei kustuta.
 
 ### Nähtavus
@@ -138,17 +138,18 @@ Salvestatakse kõik serveris peetud mängud (esimesel tunnil kaader iga 10 mäng
 ### Mängu reeglid lühidalt
 
 - **Valgus** sõltub algusajast, kuust ja mänguala asukohast. Pimedas näeb umbes kolmandiku päevasest kaugusest ja tuli on ebatäpsem, aga tulistaja paistab kaugemale.
-- **Nähtavus:** üle 100 m metsa või asulat vaatejoonel sulgeb nähtavuse. Silmist kadunud vastane jääb kaardile poolläbipaistvalt viimati nähtud kohta (kuni 15 minutit).
+- **Nähtavus:** üle 100 m metsa või asulat vaatejoonel sulgeb nähtavuse. Vastast, kes on lähemal kui 75 m, märgatakse alati, ka pimedas ja varjes. Silmist kadunud vastane jääb kaardile poolläbipaistvalt viimati nähtud kohta (kuni 15 minutit).
 - **Liikumine:** jalavägi liigub metsas ja soos aeglasemalt, sõidukid sinna ei pääse (ainult teed mööda läbi). Kiire liikumine on nähtavam, varjatud liikumine poole aeglasem.
 - **Tuli** surub üksuse maha: see tulistab ja liigub kehvemini ning 80% juures ei liigu üldse. Laskemoon kulub ja täieneb rahulikult algkohas seistes. Paigal olles üksus kaevub.
 - **Kaevumine:** plaanis valitakse üksusele tase (kerge vari, kaevik, katvarjega kaevik) ja kas see on alguses valmis. Kaevik valmib vaikimisi 3 tunniga (tunniga ainult kerge vari); aega saab muuta mängu seadetes. Kaitse arvud on failis `packages/engine/src/damage.ts`.
 - **Jõudude suhe:** kaevunud kaitsja vastu vajab ründaja vaikimisi 3-kordset ülekaalu (jagu ründab rühm). Väiksema jõuga ründaja tuli mõjub nõrgemalt ja kaitsja oma tugevamalt. Vajaliku ülekaalu ja mõju tugevuse seab admin paremal osas R3, ka pooleli mängus (`packages/engine/src/odds.ts`).
+- **Eesmärgi võtmine:** eesmärk on selle poole käes, kelle üksused on seal (150 m raadiuses) üksi. Kui kohal on mõlemad, läheb eesmärk üle siis, kui ühe poole ülekaal on kestnud 3 minutit. Vaja on sama ülekaalu, mis on seatud R3 all, aga vähemalt kahekordset. Rünnaku käitumisega üksused otsivad eesmärgi ümbruse läbi, kuni see on oma käes.
 - **Droonid:** üksusele saab anda FPV-sid ja luuredroone. Luuredroon vaatleb ja võib teha kaks heidet, FPV ründab ühe korra. Tabamine sõltub tuulest, valgusest, maastikust ja liikumisest (`drones.ts`).
 - **Kahjude hindamine:** oma pool saab täpse ettekande, ründaja ainult hinnangu selle kohta, mida tema üksused või droonid nägid. Kogu loend (`GameState.damage`) avaneb mõlemale pärast mängu lõppu.
 - **Meeskonnad:** jalgsi jao saab jagada kaheks (J) ja osad veel kord kaheks, igale eraldi käske anda ning 100 m raadiuses jälle ühendada (U). Tulejõud, kaotused ja punktid jagunevad meeskonna suuruse järgi, nii et jagamine ei anna eelist juurde (`packages/engine/src/teams.ts`).
 - **Relvastus ja laskemoon** (`packages/engine/src/arms.ts`): paremal osas **R1** saab iga üksuse liigi kohta muuta laskekaugusi, efektiivset mõju (kaotused) ja häirivat mõju (mahasurumine), mõjuala raadiust, mõju metsas ja kaevunud sihtmärgile (maapinnal ja õhus lõhkedes eraldi), päevanormi (1 DOS), varu ja täitmise aega. Plaani salvestuvad ainult muudetud väärtused; mängijale on tabel lugemiseks. Kaudtuli saab lasta ka õhus lõhkeva moonaga: see jõuab kaevikusse paremini, kaetud varjendisse mitte. **AGM** (vastase automaatgranaadiheitja) laseb otse 700 m ja käsu peale kaartult ebatäpselt 1700 m; arvuti ise kaartult ei lase. Vaikeväärtused on mängu tasakaalu jaoks, mitte tehnilised andmed.
 - **Kaudtuli:** miinipilduja laseb valitud punkti kildmürsu või suitsu. Mürsk lendab 20 s, on täpsem, kui keegi omadest sihtkohta näeb, ja teeb kahju ka omadele. Tuli algab ainult tuleplaani päästiku või käsu peale, tulereegel „Vaba tuli“ seda ei käivita. Arvuti juhitav pool tellib tule nähtava sihtmärgi pihta, mis ohustab tema üksusi või eesmärki.
-- **Käitumine** määratakse üksuse kaupa või kõigile korraga (**Vali kõik**): ainult käsud, enesekaitse (hoiab kohta, taandub suurte kaotustega), rünnak või luure. Mängija käsk täidetakse enne.
+- **Käitumine** määratakse üksuse kaupa või kõigile korraga (**Vali kõik**): ainult käsud, enesekaitse (hoiab kohta, taandub suurte kaotustega), rünnak või luure. Rünnaku käitumisega jalavägi sõidab pikema maa kõrval seisva sama käitumisega masina peal ja tuleb enne eesmärki maha. Mängija käsk täidetakse enne.
 - **Käsud otse üksusel:** paremklõps või pikk vajutus tingmärgil avab sama käsumenüü.
 - **Arvuti** juhib vastast ja soovi korral ka oma poole üksusi, mida ükski mängija ei juhi. Lahkunud mängija üksused võtab arvuti üle minuti pärast.
 - **Udu** saab mängu ajal välja lülitada admin-konto (**Mäng** vaheleht). Pärast mängu lõppu näevad kõik kogu kaarti ja kokkuvõtet.

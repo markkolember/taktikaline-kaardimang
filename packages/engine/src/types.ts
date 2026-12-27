@@ -426,7 +426,7 @@ export interface Contact {
 
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
 export type EventCode =
-  | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
+  | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'vehicleHit' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
   | 'missionDone' | 'fixed' | 'fixedOut' | 'attached' | 'detached' | 'mount' | 'mountNone' | 'dismount' | 'bailOut'
   | 'firePlan' | 'firePlanFail' | 'split' | 'merge' | 'mergeFar' | 'dugIn'
   | 'droneUp' | 'noFly' | 'droneDown' | 'droneLost' | 'droneBack' | 'fpvMiss' | 'dropMiss' | 'dropNone'
@@ -467,6 +467,10 @@ export interface GameState {
   t: number;
   units: Unit[];
   control: Record<string, Side | null>;
+  /** Eesmärgid, kus mõlemad pooled on kohal ja ühel on selge ülekaal: kelle käes see on ja mitu sekundit juba. */
+  press?: Record<string, { side: Side; t: number }>;
+  /** Mille peale ajahüpe viimati peatus (üksus ja sündmuse liik) ja mis mänguajal. */
+  halted?: Record<string, number>;
   score: Record<Side, number>;
   kills: Record<Side, number>;
   shots: Shot[];
