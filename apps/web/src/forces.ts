@@ -26,8 +26,8 @@ export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan:
     <label>${esc(t('forceKind'))}</label><select id="fcKey" ${dis}>${FORCES.map((x) => opt(x.key, esc(nameOf(x)), x.key === f.key)).join('')}</select>
     <p class="small">${esc(nameOf({ et: f.aboutEt, en: f.aboutEn }))}</p>
     <div class="row"><div><label>${esc(t('mySideShort'))}</label><select id="fcSide" ${dis}>${o.sides.map((s) => opt(s, sideName(s), s === forcePick.side)).join('')}</select></div>
-    <div><label>${esc(t('forceSize'))}</label><select id="fcSize" ${dis}>${(['plt', 'coy'] as const).map((s) => opt(s, esc(t(`force_${s}`)), s === forcePick.size)).join('')}</select></div></div>
-    <label>${esc(t('forceCoy'))}</label><select id="fcCoy" ${dis}>${[1, 2, 3].map((n) => opt(n, `${n}.${f.key === 'own' ? ` (${['CV90', 'Pasi', 'Sisu'][n - 1]})` : ''}`, n === forcePick.coy)).join('')}</select>
+    <div><label>${esc(t('forceSize'))}</label><select id="fcSize" ${dis}>${(['plt', 'coy'] as const).map((s) => opt(s, esc(t(s === 'coy' && forcePick.side === 'r' ? 'force_coy_r' : `force_${s}`)), s === forcePick.size)).join('')}</select></div></div>
+    <label>${esc(t(forcePick.side === 'r' ? 'forceCoy_r' : 'forceCoy'))}</label><select id="fcCoy" ${dis}>${[1, 2, 3].map((n) => opt(n, `${n}.${f.key === 'own' ? ` (${['CV90', 'Pasi', 'Sisu'][n - 1]})` : ''}`, n === forcePick.coy)).join('')}</select>
     <label>${esc(t('scheme'))}</label><select id="fcScheme" ${dis}>${opt('', esc(t('schemeNone')), !forcePick.scheme)}${(['tactical', 'admin'] as const).map((k) => `<optgroup label="${esc(t(`scheme_${k}`))}">${SCHEMES.filter((x) => x.kind === k).map((x) => opt(x.key, esc(nameOf(x)), x.key === forcePick.scheme)).join('')}</optgroup>`).join('')}</select>
     ${forcePick.scheme ? `<p class="small">${esc((({ aboutEt: et, aboutEn: en }) => nameOf({ et, en }))(schemeOf(forcePick.scheme)!))}</p>` : ''}
     <button id="fcPlace" class="${o.placing ? 'on' : ''}" ${dis} style="width:100%;margin-top:6px">${esc(t(o.placing ? 'forceClick' : 'forcePlace'))}</button>

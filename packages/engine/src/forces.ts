@@ -49,10 +49,10 @@ export const FORCES: ForceTemplate[] = [
   {
     key: 'motor', side: 'r', doctrine: 'motor',
     et: 'Motolaskurpataljon MT-LB-del (brigaadist)', en: 'Motor rifle battalion on MT-LB (from a brigade)',
-    aboutEt: 'Kolm kompaniid, umbes 31 MT-LB-d, 120 mm miinipildujad ja tankitõrje. Brigaadist juurde: luure, haubitsad ja BM-21. Taktika: tuleettevalmistus, kaks ešeloni, jalavägi tuleb maha umbes 400 m enne eesmärki.',
+    aboutEt: 'Kolm kompaniid/roodu, umbes 31 MT-LB-d, 120 mm miinipildujad ja tankitõrje. Brigaadist juurde: luure, haubitsad ja BM-21. Taktika: tuleettevalmistus, kaks ešeloni, jalavägi tuleb maha umbes 400 m enne eesmärki.',
     aboutEn: 'Three companies, about 31 MT-LBs, 120 mm mortars and anti-tank. From the brigade: reconnaissance, howitzers and BM-21. Tactics: preparatory fire, two echelons, infantry dismounts about 400 m short of the objective.',
     tree: { kind: 'bn', name: 'Motolaskurpataljon (MT-LB)', kids: [
-      pos('Pataljoniülem', true), ...three(line('motolaskurkompanii', '', MR_SQUAD, kit(['mtlb', 1], ['ak74', 5], ['pkm', 1], ['rpg7', 1], ['svd', 1], ['rpg26', 2], ['gren', 8]))),
+      pos('Pataljoniülem', true), ...three(line('motolaskurkompanii/rood', '', MR_SQUAD, kit(['mtlb', 1], ['ak74', 5], ['pkm', 1], ['rpg7', 1], ['svd', 1], ['rpg26', 2], ['gren', 8]))),
       company('Miinipildujapatarei (120 mm)', [platoon('1. tulerühm', [], kit(['kamaz', 4], ['mor120', 4])), platoon('2. tulerühm', [], kit(['kamaz', 4], ['mor120', 4]))]),
       company('Tankitõrjepatarei', [platoon('1. rühm', [], kit(['mtlb', 3], ['kornet', 3])), platoon('2. rühm', [], kit(['mtlb', 3], ['kornet', 3]))]),
       company('Luure (brigaadist)', [platoon('1. luurerühm (BRDM-2)', [], kit(['brdm2', 3], ['isr', 2]))]),
@@ -62,10 +62,10 @@ export const FORCES: ForceTemplate[] = [
   {
     key: 'airborne', side: 'r', doctrine: 'airborne',
     et: 'Õhudessantpataljon BMD-2-del (polgust)', en: 'Airborne battalion on BMD-2 (from a regiment)',
-    aboutEt: 'Kolm kompaniid, igas kolm rühma kolme BMD-ga. Juurde antud: 2S9 Nona, tankitõrje ja luure. Taktika: lühike tuli, osa jõududest tuleb tiivalt, võetud eesmärk kaevatakse kohe kaitseks.',
+    aboutEt: 'Kolm kompaniid/roodu, igas kolm rühma kolme BMD-ga. Juurde antud: 2S9 Nona, tankitõrje ja luure. Taktika: lühike tuli, osa jõududest tuleb tiivalt, võetud eesmärk kaevatakse kohe kaitseks.',
     aboutEn: 'Three companies, each with three platoons of three BMDs. Attached: 2S9 Nona, anti-tank and reconnaissance. Tactics: short fires, part of the force comes from the flank, a taken objective is dug in at once.',
     tree: { kind: 'bn', name: 'Õhudessantpataljon (BMD-2)', kids: [
-      pos('Pataljoniülem', true), ...three(line('dessantkompanii', '', VDV_SQUAD, kit(['bmd2', 1], ['ak74', 4], ['pkm', 1], ['rpg7', 1], ['rpg26', 2], ['gren', 6]))),
+      pos('Pataljoniülem', true), ...three(line('dessantkompanii/rood', '', VDV_SQUAD, kit(['bmd2', 1], ['ak74', 4], ['pkm', 1], ['rpg7', 1], ['rpg26', 2], ['gren', 6]))),
       company('Iseliikuv suurtükipatarei (2S9 Nona)', [platoon('1. tulerühm'), platoon('2. tulerühm')]),
       company('Tankitõrjepatarei (polgust)', [platoon('1. rühm', [], kit(['btr82', 3], ['kornet', 3]))]),
       company('Luure', [platoon('1. luurerühm (BRDM-2)', [], kit(['brdm2', 3], ['isr', 2]))]),
