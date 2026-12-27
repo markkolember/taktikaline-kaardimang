@@ -71,6 +71,8 @@ import { ORDERS, ORDER_GROUPS, canAim, canFireAt, SHELL_NAME, isFireAim, keyLabe
 import { morph } from './morph';
 import { damageHtml, reportLevel, reportText } from './reports';
 import { COLORS, bboxRing, graphicToGeoJSON } from './geometry';
+import { hardCanvas } from './hardground';
+import { isObstacle } from './plan';
 import { applyBasemap, circle, createMap, ensureImage, setData, setLight } from './mapview';
 import { BASEMAPS, OVERLAYS } from './maplayers';
 import { loadElevation } from './elevation';
@@ -380,7 +382,7 @@ function planSections(col?: Side): Section[] {
   return [
     roleSection(), ...tom,
     { id: 'ord', title: t('sec_ord'), body: who + cp('all') + text.higher, drop: { label: t('upOpen'), html: upMenuHtml({
-      side: own, marks: upMarks(p, own), estimate: estMarks(p, own), foeUnits: estUnits(p, own).map((f) => ({ id: f.id, name: [f.designation, f.app6 ? app6Name(f.app6) : nameOf(entry(f.key))].filter(Boolean).join(' ') })), placingUnit: drawEstSym, edit: !think && tr.canEdit && (solo || tr.edit === adm), canEstimate: !think && canOwn, estShown: settings.estMap,
+      side: own, marks: upMarks(p, own), estimate: estMarks(p, own), foeUnits: estUnits(p, own).map((f) => ({ id: f.id, name: [f.designation, f.app6 ? app6Name(f.app6) : nameOf(entry(f.key))].filter(Boolean).join(' ') })), placingUnit: drawEstSym, edit: !think && tr.canEdit && (solo || tr.edit === adm), canEstimate: !think && canOwn, estShown: settings.estMap, hardShown: settings.showHard, hasTerrain: !!store.plan.area,
       active: drawUp || drawEst ? { g: tool.slice(2), foe: drawEst } : null, units: orgNodes().filter((n) => n.side === own).map((n) => n.name), name: (g) => graphicName(g), esc }) } },
     { id: 'sol', title: t('sec_sol'), body: `<p class="small">${esc(t('solTime').replace('{a}', String(p.tom.thinkMin)).replace('{b}', String(p.tom.planMin)))}</p>${isAdm ? who : ''}`, kids: [kid('make', 'sec_make', sol.make, mark('trench', 'g_trench') + mark('strongpoint', 'g_strongpoint') + mark('bunker', 'g_bunker') + mark('area', 'solveKill', t('solveKillAbbr')) + mark('wire', 'g_wire') + mark('minefield', 'g_minefield') + mark('atditch', 'g_atditch')), kid('tell', 'sec_tell', sol.tell)] },
     { id: 'own', title: t('sec_own'), drop: drop(btn('g_text', t('g_text'), tool === 'g:text' && !drawUp && !drawEst, ICON.text)), body: `${who}${when(editBar())}${text.own}`,
@@ -434,6 +436,7 @@ $('left').addEventListener('change', (e) => {
   }
   if (k) settings.analysis = x.checked ? [...settings.analysis, k] : settings.analysis.filter((y) => y !== k);
   else if (x.dataset.upfoe !== undefined) { settings.estMap = x.checked; saveSettings(settings); renderPlanMap(); return renderLeft(); }
+  else if (x.dataset.hard !== undefined) { settings.showHard = x.checked; saveSettings(settings); renderPlanMap(); renderTerrainOverlay(); if (session) renderGame(); return renderLeft(); }
   else if (x.dataset.ter !== undefined) settings.showTerrain = x.checked; else return;
   saveSettings(settings); drawAnalysis(); renderTerrainOverlay(); layerPicker.render();
 });
@@ -987,6 +990,7 @@ $('left').addEventListener('click', (e) => {
   if (b.dataset.upg) {
     const foe = b.dataset.upf === '1';
     setTool(`g:${b.dataset.upg as GraphicType}`); drawUp = !foe; drawEst = drawFoe = foe; drawLabel = b.dataset.lab ?? '';
+    if (isObstacle(b.dataset.upg) && !settings.showHard) { settings.showHard = true; saveSettings(settings); renderTerrainOverlay(); renderPlanMap(); }
     if (foe && !settings.estMap) { settings.estMap = true; saveSettings(settings); renderPlanMap(); }
     if (isNarrow()) togglePanel('left', false);
     return renderLeft();
@@ -1987,7 +1991,7 @@ function renderPlanMap() {
   const graphics = vis.filter((f): f is GraphicFeature => f.kind === 'graphic').sort((a, b) => +isEst(a) - +isEst(b));
   const symbols = vis.filter((f): f is SymbolFeature => f.kind === 'symbol');
   const tr = tiers();
-  setData(map, 'graphics', [...graphics.filter((g) => shows(g.gtype, g.color, planSide())).flatMap((g) => graphicToGeoJSON(g, g.id === selected, { start: store.plan.startMin, date: store.plan.date, lines: graphics })),
+  setData(map, 'graphics', [...graphics.filter((g) => shows(g.gtype, g.color, planSide()) && (settings.showHard || !isObstacle(g.gtype))).flatMap((g) => graphicToGeoJSON(g, g.id === selected, { start: store.plan.startMin, date: store.plan.date, lines: graphics })),
     ...(settings.show.tasks ? [...fireMarks(firesOf(p, planSide())), ...missionMarks(symbols.flatMap((x) => (x.task && x.route.length ? [{ kind: x.task, to: x.route.at(-1)! }] : [])))] : [])]);
   // NATO kataloogi märgil pole koosseisu kaasas: siis kehtib selle relvaliigi tavaline koosseis
   const crewed = symbols.map((s): MapUnit => ({ ...s, ...(s.est ? { opacity: 0.6 } : {}), roster: s.roster.length ? s.roster : [...(entry(GAME_KEY[gameTypeOf(s) ?? 'inf']).roster ?? [])].filter(() => !!gameTypeOf(s)),
@@ -2032,8 +2036,23 @@ function renderDraft() {
 }
 
 let terrainShown: string | null = null;
+let hardShown: string | null = null;
+function renderHardOverlay() {
+  const area = mode === 'play' && session ? { bbox: session.scenario.bbox, key: session.scenario.id } : store.plan.area ? { bbox: store.plan.area.bbox, key: store.plan.area.terrain.rle.slice(0, 40) + store.plan.area.bbox.join() } : null;
+  const want = settings.showHard && area ? area.key : null;
+  if (want === hardShown) return;
+  if (map.getLayer('hard')) map.removeLayer('hard');
+  if (map.getSource('hard')) map.removeSource('hard');
+  hardShown = want;
+  if (!want || !area) return;
+  const b = area.bbox, grid = mode === 'play' && session ? session.scenario.terrain : decodeTerrain(store.plan.area!.terrain);
+  map.addSource('hard', { type: 'canvas', canvas: hardCanvas(grid), coordinates: [[b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]], animate: false });
+  map.addLayer({ id: 'hard', type: 'raster', source: 'hard', paint: { 'raster-resampling': 'nearest' } }, 'area-line');
+}
+
 function renderTerrainOverlay() {
   if (!map.getLayer('area-line')) return;
+  renderHardOverlay();
   const area = mode === 'play' && session ? { bbox: session.scenario.bbox, key: session.scenario.id } : store.plan.area ? { bbox: store.plan.area.bbox, key: store.plan.area.terrain.rle.slice(0, 40) + store.plan.area.bbox.join() } : null;
   const want = settings.showTerrain && area ? area.key : null;
   if (want === terrainShown) return;
@@ -3276,7 +3295,7 @@ function renderGame() {
   const known = new Map<string, Graphic>();
   for (const g of scn.graphics ?? []) if (v.all || (g.est ?? g.color) === v.side || g.color === 'k') known.set(g.id, g);
   for (const g of v.works) known.set(g.id, g);
-  const drawings = [...known.values()].filter((g) => g.pts.length && shows(g.gtype, g.color, v.side)).flatMap((g) =>
+  const drawings = [...known.values()].filter((g) => g.pts.length && shows(g.gtype, g.color, v.side) && (settings.showHard || !isObstacle(g.gtype))).flatMap((g) =>
     graphicToGeoJSON({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.outer ? { outer: g.outer } : {}), ...(g.sched ? { sched: g.sched } : {}), ...(g.up ? { up: true as const } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, coords: g.pts.map((p) => ll(p[0], p[1])) }));
   const mine: Side[] = v.all && session.role.kind === 'admin' ? ['b', 'r'] : [v.side];
   const targets = settings.show.tasks ? fireMarks(mine.flatMap((x) => firesOf(scn, x)).filter((x) => !v.fired.includes(x.id)).map((x) => ({ name: x.name, to: ll(x.to[0], x.to[1]) }))) : [];

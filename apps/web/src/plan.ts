@@ -59,16 +59,21 @@ export const CTRL_AREAS: CtrlGraphic[] = ['tai', 'nai', 'coord', 'killzone'];
 export const isCtrl = (g: GraphicType): g is CtrlGraphic => (CTRL_AREAS as GraphicType[]).includes(g);
 /** Nimi kaardil, kui alale oma nime pole antud. */
 export const CTRL_SHORT: Record<CtrlGraphic, string> = { tai: 'TAI', nai: 'NAI', coord: 'KOORD', killzone: 'KZ' };
+/** Käsitsi joonistatud raskesti läbitavad alad (B5): veetõke, soo, raba, muu. */
+export type ObstacleGraphic = 'ob_water' | 'ob_swamp' | 'ob_bog' | 'ob_other';
+export const OB_AREAS: ObstacleGraphic[] = ['ob_water', 'ob_swamp', 'ob_bog', 'ob_other'];
+export const isObstacle = (g: string): g is ObstacleGraphic => (OB_AREAS as string[]).includes(g);
+export const OB_COLORS: Record<ObstacleGraphic, string> = { ob_water: '#1565d8', ob_swamp: '#9a3fa0', ob_bog: '#8a6414', ob_other: '#444444' };
 type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'reserve' | 'flank' | 'area' | 'objective' | 'text'
   /** Kaugtule tulepositsioon ja sihtmärgid, punktmärk lühendiga ning tule alustamise joon. */
-  | 'firepos' | 'tgt' | 'tgtline' | 'tgtarea' | 'point' | 'fireline' | CtrlGraphic;
+  | 'firepos' | 'tgt' | 'tgtline' | 'tgtarea' | 'point' | 'fireline' | CtrlGraphic | ObstacleGraphic;
 /** Kaitserajatised: mõjutavad mängus varjet ja liikumist (mängumootori works.ts). */
 export type WorkGraphic = 'trench' | 'bunker' | 'strongpoint' | 'wire' | 'atditch' | 'minefield';
 /** Tegevuse tingmärgi võti failist tasks.ts (algab "t_"). */
 export type GraphicType = BaseGraphic | WorkGraphic | `t_${string}`;
-export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text', 'firepos', 'tgt', 'tgtline', 'tgtarea', 'point', 'fireline', 'tai', 'nai', 'coord', 'killzone'];
+export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text', 'firepos', 'tgt', 'tgtline', 'tgtarea', 'point', 'fireline', 'tai', 'nai', 'coord', 'killzone', 'ob_water', 'ob_swamp', 'ob_bog', 'ob_other'];
 export const WORK_GRAPHICS: WorkGraphic[] = ['trench', 'bunker', 'strongpoint', 'wire', 'atditch', 'minefield'];
-const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield', 'tgtarea', 'tai', 'nai', 'coord', 'killzone'];
+const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield', 'tgtarea', 'tai', 'nai', 'coord', 'killzone', 'ob_water', 'ob_swamp', 'ob_bog', 'ob_other'];
 const POINTS: GraphicType[] = ['text', 'bunker', 'firepos', 'tgt', 'point'];
 export const isPoint = (g: GraphicType) => POINTS.includes(g);
 export const isArea = (g: GraphicType) => AREAS.includes(g);
