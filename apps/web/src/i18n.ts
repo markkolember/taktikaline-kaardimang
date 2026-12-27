@@ -327,7 +327,7 @@ const et = {
   newPassword: 'Uus parool', oldPassword: 'Praegune parool', changePassword: 'Vaheta parool', passwordChanged: 'Parool on vahetatud.',
   myAccount: 'Minu konto', saveBtn: 'Salvesta', saved: 'Salvestatud.', cancel: 'Tühista',
   // kellena mängin (vasaku menüü algus)
-  playAs: 'A. Mängija valik', playOwn: 'Sinine/omad', playFoe: 'Punane/vastane', playAdmin: 'Mängu juht', playPost: 'Minu ametikoht', playUnit: 'Minu üksus', playLocked: 'Rolli saab vahetada enne mängu algust.',
+  playAs: 'A. Mängija valik', playOwn: 'Sinine', playFoe: 'Punane', playAdmin: 'Mängu juht', playPost: 'Minu ametikoht', playUnit: 'Minu üksus', playLocked: 'Rolli saab vahetada enne mängu algust.',
   squadMember: 'Sa oled jao liige. Kui jaoülemat ei mängi keegi, juhid jagu sina, muidu näed oma poole olukorda ja käsku.',
   chooseRole: 'Vali roll', chooseRoleHelp: 'Vali pool ja struktuurist, kes sa oled. Ülem juhib kõiki üksusi enda all, teised ametikohad näevad oma poolt.',
   pickNode: 'Vali puust üksus või ametikoht.', startAsRole: 'Alusta selles rollis', switchRole: 'Vaheta rolli',
@@ -696,7 +696,7 @@ const en: Partial<Record<Key, string>> = {
   setPassword: 'Set password', setPasswordHelp: 'Set a password for your account (at least 8 characters). The link works only once.',
   newPassword: 'New password', oldPassword: 'Current password', changePassword: 'Change password', passwordChanged: 'Password changed.',
   myAccount: 'My account', saveBtn: 'Save', saved: 'Saved.', cancel: 'Cancel',
-  playAs: 'A. Player choice', playOwn: 'Blue/own', playFoe: 'Red/enemy', playAdmin: 'Game master', playPost: 'My position', playUnit: 'My unit', playLocked: 'The role can be changed before the game starts.',
+  playAs: 'A. Player choice', playOwn: 'Blue', playFoe: 'Red', playAdmin: 'Game master', playPost: 'My position', playUnit: 'My unit', playLocked: 'The role can be changed before the game starts.',
   squadMember: 'You are a member of the squad. If nobody plays the squad leader, you lead the squad; otherwise you see your side’s picture and order.',
   chooseRole: 'Choose role', chooseRoleHelp: 'Pick a side and who you are in the structure. A leader commands all units below them; other positions see their side.',
   pickNode: 'Pick a unit or position in the tree.', startAsRole: 'Start in this role', switchRole: 'Switch role',

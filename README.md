@@ -195,7 +195,7 @@ apps/web          veebiäpp: Vite, MapLibre GL, milsymbol
 ## Testid
 
 ```bash
-npm test         # mängumootor ja server
+npm test         # mängumootor, server ja menüüde kujundus (viimane vajab Playwrighti, muidu jääb vahele)
 npm run typecheck
 ```
 
