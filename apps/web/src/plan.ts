@@ -1,3 +1,4 @@
+import { parseSched, type AreaSched } from '@tkm/engine';
 import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseDate, parseTom, parseWeather,
   parseDoctrine, parseMils, parseTactics, type Scenario,
@@ -92,7 +93,9 @@ export interface GraphicFeature {
   resp?: string;
   /** Kes vastutab teisel pool piiri: alal väljaspool, piirjoonel lõuna või ida pool (`resp` on siis põhja või lääne pool). */
   outer?: string;
-  /** Ajajoone aeg (nt D+3, H+2, 14:00): joon läheb selle järgi ajagraafikusse. */
+  /** Vastutusala etapp, ajavahemik ja üleandmine. */
+  sched?: AreaSched;
+  /** Ajajoone aeg (nt D+3, H+2, 14:00): joon läheb selle järgi Timeline’i. */
   when?: string;
   label: string;
   coords: LngLat[];
@@ -287,7 +290,7 @@ export function validatePlan(raw: any): Plan {
       features.push({
         id: String(f.id), kind: 'graphic', layer, gtype: f.gtype, color: ['b', 'r', 'k'].includes(f.color) ? f.color : 'k',
         ...(['b', 'r'].includes(f.est) && ['b', 'r'].includes(f.color) && f.est !== f.color ? { est: f.est } : {}),
-        ...(f.up === true ? { up: true } : {}), ...(typeof f.resp === 'string' && f.resp ? { resp: f.resp.slice(0, 60) } : {}), ...(typeof f.outer === 'string' && f.outer ? { outer: f.outer.slice(0, 60) } : {}), ...(typeof f.when === 'string' && f.when ? { when: f.when.slice(0, 20) } : {}), label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
+        ...(f.up === true ? { up: true } : {}), ...(typeof f.resp === 'string' && f.resp ? { resp: f.resp.slice(0, 60) } : {}), ...(typeof f.outer === 'string' && f.outer ? { outer: f.outer.slice(0, 60) } : {}), ...(parseSched(f.sched) ? { sched: parseSched(f.sched) } : {}), ...(typeof f.when === 'string' && f.when ? { when: f.when.slice(0, 20) } : {}), label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
       });
     }
   }

@@ -1,12 +1,15 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { timeLines } from '../src/timelines';
 import { describe, expect, it } from 'vitest';
-import { lineTime } from '@tkm/engine';
+import { lineTime, whenText } from '@tkm/engine';
 import { graphicToGeoJSON } from '../src/geometry';
 import type { GraphicFeature, LngLat } from '../src/plan';
 import { gameTypeOf } from '../src/session';
 import { timelineHtml } from '../src/timeline';
 import { timeLines } from '../src/timelines';
 
-/** Markko parandused 2026-12-27: piir pidev must joon, kiri joone otstes samasuunaliselt, ajajoon katkendlik ja ajagraafikus. */
+/** Markko parandused 2026-12-27: piir pidev must joon, kiri joone otstes samasuunaliselt, ajajoon katkendlik ja Timeline’is. */
 const g = (gtype: GraphicFeature['gtype'], coords: LngLat[], more: Partial<GraphicFeature> = {}): GraphicFeature =>
   ({ id: 'a', kind: 'graphic', layer: 'l', gtype, color: 'b', label: 'Vastutusala 1', up: true, coords, ...more });
 const props = (f: GraphicFeature) => graphicToGeoJSON(f).map((x) => x.properties!);
@@ -80,6 +83,45 @@ describe('kontrollalad (B4)', () => {
   });
 });
 
+describe('vastutusala etapp ja ajad', () => {
+  const SQUARE: LngLat[] = [[25, 58.5], [25.02, 58.5], [25.02, 58.51], [25, 58.51]];
+  const pl = g('phase', [[25, 58.5], [25.02, 58.5]], { id: 'pl', label: 'KASK', when: 'D+3 271500DET26', up: true });
+  const area = g('area', SQUARE, { id: 'a', up: true, resp: '1. kompanii', sched: { stage: '1. etapp', from: 'D+1', line: 'pl', next: '2. kompanii' } });
+  const ctx = { start: 600, date: '2026-12-24', lines: [pl, area] };
+
+  it('ajarühm ja D+n arvutatakse teineteisest, kui kuupäev on teada', () => {
+    expect(lineTime('271500DET26', 600, '2026-12-24')).toBe(3 * 1440 + 900);
+    expect(whenText('271500DET26', 600, '2026-12-24')).toBe('D+3 271500DET26');
+    expect(whenText('D+3', 600, '2026-12-24')).toBe('D+3 271000DET26');
+    expect(whenText('D+3', 600)).toBe('D+3');
+    expect(lineTime('D+3 271500DET26', 600)).toBe(3 * 1440 + 900);
+    expect(lineTime('320000DET26', 600)).toBeNull();
+  });
+
+  it('ala keskel on etapp, vastutaja, ajad etapijoonelt ja ülevõtja', () => {
+    const note = graphicToGeoJSON(area, false, ctx).find((x) => x.properties!.role === 'label')!.properties!.text;
+    expect(note).toBe('1. etapp · 1. kompanii\nD+1 251000DET26 – D+3 271500DET26 (PL KASK)\n→ 2. kompanii');
+    const line = graphicToGeoJSON(pl, false, ctx).filter((x) => x.properties!.role === 'endlabel');
+    expect(line[0].properties!.text).toBe('PL KASK D+3 271500DET26');
+  });
+
+  it('samad ajad lähevad Timeline’i', () => {
+    expect(timeLines([pl, area], 600, '2026-12-24').map((x) => [x.start, x.text])).toEqual([
+      [3 * 1440 + 900, 'D+3 271500DET26 PL KASK'],
+      [1440 + 600, 'D+1 251000DET26 1. etapp Vastutusala 1: 1. kompanii'],
+      [3 * 1440 + 900, 'D+3 271500DET26 1. etapp Vastutusala 1: 1. kompanii → 2. kompanii'],
+    ]);
+  });
+});
+
+describe('Timeline nimi', () => {
+  it('kasutajaliideses ei ole enam vana nime', () => {
+    const src = resolve(import.meta.dirname, '../src');
+    for (const f of [...readdirSync(src).map((x) => join(src, x)), resolve(src, '../index.html')])
+      expect(readFileSync(f, 'utf8'), f).not.toMatch(/ajagraafi/i);
+  });
+});
+
 describe('ajajoon', () => {
   const line = g('phase', [[25, 58.5], [25.02, 58.5]], { label: '', when: 'D+3' });
 
@@ -97,7 +139,7 @@ describe('ajajoon', () => {
     expect(lineTime('homme', 600)).toBeNull();
   });
 
-  it('jõuab ajagraafikusse katkendlikuna ainult oma poolele', () => {
+  it('jõuab Timeline’i katkendlikuna ainult oma poolele', () => {
     const lines = timeLines([line, g('phase', AREA, { color: 'r', when: 'H+10' })], 600);
     expect(lines.map((l) => l.side)).toEqual(['b', 'r']);
     const html = timelineHtml({ sc: { startMin: 600, month: 6, bbox: [25, 58, 26, 59] }, durationMin: 30, sides: ['b'], open: true, width: 800, briefs: {}, lines, unitName: () => '' });

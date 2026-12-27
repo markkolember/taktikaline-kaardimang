@@ -1,9 +1,9 @@
 import { ORDER_POINTS, type BriefText } from './brief.js';
 import type { Brief } from './types.js';
 
-// --- Sündmused käsu tekstist: iga kellaaeg või aeg lahingu alguse suhtes on ajagraafiku sündmus ---
+// --- Sündmused käsu tekstist: iga kellaaeg või aeg lahingu alguse suhtes on Timeline’i sündmus ---
 
-/** Käsust leitud sündmus. Aeg on minutites alguspäeva keskööst nagu ajagraafiku tegevusel; `unit` on olemas, kui see tuli üksuse ülesandest. */
+/** Käsust leitud sündmus. Aeg on minutites alguspäeva keskööst nagu Timeline’i tegevusel; `unit` on olemas, kui see tuli üksuse ülesandest. */
 export interface OrderEvent { start: number; end: number; text: string; unit?: string }
 
 const CLOCK = String.raw`(?:[01]?\d|2[0-3])`, MIN = String.raw`[0-5]\d`;
@@ -70,9 +70,51 @@ export function orderEvents(b: Brief | undefined, start: number): OrderEvent[] {
   return all.filter((e) => { const k = `${e.start}|${e.end}|${e.unit ?? ''}|${e.text.toLowerCase()}`; return !seen.has(k) && !!seen.add(k); }).sort((a, c) => a.start - c.start).slice(0, 100);
 }
 
-/** Kaardi ajajoone aeg minutites alguspäeva keskööst: D+3 (päevad, soovi korral kellaajaga), muidu nagu käsu tekstis (H+2 h, 14:00). `null`, kui aega ei leitud. */
-export function lineTime(when: string, start: number): number | null {
-  const d = /^\s*d\s?([+\-−–])\s?(\d{1,2})(?:\s+(?:kell\s+)?([01]?\d|2[0-3]):?([0-5]\d))?\s*$/i.exec(when);
-  if (d) return Math.max(0, (d[1] === '+' ? 1 : -1) * +d[2] * 1440 + (d[3] ? +d[3] * 60 + +d[4] : start));
+// --- Kaardi ajad: D+3 ja kuupäeva-aja rühm (271500DET26). D-päev on mängu kuupäev ---
+const MONTHS = ['JAN', 'VEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DET'];
+const MONTH_ALIAS: Record<string, string> = { MAR: 'MÄR', MAY: 'MAI', OCT: 'OKT', DEC: 'DET', FEB: 'VEB' };
+const DTG = new RegExp(String.raw`(?<![\p{L}\d])([0-3]\d)([01]\d|2[0-3])([0-5]\d)\s?[A-IK-Z]?\s?(${[...MONTHS, ...Object.keys(MONTH_ALIAS)].join('|')})\s?(\d\d)(?!\d)`, 'iu');
+const D_DAY = /(?<![\p{L}\d])d\s?([+\-−–])\s?(\d{1,2})(?!\d)/iu;
+const D_ONLY = /^\s*d\s?([+\-−–])\s?(\d{1,2})(?:\s+(?:kell\s+)?([01]?\d|2[0-3]):?([0-5]\d))?\s*$/i;
+const dayNo = (date: string) => Date.parse(`${date}T00:00:00Z`) / 864e5;
+const signed = (sign: string, n: string) => (sign === '+' ? 1 : -1) * +n;
+
+/** Ajarühm tekstist: päeva number (alates 1970) ja minutid keskööst. */
+function parseDtg(s: string): { day: number; min: number } | null {
+  const x = DTG.exec(s);
+  if (!x) return null;
+  const up = x[4].toUpperCase(), month = MONTHS.indexOf(MONTH_ALIAS[up] ?? up);
+  const at = new Date(Date.UTC(2000 + +x[5], month, +x[1]));
+  return at.getUTCDate() === +x[1] ? { day: at.getTime() / 864e5, min: +x[2] * 60 + +x[3] } : null;
+}
+
+/** Minutid D-päeva keskööst; enne D-päeva negatiivne. */
+function mapTime(when: string, start: number, date?: string): number | null {
+  const dtg = parseDtg(when);
+  if (dtg) {
+    const d = D_DAY.exec(when);
+    return (date ? dtg.day - dayNo(date) : d ? signed(d[1], d[2]) : 0) * 1440 + dtg.min;
+  }
+  const d = D_ONLY.exec(when);
+  if (d) return signed(d[1], d[2]) * 1440 + (d[3] ? +d[3] * 60 + +d[4] : start);
   return eventsInText(when, start)[0]?.start ?? null;
+}
+
+/** Kaardi aja asukoht Timeline’il minutites alguspäeva keskööst. `null`, kui aega ei leitud. */
+export function lineTime(when: string, start: number, date?: string): number | null {
+  const t = mapTime(when, start, date);
+  return t === null ? null : Math.max(0, t);
+}
+
+/** Aeg kaardile: kui D-päev on teada, näidatakse nii D+n kui ajarühma; muidu ainult sisestatut. */
+export function whenText(when: string, start: number, date?: string): string {
+  if (!date) return when;
+  const dtg = parseDtg(when), two = (n: number) => String(n).padStart(2, '0');
+  if (dtg) {
+    const n = dtg.day - dayNo(date);
+    return D_DAY.test(when) ? when : `${n ? `D${n > 0 ? '+' : ''}${n}` : 'D'} ${when}`;
+  }
+  if (!D_ONLY.test(when)) return when;
+  const t = mapTime(when, start, date)!, at = new Date((dayNo(date) + Math.floor(t / 1440)) * 864e5), min = ((t % 1440) + 1440) % 1440;
+  return `${when.trim()} ${two(at.getUTCDate())}${two(Math.floor(min / 60))}${two(min % 60)}${MONTHS[at.getUTCMonth()]}${two(at.getUTCFullYear() % 100)}`;
 }

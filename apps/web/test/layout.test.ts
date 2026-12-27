@@ -51,7 +51,9 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   }, 120_000);
 
-  afterAll(async () => { await browser?.close(); server?.kill(); rmSync(data, { recursive: true, force: true }); });
+  afterAll(async () => { await browser?.close();
+    if (server && server.exitCode === null) { const gone = new Promise((ok) => server!.once('exit', ok)); server.kill(); await gone; }
+    rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
   it.each(SIZES)('välja A nupud ja nende kirjad ei kattu, ekraan %i x %i', async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });

@@ -125,7 +125,7 @@ export function tasksHtml(p: Plan, tr: Tiers, units: UnitName[]) {
 const taskLine = (x: { what: string; with: string; why: string; end: string }) =>
   [x.what, x.with && `${t('task_with')}: ${x.with}`, x.why && `${t('task_why')}: ${x.why}`, x.end && `${t('task_end')}: ${x.end}`].filter(Boolean).join('. ');
 
-// --- Punkt 3.1: ajagraafiku tegevused, etapijooned joonistatakse kaardile ---
+// --- Punkt 3.1: Timeline’i tegevused, etapijooned joonistatakse kaardile ---
 
 export function coordinationHtml(p: Plan, tr: Tiers) {
   const dis = tr.canEdit ? '' : 'disabled', items = [...(p.briefs[tr.edit]?.timeline ?? [])].sort((a, b) => a.start - b.start), up = p.briefs[tr.read]?.timeline ?? [];

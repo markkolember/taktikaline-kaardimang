@@ -6,11 +6,11 @@ import { esc, hhmm, triggerText, type LightInput } from './orderbook';
 import type { TimeLine } from './timelines';
 
 /**
- * Ajagraafik kaardi all. Suletult on näha ainult kellaajad ja rõhutatult hetke kellaaeg; kolmnurk avab sündmused.
- * Sündmused tulevad käsust ise: ajagraafiku tegevused, kellaajaga tuleülesanded ja kõik ajad käsu tekstist (ordertimes.ts).
+ * Timeline kaardi all. Suletult on näha ainult kellaajad ja rõhutatult hetke kellaaeg; kolmnurk avab sündmused.
+ * Sündmused tulevad käsust ise: Timeline’i tegevused, kellaajaga tuleülesanded ja kõik ajad käsu tekstist (ordertimes.ts).
  */
 export interface TimelineData {
-  sc: LightInput; /** Ajagraafiku pikkus; mängu ajal vähemalt nii pikk, kui lahing on kestnud. */ durationMin: number; sides: Side[]; /** Kas sündmused on lahti. */ open: boolean; /** Riba laius pikslites: selle järgi mahuvad sündmuste nimed üksteise kõrvale. */ width: number;
+  sc: LightInput; /** Timeline’i pikkus; mängu ajal vähemalt nii pikk, kui lahing on kestnud. */ durationMin: number; sides: Side[]; /** Kas sündmused on lahti. */ open: boolean; /** Riba laius pikslites: selle järgi mahuvad sündmuste nimed üksteise kõrvale. */ width: number;
   briefs: Partial<Record<BriefTier, Brief>>;
   /** Mänguaeg sekundites, planeerimisel puudub. */
   now?: number;
@@ -21,7 +21,7 @@ export interface TimelineData {
   lines?: TimeLine[];
 }
 /** `far` on käsust leitud aeg, mis jääb lahingust kaugele: see on riba servas ega venita kellaaegu kokku. */
-interface Bar { start: number; end: number; text: string; title: string; far?: boolean; /** Kaardi ajajoon: ajagraafikus katkendlik. */ line?: boolean }
+interface Bar { start: number; end: number; text: string; title: string; far?: boolean; /** Kaardi ajajoon: Timeline’is katkendlik. */ line?: boolean }
 
 /** Kattuvad tegevused lähevad eri ridadele; `size` on sündmuse laius koos nimega samades ühikutes kui `at`. */
 function lanes(list: Bar[], at: (b: Bar) => number, size: (b: Bar) => number): Bar[][] {
