@@ -44,6 +44,8 @@ export interface Settings {
   /** Olukorra analüüsi kihid (analysis.ts). */
   analysis: AnalysisKey[];
   showTerrain: boolean;
+  /** Raskesti läbitava maastiku kiht (B5). */
+  showHard: boolean;
   /** Kas planeerimisel näidatakse oma vastase analüüsi kilet (menüü B2). */
   estMap: boolean;
   /** 3D-vaade: maapind kõrguste järgi ja kui mitu korda kõrgusi võimendatakse. */
@@ -75,6 +77,7 @@ export const DEFAULT_SETTINGS: Settings = {
   opacity: {},
   analysis: [],
   showTerrain: false,
+  showHard: false,
   estMap: true,
   relief: false,
   exag: 2,
