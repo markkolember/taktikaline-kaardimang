@@ -125,7 +125,13 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     const foe = nearest(u, seen), fd = foe ? dist(u, foe) : Infinity;
     const mode = modeOf(u), scout = mode === 'recon' && !spec.indirect && u.type !== 'boat';
     const combat = !scout && !spec.indirect && spec.role !== 'truck';
-    if (mode === 'defend') continue; // hoiab kohta, tuld juhivad tulereeglid
+    if (mode === 'defend') {
+      // hoiab kohta, tuld juhivad tulereeglid; vallutamise missiooniga üksus otsib enne eesmärgi läbi, kui see pole veel oma käes
+      const o = combat && u.mission?.kind === 'seize' ? seizing(g, u, u.mission.to) : undefined;
+      if (o && foe && fd <= spec.range * 0.9) { if (busy) order({ kind: 'stop', unitId: u.id }); }
+      else if (o && !busy) search(g, u, o, order);
+      continue;
+    }
     if (scout && fd < spec.range * 1.2) {
       // luure ei lasku lahingusse, vaid jääb varju vaatlema
       if (busy) order({ kind: 'stop', unitId: u.id });
@@ -297,6 +303,10 @@ function freeCell(g: GameState, u: Unit, x: number, y: number, taken: Pt[]): Pt 
   }
   return null;
 }
+
+/** Eesmärk, mida vallutama saadetud üksus pole veel oma poolele saanud: missiooni sihtkohas ja üksus on selle juures. */
+const seizing = (g: GameState, u: Unit, to: Pt): Objective | undefined =>
+  g.scenario.objectives.find((o) => g.control[o.id] !== u.side && Math.hypot(o.x - to[0], o.y - to[1]) <= CONTROL_RADIUS && dist(u, o) <= CONTROL_RADIUS * 2);
 
 /** Eesmärgi ümbruse läbiotsimine: minnakse sinna, kus oma üksusi kõige vähem on. Nii jagavad kõik ala omavahel ära. */
 function search(g: GameState, u: Unit, o: Objective, order: (o: Order) => boolean) {

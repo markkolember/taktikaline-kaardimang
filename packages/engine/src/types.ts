@@ -471,7 +471,7 @@ export interface GameState {
   control: Record<string, Side | null>;
   /** Eesmärgid, kus mõlemad pooled on kohal ja ühel on selge ülekaal: kelle käes see on ja mitu sekundit juba. */
   press?: Record<string, { side: Side; t: number }>;
-  /** Mille peale ajahüpe viimati peatus (üksus ja sündmuse liik) ja mis mänguajal. */
+  /** Mille peale ajahüpe viimati peatus (pool ja uudise liik) ja mis mänguajal. */
   halted?: Record<string, number>;
   score: Record<Side, number>;
   kills: Record<Side, number>;
