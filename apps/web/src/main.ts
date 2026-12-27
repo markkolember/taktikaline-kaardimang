@@ -37,7 +37,7 @@ import { bubbleImage, placeNoise, playNoises, wakeAudio, type Noise, type NoiseK
 import { renderAnalysis, type AnalysisKey, type Situation } from './analysis';
 import { quickFrame, quickPlanHtml, quickPlayHtml } from './quickbar';
 import { openOrgEditor } from './orgedit';
-import { pickRole, roleBarHtml } from './rolepick';
+import { pickRole, roleBarHtml, roleLine } from './rolepick';
 import { openTacticEditor } from './tacticedit';
 import { renderAdvice } from './adviser';
 import { applyRelief, loadOwnMaps } from './relief';
@@ -317,7 +317,7 @@ function planSections(): Section[] {
 }
 
 /** A. Kes ma olen: pool, ametikoht ja üksus (rolepick.ts). */
-const roleSection = (): Section => ({ id: 'role', title: t('sec_role'), body: roleBarHtml(orgNodes(), session?.role ?? currentRole(), { admin: !!currentUser()?.admin, locked: !!session, about: describe, esc }) });
+const roleSection = (): Section => ({ id: 'role', title: t('sec_role'), note: roleLine(orgNodes(), session?.role ?? currentRole()), body: roleBarHtml(orgNodes(), session?.role ?? currentRole(), { admin: !!currentUser()?.admin, locked: !!session, about: describe, esc }) });
 
 /** Kõigi käsu punktide ühine rida: valimine, kustutamine, tagasivõtmine ja tekst kaardil. Etapi enda tööriistad on punkti all. */
 const editBar = () => `<div class="tools tbar">${[
