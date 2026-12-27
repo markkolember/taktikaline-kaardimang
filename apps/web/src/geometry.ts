@@ -1,5 +1,7 @@
 import type { Feature, Geometry } from 'geojson';
 import type { GraphicFeature, LngLat } from './plan';
+import { whenText } from '@tkm/engine';
+import { areaNote, phaseName, type SchedCtx } from './sched';
 import { CTRL_SHORT, isArea, isCtrl } from './plan';
 import { pointIconId } from './pointmarks';
 import { task } from './tasks';
@@ -101,7 +103,7 @@ function hatch(ring: M[]): M[][] {
 }
 
 /** Teeb taktikalisest joonisest kaardi jaoks GeoJSON-objektid: jooned, pinnad ja sildid. */
-export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[] {
+export function graphicToGeoJSON(g: GraphicFeature, selected = false, ctx: SchedCtx = { start: 600, lines: [] }): Feature[] {
   // vastutusala piir ja ülevalt antud ajajoon on mustad; värviväli jääb poole omaks, et vastasele joont ei saadetaks
   const black = !g.est && (g.gtype === 'boundary' || (!!g.up && (g.gtype === 'area' || g.gtype === 'phase')));
   const color = black ? COLORS.k : (g.est ? EST_COLORS : COLORS)[g.color];
@@ -149,6 +151,7 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
         const right = inside([(from[0] + to[0]) / 2 + d[1], (from[1] + to[1]) / 2 - d[0]], m) ? 1 : -1;
         return [...along2(P.from, from, to, g.resp, right, base), ...along2(P.from, from, to, g.outer, -right, base)];
       }),
+      ...(areaNote(g, ctx) ? [f({ type: 'Point', coordinates: centroid(c) }, { ...base, role: 'label', text: areaNote(g, ctx), size: 13 })] : []),
       ...(text ? [endLabel(P.from, m[i - 1], m[i], text, base), endLabel(P.from, m[i], m[i - 1], text, base)] : []),
     ];
   }
@@ -191,7 +194,7 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
   }
   if (g.gtype === 'boundary' || g.gtype === 'phase') {
     const out = [f({ type: 'LineString', coordinates: c }, { ...base, role: 'line', width: g.gtype === 'boundary' ? 3 : 2.5, dash: g.gtype === 'phase' ? 1 : 0 })];
-    const text = g.gtype !== 'phase' ? g.label : g.when ? [g.label, g.when].filter(Boolean).join(' ') : `PL ${g.label}`.trim();
+    const text = g.gtype !== 'phase' ? g.label : g.when ? [phaseName(g.label), whenText(g.when, ctx.start, ctx.date)].filter(Boolean).join(' ') : `PL ${g.label}`.trim();
     if (g.gtype === 'boundary' && (g.resp || g.outer)) {
       // `resp` on põhja (või lääne) pool, `outer` lõuna (või ida) pool
       const flat = isFlat(c), v: M = [m[m.length - 1][0] - m[0][0], m[m.length - 1][1] - m[0][1]], fwd = (flat ? v[0] : v[1]) >= 0;

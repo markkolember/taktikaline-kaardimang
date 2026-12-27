@@ -59,8 +59,8 @@ export interface Settings {
   assist: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
-  /** Menüüde olek: avatud ja kinnitatud osad, ajagraafik, kinni lükatud küljemenüüd, kiirmenüü. */
-  ui: { open: string[]; pins: string[]; timeline: boolean; /** Ajagraafiku sündmused on lahti; suletult on näha ainult kellaajad. */ tlOpen: boolean; hidden: string[]; quick: boolean; news: number; /** Sündmuste logi on lahti. */ log: boolean };
+  /** Menüüde olek: avatud ja kinnitatud osad, Timeline, kinni lükatud küljemenüüd, kiirmenüü. */
+  ui: { open: string[]; pins: string[]; timeline: boolean; /** Timeline’i sündmused on lahti; suletult on näha ainult kellaajad. */ tlOpen: boolean; hidden: string[]; quick: boolean; news: number; /** Sündmuste logi on lahti. */ log: boolean };
 }
 /** Kui menüüde ülesehitus muutub, suurenda seda: siis algavad avatud ja kinnitatud osad kõigil üks kord algusest. */
 const UI_NEWS = 3;

@@ -15,7 +15,7 @@ import { uid, type LngLat, type Plan } from './plan';
  * Siin on ainult vormide sisu ja muutmine, kaardi ja menüü ühendab main.ts.
  */
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-export const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(Math.floor(min % 60)).padStart(2, '0')}`;
+export const hhmm = (min: number) => { const m = ((min % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`; };
 
 /** Kelle käsku muudetakse (`edit`) ja kelle oma näidatakse selle kohal lugemiseks (`read`). */
 export interface Tiers { edit: BriefTier; read: BriefTier; canEdit: boolean; canWeather: boolean }
@@ -125,7 +125,7 @@ export function tasksHtml(p: Plan, tr: Tiers, units: UnitName[]) {
 const taskLine = (x: { what: string; with: string; why: string; end: string }) =>
   [x.what, x.with && `${t('task_with')}: ${x.with}`, x.why && `${t('task_why')}: ${x.why}`, x.end && `${t('task_end')}: ${x.end}`].filter(Boolean).join('. ');
 
-// --- Punkt 3.1: ajagraafiku tegevused, etapijooned joonistatakse kaardile ---
+// --- Punkt 3.1: Timeline’i tegevused, etapijooned joonistatakse kaardile ---
 
 export function coordinationHtml(p: Plan, tr: Tiers) {
   const dis = tr.canEdit ? '' : 'disabled', items = [...(p.briefs[tr.edit]?.timeline ?? [])].sort((a, b) => a.start - b.start), up = p.briefs[tr.read]?.timeline ?? [];

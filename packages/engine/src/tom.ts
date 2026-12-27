@@ -44,7 +44,7 @@ export type TomPhase = 'wait' | 'think' | 'plan' | 'play' | 'done';
 /** Kas etapis tehakse alles plaani (kell käib tagurpidi ja lahingut veel ei ole). */
 export const tomPlanning = (p: TomPhase) => p === 'wait' || p === 'think' || p === 'plan';
 
-/** Ajagraafik nihkub koos algusajaga, et tegevused jääksid lahingu alguse suhtes samale ajale. */
+/** Timeline nihkub koos algusajaga, et tegevused jääksid lahingu alguse suhtes samale ajale. */
 const shiftBriefs = <T,>(briefs: T, by: number): T => (!briefs ? briefs : Object.fromEntries(Object.entries(briefs).map(([k, b]: [string, any]) =>
   [k, b?.timeline ? { ...b, timeline: b.timeline.map((x: any) => ({ ...x, start: Math.max(0, x.start + by), end: Math.max(0, x.end + by) })) } : b])) as T);
 

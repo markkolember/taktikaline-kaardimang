@@ -9,7 +9,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  AI_LEVELS, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  AI_LEVELS, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsTo, crewOf, type Formation, partSlots, rootOf, type MissionKind, type Order, type Stance, lineTime,
 } from '@tkm/engine';
@@ -415,9 +415,18 @@ const drawShowMenus = () => renderShowMenus($('map'), settings, session instance
 $('left').addEventListener('change', (e) => {
   const x = e.target as HTMLInputElement, k = x.dataset.an as AnalysisKey | undefined;
   if (x.dataset.gwhen) {
-    const id = x.dataset.gwhen, v = x.value.trim().slice(0, 20);
-    if (v && lineTime(v, store.plan.startMin) === null) return toast(t('upWhenBad'));
+    const id = x.dataset.gwhen, v = x.value.trim().slice(0, 30);
+    if (v && lineTime(v, store.plan.startMin, store.plan.date) === null) return toast(t('upWhenBad'));
     return store.change((p) => { const f = p.features.find((y) => y.id === id); if (f?.kind === 'graphic' && canEdit(p, f.layer)) { if (v) f.when = v; else delete f.when; } });
+  }
+  if (x.dataset.sched) {
+    const key = x.dataset.sched as (typeof SCHED_KEYS)[number], id = x.dataset.id, v = x.value.trim().slice(0, 60);
+    if ((key === 'from' || key === 'until') && v && lineTime(v, store.plan.startMin, store.plan.date) === null) return toast(t('upWhenBad'));
+    return store.change((p) => { const f = p.features.find((y) => y.id === id); if (f?.kind === 'graphic' && canEdit(p, f.layer)) { const next = parseSched({ ...f.sched, [key]: v }); if (next) f.sched = next; else delete f.sched; } });
+  }
+  if (x.dataset.gname) {
+    const id = x.dataset.gname, v = x.value.trim().slice(0, 40);
+    return store.change((p) => { const f = p.features.find((y) => y.id === id); if (f?.kind === 'graphic' && canEdit(p, f.layer)) f.label = v; });
   }
   if (x.dataset.upwho) {
     const key = x.dataset.upwho as 'resp' | 'outer', id = x.dataset.id, v = x.value.trim().slice(0, 60);
@@ -959,7 +968,7 @@ $('left').addEventListener('click', (e) => {
   if (b.dataset.foe) { setTool(`g:${b.dataset.foe as GraphicType}`); drawFoe = true; drawLabel = b.dataset.lab ?? ''; if (isNarrow()) togglePanel('left', false); return renderLeft(); }
   if (b.dataset.whendraw !== undefined) {
     const when = b.parentElement!.querySelector<HTMLInputElement>('[data-whenin]')!.value.trim();
-    if (when && lineTime(when, store.plan.startMin) === null) return toast(t('upWhenBad'));
+    if (when && lineTime(when, store.plan.startMin, store.plan.date) === null) return toast(t('upWhenBad'));
     // B1 all joonistatud joon on ülevalt määratud, D3.4 all oma
     const up = !!b.closest('.drop')?.querySelector('[data-upg]');
     setTool('g:phase'); drawUp = up; drawWhen = when;
@@ -1978,7 +1987,7 @@ function renderPlanMap() {
   const graphics = vis.filter((f): f is GraphicFeature => f.kind === 'graphic').sort((a, b) => +isEst(a) - +isEst(b));
   const symbols = vis.filter((f): f is SymbolFeature => f.kind === 'symbol');
   const tr = tiers();
-  setData(map, 'graphics', [...graphics.filter((g) => shows(g.gtype, g.color, planSide())).flatMap((g) => graphicToGeoJSON(g, g.id === selected)),
+  setData(map, 'graphics', [...graphics.filter((g) => shows(g.gtype, g.color, planSide())).flatMap((g) => graphicToGeoJSON(g, g.id === selected, { start: store.plan.startMin, date: store.plan.date, lines: graphics })),
     ...(settings.show.tasks ? [...fireMarks(firesOf(p, planSide())), ...missionMarks(symbols.flatMap((x) => (x.task && x.route.length ? [{ kind: x.task, to: x.route.at(-1)! }] : [])))] : [])]);
   // NATO kataloogi märgil pole koosseisu kaasas: siis kehtib selle relvaliigi tavaline koosseis
   const crewed = symbols.map((s): MapUnit => ({ ...s, ...(s.est ? { opacity: 0.6 } : {}), roster: s.roster.length ? s.roster : [...(entry(GAME_KEY[gameTypeOf(s) ?? 'inf']).roster ?? [])].filter(() => !!gameTypeOf(s)),
@@ -2660,7 +2669,7 @@ async function afterRole() {
   void askExpired();
 }
 
-// --- Ajagraafik kaardi all: planeerimisel ja mängu ajal. Kolmnurk avab sündmused, klõps sündmusel näitab selle tervet teksti ---
+// --- Timeline kaardi all: planeerimisel ja mängu ajal. Kolmnurk avab sündmused, klõps sündmusel näitab selle tervet teksti ---
 $('timeline').addEventListener('click', (e) => {
   const x = e.target as HTMLElement, ev = x.closest<HTMLElement>('[data-ev]');
   if (ev) toast(ev.dataset.ev!);
@@ -2675,11 +2684,11 @@ function renderTimeline() {
   const sides = (one: Side): Side[] => (twoMenus() ? ['b', 'r'] : [one]), open = ui.tlOpen, width = Math.max(120, el.clientWidth - 118);
   if (mode === 'play' && session && state) {
     const sc = session.scenario, now = state.view.t;
-    morph(el, timelineHtml({ sc, durationMin: Math.max(sc.durationMin, now / 60), sides: sides(session.side), briefs: sc.briefs ?? {}, lines: timeLines(sc.graphics ?? [], sc.startMin ?? 600), now, clock: (sc.startMin ?? 600) + now / 60, open, width,
+    morph(el, timelineHtml({ sc, durationMin: Math.max(sc.durationMin, now / 60), sides: sides(session.side), briefs: sc.briefs ?? {}, lines: timeLines(sc.graphics ?? [], sc.startMin ?? 600, sc.date), now, clock: (sc.startMin ?? 600) + now / 60, open, width,
       unitName: (id) => sc.units.find((u) => u.id === id)?.name || '–' }));
   } else if (mode === 'plan') {
     const names = new Map(open ? (['b', 'r'] as Side[]).flatMap((s) => sideUnits(store.plan, s)).map((u) => [u.id, u.name]) : []);
-    morph(el, timelineHtml({ sc: planLight(store.plan), durationMin: store.plan.durationMin, sides: sides(planSide()), briefs: store.plan.briefs, lines: timeLines(store.plan.features.filter((f): f is GraphicFeature => f.kind === 'graphic'), store.plan.startMin), clock: session?.tom?.phase === 'wait' ? undefined : store.plan.startMin, open, width,
+    morph(el, timelineHtml({ sc: planLight(store.plan), durationMin: store.plan.durationMin, sides: sides(planSide()), briefs: store.plan.briefs, lines: timeLines(store.plan.features.filter((f): f is GraphicFeature => f.kind === 'graphic'), store.plan.startMin, store.plan.date), clock: session?.tom?.phase === 'wait' ? undefined : store.plan.startMin, open, width,
       unitName: (id) => names.get(id) || '–' }));
   }
 }
@@ -3268,7 +3277,7 @@ function renderGame() {
   for (const g of scn.graphics ?? []) if (v.all || (g.est ?? g.color) === v.side || g.color === 'k') known.set(g.id, g);
   for (const g of v.works) known.set(g.id, g);
   const drawings = [...known.values()].filter((g) => g.pts.length && shows(g.gtype, g.color, v.side)).flatMap((g) =>
-    graphicToGeoJSON({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.outer ? { outer: g.outer } : {}), ...(g.up ? { up: true as const } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, coords: g.pts.map((p) => ll(p[0], p[1])) }));
+    graphicToGeoJSON({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.outer ? { outer: g.outer } : {}), ...(g.sched ? { sched: g.sched } : {}), ...(g.up ? { up: true as const } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, coords: g.pts.map((p) => ll(p[0], p[1])) }));
   const mine: Side[] = v.all && session.role.kind === 'admin' ? ['b', 'r'] : [v.side];
   const targets = settings.show.tasks ? fireMarks(mine.flatMap((x) => firesOf(scn, x)).filter((x) => !v.fired.includes(x.id)).map((x) => ({ name: x.name, to: ll(x.to[0], x.to[1]) }))) : [];
   setData(map, 'graphics', [...drawings, ...objs, ...targets, ...(settings.show.tasks ? missionMarks(v.units.flatMap((u) => (u.mission && !u.mission.done ? [{ kind: u.mission.kind, to: ll(...u.mission.to) }] : []))) : [])]);
