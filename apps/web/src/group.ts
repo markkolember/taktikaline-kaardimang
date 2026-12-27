@@ -4,7 +4,7 @@
  */
 import type { Feature } from 'geojson';
 import {
-  UNITS, arrange, arrangeRules, bboxSize, chain, decodeTerrain, edgeStart, milsRad, toLngLat, toLocal,
+  UNITS, arrange, arrangeRules, bboxSize, chain, decodeTerrain, edgeStart, milsRad, orgToSide, toLngLat, toLocal,
   type Arranged, type Formation, type OrgNode, type Pt, type Side, type UnitType,
 } from '@tkm/engine';
 import { t } from './i18n';
@@ -85,6 +85,15 @@ export function placeStructure(p: Plan, org: OrgNode[], side: Side, node: string
   for (const x of all) { const at = laid.spots.get(x.id); if (at) x.pos = toLngLat(f.bbox, at[0], at[1]); delete x.reserve; x.watch = x.front = side === 'b' ? 1600 : 4800; }
   p.features.push(...fresh);
   return { ids: all.map((x) => x.id), laid };
+}
+
+/**
+ * Paneb kaardile salvestatud struktuuriüksuse, mida üldises struktuuris ei ole. Märgid saavad malli järgi oma id-d (`t5.b.1`),
+ * seega ei lähe need segi üldise struktuuri üksustega ja mängus käsutab neid oma poole pataljoniülem.
+ */
+export function placeTemplate(p: Plan, id: number, nodes: OrgNode[], side: Side, may: { add: boolean; move: (f: SymbolFeature) => boolean }) {
+  const own = (x: string) => `t${id}.${x}`, org = orgToSide(nodes, side).map((n) => ({ ...n, id: own(n.id), parent: n.parent && own(n.parent), ...(n.pair ? { pair: own(n.pair) } : {}) }));
+  return placeStructure(p, org, side, own(side), may);
 }
 
 // --- Aktiivsed üksused: rivistus ja suund ---

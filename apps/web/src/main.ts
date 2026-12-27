@@ -53,8 +53,10 @@ import { sheetHtml, type SheetKind } from './sheets';
 import { timeLines } from './timelines';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
-import { arrangeGroup, arrangedText, frontMark, placeStructure, structureHtml, structureShown } from './group';
-import { baseOf, markSaved, nextName, saveState } from './saved';
+import { arrangeGroup, arrangedText, frontMark, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown } from './group';
+import { copyText, formHtml as newGameHtml, gamesHtml, joinCodeHtml, loadView, saveView, type Draft as GameDraft, type JoinGame, type PlanRow } from './newgame';
+import { DraftSync, type Link } from './draft';
+import { baseOf, getBases, markSaved, nextName, saveState, setBases } from './saved';
 import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
@@ -79,9 +81,10 @@ import { FOV, TURN, areaGrid, drawSketch, eyeIcon, lookArea, lookBoxHtml, seenSh
 import { MAX_AREA_M, scanTerrain, terrainCanvas } from './terrainScan';
 import {
   GAME_KEY, LocalSession, NetSession, gameTypeOf, gameUnits, scenarioFromPlan, type Peers, type Session, type StateMsg, type TomEvent,
+  type NewGame,
 } from './session';
 import {
-  api, currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, setOrg, setRole, describe, showLobby, sideOfRole, startAccount,
+  api, currentRole, currentUser, errText, leaveGuest, logout, orgNodes, orgOptions, roleLabel, setOrg, setRole, describe, showLobby, sideOfRole, startAccount,
 } from './account';
 
 // ---------------------------------------------------------------- olek
@@ -246,13 +249,13 @@ function renderTop() {
     <select id="langSel">${LANGS.map((l) => `<option value="${l.code}" ${l.code === lang() ? 'selected' : ''}>${l.name}</option>`).join('')}</select>`;
   $('clockBtn').onclick = () => { realClock = !realClock; try { localStorage.setItem('tkm-clock', realClock ? 'real' : 'game'); } catch { /* */ } renderClock(); };
   $('mPlan').onclick = () => { if (mode === 'play') quitGame(); };
-  $('mPlay').onclick = () => { openSec('players'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); };
+  $('mPlay').onclick = () => { joinAt = 0; openSec('players'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); };
   document.getElementById('saveNow')?.addEventListener('click', () => { openSec('games'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); $('right').querySelector('#saveInfo')?.scrollIntoView({ block: 'center' }); });
   $('tlBtn').onclick = () => { ui.timeline = !ui.timeline; saveSettings(settings); renderTop(); renderTimeline(); };
   $<HTMLInputElement>('planName').onchange = (e) => store.change((p) => (p.name = (e.target as HTMLInputElement).value.slice(0, 80)));
   $<HTMLSelectElement>('langSel').onchange = (e) => { setLang((e.target as HTMLSelectElement).value); renderAll(); };
   document.getElementById('roleBtn')?.addEventListener('click', async () => { if (!store.plan.op || await settle('role')) showLobby(); });
-  document.getElementById('logoutBtn')?.addEventListener('click', () => { quitGame(); logout(); });
+  document.getElementById('logoutBtn')?.addEventListener('click', async () => { quitGame(); if (currentUser()?.guest) return; await soon(drafts.flush()); logout(); });
 }
 
 // ---------------------------------------------------------------- vasak serv: tegevusmenüü
@@ -1220,6 +1223,8 @@ function renderSide() {
 function rightSections(): Section[] {
   const box = (id: string, title: Key, kids?: Section[]): Section => ({ id, title: t(title), body: kids ? '' : `<div id="rb_${id}"></div>`, kids });
   const adm = currentRole()?.kind === 'admin', free = !session;
+  // külalisel ei ole plaane, salvestusi ega struktuuri muutmist
+  if (currentUser()?.guest) return [box('players', 'sec_players'), box('arms', 'armsT'), box('shown', 'sec_shown', [box('layers', 'layers')]), box('config', 'config')];
   return [
     box('players', 'sec_players'), box('games', 'sec_games'), box('replay', 'sec_replay'), box('templates', 'sec_templates'), box('org', 'sec_org'), box('kits', 'sec_kits', [box('arms', 'armsT'), box('kitlist', 'sec_kitlist'), box('odds', 'oddsT')]),
     box('shown', 'sec_shown', [box('layers', 'layers')]),
@@ -1383,11 +1388,11 @@ function placeForce(ll: LngLat) {
 function renderGames(body: HTMLElement) {
   const plan = mode === 'plan' && !session, op = session ? undefined : store.plan.op;
   const b = (id: string, label: Key, ok = plan) => `<button id="${id}" ${ok ? '' : 'disabled'}>${esc(t(label))}</button>`;
-  body.innerHTML = `<p class="small">${esc(t('opsHelp'))}</p>
+  body.innerHTML = `<p class="small">${esc(t('opsHelp'))}</p><p class="small"><b>${esc(t('svLevels'))}</b>${info('saving', t('svLevels'))}</p>
     ${op ? `<p><b>${esc(op.name)}</b> (${esc(t(`own_${op.as}`))})</p>` : ''}
     ${plan ? `<div id="saveInfo" class="saveinfo ${savedKind()}">${savedHtml()}</div>` : ''}
     <div class="col">${b('fOps', 'opsT')}${op ? b('fOpSave', 'opUpdate', plan && canSaveOp(store.plan)) + b('fOpLeave', 'opLeave') : ''}</div>
-    <h4>${esc(t('planGroup'))}</h4><div class="col">${b('fNew', 'newPlan')}<label class="chk" title="${esc(t(op ? 'err_opPlanPublic' : 'shHelp'))}"><input type="checkbox" id="fShared" ${planShared && !op ? 'checked' : ''} ${plan && !op ? '' : 'disabled'}>${esc(t('shPublicL'))}</label>${b('fSrvSave', 'srvSave')}${b('fSrvList', 'srvList')}</div>`;
+    <h4>${esc(t('planGroup'))}</h4><div class="col">${b('fNew', 'newPlan')}<label class="chk" title="${esc(t(op ? 'err_opPlanPublic' : 'shHelp'))}"><input type="checkbox" id="fShared" ${planShared && !op ? 'checked' : ''} ${plan && !op ? '' : 'disabled'}>${esc(t('shPublicL'))}</label>${b('fSrvSave', 'srvSave')}${b('fSrvList', 'srvList')}${b('fStates', 'drStates')}</div>`;
   bindFiles();
 }
 /** Mängitud mängud ja uus mäng salvestatud olukorrast. */
@@ -1436,6 +1441,7 @@ function bindFiles() {
     if (!serverPlanId) setShared(x.checked); else if (!(await sharePlan(serverPlanId, x.checked))) x.checked = !x.checked;
   });
   on('fSrvSave', () => void askSavePlan());
+  on('fStates', () => void showDraftStates());
   on('fSrvList', () => void showPlans());
   on('fSave', savePlanFile);
   on('fOpen', () => $('fileInput').click());
@@ -1670,58 +1676,33 @@ function renderTomSet(body: HTMLElement) {
   body.querySelectorAll<HTMLSelectElement>('[data-tomsel]').forEach((x) => (x.onchange = () => store.change((pl) => { pl.tom = { ...pl.tom, [x.dataset.tomsel!]: x.value }; })));
   document.getElementById('tomSample')?.addEventListener('click', (e) => void loadSample(e.target as HTMLElement));
 }
-/** K. Mängijate valik ja mängu alustamine; mängu ajal mängukood, mängijad, skoor ja lõpetamine. */
+/** K. Uue mängu alustamine (openNewGame) ja liitumine; mängu ajal mängukood, mängijad, skoor ja lõpetamine. */
 function renderPlayers(body: HTMLElement) {
   if (!session) {
-    const admin = currentRole()?.kind === 'admin';
-    if (playMode === 'aa' && !admin) playMode = 'ah';
     const ids = new Set(activeIds()), count = (s: Side): [number, number] => { const l = movable(s); return [l.filter((f) => ids.has(f.id)).length, l.length]; }, act = { b: count('b'), r: count('r') };
-    const p = store.plan, watch = playMode === 'aa', ai = watch || playMode === 'ah', level = aiPick ?? p.aiLevel;
     body.innerHTML = `
-      <div class="chips pm" role="group">${PLAY_MODES.filter((k) => admin || k !== 'aa').map((k) => `<button data-pm="${k}" class="${playMode === k ? 'on' : ''}" aria-pressed="${playMode === k}">${esc(t(`pm_${k}`))}</button>`).join('')}</div>
-      <p class="small">${esc(t(`pmH_${playMode}`))}</p>
-      ${structureHtml(p, orgNodes(), { sides: ['b', 'r'].filter((s) => mayAdd(s as Side) || movable(s as Side).length) as Side[], can: !store.locked, active: act }, esc)}
-      ${watch ? '' : `<label>${esc(t('mySide'))}</label>`}
-      ${watch ? '' : admin
-        ? `<select id="gSide"><option value="b">${esc(t('sideB'))} (${esc(t('aff_F'))})</option><option value="r">${esc(t('sideR'))} (${esc(t('aff_H'))})</option></select>`
-        : `<p class="role-now">${esc(roleLabel())}</p>`}
-      ${ai || playMode === 'hha' ? `<label for="gLevel">${esc(t('aiLevel'))}</label><select id="gLevel">${AI_LEVELS.map((k) => `<option value="${k}" ${k === level ? 'selected' : ''}>${esc(t(`ai_${k}`))}</option>`).join('')}</select><p class="small">${esc(t(`aiHelp_${level}`))}</p>` : ''}
-      <button id="${ai ? 'gAI' : 'gHost'}" class="on wide">${esc(t(p.tom.on && !watch ? (ai ? 'tomVsAI' : 'tomHost') : 'startGame'))}</button>
-      ${ai ? '' : `<label for="gCode">${esc(t('joinCode'))}</label><div class="row"><input id="gCode" maxlength="6" value="${esc(sessionStorage.getItem('tkm-code') ?? '')}" style="text-transform:uppercase"><button id="gJoin" style="flex:none">${esc(t('join'))}</button></div>`}
-      <label for="gKeep">${esc(t('keep'))}</label><select id="gKeep">${[2, 24, 168, 720, 2160].map((h) => `<option value="${h}" ${h === keepH ? 'selected' : ''}>${esc(t(`keep_${h}` as Key))}</option>`).join('')}</select>
-      <p class="small">${esc(t('keepHelp'))}</p>`;
-    const side = (): Side => (document.getElementById('gSide') as HTMLSelectElement | null)?.value as Side ?? sideOfRole(currentRole());
-    const on = (id: string, fn: () => void) => { const x = document.getElementById(id); if (x) x.onclick = fn; };
+      <button id="gStart" class="on wide">${esc(t('startGame'))}</button>
+      <label for="gCode">${esc(t('ngJoinCode'))}${info('joincode', t('ngJoinCode'))}</label><div class="row"><input id="gCode" maxlength="6" autocomplete="off" value="${esc(sessionStorage.getItem('tkm-code') ?? '')}" style="text-transform:uppercase"><button id="gJoin" style="flex:none">${esc(t('join'))}</button></div>
+      <div id="gOpen">${openGamesHtml()}</div>
+      ${structureHtml(store.plan, orgNodes(), { sides: ['b', 'r'].filter((s) => mayAdd(s as Side) || movable(s as Side).length) as Side[], can: !store.locked, active: act }, esc)}`;
     body.querySelectorAll<HTMLSelectElement>('[data-str]').forEach((x) => (x.onchange = () => pickStructure(x.dataset.str as Side, x.value)));
     body.querySelectorAll<HTMLElement>('[data-stredge]').forEach((x) => (x.onclick = () => pickStructure(x.dataset.stredge as Side, structureShown(store.plan, orgNodes(), x.dataset.stredge as Side))));
     body.querySelectorAll<HTMLElement>('[data-stract]').forEach((x) => (x.onclick = () => groupAct(`all-${x.dataset.stract}`)));
-    body.querySelectorAll<HTMLElement>('[data-pm]').forEach((b) => (b.onclick = () => { playMode = b.dataset.pm as typeof playMode; renderRight(); }));
-    // valik kehtib alustatava mängu kohta; oma plaani jääb see ka kirja, aga valmis mängu algseisu ei muuda
-    document.getElementById('gLevel')?.addEventListener('change', (e) => {
-      aiPick = (e.target as HTMLSelectElement).value as AiLevel;
-      if (!rulesLock() && !store.plan.op) store.change((pl) => (pl.aiLevel = aiPick!));
-      renderRight();
-    });
-    $<HTMLSelectElement>('gKeep').onchange = (e) => { keepH = +(e.target as HTMLSelectElement).value; };
-    on('gAI', () => startGame(watch ? 'watch' : 'ai', side()));
-    on('gHost', () => {
-      // arvuti abi on mängu seade: seda muudab ainult see, kes tohib mängu reegleid muuta
-      const help = playMode === 'hha';
-      if (!rulesLock() && !store.plan.op && store.plan.friendlyAi !== help) store.change((pl) => (pl.friendlyAi = help));
-      void startGame('host', side(), help);
-    });
-    on('gJoin', () => joinGame($<HTMLInputElement>('gCode').value.trim().toUpperCase()));
+    $('gStart').onclick = () => void openNewGame();
+    $('gJoin').onclick = () => void joinGame($<HTMLInputElement>('gCode').value.trim().toUpperCase());
+    $('gCode').onkeydown = (e) => { if (e.key === 'Enter') $('gJoin').click(); };
+    if (Date.now() - joinAt > 15_000) void loadJoin();
     return;
   }
   const v = state?.view;
   const net = session instanceof NetSession ? session : null;
   morph(body, `
-    ${net ? `<h3>${esc(t('joinCode'))}</h3><div class="code">${esc(net.code)}</div><p class="small">${esc(peers.ai === 'both' ? t('aiBoth') : peers.ai ? t('aiPlays') : (session.role.kind === 'admin' ? peers.b + peers.r > 0 : peerConnected()) ? t('peerJoined') : t('waiting'))}</p>
+    ${net ? `<h3>${esc(t('joinCode'))}${info('joincode', t('ngJoinCode'))}</h3>${joinCodeHtml(net.code, esc)}<p class="small">${esc(peers.ai === 'both' ? t('aiBoth') : peers.ai ? t('aiPlays') : (session.role.kind === 'admin' ? peers.b + peers.r > 0 : peerConnected()) ? t('peerJoined') : t('waiting'))}</p>
       <p class="small">${esc(t('players'))}: <span style="color:var(--blue)">${esc(t('sideB'))} ${peers.b}</span> · <span style="color:var(--red)">${esc(t('sideR'))} ${peers.r}</span>${peers.a ? ` · ${esc(t('roleAdmin'))} ${peers.a}` : ''}</p>` : ''}
     ${session instanceof ReplaySession ? '' : `<p class="small">${esc(roleLabel(session.role))}</p>`}
     <div class="score"><div class="b">${esc(t('sideB'))} ${v?.score.b ?? 0}</div><div class="r">${esc(t('sideR'))} ${v?.score.r ?? 0}</div></div>
     ${canEnd() ? `<button id="gEnd" style="width:100%;margin-top:6px">${esc(t(endSure ? 'deleteSure' : 'endNow'))}</button>` : ''}
-    <button id="gQuit" style="width:100%;margin-top:6px">${esc(t(session instanceof ReplaySession ? 'aarClose' : 'quit'))}</button>
+    <button id="gQuit" style="width:100%;margin-top:6px">${esc(t(session instanceof ReplaySession ? 'aarClose' : currentUser()?.guest ? 'gsLeave' : 'quit'))}</button>
     ${v ? `<h3>${esc(t('weather'))}</h3><p class="small">${esc(weatherText(v.weather))}</p><p class="small">${esc(skyText(session.scenario, v.t))}</p>` : ''}`);
   const end = document.getElementById('gEnd');
   if (end) end.onclick = () => { if (!endSure) { endSure = true; end.textContent = t('deleteSure'); setTimeout(() => { endSure = false; renderRight(); }, 4000); return; } endSure = false; session?.control({ end: true }); };
@@ -2331,12 +2312,13 @@ let serverPlanId: number | null = Number(localStorage.getItem('tkm-plan-srv')) |
 let planRev: number | null = Number(localStorage.getItem('tkm-plan-rev')) || null;
 /** Linnuke „Avalik“: avatud plaani praegune olek, salvestamata plaanil see, kuidas esimene kord salvestatakse. Vaikimisi privaatne. */
 let planShared = localStorage.getItem('tkm-plan-shared') === '1';
-function setShared(on: boolean) { planShared = on; if (on) localStorage.setItem('tkm-plan-shared', '1'); else localStorage.removeItem('tkm-plan-shared'); }
+function setShared(on: boolean) { planShared = on; if (on) localStorage.setItem('tkm-plan-shared', '1'); else localStorage.removeItem('tkm-plan-shared'); drafts.touch(); }
 function setServerPlan(id: number | null, rev: number | null = null, shared = false) {
   setShared(shared);
   serverPlanId = id; planRev = rev;
   if (rev) localStorage.setItem('tkm-plan-rev', String(rev)); else localStorage.removeItem('tkm-plan-rev');
   queueSaved();
+  drafts.touch();
   if (id) localStorage.setItem('tkm-plan-srv', String(id)); else localStorage.removeItem('tkm-plan-srv');
 }
 async function saveToServer(asNew: boolean, shared = false): Promise<boolean> {
@@ -2374,6 +2356,21 @@ function openPlan(meta: PlanMeta & { data: unknown }) {
   const bb = p.area?.bbox;
   if (bb) map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: 40 });
 }
+/** Oma plaan serverist redaktorisse. false = kasutaja jäi praeguse plaani juurde. */
+async function openMine(id: number): Promise<boolean> {
+  const r = await api<{ plan: PlanMeta & { data: unknown } }>('/api/plans/get', { id });
+  if (!(await settle('open'))) return false;
+  openPlan(r.plan);
+  return true;
+}
+/** Teise kasutaja avalikust plaanist tehakse oma koopia ja avatakse see. */
+async function openShared(id: number, fresh = false): Promise<boolean> {
+  if (!(await settle('open'))) return false;
+  const r = await api<{ plan: PlanMeta & { data: unknown }; created: boolean }>('/api/plans/copy', { id, fresh });
+  openPlan(r.plan);
+  toast(t(r.created ? 'shCopied' : 'shOpened').replace('{n}', r.plan.name));
+  return true;
+}
 async function showPlans() {
   let plans: PlanMeta[], publics: PublicPlan[];
   try { ({ plans, publics } = await api<{ plans: PlanMeta[]; publics: PublicPlan[] }>('/api/plans')); } catch (e) { return toast(errText(e)); }
@@ -2396,23 +2393,8 @@ async function showPlans() {
   dlg.querySelector<HTMLElement>('#pClose')!.onclick = () => dlg.close();
   dlg.querySelector<HTMLElement>('#pSaveNew')!.onclick = async () => { await saveToServer(true, !!dlg.querySelector<HTMLInputElement>('#pNewSh')?.checked); dlg.close(); };
   dlg.querySelectorAll<HTMLInputElement>('[data-psh]').forEach((b) => (b.onchange = async () => { if (!(await sharePlan(+b.dataset.psh!, b.checked))) b.checked = !b.checked; }));
-  dlg.querySelectorAll<HTMLElement>('[data-pp]').forEach((b) => (b.onclick = async () => {
-    try {
-      if (!(await settle('open'))) return;
-      const r = await api<{ plan: PlanMeta & { data: unknown }; created: boolean }>('/api/plans/copy', { id: +b.dataset.pp!, fresh: !!b.dataset.fresh });
-      openPlan(r.plan);
-      dlg.close();
-      toast(t(r.created ? 'shCopied' : 'shOpened').replace('{n}', r.plan.name));
-    } catch (e) { toast(errText(e)); }
-  }));
-  dlg.querySelectorAll<HTMLElement>('[data-po]').forEach((b) => (b.onclick = async () => {
-    try {
-      const r = await api<{ plan: PlanMeta & { data: unknown } }>('/api/plans/get', { id: +b.dataset.po! });
-      if (!(await settle('open'))) return;
-      openPlan(r.plan);
-      dlg.close();
-    } catch (e) { toast(errText(e)); }
-  }));
+  dlg.querySelectorAll<HTMLElement>('[data-pp]').forEach((b) => (b.onclick = async () => { try { if (await openShared(+b.dataset.pp!, !!b.dataset.fresh)) dlg.close(); } catch (e) { toast(errText(e)); } }));
+  dlg.querySelectorAll<HTMLElement>('[data-po]').forEach((b) => (b.onclick = async () => { try { if (await openMine(+b.dataset.po!)) dlg.close(); } catch (e) { toast(errText(e)); } }));
   dlg.querySelectorAll<HTMLElement>('[data-pd]').forEach((b) => (b.onclick = async () => {
     // kaheastmeline kinnitus
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('deleteSure'); return; }
@@ -2469,7 +2451,7 @@ async function showOps() {
   const card = (o: OpMeta) => `<div class="card game${o.id === p.op?.id ? ' cur' : ''}"><b>${esc(o.name)}</b> ${o.tom ? '<span class="tag">TOM</span> ' : ''}${adm ? `<span class="tag${o.shared ? '' : ' off'}">${esc(t(o.shared ? 'gmShared' : 'gmDraft'))}</span> ` : ''}<span class="small">${esc(dateText(o.updated))}</span>
     ${open.filter((g) => g.op === o.id).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' || g.ai === 'both' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' || g.ai === 'both' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>`).join('')}
     ${o.about ? `<p class="about">${esc(o.about)}</p>` : ''}
-    <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}<button data-ta="${o.id}" ${session ? 'disabled' : ''}>${esc(t(o.tom ? 'tomVsAI' : 'opVsAI'))}</button><button data-th="${o.id}" ${session ? 'disabled' : ''}>${esc(t(o.tom ? 'tomHost' : 'opWith'))}</button>
+    <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}<button data-ng="${o.id}" ${session ? 'disabled' : ''}>${esc(t('startGame'))}</button>
       ${adm ? `<button data-gs="${o.id}" data-on="${o.shared ? '' : '1'}">${esc(t(o.shared ? 'gmUnshare' : 'gmShare'))}</button>` : ''}</div>
     ${adm ? `<details><summary class="small">${esc(t('gmEdit'))}</summary><label>${esc(t('gmName'))}</label><input data-gn maxlength="80" value="${esc(o.name)}"><label>${esc(t('gmAbout'))}</label><textarea data-gb rows="3" maxlength="1000">${esc(o.about)}</textarea>
       <div class="acts"><button data-gm="${o.id}">${esc(t('saveBtn'))}</button><button data-pd="${o.id}">${esc(t('del'))}</button><button data-gf="${o.id}">${esc(t('gmFree'))}</button></div>
@@ -2489,13 +2471,7 @@ async function showOps() {
     store.change((x) => (x.name = name));
     if (await saveOp(true, $<HTMLTextAreaElement>('gmA').value)) { renderAll(); again(); }
   });
-  for (const [k, kind] of [['ta', 'ai'], ['th', 'host']] as const) all(`[data-${k}]`, (b) => {
-    const id = +b.dataset[k]!, role = currentRole();
-    dlg.close();
-    // teine pool juba ootab samas mängus: liitutakse temaga, mitte ei tehta uut mängu
-    const wait = kind === 'host' && role?.kind === 'side' ? open.find((g) => g.op === id && !g.started && !g.ai && !g[role.side] && g[otherSide(role.side)]) : undefined;
-    if (wait) void joinGame(wait.code); else void startOp(id, kind, sideOfRole(role), !!ops.find((o) => o.id === id)?.tom);
-  });
+  all('[data-ng]', (b) => { const o = ops.find((x) => x.id === +b.dataset.ng!)!; dlg.close(); void openNewGame({ id: o.id, name: o.name, tom: !!o.tom }); });
   all('[data-oj]', (b) => { dlg.close(); void joinGame(b.dataset.oj!); });
   all('[data-pr]', async (b) => { if (store.plan.features.length && !sure(b)) return; dlg.close(); const p = await presetOn(b.dataset.pr!); store.reset(p); selected = null; setServerPlan(null); map.fitBounds([[p.area!.bbox[0], p.area!.bbox[1]], [p.area!.bbox[2], p.area!.bbox[3]]], { padding: 40 }); });
   all('[data-pradd]', async (b) => {
@@ -2561,7 +2537,12 @@ function renderSaved() {
   if (chip) { chip.className = `savenow ${savedKind()}`; chip.textContent = savedShort(); chip.title = savedText().join(' '); }
   if (info) { info.className = `saveinfo ${savedKind()}`; info.innerHTML = savedHtml(); }
 }
-const savedShort = () => t(`sv_${savedKind()}` as Key).replace('{t}', baseWhen());
+const savedShort = () => {
+  const k = savedKind();
+  if (k === 'saved' || k === 'bad') return t(`sv_${k}`).replace('{t}', baseWhen());
+  return drafts.status === 'clash' ? t('sv_clash') : drafts.at ? t('sv_draft').replace('{t}', timeText(drafts.at)) : t(`sv_${k}`);
+};
+const timeText = (ms: number) => new Date(ms).toLocaleTimeString('et-EE', { hour: '2-digit', minute: '2-digit' });
 const baseWhen = () => { const b = baseOf(store.plan, serverPlanId); return b?.at ? dateText(b.at) : '–'; };
 /** Mida muudetakse, mis on serveris ja mis ainult selles brauseris. */
 function savedText(): string[] {
@@ -2569,10 +2550,42 @@ function savedText(): string[] {
   return [
     t(p.op ? 'svEditGame' : 'svEditPlan').replace('{n}', name),
     firstSave() ? t('svNoSide') : serverPlanId || p.op ? t('svBase').replace('{t}', baseWhen()) : t('svNoBase'),
-    k === 'bad' ? t('svDraftBad') : k === 'saved' || (k === 'none' && p.op) ? t('svSame') : t('svDraft').replace('{t}', store.draftAt ? new Date(store.draftAt).toLocaleTimeString('et-EE', { hour: '2-digit', minute: '2-digit' }) : t('svEarlier')),
+    k === 'bad' ? t('svDraftBad') : k === 'saved' || (k === 'none' && p.op) ? t('svSame') : drafts.status === 'clash' ? t('drClashS') : drafts.at ? t('svDraftSrv').replace('{t}', timeText(drafts.at)) : t('svDraft').replace('{t}', store.draftAt ? timeText(store.draftAt) : t('svEarlier')),
   ];
 }
-const savedHtml = () => savedText().map((x) => `<p>${esc(x)}</p>`).join('');
+const savedHtml = () => savedText().map((x) => `<p>${esc(x)}</p>`).join('') + (drafts.status === 'clash' ? `<button data-drpick>${esc(t('drPick'))}</button>` : '');
+document.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest?.('[data-drpick]')) void drafts.resolve(); });
+
+// --- Mustand serveris (draft.ts): saatmine, võtmine teisest arvutist ja varasemad seisud ---
+
+const draftLink = (): Link => ({ planId: serverPlanId, planRev, shared: planShared, bases: getBases() });
+/** Ootab salvestust, aga mitte kauem kui 4 sekundit: aeglane ühendus ei tohi kasutajat kinni hoida. */
+const soon = (p: Promise<boolean>) => Promise.race([p, new Promise<false>((r) => setTimeout(() => r(false), 4000))]);
+const drafts = new DraftSync({
+  plan: () => store.plan, link: draftLink, busy: () => store.temp || inTom(), changed: () => renderSaved(),
+  take: (p, l) => {
+    setBases(l?.bases);
+    setServerPlan(l?.planId ?? null, l?.planRev ?? null, l?.shared ?? false);
+    selected = null;
+    store.reset(p);
+    const b = p.area?.bbox;
+    if (b) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40 });
+  },
+  ask: (mine, server, at) => {
+    const n = (p: Plan) => `„${p.name}“, ${p.features.length}`;
+    return choose(t('drClashT'), t('drClashH').replace('{m}', n(mine)).replace('{s}', n(server)).replace('{t}', dateText(at)), [['mine', t('drMine')], ['server', t('drServer')]]);
+  },
+});
+async function showDraftStates() {
+  let list: Awaited<ReturnType<typeof drafts.states>>;
+  try { list = await drafts.states(); } catch (e) { return toast(errText(e)); }
+  const dlg = dialog(`<h2>${esc(t('drStates'))}</h2><p class="small">${esc(t('drStatesH'))}</p>${list.length ? `<table>${list.map((s) => `<tr><td>${esc(dateText(s.at))}</td><td>${esc(s.name ?? '')}<br><span class="small">${esc(t('drCount').replace('{n}', String(s.count)))}</span></td><td><button data-ds="${s.id}">${esc(t('openBtn'))}</button></td></tr>`).join('')}</table>` : `<p>${esc(t('drNone'))}</p>`}${closeRow()}`);
+  dlg.querySelectorAll<HTMLButtonElement>('[data-ds]').forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { if (await drafts.restore(+b.dataset.ds!)) { dlg.close(); checkOpRole(); return toast(t('drBack')); } toast(t('drOffline')); } catch (e) { toast(errText(e)); }
+    b.disabled = false;
+  }));
+}
 
 /** Küsimus mitme vastusega. Akna sulgemine tähendab „Tagasi“ (null). */
 function choose<T extends string>(title: string, text: string, options: [T, string][]): Promise<T | null> {
@@ -2620,14 +2633,16 @@ async function askSavePlan() {
 async function settle(why: 'play' | 'role' | 'open'): Promise<false | 'ok' | 'asis'> {
   const p = store.plan, st = saveState(p, serverPlanId), mine = !!p.op && canSaveOp(p);
   if (st === 'saved' || (st === 'none' && p.op) || (why === 'open' && !p.op && !serverPlanId && !p.features.length && !Object.keys(p.briefs).length)) return 'ok';
+  // praegune seis serverisse: siis jääb see teise plaani avamisel varasemate seisude hulka
+  const kept = why !== 'play' && await soon(drafts.flush());
   if (why === 'open') {
-    const a = await choose(t('svLoseT'), t(st === 'none' ? 'svLoseNew' : 'svLoseH').replace('{t}', baseWhen()), [['copy', t('svCopy')], ['drop', t('svDrop')]]);
+    const a = await choose(t('svLoseT'), t(kept ? 'svKeptH' : st === 'none' ? 'svLoseNew' : 'svLoseH').replace('{t}', baseWhen()), [['copy', t('svCopy')], ['drop', t(kept ? 'svDropKept' : 'svDrop')]]);
     return a === 'copy' ? (await saveCopy(mine && p.op!.as === 'a' ? 'op' : 'plan')) && 'ok' : a ? 'asis' : false;
   }
   // vaataja ei saa midagi salvestada
   if (!mine) return 'asis';
   if (firstSave()) return (await saveOp(false)) && 'ok';
-  const asis: ['asis', string] = ['asis', t(why === 'play' ? 'svPlayBase' : 'svDrop')], copy: ['copy', string][] = p.op!.as === 'a' ? [['copy', t('svCopy')]] : [];
+  const asis: ['asis', string] = ['asis', t(why === 'play' ? 'svPlayBase' : kept ? 'svDropKept' : 'svDrop')], copy: ['copy', string][] = p.op!.as === 'a' ? [['copy', t('svCopy')]] : [];
   const a = await choose(t('svChangedT').replace('{n}', p.op!.name), t(why === 'play' ? 'svPlayH' : 'svRoleH').replace('{t}', baseWhen()), [...(why === 'play' ? [asis, ...copy] : [...copy]), ['over', t('svOver')] as ['over', string], ...(why === 'play' ? [] : [asis])]);
   if (!a || a === 'asis') return a ?? false;
   return (await (a === 'copy' ? saveCopy('op') : saveOp(false))) && 'ok';
@@ -2678,7 +2693,7 @@ let prefsUser = 0, prefsTimer = 0;
 onSettingsSave((s) => {
   if (!prefsUser) return;
   clearTimeout(prefsTimer);
-  prefsTimer = window.setTimeout(() => { if (prefsUser === currentUser()?.id) api('/api/prefs', { prefs: s }).catch(() => { /* järgmine muudatus proovib uuesti */ }); }, 4000);
+  prefsTimer = window.setTimeout(() => { if (!currentUser()?.guest && prefsUser === currentUser()?.id) api('/api/prefs', { prefs: s }).catch(() => { /* järgmine muudatus proovib uuesti */ }); }, 4000);
 });
 /** Pärast sisselogimist või rolli vahetust. */
 async function afterRole() {
@@ -2696,13 +2711,17 @@ async function afterRole() {
       }
     } catch { /* jäävad brauseri seaded */ }
     prefsUser = u.id;
+    await drafts.start(u.id);
   }
-  // roll muutus: operatsioonist tuleb laadida selle rolli vaade, muidu jääks teise poole plaan nähtavale
+  await checkOpRole();
+  void askExpired();
+}
+/** Roll muutus või avanes teises rollis tehtud mustand: mängust tuleb laadida praeguse rolli vaade, muidu jääks teise poole plaan nähtavale. */
+async function checkOpRole() {
   const op = store.plan.op, role = currentRole();
   if (op && role && op.as !== (role.kind === 'admin' ? 'a' : role.side)) {
     try { await loadOp(op.id); } catch (e) { store.reset(emptyPlan()); toast(errText(e)); }
   }
-  void askExpired();
 }
 
 // --- Timeline kaardi all: planeerimisel ja mängu ajal. Kolmnurk avab sündmused, klõps sündmusel näitab selle tervet teksti ---
@@ -2756,6 +2775,184 @@ async function readArea(bbox: [number, number, number, number]) {
   if (first) for (const s of ['b', 'r'] as Side[]) if (store.plan.structure?.[s] && !movable(s).length) pickStructure(s, store.plan.structure[s]!);
 }
 
+// ---------------------------------------------------------------- uus mäng ja liitumine (newgame.ts)
+
+/** Pooleli täidetud „Alusta mängu“ aken: jääb alles, kui vahepeal tehakse kaardil plaani. `named` = nimi on ise kirjutatud. */
+let ng: GameDraft & { named: boolean; saveSet: boolean } = { name: '', keepH: 24, pub: false, saveAs: true, named: false, saveSet: false };
+const unitsOn = (s: Side) => movable(s).length;
+
+/** „Alusta mängu“: nimi ja tähtaeg, plaan, struktuuriüksused ja mängijad ühes aknas. `op` = valmis mäng. */
+async function openNewGame(op?: GameDraft['op']) {
+  const role = currentRole();
+  if (!role) return showLobby();
+  if (session) return;
+  if (op) ng = { ...ng, op, named: false };
+  const admin = role.kind === 'admin', me = currentUser()!.username, dlg = dialog('');
+  dlg.classList.add('games', 'newgame');
+  let plans: PlanRow[] = [], ops: OpMeta[] = [], open: OpenGame[] = [], view = loadView();
+  // ilma serverita jäävad loendid tühjaks, arvuti vastu saab ka siis mängida
+  const load = async () => {
+    const [a, b, c] = await Promise.allSettled([api<{ plans: PlanMeta[]; publics: PublicPlan[] }>('/api/plans'), listOps(), api<{ templates: SavedTemplate[] }>('/api/org/templates')]);
+    if (b.status === 'fulfilled') ({ ops, open } = b.value);
+    if (c.status === 'fulfilled') templates = c.value.templates;
+    if (a.status === 'fulfilled') plans = [
+      ...a.value.plans.map((p) => ({ key: `my:${p.id}`, name: p.name, updated: p.updated, by: me, mine: true })),
+      ...a.value.publics.map((p) => ({ key: `pub:${p.id}`, name: p.name, updated: p.updated, by: p.by, mine: false }))];
+    plans.push(...ops.map((o) => ({ key: `op:${o.id}`, name: o.name, updated: o.updated, by: t('ngReady'), mine: false })));
+  };
+  const draw = () => {
+    if (!dlg.isConnected) return;
+    if (!ng.named) ng.name = ng.op?.name ?? store.plan.op?.name ?? store.plan.name;
+    if (playMode === 'aa' && !admin) playMode = 'ah';
+    const saved = !!store.plan.op || savedKind() === 'saved', watch = playMode === 'aa', ai = watch || playMode === 'ah', level = aiPick ?? store.plan.aiLevel, tom = ng.op ? ng.op.tom : store.plan.tom.on;
+    if (!ng.saveSet) ng.saveAs = !serverPlanId && !!store.plan.features.length;
+    const lists = [...dlg.querySelectorAll<HTMLDetailsElement>('details[open]')].map((x) => x.id), scroll = dlg.scrollTop, side = document.getElementById('gSide') as HTMLSelectElement | null, was = side?.value;
+    const tree = (s: Side) => ({ options: structureOptions(orgNodes(), s), now: structureShown(store.plan, orgNodes(), s), can: !store.locked && mayAdd(s) });
+    dlg.innerHTML = newGameHtml({ draft: ng, me, view, plans, structures: templates ?? [], tree: { b: tree('b'), r: tree('r') },
+      plan: { name: store.plan.name, area: !!store.plan.area, saved, units: { b: unitsOn('b'), r: unitsOn('r') } },
+      start: t(tom && !watch ? (ai ? 'tomVsAI' : 'tomHost') : 'startGame'),
+      players: `<div class="chips pm" role="group">${PLAY_MODES.filter((k) => admin || k !== 'aa').map((k) => `<button data-pm="${k}" class="${playMode === k ? 'on' : ''}" aria-pressed="${playMode === k}">${esc(t(`pm_${k}`))}</button>`).join('')}</div>
+        <p class="small">${esc(t(`pmH_${playMode}`))}</p>
+        ${watch ? '' : `<label for="gSide">${esc(t('mySide'))}</label>${admin ? `<select id="gSide"><option value="b">${esc(t('sideB'))} (${esc(t('aff_F'))})</option><option value="r" ${was === 'r' ? 'selected' : ''}>${esc(t('sideR'))} (${esc(t('aff_H'))})</option></select>` : `<p class="role-now">${esc(roleLabel())}</p>`}`}
+        ${ai || playMode === 'hha' ? `<label for="gLevel">${esc(t('aiLevel'))}</label><select id="gLevel">${AI_LEVELS.map((k) => `<option value="${k}" ${k === level ? 'selected' : ''}>${esc(t(`ai_${k}`))}</option>`).join('')}</select><p class="small">${esc(t(`aiHelp_${level}`))}</p>` : ''}
+        ${ai ? '' : `<p class="small">${esc(t('ngCodeH'))}</p>`}` }, esc, dateText, info);
+    for (const id of lists) (document.getElementById(id) as HTMLDetailsElement | null)?.setAttribute('open', '');
+    dlg.scrollTop = scroll;
+    bind();
+  };
+  const bind = () => {
+    const all = (sel: string, ev: 'onclick' | 'onchange', fn: (b: any) => void) => dlg.querySelectorAll<HTMLElement>(sel).forEach((b) => { b[ev] = () => fn(b); });
+    all('[data-x]', 'onclick', () => dlg.close());
+    dlg.querySelector<HTMLInputElement>('#ngName')!.oninput = (e) => { ng.name = (e.target as HTMLInputElement).value; ng.named = true; };
+    all('#ngKeep', 'onchange', (x) => { ng.keepH = +x.value; });
+    all('[data-ngpub]', 'onclick', (x) => { ng.pub = !!x.dataset.ngpub; draw(); });
+    all('#ngSave', 'onchange', (x) => { ng.saveAs = x.checked; ng.saveSet = true; });
+    all('#ngArea', 'onclick', async (x) => { x.disabled = true; await setArea(); draw(); });
+    all('#ngBack', 'onclick', () => { ng.op = undefined; draw(); });
+    all('#ngOwn', 'onclick', async () => {
+      if (!(await settle('open'))) return;
+      ng.op = undefined; ng.saveSet = false; dlg.close();
+      store.reset(emptyPlan()); selected = null; setServerPlan(null);
+      toast(t('ngOwnH'));
+    });
+    all('[data-ngplan]', 'onclick', async (x) => {
+      const [kind, id] = x.dataset.ngplan.split(':');
+      if (kind === 'op') { const o = ops.find((k) => k.id === +id)!; ng.op = { id: o.id, name: o.name, tom: !!o.tom }; return draw(); }
+      try { if (await (kind === 'my' ? openMine(+id) : openShared(+id))) { ng.op = undefined; ng.saveSet = false; } } catch (e) { toast(errText(e)); }
+      savedNow = null; draw();
+    });
+    all('[data-ngsort]', 'onchange', (x) => { view = { ...view, sort: x.value }; saveView(view); draw(); });
+    all('[data-maker]', 'onchange', (x) => { view = { ...view, hide: x.checked ? view.hide.filter((m) => m !== x.dataset.maker) : [...view.hide, x.dataset.maker] }; saveView(view); draw(); });
+    // struktuuriüksused: üldisest struktuurist või salvestatud mallist
+    all('[data-ngstr]', 'onchange', (x) => { pickStructure(x.dataset.ngstr, x.value); savedNow = null; draw(); });
+    all('[data-ngput]', 'onclick', async (x) => { await putTemplate(+x.dataset.ngput, x.dataset.side); savedNow = null; draw(); });
+    const tpl = async (act: string, body: object) => { try { templates = (await api<{ templates: SavedTemplate[] }>(`/api/org/templates/${act}`, body)).templates; } catch (e) { toast(errText(e)); } draw(); };
+    const edit = (x: { id: number | null; key?: string; name: string }) => void openOrgEditor(esc, async () => { await load(); draw(); }, toast, 'b', x);
+    all('#ngStrNew', 'onclick', () => edit({ id: null, key: 'own', name: '' }));
+    all('[data-ngedit]', 'onclick', (x) => edit({ id: +x.dataset.ngedit, name: templates!.find((k) => k.id === +x.dataset.ngedit)!.name }));
+    all('[data-ngshare]', 'onchange', (x) => void tpl('share', { id: +x.dataset.ngshare, shared: x.checked }));
+    all('[data-ngdel]', 'onclick', (x) => { if (!x.dataset.sure) { x.dataset.sure = '1'; x.textContent = t('deleteSure'); return; } void tpl('delete', { id: +x.dataset.ngdel }); });
+    // mängijad
+    all('[data-pm]', 'onclick', (x) => { playMode = x.dataset.pm; draw(); });
+    all('#gLevel', 'onchange', (x) => {
+      // valik kehtib alustatava mängu kohta; oma plaani jääb see ka kirja, aga valmis mängu algseisu ei muuda
+      aiPick = x.value as AiLevel;
+      if (!ng.op && !rulesLock() && !store.plan.op) store.change((pl) => (pl.aiLevel = aiPick!));
+      draw();
+    });
+    all('#ngGo', 'onclick', async (x) => { x.disabled = true; if (await go()) dlg.close(); else x.disabled = false; });
+  };
+  const go = async (): Promise<boolean> => {
+    const name = ng.name.trim(), side = (document.getElementById('gSide') as HTMLSelectElement | null)?.value as Side ?? sideOfRole(currentRole());
+    if (!name) { toast(t('err_noName')); return false; }
+    if (!ng.op && !store.plan.area) { toast(t('needArea')); return false; }
+    const kind = playMode === 'aa' ? 'watch' : playMode === 'ah' ? 'ai' : 'host', help = playMode === 'hha', own = { name, pub: ng.pub };
+    keepH = ng.keepH;
+    if (ng.op) {
+      // teine pool juba ootab samas valmis mängus: liitutakse temaga, mitte ei tehta uut mängu
+      const { id, tom } = ng.op, wait = kind === 'host' && role.kind === 'side' ? open.find((g) => g.op === id && !g.started && !g.ai && !g[role.side] && g[otherSide(role.side)]) : undefined;
+      if (wait) { await joinGame(wait.code); if (session) toast(t('ngJoined')); } else await startOp(id, kind, side, tom && kind !== 'watch', kind === 'host' ? help : undefined, own);
+    } else {
+      // plaan jääb alles ka siis, kui mäng kustutatakse. Varem salvestatud plaani üle ei kirjutata
+      const box = dlg.querySelector<HTMLInputElement>('#ngSave');
+      if (box?.checked && !store.plan.op && !(await (serverPlanId ? saveCopy('plan') : saveToServer(true)))) return false;
+      if (kind === 'host' && !rulesLock() && !store.plan.op && store.plan.friendlyAi !== help) store.change((pl) => (pl.friendlyAi = help));
+      await startGame(kind, side, kind === 'host' ? help : undefined, own);
+    }
+    if (!session) return false;
+    ng = { ...ng, op: undefined, named: false, saveSet: false };
+    joinAt = 0;
+    if (kind === 'host' && session instanceof NetSession) showCode(session.code);
+    return true;
+  };
+  draw();
+  await load();
+  draw();
+}
+/** Salvestatud struktuuriüksus kaardi serva, sama moodi nagu üldise struktuuri üksus. */
+async function putTemplate(id: number, s: Side) {
+  if (!store.plan.area) return toast(t('needArea'));
+  let nodes: OrgNode[];
+  try { ({ nodes } = await api<{ nodes: OrgNode[] }>('/api/org/templates/get', { id })); } catch (e) { return toast(errText(e)); }
+  const got: { r: ReturnType<typeof placeStructure> } = { r: 'empty' };
+  store.change((p) => { p.structure = { ...p.structure, [s]: undefined }; got.r = placeTemplate(p, id, nodes, s, { add: mayAdd(s), move: (f) => canPlace(p, f) }); });
+  const done = got.r;
+  if (typeof done === 'string') { store.undo(); return toast(t(done === 'tooMany' ? 'strMany' : done === 'needArea' ? 'needArea' : 'strEmpty')); }
+  setActive(done.ids);
+  toast(t('ngPut').replace('{n}', String(done.ids.length)));
+}
+/** Pärast mängu loomist: kood suurelt ja link teisele mängijale saatmiseks. */
+function showCode(code: string) {
+  dialog(`<h2>${esc(t('cdT'))}</h2>${joinCodeHtml(code, esc)}<p>${esc(t('cdH'))}</p>${closeRow()}`).classList.add('codebox');
+}
+document.addEventListener('click', async (e) => {
+  const b = (e.target as HTMLElement).closest?.<HTMLElement>('[data-copy]');
+  if (b) toast(t((await copyText(b.dataset.copy!)) ? 'cdDone' : 'cdFail'));
+});
+
+/** Avalikud ja enda pooleli mängud, millega saab kohe liituda. */
+let joinList: JoinGame[] = [], joinAt = 0;
+const openGamesHtml = () => `<h4>${esc(t('ngOpen'))} <button id="gFresh" class="mini">${esc(t('ngFresh'))}</button></h4>${gamesHtml(joinList, esc, dateText) || `<p class="small">${esc(t('ngOpenNone'))}</p>`}`;
+async function loadJoin() {
+  joinAt = Date.now();
+  try { joinList = (await api<{ games: JoinGame[] }>('/api/games')).games; } catch { return; }
+  const box = document.getElementById('gOpen');
+  if (box) box.innerHTML = openGamesHtml();
+}
+// loend uueneb ise, kuni see on ekraanil näha
+setInterval(() => { if (!session && !document.hidden && document.getElementById('gOpen')?.offsetParent) void loadJoin(); }, 15_000);
+document.addEventListener('click', (e) => {
+  const x = e.target as HTMLElement, j = x.closest?.<HTMLElement>('[data-joing]');
+  if (j) void joinGame(j.dataset.joing!); else if (x.id === 'gFresh') void loadJoin();
+});
+
+/** Mängu link (#join=KOOD): kood jääb meelde, kuni kasutaja on sisse loginud ja poole valinud. */
+function takeJoinLink() {
+  const m = location.hash.match(/^#join=([A-Za-z0-9]{4,6})$/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  sessionStorage.setItem('tkm-join', m[1].toUpperCase());
+}
+takeJoinLink();
+window.addEventListener('hashchange', () => { takeJoinLink(); void offerJoin(); });
+/** Külaline: kasutaja plaani asemel tühi kaart (mustandit ei puututa) ja kohe oma mängu. */
+async function enterAsGuest() {
+  store.temp = true;
+  store.reset(emptyPlan());
+  renderAll();
+  void ownMaps();
+  await joinGame(currentUser()!.guest!.code);
+  if (!session) { await new Promise((ok) => setTimeout(ok, 3000)); void leaveGuest(); }
+}
+async function offerJoin() {
+  const code = sessionStorage.getItem('tkm-join');
+  if (!code || !currentRole() || session) return;
+  const a = await choose(t('ngLinkT').replace('{c}', code), t('ngLinkH'), [['go', t('ngLinkGo').replace('{r}', roleLabel())], ['role', t('ngLinkRole')]]);
+  if (a === 'role') return showLobby();
+  sessionStorage.removeItem('tkm-join');
+  if (a) void joinGame(code);
+}
+
 // ---------------------------------------------------------------- mäng
 /** Admin mängib arvuti vastu valitud poole pataljoniülemana, et udu kehtiks ka temale. */
 /**
@@ -2765,7 +2962,7 @@ async function readArea(bbox: [number, number, number, number]) {
 const commander = (role: Role, side: Side): Role => (role.kind === 'admin' ? { kind: 'side', side, node: orgNodes().find((n) => n.side === side && !n.parent)?.id ?? side } : role);
 
 /** Mängu alustamine valitud rollis. Arvutivastase vastu mängides valib admin poole ise. */
-async function startGame(kind: 'ai' | 'host' | 'watch', side: Side, help?: boolean) {
+async function startGame(kind: 'ai' | 'host' | 'watch', side: Side, help?: boolean, own?: NewGame) {
   const role = currentRole();
   if (!role) return showLobby();
   // TOM käib alati serveris oleva olukorra järgi, sest server hoiab olukorda kuni kella käivitumiseni peidus
@@ -2774,17 +2971,17 @@ async function startGame(kind: 'ai' | 'host' | 'watch', side: Side, help?: boole
     // valmis mäng: stsenaariumi paneb kokku server oma koopiast. Algseisu alustamine üle ei kirjuta, muudatuste kohta küsitakse
     const go = await settle('play'), p = store.plan;
     if (!go) return;
-    return startOp(p.op!.id, kind, side, (go === 'asis' ? baseOf(p, null)?.tom ?? p.tom.on : p.tom.on) && kind !== 'watch', help);
+    return startOp(p.op!.id, kind, side, (go === 'asis' ? baseOf(p, null)?.tom ?? p.tom.on : p.tom.on) && kind !== 'watch', help, own);
   }
   if (store.plan.weatherMode === 'real') await fetchWeather();
   let scn;
-  try { scn = scenarioFromPlan(store.plan); } catch (e) { return toast(t((e as Error).message as Key)); }
+  try { scn = { ...scenarioFromPlan(store.plan), ...(own?.name ? { name: own.name } : {}) }; } catch (e) { return toast(t((e as Error).message as Key)); }
   try {
-    if (kind === 'host') session = await NetSession.host(scn, role, undefined, keepH);
-    else if (kind === 'watch') session = await NetSession.host(scn, role, 'both', keepH, aiPick ?? undefined);
+    if (kind === 'host') session = await NetSession.host(scn, role, undefined, keepH, undefined, own);
+    else if (kind === 'watch') session = await NetSession.host(scn, role, 'both', keepH, aiPick ?? undefined, own);
     else {
       try {
-        session = await NetSession.host(scn, role, otherSide(side), keepH, aiPick ?? undefined);
+        session = await NetSession.host(scn, role, otherSide(side), keepH, aiPick ?? undefined, own);
       } catch (e) {
         if ((e as Error).message !== 'noServer') throw e;
         session = new LocalSession({ ...scn, aiLevel: aiPick ?? scn.aiLevel }, side, role, orgNodes());
@@ -2795,11 +2992,11 @@ async function startGame(kind: 'ai' | 'host' | 'watch', side: Side, help?: boole
   enterGame();
 }
 /** Mäng serveris olevast operatsioonist. */
-async function startOp(op: number, kind: 'ai' | 'host' | 'watch', side: Side, tom: boolean, help?: boolean) {
+async function startOp(op: number, kind: 'ai' | 'host' | 'watch', side: Side, tom: boolean, help?: boolean, own?: NewGame) {
   const role = currentRole();
   if (!role) return showLobby();
   const as = kind === 'ai' && tom ? commander(role, side) : role;
-  try { session = await NetSession.hostOp(op, as, kind === 'watch' ? 'both' : kind === 'ai' ? otherSide(side) : undefined, keepH, aiPick ?? undefined, help); } catch (e) { return toast(netError(e)); }
+  try { session = await NetSession.hostOp(op, as, kind === 'watch' ? 'both' : kind === 'ai' ? otherSide(side) : undefined, keepH, aiPick ?? undefined, help, own); } catch (e) { return toast(netError(e)); }
   if (as !== role) { session.control({ eye: { vision: 'all', side } }); toast(t('adminPlays')); }
   enterGame();
 }
@@ -3069,6 +3266,8 @@ function bindInfo() {
 
 function quitGame() {
   session?.close();
+  // külalisel muud ei ole kui see mäng: lahkudes läheb ta sisselogimise lehele
+  if (currentUser()?.guest) return void leaveGuest();
   if (session) sessionStorage.removeItem('tkm-code');
   clearTimeout(draftTimer); draftTimer = 0; tomData = null;
   session = null; state = null; mode = 'plan'; peers = { b: 0, r: 0, a: 0 };
@@ -3102,7 +3301,7 @@ function showOver() {
   el.innerHTML = `<div><h2>${esc(title)}</h2><p>${esc(t(`over_${o.reason}`))}</p>
     ${m ? `<table class="sum"><tr><td></td><td class="b">${esc(t('sideB'))}</td><td class="r">${esc(t('sideR'))}</td></tr>
       ${row('score', (x) => String(x.score))}${row('unitsLost', (x) => `${x.unitsLost}/${x.units}`)}${row('menLost', (x) => `${x.menLost}/${x.men}`)}</table>` : ''}
-    <div class="row">${session instanceof NetSession ? `<button id="bnAar">${esc(t('aarTitle'))}</button>` : ''}<button id="bnMap">${esc(t('lookMap'))}</button><button id="bnOk" class="on">${esc(t('quit'))}</button></div></div>`;
+    <div class="row">${session instanceof NetSession && !currentUser()?.guest ? `<button id="bnAar">${esc(t('aarTitle'))}</button>` : ''}<button id="bnMap">${esc(t('lookMap'))}</button><button id="bnOk" class="on">${esc(t('quit'))}</button></div></div>`;
   $('map').appendChild(el);
   $('bnMap').onclick = () => el.remove();
   $('bnOk').onclick = quitGame;
@@ -3592,6 +3791,7 @@ store.onChange(() => {
   if (!drag) { renderLeft(); renderRight(); renderTop(); renderTimeline(); }
   queueSaved();
 });
+store.onChange(() => drafts.touch(store.replaced));
 
 map.on('load', () => {
   refreshGrid = initMgrsGrid(map, () => settings.mgrs, 'night');
@@ -3602,7 +3802,7 @@ map.on('load', () => {
 });
 renderAll();
 // Sisselogimine ja rolli valik katavad äpi, kuni kasutaja on sisse loginud ja rolli valinud.
-startAccount(() => { renderAll(); void afterRole().then(ownMaps); });
+startAccount(() => { if (currentUser()?.guest) return void enterAsGuest(); renderAll(); void afterRole().then(ownMaps).then(offerJoin); });
 
 /** Enda kaardid serverist: lisatakse aluskaartide valikusse ja kõrgusmudel 3D-vaatesse. */
 async function ownMaps() {

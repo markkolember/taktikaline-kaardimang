@@ -1,14 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { copyName, shortName } from './names.js';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
 import { ORG_KINDS, coverReplay, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
-  Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
+  Limiter, Sessions, checkPassword, clientIp, guestName, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
+  type Guest,
 } from './auth.js';
 import { Ops } from './ops.js';
-import type { OpenGame } from './rooms.js';
+import type { GuestGame, JoinGame, OpenGame } from './rooms.js';
 import { WeatherSource } from './weather.js';
 import { MapFiles } from './maps.js';
 import { Ollama } from './ollama.js';
@@ -58,6 +59,15 @@ export class Api {
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
   /** Käimasolevad mängud, mille saab valmis mängude loendist valida (rooms.ts). */
   openGames: () => OpenGame[] = () => [];
+  /** Mäng, kuhu külaline selle koodiga pääseb (rooms.ts). */
+  guestGame: (code: string, guest: number | null) => GuestGame | null = () => null;
+  /** Valed koodid: ühelt aadressilt ja kogu serveris. */
+  private guestIp = new Limiter(10, 15 * 60_000);
+  private guestAll = new Limiter(2000, 15 * 60_000);
+  /** Struktuur, millest külaline oma koha valib. Varustust ta ei näe. */
+  private guestAnswer(g: Guest, game: GuestGame) { return { guest: { id: g.id, username: g.username }, game: { code: game.code, name: game.name, ai: game.ai }, nodes: this.db.org().map(({ kit: _kit, ...n }) => n) }; }
+  /** Mängud, millega kasutaja saab liituda ilma koodi küsimata: avalikud ja need, kus ta juba osaleb. */
+  joinGames: (user: number) => JoinGame[] = () => [];
   onOrgChange: () => void = () => {};
 
   constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly maps = new MapFiles(null), readonly ollama = new Ollama()) {
@@ -83,6 +93,9 @@ export class Api {
     void this.mailer.send(u.email, 'Kaardimäng: kinnita konto / confirm account',
       `Tere, ${u.username}!\n\nKinnita oma konto selle lingiga (kehtib 48 tundi):\n${publicUrl()}/#verify=${tok}\n\nKui sa kontot ei loonud, ära tee midagi.\n\nOpen the link above to confirm your account.\n`);
   }
+
+  /** Mallide loend kasutajale; teise looja nimest ainult osa enne @-märki. */
+  private templatesFor(u: User) { return this.db.orgTemplates(u).map((x) => ({ ...x, by: x.by && shortName(x.by) })); }
 
   /**
    * Häire: kõigile teistele kasutajatele kohe ekraanile ja e-postiga (kui aadress on olemas).
@@ -141,8 +154,8 @@ export class Api {
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, path: string) {
-    const send = (status: number, data: unknown, cookie?: string) => {
-      const h: Record<string, string> = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
+    const send = (status: number, data: unknown, cookie?: string | string[]) => {
+      const h: Record<string, string | string[]> = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
       if (cookie) h['set-cookie'] = cookie;
       res.writeHead(status, h).end(JSON.stringify(data));
     };
@@ -152,11 +165,29 @@ export class Api {
       const me = this.sessions.user(req);
       const need = () => { if (!me) throw new HttpError(401, 'login'); return me; };
       const needAdmin = () => { if (!need().admin) throw new HttpError(403, 'adminOnly'); return me!; };
+      // kaardipilt on vajalik ka külalisele
+      const needView = () => { if (!me && !this.sessions.guest(req)) need(); };
       const route = `${method} ${path}`;
       const ip = clientIp(req);
 
       if (route === 'GET /api/config') return send(200, this.config());
       if (route === 'GET /api/me') return send(200, { user: me ? publicUser(me) : null, ...this.config() });
+
+      // ------------------------------------------------ külaline: koodiga ühte mängu ilma kontota. Muud API osad nõuavad kontot
+      if (route === 'GET /api/guest') {
+        const g = me ? null : this.sessions.guest(req), game = g && this.guestGame(g.code, g.id);
+        return send(200, g && game ? this.guestAnswer(g, game) : { guest: null });
+      }
+      if (route === 'POST /api/guest') {
+        if (this.guestIp.blocked(ip) || this.guestAll.blocked('all')) throw new HttpError(429, 'tooMany');
+        const b = await body(req), name = guestName(b.name), code = String(b.code ?? '').trim().toUpperCase(), old = this.sessions.guest(req);
+        if (!name) throw new HttpError(400, 'badGuestName');
+        // samasse mängu tagasi tulles jääb külaline samaks, et ta ei saaks poolt vahetada
+        const same = old?.code === code ? old : null, game = /^[A-Z0-9]{4,6}$/.test(code) ? this.guestGame(code, same?.id ?? null) : null;
+        if (!game) { this.guestIp.hit(ip); this.guestAll.hit('all'); throw new HttpError(404, 'noGame'); }
+        const g = same ?? { id: -randomInt(1, 2 ** 47), username: name, code };
+        return send(200, this.guestAnswer(g, game), this.sessions.guestCookie(req, { ...g, until: game.until }));
+      }
 
       if (route === 'POST /api/register') {
         if (!this.registrationOpen()) throw new HttpError(403, 'regClosed');
@@ -215,7 +246,7 @@ export class Api {
         return send(200, { ok: true });
       }
 
-      if (route === 'POST /api/logout') return send(200, { ok: true }, this.sessions.cookie(req, null));
+      if (route === 'POST /api/logout') return send(200, { ok: true }, [this.sessions.cookie(req, null), this.sessions.guestCookie(req, null)]);
 
       // unustatud parool: kasutajanimi või e-post. Vastus on alati sama, et kontosid ei saaks välja uurida.
       if (route === 'POST /api/forgot') {
@@ -320,46 +351,57 @@ export class Api {
         return send(200, { nodes: this.db.org() });
       }
 
-      // ------------------------------------------------ struktuurimallid (admin): valmis tüüpstruktuurid ja enda salvestatud
-      if (route === 'GET /api/org/templates') { needAdmin(); return send(200, { templates: this.db.orgTemplates() }); }
+      // ------------------------------------------------ struktuurimallid: valmis tüüpstruktuurid, enda salvestatud ja teiste avalikud
+      if (route === 'GET /api/org/templates') return send(200, { templates: this.templatesFor(need()) });
       if (path.startsWith('/api/org/templates/') && method === 'POST') {
-        needAdmin();
-        const b = await body(req), act = path.slice('/api/org/templates/'.length), side = b.side === 'b' || b.side === 'r' ? b.side : null;
+        const u = need();
+        const b = await body(req, 512 * 1024), act = path.slice('/api/org/templates/'.length), side = b.side === 'b' || b.side === 'r' ? b.side : null;
+        // muuta tohib ainult enda malli, kasutada ka teiste avalikku
+        const all = this.db.orgTemplates(u), seen = (id: number) => (all.some((x) => x.id === id) ? this.db.orgTemplate(id) : null);
+        const own = (id: number) => { if (!all.some((x) => x.id === id && x.mine)) throw new HttpError(404, 'noTemplate'); };
+        if (act === 'share') {
+          own(Number(b.id));
+          this.db.shareOrgTemplate(Number(b.id), b.shared === true);
+          return send(200, { templates: this.templatesFor(u) });
+        }
         if (act === 'delete') {
-          if (!this.db.deleteOrgTemplate(Number(b.id))) throw new HttpError(404, 'noTemplate');
-          return send(200, { templates: this.db.orgTemplates() });
+          own(Number(b.id));
+          this.db.deleteOrgTemplate(Number(b.id));
+          return send(200, { templates: this.templatesFor(u) });
         }
         // malli avamine redaktoris: valmis tüüp (key) või enda salvestatud (id), alati siniste id-dega
         if (act === 'get') {
-          const f = forceOf(b.key), nodes = f ? forceOrg(f, 'b') : this.db.orgTemplate(Number(b.id));
+          const f = forceOf(b.key), saved = f ? null : seen(Number(b.id)), nodes = f ? forceOrg(f, 'b') : saved?.nodes;
           if (!nodes) throw new HttpError(404, 'noTemplate');
-          return send(200, { nodes, name: f ? f.et : this.db.orgTemplateName(Number(b.id)) });
+          return send(200, { nodes, name: f ? f.et : saved!.name });
         }
         // malli salvestamine redaktorist: sõlmed kaasas, id puudub = uus mall, id = olemasoleva muutmine
         if (act === 'put') {
           const name = String(b.name ?? '').trim().slice(0, 60), id = b.id == null ? null : Number(b.id);
           if (!name) throw new HttpError(400, 'noName');
-          if (id == null && this.db.orgTemplates().length >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
+          if (id != null) own(id);
+          if (id == null && this.db.orgTemplateCount(u.id) >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
           let nodes;
           try {
-            const own = orgToSide(validateOrg([...(Array.isArray(b.nodes) ? b.nodes : []).filter((n: any) => n?.side === 'b'), { id: 'r', side: 'r', parent: null, kind: 'bn', name: '-' }]).filter((n) => n.side === 'b'), 'b');
-            nodes = own;
+            const mine = orgToSide(validateOrg([...(Array.isArray(b.nodes) ? b.nodes : []).filter((n: any) => n?.side === 'b'), { id: 'r', side: 'r', parent: null, kind: 'bn', name: '-' }]).filter((n) => n.side === 'b'), 'b');
+            nodes = mine;
           } catch { throw new HttpError(400, 'badOrg'); }
-          if (!this.db.putOrgTemplate(id, name, nodes)) throw new HttpError(404, 'noTemplate');
-          return send(200, { templates: this.db.orgTemplates() });
+          if (!this.db.putOrgTemplate(u.id, id, name, nodes)) throw new HttpError(404, 'noTemplate');
+          return send(200, { templates: this.templatesFor(u) });
         }
         if (!side) throw new HttpError(400, 'badRequest');
         if (act === 'save') {
           const name = String(b.name ?? '').trim().slice(0, 60);
           if (!name) throw new HttpError(400, 'noName');
-          if (this.db.orgTemplates().length >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
-          this.db.saveOrgTemplate(name, side);
-          return send(200, { templates: this.db.orgTemplates() });
+          if (this.db.orgTemplateCount(u.id) >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
+          this.db.saveOrgTemplate(u.id, name, side);
+          return send(200, { templates: this.templatesFor(u) });
         }
         // malli kasutamine asendab ainult ühe poole struktuuri
         if (act === 'apply') {
-          const f = forceOf(b.key), saved = f ? null : this.db.orgTemplate(Number(b.id));
-          const nodes = f ? forceOrg(f, side) : saved && orgToSide(saved, side);
+          needAdmin();
+          const f = forceOf(b.key), saved = f ? null : seen(Number(b.id));
+          const nodes = f ? forceOrg(f, side) : saved && orgToSide(saved.nodes, side);
           if (!nodes) throw new HttpError(404, 'noTemplate');
           try { this.db.replaceOrg(validateOrg([...this.db.org().filter((n) => n.side !== side), ...nodes])); } catch { throw new HttpError(400, 'badOrg'); }
           this.onOrgChange();
@@ -386,9 +428,9 @@ export class Api {
       }
 
       // ------------------------------------------------ enda kaardid serveri kaustast: ainult sisselogitud kasutajale (maps.ts)
-      if (route === 'GET /api/maps') { need(); return send(200, { maps: this.maps.list() }); }
+      if (route === 'GET /api/maps') { needView(); return send(200, { maps: this.maps.list() }); }
       if (path.startsWith('/api/maps/') && method === 'GET') {
-        need();
+        needView();
         const m = /^\/api\/maps\/([^/]+)\/(\d+)\/(\d+)\/(\d+)$/.exec(path), tile = m && this.maps.tile(m[1], +m[2], +m[3], +m[4]);
         // brauser ei tohi kaarti kettale jätta
         res.setHeader('cache-control', 'private, no-store');
@@ -448,7 +490,30 @@ export class Api {
         return send(200, { ok: true });
       }
 
+      // ------------------------------------------------ mustand: iga konto oma pooleli töö, mida teised ei näe
+      if (route === 'GET /api/draft') { const d = this.db.draft(need().id); return send(200, { draft: d && { rev: d.updated, data: JSON.parse(d.data), link: d.link && JSON.parse(d.link) } }); }
+      if (route === 'GET /api/draft/states') return send(200, { states: this.db.draftStates(need().id) });
+      if (route === 'POST /api/draft/state') {
+        const s = this.db.draftState(need().id, Number((await body(req)).id));
+        if (!s) throw new HttpError(404, 'noPlan');
+        return send(200, { state: { data: JSON.parse(s.data), link: s.link && JSON.parse(s.link) } });
+      }
+      if (route === 'POST /api/draft/save' || route === 'POST /api/draft/keep') {
+        const u = need(), b = await body(req, PLAN_MAX + 8192), cur = this.db.draft(u.id);
+        if (!b.data || typeof b.data !== 'object' || b.data.version !== 1 || !Array.isArray(b.data.features)) throw new HttpError(400, 'badPlan');
+        const link = b.link && typeof b.link === 'object' ? JSON.stringify(b.link) : null;
+        if ((link?.length ?? 0) > 4096) throw new HttpError(400, 'badRequest');
+        if (path.endsWith('/keep')) { this.db.keepDraft(u.id, JSON.stringify(b.data), link, Date.now()); return send(200, { ok: true }); }
+        // teises arvutis vahepeal muudetud mustandit üle ei kirjutata
+        if ((cur?.updated ?? null) !== (b.rev ?? null)) throw new HttpError(409, 'draftChanged');
+        const was = cur && JSON.parse(cur.data), data = JSON.stringify(b.sameArea === true && was ? { ...b.data, area: was.area } : b.data);
+        if (data.length > PLAN_MAX) throw new HttpError(413, 'tooBig');
+        const cut = !!was && was.features.length >= 4 && b.data.features.length < was.features.length / 2;
+        return send(200, { rev: this.db.saveDraft(u.id, data, link, b.keep === true || cut) });
+      }
+
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
+      if (route === 'GET /api/games') return send(200, { games: this.joinGames(need().id).map(({ host, ...g }) => ({ ...g, by: shortName((host !== null && this.db.userById(host)?.username) || '') })) });
       if (route === 'GET /api/ops') { const ops = this.ops.list(need().admin), seen = new Set(ops.map((o) => o.id)); return send(200, { ops, open: this.openGames().filter((g) => seen.has(g.op)) }); }
       if (path.startsWith('/api/ops/') && method === 'POST') {
         const u = need();

@@ -5,7 +5,7 @@ import { validatePlan, type Plan } from './plan';
  * kui kasutaja selle ülekirjutamist kinnitab. Siin peetakse meeles, millise salvestatud seisu pealt praegu töötatakse.
  */
 export interface Base { id: number; /** Millal see seis serverisse salvestati (0 = avatud mängus ei ole oma pool veel midagi salvestanud). */ at: number; /** Salvestatud sisu jälg. */ sig: string; /** Kas salvestatud seis on TOM-i olukord. */ tom: boolean }
-interface Bases { op?: Base & { as: string }; plan?: Base }
+export interface Bases { op?: Base & { as: string }; plan?: Base }
 const KEY = 'tkm-base';
 
 // --- Sisu jälg: sama plaan annab sama jälje ka pärast lehe uuesti laadimist ---
@@ -26,6 +26,10 @@ export function signature(p: Plan): string {
 let bases: Bases = {};
 try { bases = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}; } catch { /* algseis pole teada */ }
 function keep() { try { localStorage.setItem(KEY, JSON.stringify(bases)); } catch { /* */ } }
+
+/** Algseisu jäljed käivad mustandiga kaasas, et teises arvutis oleks sama teada. */
+export const getBases = () => bases;
+export function setBases(b: Bases | null | undefined) { bases = b && typeof b === 'object' ? b : {}; keep(); }
 
 /** Plaan on praegu täpselt selline nagu serveris: mäng (`op`) või oma plaan (`plan`). */
 export function markSaved(kind: 'op' | 'plan', p: Plan, id: number, at: number) {

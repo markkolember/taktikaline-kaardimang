@@ -67,6 +67,11 @@ const H: Record<string, Txt> = {
   kitSum: { et: 'Kõigi selle üksuse alluvate masinad ja relvad kokku liidetud.', en: 'Total of all sub-units.' },
   tpl: { et: 'Tüüpstruktuur on valmis puu (nt motolaskurpataljon), mille saab ühe klõpsuga kasutusele võtta. „Muuda“ avab selle redaktoris; valmis tüüp avaneb koopiana ja originaal jääb alles.', en: 'Template structure. Ready-made types open as a copy.' },
   forces: { et: 'Tüüpüksused: vali tüüp, pool ja suurus ning klõpsa kaardil – rühm või kompanii koos toetusega tuleb kaardile rivisse.', en: 'Place a ready-made unit on the map.' },
+  // --- mängu alustamine, liitumine ja salvestamine
+  guest: { et: 'Mängu looja näeb kuuekohalist koodi pärast alustamist paremal osas K ja saadab selle sulle. Kirjuta kood ja mängijanimi, vali pool ja struktuuriüksus. Külaline näeb ainult seda ühte mängu ja oma poolt: plaane, salvestusi ega teisi mänge ta ei näe. Kood kehtib, kuni mäng lõpeb või aegub.', en: 'The creator sees the six-character code in K after starting and sends it to you. Type the code and a player name, then pick a side and a unit. A guest sees only this one game and their own side. The code works until the game ends or expires.' },
+  newgame: { et: '1. Anna mängule nimi ja tähtaeg ning vali, kas mäng on privaatne või avalik. 2. Vali plaan või tee uus. 3. Vali struktuuriüksused. 4. Vali, kes mängivad, ja vajuta „Alusta mängu“. Mäng kasutab plaanist koopiat: plaan ja struktuuriüksused jäävad alles ka siis, kui mäng aegub või kustutatakse.', en: 'Name and expiry, plan, units, players, then start. The game uses a copy: plans and units stay even if the game is deleted.' },
+  joincode: { et: 'Mängu looja näeb kuuekohalist koodi kohe pärast alustamist ja hiljem paremal osas K. Ta saadab koodi või lingi teisele mängijale. Teine mängija kirjutab koodi lahtrisse „Liitu koodiga“ ja vajutab „Liitu“. Kontota mängija valib sisselogimise lehel „Liitu koodiga“, kirjutab koodi ja mängijanime ning valib poole ja üksuse. Kood kehtib, kuni mäng lõpeb või aegub.', en: 'The creator sees the six-character code after starting and later in K, and sends the code or the link to the other player, who types it under “Join with a code”. Without an account the same choice is on the login page. The code works until the game ends or expires.' },
+  saving: { et: '1. Mustand: salvestub ise serverisse mõni sekund pärast iga muudatust ja kirjutab eelmise üle. 2. Varasemad seisud: alles on viimased 10, umbes iga 10 minuti järel. 3. Nimega plaan: tekib ainult siis, kui sa ise salvestad, ja seda ei kirjutata kunagi ise üle. 4. Mäng: alguse plaan ja kogu kulg salvestuvad ise, iga 10 sekundi järel sama koopia peale.', en: '1. The draft saves itself to the server a few seconds after every change. 2. The last 10 earlier states, about every 10 minutes. 3. A named plan is made only when you save it and is never overwritten by itself. 4. A game saves its starting plan and whole course by itself every 10 seconds.' },
   // --- menüüde osad ja käsu väljad
   'sec.role': { et: 'Kes sa selles mängus oled: pool, ametikoht ja üksus struktuuris. Mängu ajal rolli ei vahetata.', en: 'Who you are: side, post and unit. The role is locked during a game.' },
   'sec.make': { et: 'KOOSTA: mida sa valmis teed – VA tõenäoline manööver, võtmemaastik, ülesanded jagudele, positsioonid, koondtulealad, pioneerikavand, kaudtulekavand ning probleemid ja toetusvajadus.', en: 'PREPARE: what you produce from the order.' },
@@ -181,7 +186,8 @@ function show(el: HTMLElement) {
   const no = document.createElement('b');
   no.className = 'infono'; no.textContent = el.dataset.head ?? '';
   pop.append(no, document.createTextNode(helpText(key)));
-  document.body.appendChild(pop);
+  // avatud akna sees peab selgitus olema aknas, muidu jääks see akna taha
+  (el.closest('dialog') ?? document.body).appendChild(pop);
   const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
   pop.style.left = `${Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2))}px`;
   pop.style.top = `${r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6}px`;

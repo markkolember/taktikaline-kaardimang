@@ -71,7 +71,9 @@ describe('operatsioonid, tulemused ja seaded', () => {
   it('tüüpstruktuur ja enda mall', async () => {
     const adm = await login('malliadmin', true), usr = await login('mallita');
     const tpl = (act: string, b: object, who = adm) => call(`/api/org/templates/${act}`, b, who);
-    expect((await call('/api/org/templates', undefined, usr)).status).toBe(403);
+    // üldist struktuuri muudab ainult admin, enda malle võib teha igaüks
+    expect((await call('/api/org/templates')).status).toBe(401);
+    expect((await call('/api/org/templates', undefined, usr)).data.templates).toEqual([]);
     expect((await tpl('apply', { key: 'motor', side: 'r' }, usr)).status).toBe(403);
     const before = app.db.org();
     const nodes = (await tpl('apply', { key: 'motor', side: 'r' })).data.nodes;
@@ -86,6 +88,23 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect((await tpl('delete', { id: saved[0].id })).data.templates).toEqual([]);
     expect((await tpl('apply', { id: 999, side: 'b' })).status).toBe(404);
     app.db.replaceOrg(before);
+  });
+  it('kasutaja enda struktuuriüksus: teised näevad ainult avalikku, muudab ainult looja', async () => {
+    const me = await login('struktuuritegija@kodu.ee'), other = await login('vaataja9'), adm = await login('vaatajaadmin', true);
+    const tpl = (act: string, b: object, who = me) => call(`/api/org/templates/${act}`, b, who), list = async (who: string) => (await call('/api/org/templates', undefined, who)).data.templates as any[];
+    const { nodes } = (await tpl('get', { key: 'motor' })).data;
+    const id = (await tpl('put', { id: null, name: 'Minu rood', nodes })).data.templates[0].id;
+    expect(await list(me)).toMatchObject([{ id, name: 'Minu rood', mine: true, shared: false }]);
+    for (const who of [other, adm]) {
+      expect((await list(who)).some((x) => x.id === id)).toBe(false);
+      for (const act of ['get', 'put', 'share', 'delete']) expect((await tpl(act, { id, name: 'x', nodes, shared: true }, who)).status).toBe(404);
+    }
+    await tpl('share', { id, shared: true });
+    // looja nimest on näha ainult osa enne @-märki
+    expect((await list(other)).find((x) => x.id === id)).toMatchObject({ by: 'struktuuritegija', mine: false, shared: true });
+    expect((await tpl('get', { id }, other)).data.nodes).toHaveLength(nodes.length);
+    for (const act of ['put', 'share', 'delete']) expect((await tpl(act, { id, name: 'x', nodes, shared: false }, other)).status).toBe(404);
+    expect((await tpl('delete', { id })).status).toBe(200);
   });
   it('nimega mäng: selgitus, kaasas olev struktuur ja kätteandmine; algseadistus ei muutu ise', async () => {
     const adm = await login('looja', true), usr = await login('osaleja');

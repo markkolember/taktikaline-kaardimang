@@ -186,6 +186,8 @@ export class PlanStore {
   /** Millal mustand viimati brauserisse jõudis; `draftFail` = brauser ei võtnud seda vastu (täis või keelatud). */
   draftAt = 0;
   draftFail = false;
+  /** Käimasolev muudatus on teise plaani avamine (kuulajatele). */
+  replaced = false;
 
   constructor() {
     this.plan = load() ?? emptyPlan();
@@ -236,7 +238,9 @@ export class PlanStore {
   reset(p: Plan) {
     this.undoStack = []; this.redoStack = [];
     this.plan = p;
+    this.replaced = true;
     this.emit();
+    this.replaced = false;
   }
 
   find(id: string | null) { return id ? this.plan.features.find((f) => f.id === id) ?? null : null; }
