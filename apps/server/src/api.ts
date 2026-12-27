@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { copyName, shortName } from './names.js';
 import { randomBytes } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
 import { ORG_KINDS, coverReplay, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
@@ -125,6 +126,8 @@ export class Api {
     const r = this.db.resultOf(code);
     if (!r) throw new HttpError(404, 'noAar');
     if (!u.admin && !r.data.who?.includes(u.id)) throw new HttpError(403, 'forbidden');
+    // salvestis näitab mõlemat poolt: mängija saab selle alles siis, kui mängu enam jätkata ei saa
+    if (r.data.running && !u.admin && !this.db.closedGame(code)) throw new HttpError(403, 'aarRunning');
     const [head, ...parts] = this.db.replay(code).map((x) => inflateRawSync(x).toString());
     if (!head) throw new HttpError(404, 'noAar');
     return { r, head, parts };
@@ -395,7 +398,7 @@ export class Api {
       }
 
       // ------------------------------------------------ plaanid: iga kasutaja näeb ainult oma plaane
-      if (route === 'GET /api/plans') return send(200, { plans: this.db.plans(need().id) });
+      if (route === 'GET /api/plans') { const u = need(); return send(200, { plans: this.db.plans(u.id), publics: this.db.publicPlans(u.id).map((p) => ({ ...p, by: shortName(p.by) })) }); }
       if (route === 'POST /api/plans/get') {
         const b = await body(req);
         const p = this.db.plan(need().id, Number(b.id));
@@ -413,9 +416,31 @@ export class Api {
         if (id == null && this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
         // `rev` on salvestus, mille pealt muudeti: teises arvutis vahepeal salvestatut üle ei kirjutata
         if (id != null && Number.isInteger(b.rev) && (this.db.plan(u.id, id)?.updated ?? b.rev) !== b.rev) throw new HttpError(409, 'baseChanged');
-        const meta = this.db.savePlan(u.id, id, name, data);
+        // mängust avatud plaanis on ka see, mida teine pool näha ei tohi: seda avalikuks teha ei saa
+        const open = id == null ? b.shared === true : !!this.db.plan(u.id, id)?.shared;
+        if (open && b.data.op) throw new HttpError(400, 'opPlanPublic');
+        const meta = this.db.savePlan(u.id, id, name, data, { shared: open });
         if (!meta) throw new HttpError(404, 'noPlan');
         return send(200, { plan: meta });
+      }
+      if (route === 'POST /api/plans/share') {
+        const u = need(), b = await body(req), p = this.db.plan(u.id, Number(b.id));
+        if (!p) throw new HttpError(404, 'noPlan');
+        if (b.shared === true && JSON.parse(p.data).op) throw new HttpError(400, 'opPlanPublic');
+        this.db.sharePlan(u.id, p.id, b.shared === true);
+        return send(200, { ok: true });
+      }
+      // teise kasutaja avaliku plaani avamine: avaja saab oma koopia ja algne plaan ei muutu. Kui koopia samast salvestusest
+      // on juba olemas, avatakse see; `fresh` teeb ikka uue
+      if (route === 'POST /api/plans/copy') {
+        const u = need(), b = await body(req), src = this.db.publicPlan(Number(b.id));
+        if (!src) throw new HttpError(404, 'noPlan');
+        const had = b.fresh === true ? null : this.db.publicPlans(u.id).find((p) => p.id === src.id)?.copy, old = had ? this.db.plan(u.id, had) : null;
+        if (old) return send(200, { plan: { ...old, data: JSON.parse(old.data) }, created: false });
+        if (this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
+        const { op: _op, ...data } = JSON.parse(src.data), name = copyName(src.name, u.username, new Date());
+        const meta = this.db.savePlan(u.id, null, name, JSON.stringify({ ...data, name }), { src: src.id, srcRev: src.updated })!;
+        return send(200, { plan: { ...meta, data: { ...data, name } }, created: true });
       }
       if (route === 'POST /api/plans/delete') {
         const b = await body(req);

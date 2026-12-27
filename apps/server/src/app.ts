@@ -56,7 +56,8 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
       return c && { ...c, model };
     },
     loadOp: (id, admin) => api.ops.game(id, admin), claimSide: (...a) => api.ops.claim(...a), releaseSides: (...a) => api.ops.release(...a),
-    onOver: (name, data, code) => db.addResult(name, data, code),
+    onResult: (name, data, code) => db.putResult(name, data, code),
+    usedCode: (code) => !!db.resultOf(code),
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
     snaps: { put: (...a) => db.addSnap(...a), get: (...a) => db.snap(...a) },
     loadReplay: (account, code) => api.replayFor(account, code),

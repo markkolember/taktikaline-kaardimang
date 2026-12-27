@@ -1387,7 +1387,7 @@ function renderGames(body: HTMLElement) {
     ${op ? `<p><b>${esc(op.name)}</b> (${esc(t(`own_${op.as}`))})</p>` : ''}
     ${plan ? `<div id="saveInfo" class="saveinfo ${savedKind()}">${savedHtml()}</div>` : ''}
     <div class="col">${b('fOps', 'opsT')}${op ? b('fOpSave', 'opUpdate', plan && canSaveOp(store.plan)) + b('fOpLeave', 'opLeave') : ''}</div>
-    <h4>${esc(t('planGroup'))}</h4><div class="col">${b('fNew', 'newPlan')}${b('fSrvSave', 'srvSave')}${b('fSrvList', 'srvList')}</div>`;
+    <h4>${esc(t('planGroup'))}</h4><div class="col">${b('fNew', 'newPlan')}<label class="chk" title="${esc(t(op ? 'err_opPlanPublic' : 'shHelp'))}"><input type="checkbox" id="fShared" ${planShared && !op ? 'checked' : ''} ${plan && !op ? '' : 'disabled'}>${esc(t('shPublicL'))}</label>${b('fSrvSave', 'srvSave')}${b('fSrvList', 'srvList')}</div>`;
   bindFiles();
 }
 /** Mängitud mängud ja uus mäng salvestatud olukorrast. */
@@ -1402,17 +1402,17 @@ function renderReplays(body: HTMLElement) {
   if (!again) return;
   body.querySelectorAll<HTMLElement>('[data-am]').forEach((b) => (b.onclick = () => { playMode = b.dataset.am as typeof playMode; renderRight(); }));
   document.getElementById('amSide')?.addEventListener('change', (e) => { againSide = (e.target as HTMLSelectElement).value as Side; });
-  $('amGo').onclick = () => void playAgain(again);
+  $('amGo').onclick = () => void playAgain(again.game, state?.view.t ?? 0);
 }
 /** Kumba poolt admin uuesti mängides juhib. */
 let againSide: Side = 'b';
 /** Uus mäng järelarutelu praegusest hetkest: algab pausil samade kohtade, kaotuste ja laskemoonaga. */
-async function playAgain(from: ReplaySession) {
+async function playAgain(game: string, at: number) {
   const role = currentRole();
   if (!role) return showLobby();
-  const at = state?.view.t ?? 0, me = role.kind === 'side' ? role.side : againSide;
+  const me = role.kind === 'side' ? role.side : againSide;
   let next: NetSession;
-  try { next = await NetSession.hostReplay(from.game, at, role, playMode === 'aa' ? 'both' : playMode === 'ah' ? otherSide(me) : undefined, keepH); } catch (e) { return toast(netError(e)); }
+  try { next = await NetSession.hostReplay(game, at, role, playMode === 'aa' ? 'both' : playMode === 'ah' ? otherSide(me) : undefined, keepH); } catch (e) { return toast(netError(e)); }
   quitGame();
   session = next;
   enterGame();
@@ -1431,6 +1431,10 @@ function bindFiles() {
   on('fOpSave', () => void askSaveOp());
   on('fOpLeave', () => { store.change((p) => { delete p.op; for (const l of p.layers) delete l.owner; }); });
   on('fNew', async () => { if (!(await settle('open'))) return; setServerPlan(null); selected = null; store.reset(emptyPlan()); });
+  document.getElementById('fShared')?.addEventListener('change', async (e) => {
+    const x = e.target as HTMLInputElement;
+    if (!serverPlanId) setShared(x.checked); else if (!(await sharePlan(serverPlanId, x.checked))) x.checked = !x.checked;
+  });
   on('fSrvSave', () => void askSavePlan());
   on('fSrvList', () => void showPlans());
   on('fSave', savePlanFile);
@@ -2319,62 +2323,93 @@ $<HTMLInputElement>('fileInput').onchange = async (e) => {
   } catch (err) { toast((err as Error).message); }
 };
 // ---------------------------------------------------------------- plaanid serveris (konto all)
-interface PlanMeta { id: number; name: string; updated: number; size: number }
+interface PlanMeta { id: number; name: string; updated: number; size: number; shared: boolean }
+interface PublicPlan { id: number; name: string; updated: number; by: string; copy: number | null }
 /** Millise serveris oleva plaaniga praegune plaan seotud on (salvestamine kirjutab selle üle). */
 let serverPlanId: number | null = Number(localStorage.getItem('tkm-plan-srv')) || null;
 /** Avatud plaani salvestuse aeg: server ei kirjuta üle seisu, mis on vahepeal mujal salvestatud. */
 let planRev: number | null = Number(localStorage.getItem('tkm-plan-rev')) || null;
-function setServerPlan(id: number | null, rev: number | null = null) {
+/** Linnuke „Avalik“: avatud plaani praegune olek, salvestamata plaanil see, kuidas esimene kord salvestatakse. Vaikimisi privaatne. */
+let planShared = localStorage.getItem('tkm-plan-shared') === '1';
+function setShared(on: boolean) { planShared = on; if (on) localStorage.setItem('tkm-plan-shared', '1'); else localStorage.removeItem('tkm-plan-shared'); }
+function setServerPlan(id: number | null, rev: number | null = null, shared = false) {
+  setShared(shared);
   serverPlanId = id; planRev = rev;
   if (rev) localStorage.setItem('tkm-plan-rev', String(rev)); else localStorage.removeItem('tkm-plan-rev');
   queueSaved();
   if (id) localStorage.setItem('tkm-plan-srv', String(id)); else localStorage.removeItem('tkm-plan-srv');
 }
-async function saveToServer(asNew: boolean): Promise<boolean> {
+async function saveToServer(asNew: boolean, shared = false): Promise<boolean> {
   try {
     const p = structuredClone(store.plan), id = asNew ? null : serverPlanId;
-    const r = await api<{ plan: PlanMeta }>('/api/plans/save', { id, ...(id ? { rev: planRev } : {}), name: p.name || t('newPlan'), data: p });
-    setServerPlan(r.plan.id, r.plan.updated);
+    const r = await api<{ plan: PlanMeta }>('/api/plans/save', { id, ...(id ? { rev: planRev } : { shared }), name: p.name || t('newPlan'), data: p });
+    setServerPlan(r.plan.id, r.plan.updated, r.plan.shared);
     // salvestamise ajal tehtud muudatus jääb salvestamata
     markSaved('plan', p, r.plan.id, r.plan.updated);
-    renderSaved();
-    toast(t('srvSaved'));
+    renderSaved(); renderRight();
+    toast(`${t('srvSaved')} ${t(r.plan.shared ? 'shOnH' : 'shOffH')}`);
     return true;
   } catch (e) {
     // plaan kustutati vahepeal serverist: salvestame uuena
-    if ((e as Error).message === 'noPlan' && !asNew) return saveToServer(true);
+    if ((e as Error).message === 'noPlan' && !asNew) return saveToServer(true, planShared);
     toast(errText(e));
     return false;
   }
 }
+/** Teeb serveris oleva plaani avalikuks või privaatseks. */
+async function sharePlan(id: number, shared: boolean): Promise<boolean> {
+  try { await api('/api/plans/share', { id, shared }); } catch (e) { toast(errText(e)); return false; }
+  if (id === serverPlanId) setShared(shared);
+  toast(t(shared ? 'shOnH' : 'shOffH'));
+  renderRight();
+  return true;
+}
+/** Paneb serverist tulnud plaani redaktorisse. */
+function openPlan(meta: PlanMeta & { data: unknown }) {
+  setServerPlan(meta.id, meta.updated, meta.shared);
+  selected = null;
+  const p = validatePlan(meta.data);
+  markSaved('plan', p, meta.id, meta.updated);
+  store.reset(p);
+  const bb = p.area?.bbox;
+  if (bb) map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: 40 });
+}
 async function showPlans() {
-  let plans: PlanMeta[];
-  try { plans = (await api<{ plans: PlanMeta[] }>('/api/plans')).plans; } catch (e) { return toast(errText(e)); }
+  let plans: PlanMeta[], publics: PublicPlan[];
+  try { ({ plans, publics } = await api<{ plans: PlanMeta[]; publics: PublicPlan[] }>('/api/plans')); } catch (e) { return toast(errText(e)); }
   const dlg = document.createElement('dialog');
   dlg.className = 'plans';
   const when = (ms: number) => new Date(ms).toLocaleString(lang() === 'en' ? 'en-GB' : 'et-EE', { dateStyle: 'short', timeStyle: 'short' });
   dlg.innerHTML = `<h2>${esc(t('srvList'))}</h2>
     <p class="small">${esc(t('srvHelp'))}</p>
     ${plans.length ? `<table>${plans.map((p) => `<tr class="${p.id === serverPlanId ? 'cur' : ''}"><td>${esc(p.name)}</td><td class="small">${esc(when(p.updated))}</td>
-      <td><button data-po="${p.id}">${esc(t('openBtn'))}</button> <button data-pd="${p.id}">${esc(t('del'))}</button></td></tr>`).join('')}</table>`
+      <td><label class="chk small"><input type="checkbox" data-psh="${p.id}" ${p.shared ? 'checked' : ''}>${esc(t('shPublic'))}</label></td><td><button data-po="${p.id}">${esc(t('openBtn'))}</button> <button data-pd="${p.id}">${esc(t('del'))}</button></td></tr>`).join('')}</table>`
       : `<p>${esc(t('srvEmpty'))}</p>`}
+    <h3>${esc(t('shTitle'))}</h3><p class="small">${esc(t('shHelp'))}</p>
+    ${publics.length ? `<table class="pub">${publics.map((p) => `<tr><td>${esc(p.name)}<br><span class="small">${esc(p.by)}</span></td><td class="small">${esc(when(p.updated))}</td>
+      <td><button data-pp="${p.id}">${esc(t(p.copy ? 'shMine' : 'openBtn'))}</button>${p.copy ? ` <button data-pp="${p.id}" data-fresh="1">${esc(t('shFresh'))}</button>` : ''}</td></tr>`).join('')}</table>` : `<p>${esc(t('shEmpty'))}</p>`}
+    ${store.plan.op ? '' : `<label class="chk"><input type="checkbox" id="pNewSh">${esc(t('shPublicL'))}</label>`}
     <div class="row"><button id="pSaveNew">${esc(t('srvSaveNew'))}</button><button id="pClose" class="on">${esc(t('close'))}</button></div>`;
   document.body.appendChild(dlg);
   dlg.addEventListener('close', () => dlg.remove());
   dlg.showModal();
   dlg.querySelector<HTMLElement>('#pClose')!.onclick = () => dlg.close();
-  dlg.querySelector<HTMLElement>('#pSaveNew')!.onclick = async () => { await saveToServer(true); dlg.close(); };
+  dlg.querySelector<HTMLElement>('#pSaveNew')!.onclick = async () => { await saveToServer(true, !!dlg.querySelector<HTMLInputElement>('#pNewSh')?.checked); dlg.close(); };
+  dlg.querySelectorAll<HTMLInputElement>('[data-psh]').forEach((b) => (b.onchange = async () => { if (!(await sharePlan(+b.dataset.psh!, b.checked))) b.checked = !b.checked; }));
+  dlg.querySelectorAll<HTMLElement>('[data-pp]').forEach((b) => (b.onclick = async () => {
+    try {
+      if (!(await settle('open'))) return;
+      const r = await api<{ plan: PlanMeta & { data: unknown }; created: boolean }>('/api/plans/copy', { id: +b.dataset.pp!, fresh: !!b.dataset.fresh });
+      openPlan(r.plan);
+      dlg.close();
+      toast(t(r.created ? 'shCopied' : 'shOpened').replace('{n}', r.plan.name));
+    } catch (e) { toast(errText(e)); }
+  }));
   dlg.querySelectorAll<HTMLElement>('[data-po]').forEach((b) => (b.onclick = async () => {
     try {
       const r = await api<{ plan: PlanMeta & { data: unknown } }>('/api/plans/get', { id: +b.dataset.po! });
       if (!(await settle('open'))) return;
-      setServerPlan(r.plan.id, r.plan.updated);
-      selected = null;
-      const p = validatePlan(r.plan.data);
-      markSaved('plan', p, r.plan.id, r.plan.updated);
-      store.reset(p);
-      const bb = store.plan.area?.bbox;
-      if (bb) map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: 40 });
+      openPlan(r.plan);
       dlg.close();
     } catch (e) { toast(errText(e)); }
   }));
@@ -2571,7 +2606,7 @@ async function askSaveOp() {
 }
 /** Nupp „Salvesta serverisse“. */
 async function askSavePlan() {
-  if (!serverPlanId) return void saveToServer(true);
+  if (!serverPlanId) return void saveToServer(true, planShared && !store.plan.op);
   const base = baseOf({ ...store.plan, op: undefined }, serverPlanId);
   if (base && saveState({ ...store.plan, op: undefined }, serverPlanId) === 'saved') return toast(t('svNothing'));
   const a = await choose(t('svOverT').replace('{n}', store.plan.name), t('svOverH').replace('{t}', base ? dateText(base.at) : '–'), [['copy', t('svCopy')], ['over', t('svOver')]]);
@@ -2608,15 +2643,16 @@ async function fetchWeather() {
   } catch (e) { toast(errText(e)); }
 }
 
-interface Result { aar?: string; tom?: number; id: number; ended: number; name: string; winner: Side | null; minutes: number; ai: Side[]; players: { name: string; side: string }[]; summary?: Record<Side, { score: number; unitsLost: number; units: number }> }
+interface Result { /** Mäng ei ole lõppenud. */ running?: boolean; aar?: string; tom?: number; id: number; ended: number; name: string; winner: Side | null; minutes: number; ai: Side[]; players: { name: string; side: string }[]; summary?: Record<Side, { score: number; unitsLost: number; units: number }> }
 async function showResults() {
   let list: Result[];
   try { list = (await api<{ results: Result[] }>('/api/results')).results; } catch (e) { return toast(errText(e)); }
   const who = (r: Result, s: Side) => r.players.filter((p) => p.side === s).map((p) => p.name).join(', ') || (r.ai.includes(s) ? t('resAi') : '–');
-  const dlg = dialog(`<h2>${esc(t('results'))}</h2>${list.length ? `<table><tr><td></td><td></td><td class="s-b">${esc(t('sideB'))}</td><td class="s-r">${esc(t('sideR'))}</td></tr>${list.map((r) => `<tr>
-    <td>${r.tom !== undefined ? '<span class="tag">TOM</span> ' : ''}${esc(r.name)}<br><span class="small">${esc(dateText(r.ended))} · ${r.minutes} ${esc(t('resMin'))}</span></td><td>${esc(r.winner ? t(r.winner === 'b' ? 'sideB' : 'sideR') : t('draw'))}</td>
-    ${(['b', 'r'] as Side[]).map((s) => `<td>${esc(who(r, s))}<br><span class="small">${r.summary?.[s].score ?? 0} · −${r.summary?.[s].unitsLost ?? 0}/${r.summary?.[s].units ?? 0}</span></td>`).join('')}<td>${r.aar ? `<button data-aar="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('aarTitle'))}</button>` : ''}</td></tr>`).join('')}</table>` : `<p>${esc(t('resEmpty'))}</p>`}${closeRow()}`);
+  const dlg = dialog(`<h2>${esc(t('results'))}</h2><p class="small">${esc(t('resHelp'))}</p>${list.length ? `<table><tr><td></td><td></td><td class="s-b">${esc(t('sideB'))}</td><td class="s-r">${esc(t('sideR'))}</td></tr>${list.map((r) => `<tr>
+    <td>${r.tom !== undefined ? '<span class="tag">TOM</span> ' : ''}${esc(r.name)}<br><span class="small">${esc(dateText(r.ended))} · ${r.minutes} ${esc(t('resMin'))}</span></td><td>${esc(r.running ? t('resRunning') : r.winner ? t(r.winner === 'b' ? 'sideB' : 'sideR') : t('draw'))}</td>
+    ${(['b', 'r'] as Side[]).map((s) => `<td>${esc(who(r, s))}<br><span class="small">${r.summary?.[s].score ?? 0} · −${r.summary?.[s].unitsLost ?? 0}/${r.summary?.[s].units ?? 0}</span></td>`).join('')}<td>${r.aar ? `<button data-aar="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('aarTitle'))}</button> <button data-ag="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('resAgain'))}</button>` : ''}</td></tr>`).join('')}</table>` : `<p>${esc(t('resEmpty'))}</p>`}${closeRow()}`);
   dlg.querySelectorAll<HTMLElement>('[data-aar]').forEach((b) => (b.onclick = () => { dlg.close(); void openReplay(b.dataset.aar!); }));
+  dlg.querySelectorAll<HTMLElement>('[data-ag]').forEach((b) => (b.onclick = () => { dlg.close(); void playAgain(b.dataset.ag!, 0); }));
 }
 
 /** Admin: 7 päeva pärast mängu aegumist küsitakse, kas see kustutada. Ise midagi ei kustutata. */

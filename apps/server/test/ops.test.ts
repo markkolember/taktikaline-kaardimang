@@ -181,7 +181,7 @@ describe('operatsioonid, tulemused ja seaded', () => {
     ws.close();
     const res = (await call('/api/results', undefined, rob)).data.results;
     expect(res).toHaveLength(1);
-    expect(res[0]).toMatchObject({ name: 'Op', minutes: 1, ai: ['r'], players: [{ name: 'ann', side: 'b' }] });
+    expect(res[0]).toMatchObject({ name: expect.stringMatching(/^Op ann \d{8} \d{4}$/), minutes: 1, ai: ['r'], players: [{ name: 'ann', side: 'b' }] });
 
     // aegumine: mäng suletakse, 7 päeva hiljem küsitakse adminilt ja alles siis kustutatakse koos tulemusega
     const room = [...(app.rooms as any).rooms.values()][0];
@@ -205,6 +205,29 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect((await call('/api/ops/delete', { id: op.id }, ann)).status).toBe(403);
     expect((await call('/api/ops/delete', { id: op.id }, boss)).status).toBe(200);
     expect(app.db.opSide(op.id, 'b')).toBeNull();
+  });
+
+  // mäng, kuhu teist poolt ei tulnudki: selle salvestus ei tohi teise mängija ettevalmistatud plaani välja anda
+  it('üksi alustatud ja kohe lõpetatud mängu salvestus peidab teise poole plaani', async () => {
+    const boss = await login('pboss', true), eva = await login('peva'), tom = await login('ptom');
+    const op = (await call('/api/ops/publish', { name: 'Tühi', data, scenario: serializeScenario(scenario) }, boss)).data.op;
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
+    await call('/api/ops/side', { id: op.id, role: red, rev: null, data: sideData, part: { units: [{ ...scenario.units[1], x: 4321 }], graphics: [], brief: { text: { concept: 'SALAJANE' } } } }, tom);
+    const ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: eva } }), inbox: any[] = [];
+    ws.on('message', (d) => inbox.push(JSON.parse(d.toString())));
+    await new Promise((r) => ws.on('open', r));
+    const until = async (f: (m: any) => boolean) => { for (let i = 0; i < 400; i++) { const m = inbox.find(f); if (m) return m; await new Promise((r) => setTimeout(r, 10)); } throw new Error('ei tulnud'); };
+    ws.send(JSON.stringify({ t: 'create', op: op.id, role: blue }));
+    const { code } = await until((m) => m.t === 'joined');
+    ws.send(JSON.stringify({ t: 'control', end: true }));
+    await until((m) => m.t === 'state' && m.view.over);
+    const aar = await call('/api/aar', { code }, eva);
+    expect(aar.status).toBe(200);
+    expect(JSON.stringify(aar.data) + JSON.stringify(inbox)).not.toMatch(/SALAJANE|4321/);
+    expect(JSON.stringify((await call('/api/aar', { code }, boss)).data)).toContain('SALAJANE');
+    ws.close();
+    await call('/api/ops/delete', { id: op.id }, boss);
+    app.db.sql.exec('DELETE FROM results');
   });
 
   // mängija ei tohi teise poole rolli valides vastase plaani kätte saada: ei salvestatud mängust ega käivast lahingust
