@@ -8,6 +8,7 @@ import {
 } from '@tkm/engine';
 import type { AiSide, ClientMsg, Peers, ServerMsg } from './protocol.js';
 import type { OpGame } from './ops.js';
+import { renameIn } from './rename.js';
 import { nextPhase, newTom, openScenario, parseTomState, planFor, saveDraft, lockPlan, tomStatus, writerOf, type Tom } from './tom.js';
 
 /** Sisseloginud mängija, kelle server WebSocketi ühendusel tuvastas. */
@@ -177,6 +178,15 @@ export class Rooms {
     this.closed = true;
     clearInterval(this.timer);
     if (this.saveTimer) clearInterval(this.saveTimer);
+  }
+
+  /** Mängija vahetas kasutajanime: pooleli mängude käskude ja plaani sammude juures asendatakse see samuti. */
+  rename(old: string, name: string) {
+    for (const room of this.rooms.values()) {
+      if (renameIn({ log: room.tom?.log, rec: room.rec }, old, name)) room.dirty = true;
+      if (room.tom) this.sendTom(room);
+    }
+    this.save();
   }
 
   /** Salvestab kohe (näiteks enne teenuse peatamist). */

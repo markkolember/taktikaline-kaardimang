@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { WebSocketServer } from 'ws';
-import { Rooms, type RoomsOptions } from './rooms.js';
+import { Rooms, type Account, type RoomsOptions } from './rooms.js';
 import { Db } from './db.js';
 import { Sessions, sameOrigin } from './auth.js';
 import { Api } from './api.js';
@@ -63,6 +63,9 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
   api.openGames = () => rooms.open();
   api.onOrgChange = () => rooms.refreshCommands();
+  // avatud mänguühenduste kontod: uus kasutajanimi jõuab ka juba käivasse mängu
+  const online = new Set<Account>();
+  api.onRename = (id, old, name) => { for (const a of online) if (a.id === id) a.username = name; rooms.rename(old, name); };
   const WEB = opts.webDir;
 
   const http = createServer(async (req, res) => {
@@ -106,7 +109,8 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     wss.handleUpgrade(req, socket, head, (ws) => {
       const account = { id: user.id, username: user.username, admin: user.admin };
       ws.on('message', (d) => rooms.handle(ws, d.toString(), account));
-      ws.on('close', () => rooms.leave(ws));
+      online.add(account);
+      ws.on('close', () => { online.delete(account); rooms.leave(ws); });
     });
   });
 

@@ -157,4 +157,27 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);
+
+  it.each([[1100, 700], [390, 844]])('Minu konto: uus kasutajanimi kehtib kohe ja viga ei kustuta sisestatut, ekraan %i x %i', async (width, height) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    const name = `nimi${width}`;
+    expect((await ctx.request.post(`${base}/api/register`, { data: { username: name, password: 'pikkparool1' } })).ok()).toBe(true);
+    const page = await ctx.newPage();
+    await page.goto(base);
+    await page.click('#gate .mine summary');
+    await page.fill('#mName', `mang.${name}@example.com`);
+    await page.fill('#mOld', 'vale');
+    await page.click('#mSave');
+    await page.waitForFunction(() => document.querySelector('#gate .err')?.textContent);
+    expect(await page.inputValue('#mName')).toBe(`mang.${name}@example.com`);
+    // väljad ja nupp mahuvad kaardile
+    expect(await page.evaluate(() => {
+      const card = document.querySelector('#gate .card')!.getBoundingClientRect();
+      return ['mName', 'mMail', 'mOld', 'mSave'].filter((id) => { const r = document.getElementById(id)!.getBoundingClientRect(); return !r.width || r.left < card.left || r.right > card.right; });
+    })).toEqual([]);
+    await page.fill('#mOld', 'pikkparool1');
+    await page.click('#mSave');
+    await page.waitForFunction((n: string) => document.querySelector('#gate h2 + span')?.textContent === n, `mang.${name}@example.com`);
+    await ctx.close();
+  }, 60_000);
 });

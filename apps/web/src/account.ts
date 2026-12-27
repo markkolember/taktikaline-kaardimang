@@ -7,7 +7,7 @@ import { CHILD_KINDS, commandNode, squadOf, type OrgKind, type OrgNode, type Rol
 import { kindName, roodNames } from './rood';
 import { t, type Key } from './i18n';
 
-export interface Me { id: number; username: string; email: string | null; admin: boolean; pwDefault?: boolean; verified?: boolean }
+export interface Me { id: number; username: string; email: string | null; admin: boolean; pwDefault?: boolean; verified?: boolean; /** Admini loendis: teise konto aadressi asemel ainult see, kas aadress on olemas. */ hasEmail?: boolean }
 interface Config { registration: boolean; mail: boolean; emailVerify: boolean }
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -40,6 +40,8 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
 let me: Me | null = null;
 let role: Role | null = null;
 let org: OrgNode[] = [];
+/** Kinnituslink uuele e-posti aadressile; kinnitatakse kohe, kui kasutaja on sisse loginud. */
+let mailToken = '';
 let cfg: Config = { registration: true, mail: false, emailVerify: false };
 
 export const currentUser = () => me;
@@ -117,7 +119,7 @@ function closeGate() { gate?.remove(); gate = null; }
  */
 export async function startAccount(ready: () => void) {
   onReady = ready;
-  const link = location.hash.match(/^#(setup|verify)=([\w-]{10,100})$/);
+  const link = location.hash.match(/^#(setup|verify|email)=([\w-]{10,100})$/);
   if (link) history.replaceState(null, '', location.pathname + location.search);
   try {
     const r = await api<{ user: Me | null } & Config>('/api/me');
@@ -127,8 +129,9 @@ export async function startAccount(ready: () => void) {
       try { me = (await api<{ user: Me }>('/api/verify', { token: link[2] })).user; return await afterLogin(false); }
       catch (e) { return showLogin('login', errText(e)); }
     }
+    if (link?.[1] === 'email') mailToken = link[2];
     me = r.user;
-    if (!me) return showLogin();
+    if (!me) return showLogin('login', '', mailToken ? t('mailLoginFirst') : '');
     await afterLogin(true);
   } catch (e) {
     showMessage(errText(e));
@@ -289,6 +292,11 @@ async function afterLogin(auto: boolean) {
   if (me?.pwDefault) return showPwDefault();
   org = roodNames((await api<{ nodes: OrgNode[] }>('/api/org')).nodes);
   startAlerts();
+  if (mailToken) {
+    const token = mailToken; mailToken = '';
+    try { me = (await api<{ user: Me }>('/api/account/email', { token })).user; return showLobby(t('mailConfirmed')); }
+    catch (ex) { return showLobby(errText(ex)); }
+  }
   const saved = savedRole();
   // eelmine roll jääb meelde: kui see kehtib, minnakse otse äppi
   if (auto && saved && validRole(saved)) { role = saved; closeGate(); onReady(); return; }
@@ -344,9 +352,12 @@ export function showLobby(err = '') {
         <button type="button" id="lGo" class="on" ${lobbySide === 'admin' || sel ? '' : 'disabled'}>${esc(t('startAsRole'))}</button>
       </div>
       <details class="mine"><summary>${esc(t('myAccount'))}</summary>
-        <label for="mMail">${esc(t('emailOptional'))}</label>
-        <div class="row"><input id="mMail" type="email" value="${esc(me.email ?? '')}" maxlength="254"><button type="button" id="mMailSave" style="flex:none">${esc(t('saveBtn'))}</button></div>
+        <label for="mName">${esc(t('username'))}</label><input id="mName" value="${esc(me.username)}" maxlength="64" autocapitalize="off" spellcheck="false">
+        <p class="small">${esc(t('nameHelp'))}</p>
+        <label for="mMail">${esc(t('emailOptional'))}</label><input id="mMail" type="email" value="${esc(me.email ?? '')}" maxlength="254">
+        <p class="small">${esc(t('mailHelp'))}</p>
         <label for="mOld">${esc(t('oldPassword'))}</label><input id="mOld" type="password" autocomplete="current-password">
+        <button type="button" id="mSave" style="margin-top:6px">${esc(t('saveAccount'))}</button>
         <label for="mNew">${esc(t('newPassword'))}</label><input id="mNew" type="password" autocomplete="new-password" minlength="8">
         <button type="button" id="mPass" style="margin-top:6px">${esc(t('changePassword'))}</button>
       </details>
@@ -402,7 +413,7 @@ function adminHtml(): string {
     <label>${esc(t('addUser'))}</label>
     <div class="row"><input id="nUser" maxlength="64" placeholder="${esc(t('username'))}"><input id="nMail" type="email" maxlength="254" placeholder="${esc(t('emailOptional'))}"><button type="button" id="nAdd" style="flex:none">+</button></div>
     <p class="small">${esc(t('addUserHelp'))}</p>
-    <table class="users">${adminData.users.map((u) => `<tr><td>${esc(u.username)}${u.pwDefault ? ` <span class="small">(${esc(t('pwDefaultShort'))})</span>` : ''}${u.verified === false ? ` <span class="small">(${esc(t('unverified'))})</span>` : ''}</td><td>${esc(u.email ?? '')}</td>
+    <table class="users">${adminData.users.map((u) => `<tr><td>${esc(u.username)}${u.pwDefault ? ` <span class="small">(${esc(t('pwDefaultShort'))})</span>` : ''}${u.verified === false ? ` <span class="small">(${esc(t('unverified'))})</span>` : ''}</td><td>${esc(u.email ?? (u.hasEmail ? t('hasEmail') : ''))}</td>
       <td><label style="margin:0"><input type="checkbox" data-adm="${u.id}" ${u.admin ? 'checked' : ''} ${u.id === me?.id ? 'disabled' : ''}> admin</label></td>
       <td>${u.id === me?.id ? '' : `<button type="button" data-reset="${u.id}" title="${esc(t('resetPasswordHelp'))}">${esc(t('resetPassword'))}</button>`}${u.verified === false ? `<button type="button" data-verify="${u.id}">✓</button>` : ''}</td></tr>`).join('')}</table>`;
 }
@@ -505,8 +516,15 @@ function bindLobby(el: HTMLElement) {
   el.querySelectorAll<HTMLInputElement>('[data-adm]').forEach((c) => (c.onchange = async () => {
     try { adminData!.users = (await api(`/api/admin/users/${c.dataset.adm}`, { admin: c.checked }, 'PATCH')).users; showLobby(); } catch (ex) { showLobby(errText(ex)); }
   }));
-  $('mMailSave')!.onclick = async () => {
-    try { me = (await api<{ user: Me }>('/api/email', { email: ($('mMail') as HTMLInputElement).value })).user; showLobby(t('saved')); } catch (ex) { showLobby(errText(ex)); }
+  // viga jääb samale vormile, et sisestatud nimi ja aadress ei kaoks
+  $('mSave')!.onclick = async () => {
+    const v = (id: string) => ($(id) as HTMLInputElement).value;
+    try {
+      const r = await api<{ user: Me; mail?: boolean }>('/api/account', { username: v('mName'), email: v('mMail'), password: v('mOld') });
+      const renamed = r.user.username !== me!.username;
+      me = r.user; adminData = null;
+      showLobby([renamed ? t('nameChanged') : t('saved'), r.mail === true ? t('mailSent') : r.mail === false ? t('mailNotSent') : ''].join(' ').trim());
+    } catch (ex) { el.querySelector('.err')!.textContent = errText(ex); }
   };
   $('mPass')!.onclick = async () => {
     try {
