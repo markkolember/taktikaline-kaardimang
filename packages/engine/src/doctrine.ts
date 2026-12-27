@@ -88,7 +88,9 @@ export function ride(g: GameState, u: Unit, goals: Map<string, Objective>, units
     const limit = spec.armored ? DISMOUNT.armor : DISMOUNT.truck;
     if (g.t - u.hitAt < 10 || nearestDist(u, known) < limit || (goal && dist(u, goal) < limit)) return order({ kind: 'dismount', unitId: u.id });
   }
-  if (spec.dismounted && !spec.indirect && idle(u) && far(u) && carrierFor(g, u)) return order({ kind: 'mount', unitId: u.id });
+  // masin, mida mängija ise juhib, võib jääda seisma, seepärast minnakse ainult kaasa liikuva peale
+  const car = spec.dismounted && !spec.indirect && idle(u) && far(u) ? carrierFor(g, u) : undefined;
+  if (car && units.includes(car)) return order({ kind: 'mount', unitId: u.id });
   // masin ootab, kuni kõrval olev jalavägi peale jõuab
   return spec.seats > 0 && idle(u) && far(u)
     && units.some((x) => UNITS[x.type].dismounted && !UNITS[x.type].indirect && x.hp >= 30 && x.supp < 40 && idle(x) && far(x) && men(x) <= freeSeats(u) && carrierFor(g, x) === u);

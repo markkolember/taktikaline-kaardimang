@@ -1798,19 +1798,30 @@ let watchLines: Feature[] = [];
 /** Sellest suumist lähemal on vaatlussuund kõigil oma üksustel, kaugemal ainult valitutel. */
 const WATCH_ZOOM = 15;
 
+/** Üksused, mille nimi kataks lähedal oleva üksuse nime või märki: nende märk joonistatakse nimeta. Valitud üksus jääb alati nimega. */
+function crowded(list: MapUnit[], sel: Set<string>): Set<string> {
+  const out = new Set<string>(), kept: { x: number; y: number; s: number }[] = [];
+  for (const u of [...list].sort((a, b) => +sel.has(b.id) - +sel.has(a.id))) {
+    const p = map.project(u.pos), s = sizeFor(settings, tierOf(u.echelon));
+    if (!sel.has(u.id) && kept.some((k) => Math.abs(k.x - p.x) < Math.max(k.s, s) * 1.8 && Math.abs(k.y - p.y) < Math.max(k.s, s) * 0.7)) out.add(u.id);
+    else kept.push({ x: p.x, y: p.y, s });
+  }
+  return out;
+}
+
 function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
   const z = map.getZoom();
   const out: Feature[] = [];
   mergedMembers = new Map(); pairLinks = []; watchLines = [];
-  const centre = centreUnits(map, list.filter((u) => u.roster.length > 1));
+  const centre = centreUnits(map, list.filter((u) => u.roster.length > 1)), noName = crowded(list, sel);
   const add = (u: MapUnit, d: { pos: LngLat; sidc: string; designation: string; whole: boolean; slots?: number[]; role?: RoleKey }, size: number, selected: boolean) => {
-    const img = d.role ? manImage(d.role, u.aff, size) : symbolImage(d.sidc, size, d.whole ? { designation: d.designation, higher: u.higher, info: u.info, loss: u.loss } : { designation: d.designation });
+    const img = d.role ? manImage(d.role, u.aff, size) : symbolImage(d.sidc, size, d.whole ? { ...(noName.has(u.id) ? {} : { designation: d.designation, higher: u.higher, info: u.info }), loss: u.loss } : { designation: d.designation });
     ensureImage(map, img);
     out.push({
       type: 'Feature', geometry: { type: 'Point', coordinates: d.pos },
       properties: {
         fid: u.id, ...(d.slots ? { slots: d.slots.join() } : {}), icon: img.id, ox: img.offset[0], oy: img.offset[1], sel: selected ? 1 : 0, r: size * 0.9, z: selected ? 1 : 0, op: u.opacity ?? 1,
-        ...(u.note && d.whole ? { hp: u.note, hy: (size * 0.65) / 11 + 0.2 } : {}),
+        ...(u.note && d.whole ? { hp: u.note, keep: sel.has(u.id) ? 1 : 0, hy: (size * 0.65) / 11 + 0.2 } : {}),
       },
     });
   };
@@ -1825,7 +1836,7 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
     }
     // osadeks jagatud üksuse nimi ja seis jäävad märkide alla
     if (!parts[0].whole) out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [u.pos[0], Math.min(...parts.map((d) => d.pos[1]))] },
-      properties: { fid: u.id, sel: 0, hp: [u.designation, u.note].filter(Boolean).join(' · '), hy: sizeFor(settings, 'part') / 11 } });
+      properties: { fid: u.id, sel: 0, keep: sel.has(u.id) ? 1 : 0, hp: [u.designation, u.note].filter(Boolean).join(' · '), hy: sizeFor(settings, 'part') / 11 } });
     if (parts[0].slots?.length !== 1) return;
     const crew = crewOf(orgNodes(), u.org), at = new Map(parts.map((d) => [d.slots![0], d.pos]));
     for (const [k, pos] of at) {

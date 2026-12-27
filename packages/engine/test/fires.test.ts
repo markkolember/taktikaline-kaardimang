@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CALL_PAUSE, createGame, flatTerrain, parseBriefs, step, type GameState, type Scenario, type UnitPlan } from '../src/index.js';
+import { CALL_DELAY, CALL_PAUSE, createGame, flatTerrain, parseBriefs, step, type GameState, type Scenario, type UnitPlan } from '../src/index.js';
 
 /** Lage 6 x 6 km ala: miinipilduja, vaatleja ja vastane, keda vaatleja näeb. */
 const u = (id: string, side: 'b' | 'r', type: UnitPlan['type'], x: number, y: number, extra: Partial<UnitPlan> = {}): UnitPlan => ({ id, side, type, name: id, x, y, route: [], ...extra });
@@ -40,6 +40,29 @@ describe('kaudtule juhtimine', () => {
     run(g, 600, () => { const m = missions(g); if (m > n) { calls.push(g.t); n = m; } });
     expect(calls.length).toBeGreaterThan(0);
     for (let i = 1; i < calls.length; i++) expect(calls[i] - calls[i - 1]).toBeGreaterThanOrEqual(CALL_PAUSE);
+  });
+
+  it('arvutivastane tellib tule alles pärast raskusastme viivitust', () => {
+    for (const aiLevel of ['easy', 'normal', 'hard'] as const) {
+      const g = createGame(scenario({ aiLevel }), ['b']);
+      let first = 0;
+      run(g, 400, () => { if (!first && missions(g)) first = g.t; });
+      expect(first).toBeGreaterThanOrEqual(CALL_DELAY[aiLevel]);
+      expect(first).toBeLessThan(CALL_DELAY[aiLevel] + 30);
+    }
+  });
+
+  it('pikemalt kadunud sihtmärgi puhul algab viivitus uuesti', () => {
+    const g = createGame(scenario(), ['b']), va = g.units.find((x) => x.id === 'va')!;
+    for (const x of g.units) x.manualUntil = x.id === 'mp' ? 0 : 1e9;
+    run(g, CALL_DELAY.normal - 20);
+    va.x = 5900; run(g, 200); va.x = 3000;
+    const back = g.t;
+    run(g, CALL_DELAY.normal - 20);
+    expect(missions(g)).toBe(0);
+    run(g, 60);
+    expect(missions(g)).toBe(1);
+    expect(g.contacts.b[0].since).toBeGreaterThanOrEqual(back);
   });
 
   it('arvutivastane ei lase sihtmärki, mis ei ohusta tema üksusi ega eesmärke', () => {

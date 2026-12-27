@@ -40,8 +40,10 @@ export function blockedBy(g: TerrainGrid, ax: number, ay: number, bx: number, by
 /** Kas punktist a on otsenähtavus punkti b. */
 export const lineOfSight = (g: TerrainGrid, ax: number, ay: number, bx: number, by: number): boolean => blockedBy(g, ax, ay, bx, by) === null;
 
+/** Nii lähedalt märgatakse vastast alati, ka pimedas, metsas ja kaevikus. */
+export const CLOSE_SPOT = 75;
 /** Kui kaugelt märgatakse sihtmärki, mille nähtavuse kordaja on `k` (maastik, liikumine, laskmine). */
-export const spotRange = (vision: number, light: number, w: Weather, k: number) => Math.min(seeRange(vision, light, w) * k, w.visibility);
+export const spotRange = (vision: number, light: number, w: Weather, k: number) => Math.min(Math.max(CLOSE_SPOT, seeRange(vision, light, w) * k), w.visibility);
 
 /** Kas lõik a-b läbib suitsu, või on kumbki ots suitsu sees. */
 export function throughSmoke(smokes: { x: number; y: number; r: number }[], ax: number, ay: number, bx: number, by: number): boolean {
