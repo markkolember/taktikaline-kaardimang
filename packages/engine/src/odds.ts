@@ -36,13 +36,13 @@ const dugIn = (g: GameState, u: Unit) => !u.path.length && UNITS[u.type].dismoun
 export const defending = (g: GameState, u: Unit): boolean => dugIn(g, u)
   || (!u.path.length && UNITS[u.type].armored && g.units.some((x) => x.side === u.side && x !== u && near(x, u) <= CARRIER_RADIUS && dugIn(g, x)));
 
-/** Ründajate ja kaitsjate lahinguväärtuste suhe kaitsja `t` ümber. */
-export function ratioAt(g: GameState, t: Unit): number {
+/** Ründajate ja kaitsjate lahinguväärtuste suhe kaitsja `t` ümber. `reach` on kaugus, kust ründajaid loetakse. */
+export function ratioAt(g: GameState, t: Unit, reach = ATTACK_RADIUS): number {
   let own = 0, foe = 0;
   for (const u of g.units) {
     const d = near(u, t);
     if (u.side === t.side) { if (d <= DEFENCE_RADIUS) own += strengthOf(u); }
-    else if (d <= ATTACK_RADIUS) foe += strengthOf(u);
+    else if (d <= reach) foe += strengthOf(u);
   }
   return foe / Math.max(0.1, own);
 }
@@ -54,7 +54,9 @@ export function oddsFactor(g: GameState, u: Unit, t: Unit): number {
   const hold = defending(g, t), held = defending(g, u);
   // kaks kaevunud poolt üle maa: kumbki ei ründa
   if (hold === held) return 1;
-  const x = Math.max(0.05, ratioAt(g, hold ? t : u) / need), k = clamp(x ** (POWER * effect / 100));
+  // kaugelt tulistavad soomukid loevad ka siis, kui nad on tavalisest ründealast väljas
+  const reach = Math.max(ATTACK_RADIUS, near(u, t) + DEFENCE_RADIUS);
+  const x = Math.max(0.05, ratioAt(g, hold ? t : u, reach) / need), k = clamp(x ** (POWER * effect / 100));
   return hold ? k : 1 / k;
 }
 /** Astendaja on valitud katselahingutega avamaal: kaevikus jagu peab vastu ülekaalule, mis on seatust väiksem, ja kaotab seatud ülekaalule. */

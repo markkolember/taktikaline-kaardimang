@@ -41,6 +41,10 @@ describe('jõudude suhe', () => {
     expect(ratioAt(g, b)).toBeCloseTo(1);
     expect(oddsFactor(g, r, b)).toBeLessThan(1);
     expect(oddsFactor(g, b, r)).toBeGreaterThan(1);
+    // 1500 m kauguselt tulistaja loetakse samuti ründajaks
+    const far = battle(3, 1), [d, ...rs] = far.units;
+    for (const x of rs) x.x = 2500;
+    expect(oddsFactor(far, d, rs[0])).toBeCloseTo(1);
     g.scenario.odds = { need: 3, effect: 0 };
     expect(oddsFactor(g, r, b)).toBe(1);
     g.scenario.odds = ODDS_DEFAULTS;

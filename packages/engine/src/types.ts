@@ -207,6 +207,9 @@ export interface Eye { vision: Vision; side: Side }
 
 /** Jõudude suhe (odds.ts): mitu korda peab ründaja olema kaevunud kaitsjast tugevam ja kui tugevalt see mõjub (%). */
 export interface Odds { need: number; effect: number }
+/** Relvastuse seaded ühe üksuse liigi kohta (arms.ts): kaugused meetrites, mõju metsas (%), varu täitmise aeg (min) ja päevavarud. */
+export interface Arms { range: number; minRange: number; trees: number; refill: number; dos: number }
+export type ArmsSet = Partial<Record<UnitType, Partial<Arms>>>;
 
 export interface Scenario {
   id: string;
@@ -225,6 +228,8 @@ export interface Scenario {
   digMin?: number;
   /** Ründaja vajalik ülekaal kaitstud positsiooni vastu; puudumisel ODDS_DEFAULTS. */
   odds?: Odds;
+  /** Plaanis muudetud relvastuse seaded. */
+  arms?: ArmsSet;
   seed: number;
   graphics?: Graphic[];
   /** Mängu algusaeg minutites keskööst (kohalik aeg) ja kuu 1–12. Neist sõltub valgus. */
@@ -293,6 +298,8 @@ export interface Unit extends UnitPlan {
   supp: number;
   /** Laskemoon protsentides. */
   ammo: number;
+  /** Järelejäänud päevavarud (DOS), millest laskemoona täiendatakse. */
+  dos?: number;
   /** Kaevumine 0–3 (vt DigLevel): kasvab paigal olles ja vähendab kahju. */
   dug: number;
   /** Millise tasemeni kaevutakse. */
@@ -332,6 +339,8 @@ export interface Round {
   /** Plahvatuse raadius ja kahju, kui need erinevad miinipilduja omast. */
   r?: number;
   dmg?: number;
+  /** Kui suur osa mõjust metsas alles jääb (0–1). */
+  trees?: number;
 }
 
 /** Millest kahju tekkis: otsetuli, kaudtuli, FPV-droon, drooni heide või miin. */

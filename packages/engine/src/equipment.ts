@@ -31,7 +31,7 @@ export const KIT_CATALOG: KitDef[] = [
   { key: 'sisu', kind: 'veh', side: 'b', name: 'Sisu (maastikuveok)', cap: 'Soomustamata veok inimeste ja varustuse veoks. Ei sobi otse lahingusse.' },
   { key: 'car', kind: 'veh', side: 'b', name: 'Maastikusõiduk', cap: 'Kerge soomustamata sõiduk luureks, sideks ja juhtimiseks.' },
   // --- vastase masinad
-  { key: 'mtlb', kind: 'veh', side: 'r', name: 'MT-LB (soomustransportöör)', cap: 'Roomik, 7,62 mm PKT kuulipilduja kuni ~1000 m. Õhuke soomus, ujuv. Veab jao.', rng: [0, 600, 1000], eff: [0, 0, null, null] },
+  { key: 'mtlb', kind: 'veh', side: 'r', name: 'MT-LB (soomustransportöör)', cap: 'Roomik, 12,7 mm kuulipilduja kuni ~1800–2000 m. Õhuke soomus, ujuv. Veab jao.', rng: [0, 1000, 2000], eff: [0, 0, null, null] },
   { key: 'bmd2', kind: 'veh', side: 'r', name: 'BMD-2 (dessantlahingumasin)', cap: '30 mm kahur 2A42 kuni ~2000 m, tankitõrjerakett Konkurs kuni ~4000 m. Õhuke soomus, ujuv.', rng: [0, 1500, 4000], eff: [3, 2, 0, 0] },
   { key: 'btr82', kind: 'veh', side: 'r', name: 'BTR-82A (soomustransportöör)', cap: 'Ratastel, 30 mm kahur kuni ~2000 m, 7,62 mm kuulipilduja. Veab jao.', rng: [0, 1500, 2500], eff: [3, 2, 0, 0] },
   { key: 'brdm2', kind: 'veh', side: 'r', name: 'BRDM-2 (luuresoomuk)', cap: '14,5 mm KPVT kuulipilduja kuni ~2000 m (kerge soomus). Kiire luure, ujuv.', rng: [0, 1000, 2000], eff: [0, 0, 0, 0] },

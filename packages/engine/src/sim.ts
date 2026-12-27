@@ -3,6 +3,7 @@ import { firstLook, lookAt, postSoldier, stepFormation, type Post } from './form
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
+import { armsOf, specOf } from './arms.js';
 import { findPath } from './path.js';
 import { lightAt } from './light.js';
 import { visionFactor } from './light.js';
@@ -223,7 +224,7 @@ export function applyOrder(g: GameState, side: Side, order: Order, byAi = false)
       say(g, u, 'smoke');
       return true;
     case 'fire': {
-      const d = dist(u, { x: o.to[0], y: o.to[1] }), spec = UNITS[u.type];
+      const d = dist(u, { x: o.to[0], y: o.to[1] }), spec = specOf(g.scenario, u.type);
       if (!spec.indirect || d > spec.range || d < spec.minRange || u.ammo <= 0) return false;
       u.route = []; u.path = [];
       u.fire = { x: o.to[0], y: o.to[1], shell: o.shell, rounds: Math.max(1, Math.min(20, o.rounds ?? spec.gun!.rounds)), next: g.t + 10 };
@@ -442,7 +443,7 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
   g.shots = [];
   for (const u of g.units) u.firing = false;
   for (const u of g.units) {
-    const spec = UNITS[u.type];
+    const spec = specOf(g.scenario, u.type);
     if (spec.indirect || u.roe === 'hold' || u.ammo <= 0) continue;
     let best: Unit | null = null, bd = Infinity;
     for (const e of g.units) {
@@ -460,7 +461,7 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
     g.shots.push({ from: u.id, to: t.id });
     attackers.set(t.id, [...(attackers.get(t.id) ?? []), u.id]);
     useAmmo(g, u, dt);
-    let k = aim * (COVER[terrainAt(ter, t.x, t.y)] ?? 1) * Math.min(protection(t.dug, 'direct'), shelterAt(g, t)) * PACE[t.path.length ? t.pace : 'normal'].hurt;
+    let k = aim * coverAt(ter, t, armsOf(g.scenario, u.type).trees / 100) * Math.min(protection(t.dug, 'direct'), shelterAt(g, t)) * PACE[t.path.length ? t.pace : 'normal'].hurt;
     k *= armorFactor(g, u, t, bd) * oddsFactor(g, u, t);
     // paigal olev soomuk pöörab esikülje sihtmärgi poole, umbes 10 kraadi sekundis
     if (isArmor(u) && !u.path.length) {
@@ -485,6 +486,12 @@ function minefields(g: GameState, dt: number, dmg: Hits) {
     suppress(g, u, 30);
     say(g, u, 'mines', 60);
   }
+}
+
+/** Kui palju kahjust sihtmärgini jõuab: metsas relva enda väärtus, mujal maastiku oma. */
+function coverAt(ter: Scenario['terrain'], t: Unit, trees = COVER[Terrain.forest] as number): number {
+  const cls = terrainAt(ter, t.x, t.y);
+  return cls === Terrain.forest ? trees : COVER[cls] ?? 1;
 }
 
 function useAmmo(g: GameState, u: Unit, seconds: number) {
@@ -518,7 +525,7 @@ function indirectFire(g: GameState, dmg: Hits) {
       && lineOfSight(ter, x.x, x.y, f.x, f.y));
     const spread = gun.spread * (spotted ? 1 : 2.3) * windSpread(g.weather);
     const a = random(g) * Math.PI * 2, r = spread * Math.sqrt(random(g)) * 1.4;
-    g.rounds.push({ x: f.x + Math.cos(a) * r, y: f.y + Math.sin(a) * r, at: g.t + gun.flight, side: u.side, from: u.id, shell: f.shell, r: gun.blast, dmg: gun.dmg });
+    g.rounds.push({ x: f.x + Math.cos(a) * r, y: f.y + Math.sin(a) * r, at: g.t + gun.flight, side: u.side, from: u.id, shell: f.shell, r: gun.blast, dmg: gun.dmg, trees: armsOf(g.scenario, u.type).trees / 100 });
     useAmmo(g, u, gun.interval);
     f.rounds--;
     f.next = g.t + gun.interval;
@@ -533,7 +540,7 @@ function indirectFire(g: GameState, dmg: Hits) {
       const d = dist(u, s);
       if (d > blast * 1.5) continue;
       const near = Math.max(0, 1 - d / blast);
-      const k = (COVER[terrainAt(ter, u.x, u.y)] ?? 1) * Math.min(protection(u.dug, 'indirect'), shelterAt(g, u)) * (UNITS[u.type].armored ? 0.4 : 1);
+      const k = coverAt(ter, u, s.trees) * Math.min(protection(u.dug, 'indirect'), shelterAt(g, u)) * (UNITS[u.type].armored ? 0.4 : 1);
       if (near > 0) hurt(dmg, u, 'indirect', (s.dmg ?? BLAST_DAMAGE) * near * k, s.from);
       // sügavamal kaevikus surub tuli vähem maha
       suppress(g, u, (12 + 25 * near) * (1 - 0.2 * Math.max(0, u.dug - 1)));
@@ -556,7 +563,11 @@ function applyDamage(g: GameState, dt: number, dmg: Hits, vis: Record<Side, Set<
     // laskemoona saab juurde algkohas, kui on rahulik
     if ((u.ammo < 100 || u.smoke < maxSmoke(u.type, shareOf(u))) && !u.path.length && quiet > 60 && !u.firing
       && Math.hypot(u.x - u.home[0], u.y - u.home[1]) <= RESUPPLY_RADIUS) {
-      u.ammo = Math.min(100, u.ammo + 0.25 * dt);
+      // täiendamise kiirus ja varu sõltuvad relvastusest; ilma varuta laskemoona juurde ei tule
+      const arms = armsOf(g.scenario, u.type), left = u.dos ?? arms.dos;
+      const add = Math.min(100 - u.ammo, left * 100, (100 * dt) / (60 * arms.refill));
+      u.ammo = 100 - (u.ammo + add) < 1e-6 ? 100 : u.ammo + add;
+      u.dos = Math.max(0, left - add / 100);
       if (u.ammo >= 100) { u.smoke = maxSmoke(u.type, shareOf(u)); say(g, u, 'resupplied'); }
     }
   }
@@ -670,6 +681,8 @@ export interface UnitView {
   smoke?: number;
   supp?: number;
   ammo?: number;
+  /** Järelejäänud päevavarud kümnendiku täpsusega, korrutatud kümnega (server saadab täisarve). */
+  dos10?: number;
   /** Kaevumine 0–300: iga täis sada on üks tase. */
   dug?: number;
   digTo?: DigLevel;
@@ -765,7 +778,7 @@ export function heardBy(g: GameState, side: Side): (Sound & { id: string })[] {
 function ownView(g: GameState, u: Unit): UnitView {
   return {
     id: u.id, side: u.side, type: u.type, name: u.name, x: u.x, y: u.y, hp: u.hp, strength: u.strength!, firing: u.firing,
-    roe: u.roe, pace: u.pace, mode: u.mode, path: u.path, route: u.route, smoke: u.smoke, supp: Math.round(u.supp), ammo: Math.round(u.ammo),
+    roe: u.roe, pace: u.pace, mode: u.mode, path: u.path, route: u.route, smoke: u.smoke, supp: Math.round(u.supp), ammo: Math.round(u.ammo), dos10: Math.round((u.dos ?? armsOf(g.scenario, u.type).dos) * 10),
     dug: Math.round(u.dug * 100), digTo: u.digTo,
     ...(u.drones ? { drones: u.drones, isrIn: Math.max(0, Math.ceil(u.isrReady - g.t)) } : {}),
     fire: u.fire ? { x: u.fire.x, y: u.fire.y, shell: u.fire.shell, rounds: u.fire.rounds } : null,

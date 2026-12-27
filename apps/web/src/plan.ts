@@ -2,7 +2,7 @@ import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseDate, parseTom, parseWeather,
   parseDoctrine, parseTactics, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
-  DEFAULT_DIG_MIN, parseOdds, type Odds, parseDigMin, parseDrones, parseMission, type MissionKind, type DigLevel, type DroneKit, type TerrainFile,
+  DEFAULT_DIG_MIN, parseArms, parseOdds, type Odds, parseDigMin, parseDrones, parseMission, type MissionKind, type DigLevel, type DroneKit, type TerrainFile,
 } from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
 import type { Aff, RoleKey } from './symbols';
@@ -109,6 +109,8 @@ export interface Plan {
   digMin: number;
   /** Jõudude suhe rünnakul kaitstud positsioonile; puudumisel mängumootori vaikeväärtus. */
   odds?: Odds;
+  /** Muudetud relvastuse seaded üksuse liigi kaupa. */
+  arms?: Scenario['arms'];
   /** Mängu algus: kellaaeg minutites keskööst ja kuu 1–12 (määrab valguse). */
   startMin: number;
   month: number;
@@ -268,7 +270,7 @@ export function validatePlan(raw: any): Plan {
     activeLayer: ids.has(raw.activeLayer) ? raw.activeLayer : layers[0].id, features,
     area: raw.area && Array.isArray(raw.area.bbox) && raw.area.terrain ? raw.area : null,
     durationMin: Number.isFinite(raw.durationMin) ? raw.durationMin : 30,
-    digMin: parseDigMin(raw.digMin), ...(raw.odds ? { odds: parseOdds(raw.odds) } : {}),
+    digMin: parseDigMin(raw.digMin), ...(raw.odds ? { odds: parseOdds(raw.odds) } : {}), ...(parseArms(raw.arms) ? { arms: parseArms(raw.arms) } : {}),
     startMin: Number.isFinite(raw.startMin) ? raw.startMin : GAME_DEFAULTS.startMin,
     ...(date ? { date } : {}), month: date ? +date.slice(5, 7) : Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,
