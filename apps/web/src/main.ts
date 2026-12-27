@@ -1002,6 +1002,8 @@ async function changeRole(what: 'side' | 'post' | 'unit', value: string) {
     // poole vahetusel laaditakse ühine plaan uuesti: enne salvestatakse senise poole töö, et see kaotsi ei läheks
     const op = store.plan.op;
     if (op && op.as !== (next.kind === 'admin' ? 'a' : next.side) && canSaveOp(store.plan) && !(await saveOp(false))) return renderLeft();
+    // kui server teist poolt ei luba (mängija on selles mängus juba ühe poole eest), jääb roll ja plaan alles
+    if (op && next.kind === 'side' && op.as !== next.side) try { await api('/api/ops/get', { id: op.id, role: next }); } catch (e) { toast(errText(e)); return renderLeft(); }
     setRole(next);
   } finally { roleBusy = false; }
 }
@@ -2406,7 +2408,7 @@ async function showOps() {
     <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}<button data-ta="${o.id}" ${session ? 'disabled' : ''}>${esc(t(o.tom ? 'tomVsAI' : 'opVsAI'))}</button><button data-th="${o.id}" ${session ? 'disabled' : ''}>${esc(t(o.tom ? 'tomHost' : 'opWith'))}</button>
       ${adm ? `<button data-gs="${o.id}" data-on="${o.shared ? '' : '1'}">${esc(t(o.shared ? 'gmUnshare' : 'gmShare'))}</button>` : ''}</div>
     ${adm ? `<details><summary class="small">${esc(t('gmEdit'))}</summary><label>${esc(t('gmName'))}</label><input data-gn maxlength="80" value="${esc(o.name)}"><label>${esc(t('gmAbout'))}</label><textarea data-gb rows="3" maxlength="1000">${esc(o.about)}</textarea>
-      <div class="acts"><button data-gm="${o.id}">${esc(t('saveBtn'))}</button><button data-pd="${o.id}">${esc(t('del'))}</button></div>
+      <div class="acts"><button data-gm="${o.id}">${esc(t('saveBtn'))}</button><button data-pd="${o.id}">${esc(t('del'))}</button><button data-gf="${o.id}">${esc(t('gmFree'))}</button></div>
       <p class="small">${orgText(o)}</p><div class="acts">${o.org === 'other' ? `<button data-go="${o.id}">${esc(t('gmOrgUse'))}</button>` : ''}${o.org === 'same' ? '' : `<button data-gk="${o.id}">${esc(t('gmOrgKeep'))}</button>`}</div></details>` : ''}</div>`;
   const dlg = dialog(`<h2>${esc(t('opsT'))}</h2><p class="small">${esc(t(adm ? 'gmHelpAdmin' : 'opsHelp'))}</p>
     ${adm ? `<details class="card" ${ops.length ? '' : 'open'}><summary><b>${esc(t('gmNew'))}</b></summary><label for="gmN">${esc(t('gmName'))}</label><input id="gmN" maxlength="80" value="${esc(p.name)}"><label for="gmA">${esc(t('gmAbout'))}</label><textarea id="gmA" rows="3" maxlength="1000"></textarea><div class="acts"><button id="gmAdd" class="on">${esc(t('gmCreate'))}</button></div></details>` : ''}
@@ -2445,6 +2447,8 @@ async function showOps() {
   all('[data-gs]', (b) => void post('/api/ops/meta', { id: +b.dataset.gs!, shared: !!b.dataset.on }));
   all('[data-gk]', (b) => { if (sure(b)) void post('/api/ops/meta', { id: +b.dataset.gk!, org: true }); });
   all('[data-go]', (b) => { if (sure(b)) void post('/api/ops/org', { id: +b.dataset.go! }); });
+  // poole valiku vabastamine: mängija saab siis näha ka teise poole plaani, seega küsitakse üle
+  all('[data-gf]', async (b) => { if (!sure(b)) return; try { await api('/api/ops/free', { id: +b.dataset.gf! }); toast(t('gmFreed')); } catch (e) { toast(errText(e)); } });
   all('[data-gm]', (b) => {
     const box = b.closest('details')!, id = +b.dataset.gm!, name = box.querySelector<HTMLInputElement>('[data-gn]')!.value.trim();
     // avatud mängu nimi muutub ka plaanis, muidu paneks järgmine salvestus vana nime tagasi

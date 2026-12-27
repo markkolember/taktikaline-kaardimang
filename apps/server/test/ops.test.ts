@@ -187,6 +187,98 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect(app.db.opSide(op.id, 'b')).toBeNull();
   });
 
+  // mängija ei tohi teise poole rolli valides vastase plaani kätte saada: ei salvestatud mängust ega käivast lahingust
+  it('poole lukustus: valmis mäng, käiv mäng, salvestatud olukord, mängu lõpp ja admini vabastus', async () => {
+    const boss = await login('boss3', true), eva = await login('eva'), tom = await login('tom'), stf = { data: sideData, part: part(700), rev: null };
+    const op = (await call('/api/ops/publish', { name: 'Lukk', data, scenario: serializeScenario(scenario) }, boss)).data.op;
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
+    const get = (role: object, who: string) => call('/api/ops/get', { id: op.id, role }, who);
+    // mänguühendus: saadab ühe sõnumi ja ootab vastust
+    const open = async (who: string) => {
+      const ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: who } }), inbox: any[] = [];
+      ws.on('message', (d) => inbox.push(JSON.parse(d.toString())));
+      await new Promise((r) => ws.on('open', r));
+      const until = async (f: (m: any) => boolean) => { for (let i = 0; i < 400; i++) { const m = inbox.find(f); if (m) return m; await new Promise((r) => setTimeout(r, 10)); } throw new Error('ei tulnud'); };
+      return { ws, until, say: (m: object) => { inbox.length = 0; ws.send(JSON.stringify(m)); return until((x) => x.t === 'joined' || x.t === 'error' || x.t === 'saved'); } };
+    };
+
+    // valmis mäng: pool lukustub avamisel, teise poole plaani ei saa vaadata, salvestada ega sellega mängu teha
+    expect((await get(blue, eva)).status).toBe(200);
+    expect((await get(red, eva)).data).toEqual({ error: 'sideLocked' });
+    expect((await call('/api/ops/side', { id: op.id, role: red, ...stf }, eva)).data.error).toBe('sideLocked');
+    expect((await get(blue, eva)).status).toBe(200);
+    const e = await open(eva), t = await open(tom), rooms = app.rooms.size;
+    expect(await e.say({ t: 'create', op: op.id, role: red })).toMatchObject({ t: 'error', message: 'sideLocked' });
+    expect(app.rooms.size).toBe(rooms);
+
+    // käiv mäng: teist poolt ei saa, sama poolega saab uuesti liituda, ka pärast serveri salvestust
+    const j = await e.say({ t: 'create', op: op.id, role: blue });
+    expect(await t.say({ t: 'join', code: j.code, role: red })).toMatchObject({ t: 'joined', role: red });
+    expect(await e.say({ t: 'join', code: j.code, role: red })).toMatchObject({ t: 'error', message: 'sideLocked' });
+    expect(await e.say({ t: 'join', code: j.code, role: blue })).toMatchObject({ t: 'joined', role: blue });
+    expect((await get(blue, tom)).data.error).toBe('sideLocked');
+    const live = app.rooms as any, again = live.revive(JSON.parse(JSON.stringify(live.dump(live.rooms.get(j.code)))));
+    expect(Object.values(again.sides).sort()).toEqual(['b', 'r']);
+
+    // käimasoleva mängu salvestatud olukorrast ei saa samuti teist poolt võtta
+    await e.say({ t: 'snapshot', name: 'hetk' });
+    const snap = (await call('/api/snaps', undefined, eva)).data.snaps[0].id, e2 = await open(eva);
+    expect(await e2.say({ t: 'create', snap, role: red })).toMatchObject({ t: 'error', message: 'sideLocked' });
+    expect(await e2.say({ t: 'create', snap, role: blue })).toMatchObject({ t: 'joined' });
+    e2.ws.close();
+
+    // admin näeb mõlemat poolt ja võib mängus poolt vahetada
+    const b = await open(boss);
+    for (const role of [blue, red, { kind: 'admin' }]) {
+      expect((await get(role, boss)).status).toBe(200);
+      expect(await b.say({ t: 'join', code: j.code, role })).toMatchObject({ t: 'joined' });
+    }
+    b.ws.close();
+
+    // pärast mängu lõppu on pool vaba: järelarutelu näitab nagunii mõlemat poolt
+    e.ws.send(JSON.stringify({ t: 'control', end: true }));
+    await e.until((m) => m.t === 'state' && m.view.over);
+    expect((await get(red, eva)).status).toBe(200);
+    e.ws.close(); t.ws.close();
+
+    // üksi tehtud ja kohe lõpetatud mäng lukku ei ava, kui teine pool on oma plaani salvestanud
+    const max = await login('max');
+    await call('/api/ops/side', { id: op.id, role: red, ...stf, part: { units: [{ ...scenario.units[1], x: 4321, y: 2654, route: [[4111, 2222]] }], graphics: [{ id: 'kr', gtype: 'trench', color: 'r', pts: [[4000, 2000], [4050, 2000]] }], brief: { text: { concept: 'SALAJANE' } } } }, tom);
+    const m = await open(max), got: string[] = [], secret = /SALAJANE|4321|2654|4111|2222|"kr"/;
+    m.ws.on('message', (d) => got.push(d.toString()));
+    const solo = await m.say({ t: 'create', op: op.id, role: blue, ai: 'r' });
+    m.ws.send(JSON.stringify({ t: 'control', paused: false }));
+    await m.until((x) => x.t === 'state' && x.view.t > 0);
+    m.ws.send(JSON.stringify({ t: 'control', end: true }));
+    await m.until((x) => x.t === 'state' && x.view.over);
+    expect((await get(red, max)).data.error).toBe('sideLocked');
+
+    // teise mängija plaan on peidus ka lõppvaates ja järelarutelus; admin näeb kõike
+    const aar = (who: string) => call('/api/aar', { code: solo.code }, who), mine = await aar(max);
+    expect(mine.status).toBe(200);
+    expect(mine.data.head.hide).toEqual(['r']);
+    expect(mine.data.head.command).toBeUndefined();
+    expect(mine.data.frames.length).toBeGreaterThan(0);
+    expect(mine.data.frames.every((f: any) => f.u.every((u: any) => u[0] === 'b1'))).toBe(true);
+    expect(JSON.stringify(mine.data)).not.toMatch(secret);
+    const full = JSON.stringify((await aar(boss)).data);
+    for (const x of ['SALAJANE', '4321', '4111', '"kr"']) expect(full).toContain(x);
+    // uuesti mängida saab ainult arvuti vastu ja oma poolega, ning plaan jääb ka siis peitu
+    const replay = { t: 'create', replay: solo.code, at: 0 };
+    expect(await m.say({ ...replay, role: red, ai: 'b' })).toMatchObject({ t: 'error', message: 'planHidden' });
+    expect(await m.say({ ...replay, role: blue })).toMatchObject({ t: 'error', message: 'planHidden' });
+    expect(await m.say({ ...replay, role: blue, ai: 'r' })).toMatchObject({ t: 'joined' });
+    m.ws.send(JSON.stringify({ t: 'control', end: true }));
+    await m.until((x) => x.t === 'state' && x.view.over);
+    expect(got.join()).not.toMatch(secret);
+    m.ws.close();
+    // admin vabastab valiku, mängija ise ei saa
+    expect((await call('/api/ops/free', { id: op.id }, max)).status).toBe(403);
+    expect((await call('/api/ops/free', { id: op.id }, boss)).status).toBe(200);
+    expect((await get(red, max)).status).toBe(200);
+    await call('/api/ops/delete', { id: op.id }, boss);
+  });
+
   it('vaate seaded on kasutaja kaupa', async () => {
     const a = await login('seade1'), b = await login('seade2');
     expect((await call('/api/prefs', { prefs: { symbolSize: 40 } }, a)).status).toBe(200);

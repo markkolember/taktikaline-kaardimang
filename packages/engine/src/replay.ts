@@ -1,8 +1,8 @@
 import type { Command, Contact, DamageEntry, Drone, EventCode, GameEvent, GameState, Order, Pt, Scenario, Side, TeamPart, UnitType, Vision } from './types.js';
 import { otherSide } from './types.js';
-import { CONTACT_TTL, createGame, heardBy, totalScore, visibleTo, type SideView, type Sound, type UnitView } from './sim.js';
+import { CONTACT_TTL, createGame, heardBy, ownDamage, totalScore, visibleTo, type SideView, type Sound, type UnitView } from './sim.js';
 import { UNITS } from './units.js';
-import { firesOf } from './brief.js';
+import { firesOf, scenarioForSide } from './brief.js';
 import { distToLine, isWork, shelterAt } from './works.js';
 import { rootOf } from './teams.js';
 import { allUnits } from './transport.js';
@@ -54,7 +54,7 @@ export interface Frame {
   /** Admini valitud nähtavus, kui see polnud tavaline ('memory'). */
   v?: Vision;
 }
-export interface Replay { scenario: Scenario; ai: Side[]; command?: Partial<Record<Side, Command>>; frames: Frame[]; over: GameState['over']; /** TOM-i planeerimise käik (vt planlog.ts). */ plan?: PlanStep[] }
+export interface Replay { scenario: Scenario; ai: Side[]; command?: Partial<Record<Side, Command>>; frames: Frame[]; over: GameState['over']; /** TOM-i planeerimise käik (vt planlog.ts). */ plan?: PlanStep[]; /** Pooled, mida juhtis arvuti inimese salvestatud plaani järgi: mängijale näidatakse neist ainult seda, mida ta lahingus nägi. */ hide?: Side[] }
 
 // --- Salvestaja: serveris kutsutakse iga simulatsiooni sammu järel, kaader tehakse harva ---
 
@@ -221,6 +221,37 @@ export function gameAt(r: Replay, t: number, ai: Side[]): GameState {
   g.smokes = f.k.map(([x, y, rad]) => ({ x, y, r: rad, until: f.t + 60 }));
   if (f.v) g.vision = f.v;
   return g;
+}
+
+// --- Peidetud plaan: teise inimese salvestatud plaani ei tohi näha saada mängu lihtsalt lõpetades ---
+
+/**
+ * Salvestis ilma poole `foe` plaanita. Alles jääb ainult see, mida vastaspool lahingu ajal ise nägi, kuulis või tabas:
+ * algpaigutus, marsruudid, käsk, joonised, tegevusvariant ja nägemata liikumine jäävad välja.
+ */
+export function coverReplay(r: Pick<Replay, 'scenario' | 'command' | 'plan' | 'frames'>, foe: Side): Pick<Replay, 'scenario' | 'command' | 'plan' | 'frames'> {
+  const mine = otherSide(foe), seenIn = (f: Frame) => (mine === 'b' ? f.sb : f.sr), side = new Map(r.frames.flatMap((f) => (f.m ?? []).map((m) => [m.id, m.side] as const)));
+  const own = (id: string) => side.get(id) === mine, ever = new Set(r.frames.flatMap((f) => (f.v === 'all' ? f.u.map((u) => u[0]) : seenIn(f))));
+  const found = new Set(r.frames.flatMap((f) => (mine === 'b' ? f.wb : f.wr))), fires = new Set(firesOf(r.scenario, mine).map((x) => x.id));
+  const sc = scenarioForSide(r.scenario, mine);
+  return {
+    scenario: { ...sc, graphics: [...(sc.graphics ?? []), ...(r.scenario.graphics ?? []).filter((w) => !w.est && isWork(w.gtype) && w.color === foe && found.has(w.id))] },
+    command: r.command?.[mine] ? { [mine]: r.command[mine] } : undefined,
+    plan: r.plan?.filter((p) => p.side === mine),
+    frames: r.frames.map((f) => {
+      const seen = new Set(seenIn(f)), units = f.u.filter((u) => own(u[0]));
+      const u = f.u.filter((x) => own(x[0]) || seen.has(x[0]) || f.v === 'all').map((x): Frame['u'][number] => (own(x[0]) ? x : [x[0], x[1], x[2], Math.ceil(x[3] / 25) * 25, 0, 0, 0, x[7] & (FIRING | RIDING)]));
+      const shown = new Set(u.map((x) => x[0]));
+      return {
+        ...f, u, ...(f.m ? { m: f.m.filter((m) => own(m.id) || ever.has(m.id)).map((m) => (own(m.id) ? m : { ...m, name: '', strength: UNITS[m.type].strength })) } : {}),
+        sb: mine === 'b' ? f.sb : [], sr: mine === 'r' ? f.sr : [], wb: mine === 'b' ? f.wb : [], wr: mine === 'r' ? f.wr : [],
+        s: f.s.filter(([a, b]) => shown.has(a) && shown.has(b)), e: f.e.filter((e) => e.to !== foe), f: f.f.filter((id) => fires.has(id)),
+        b: f.b.filter((x) => x[3] === mine || x[2] <= f.t),
+        ...(f.d ? { d: ownDamage(f.d, mine, own) } : {}), ...(f.o ? { o: f.o.filter((o) => o.side === mine) } : {}), ...(f.h ? { h: f.h.filter((h) => h[0] === mine) } : {}),
+        ...(f.a ? { a: f.a.filter((a) => a[1] === mine || units.some((x) => Math.hypot(x[1] - a[3], x[2] - a[4]) <= DRONE_HEARD)).map((a): NonNullable<Frame['a']>[number] => (a[1] === mine ? a : [a[0], a[1], a[2], a[3], a[4], a[3], a[4]])) } : {}),
+      };
+    }),
+  };
 }
 
 // --- Plaan ja tegelik käik ---

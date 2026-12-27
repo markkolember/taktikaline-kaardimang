@@ -24,9 +24,10 @@ const ORG = defaultOrg();
 const org = () => ORG;
 const ALICE = { id: 1, username: 'alice', admin: false };
 const BOB = { id: 2, username: 'bob', admin: false };
+const CAROL = { id: 4, username: 'carol', admin: false };
 const ADMIN = { id: 3, username: 'boss', admin: true };
 // testis tuvastatakse konto URL-i järgi (päris serveris küpsise järgi)
-const ACCOUNTS: Record<string, typeof ALICE> = { alice: ALICE, bob: BOB, boss: ADMIN };
+const ACCOUNTS: Record<string, typeof ALICE> = { alice: ALICE, bob: BOB, carol: CAROL, boss: ADMIN };
 const who = (req: { url?: string }) => ACCOUNTS[new URL(req.url || '/', 'http://x').searchParams.get('u') || 'alice'];
 const blueSquad = { kind: 'side', side: 'b', node: 'b.1.1.1.1' }; // 1. jao jaoülem
 const blueRifle = { kind: 'side', side: 'b', node: 'b.1.1.1.5' }; // laskur
@@ -159,7 +160,7 @@ describe('kahe arvuti mäng', () => {
     expect(st.view.units.some((u) => u.side === 'r')).toBe(false);
 
     // laskur näeb oma poolt, aga ei käsuta kedagi
-    const c = client('bob');
+    const c = client('carol');
     await c.open;
     c.send({ t: 'join', code: created.code, role: blueRifle });
     const j2 = (await c.wait((m) => m.t === 'joined')) as Extract<ServerMsg, { t: 'joined' }>;

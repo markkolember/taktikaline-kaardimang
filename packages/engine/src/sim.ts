@@ -885,14 +885,18 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean, visi
     over: g.over,
     ...(all ? { all: true } : {}),
     ...(vision === 'all' ? { noFog: true } : {}),
-    ...(g.over ? { damage: g.damage } : {}),
+    ...(g.over ? { damage: all ? g.damage : ownDamage(g.damage, side, (id) => g.units.some((u) => u.id === id && u.side === side) || g.dead.some((d) => d.id === id && d.side === side)) } : {}),
     ...(g.over ? { summary: { b: summary(g, 'b'), r: summary(g, 'r') } } : {}),
   };
 }
 
-/** Poole vaade. Pärast mängu lõppu näevad mõlemad kogu kaarti, et lahingut arutada. */
-export function viewFor(g: GameState, side: Side, eventsAfter = 0, vision?: Vision): SideView {
-  return build(g, side, eventsAfter, !!g.over, vision);
+/** Kahjud, mida pool ise sai või tekitas; vastase üksuse nime ja kaevumist ei näidata. */
+export const ownDamage = (list: DamageEntry[], side: Side, mine: (id: string) => boolean): DamageEntry[] =>
+  list.filter((d) => d.side === side || (d.src !== undefined && mine(d.src))).map((d) => (d.side === side ? d : { ...d, name: '', dug: 0 }));
+
+/** Poole vaade. Pärast mängu lõppu näevad mõlemad kogu kaarti, et lahingut arutada; `covered` jätab vastase ka siis udusse. */
+export function viewFor(g: GameState, side: Side, eventsAfter = 0, vision?: Vision, covered = false): SideView {
+  return build(g, side, eventsAfter, !!g.over && !covered, vision);
 }
 
 /** Admini vaade: mõlema poole kõik üksused ja kõik sündmused. `side` on pool, mida admin ise juhib. */

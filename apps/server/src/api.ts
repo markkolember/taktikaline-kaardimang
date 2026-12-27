@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { ORG_KINDS, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay } from '@tkm/engine';
+import { ORG_KINDS, coverReplay, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
@@ -133,7 +133,7 @@ export class Api {
   replayFor(u: { id: number; admin: boolean }, code: string): Replay | null {
     try {
       const { head, parts } = this.replayFile(u, code), h = JSON.parse(head);
-      return { scenario: parseScenario(h.scenario), ai: h.ai ?? [], command: h.command, frames: parts.flatMap((x) => JSON.parse(x)), over: null };
+      return { scenario: parseScenario(h.scenario), ai: h.ai ?? [], command: h.command, frames: parts.flatMap((x) => JSON.parse(x)), over: null, hide: h.hide };
     } catch { return null; }
   }
 
@@ -427,23 +427,24 @@ export class Api {
         const u = need();
         const b = await body(req, 2 * PLAN_MAX);
         const act = path.slice('/api/ops/'.length);
-        if (['publish', 'delete', 'meta', 'org'].includes(act)) needAdmin();
+        if (['publish', 'delete', 'meta', 'org', 'free'].includes(act)) needAdmin();
         const name = String(b.name ?? '').trim().slice(0, 80) || 'Operatsioon';
         try {
-          if (act === 'get') return send(200, this.ops.get(Number(b.id), u.admin, b.role));
+          if (act === 'get') return send(200, this.ops.get(Number(b.id), u, b.role));
           if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000)) });
           if (act === 'meta') { this.ops.meta(Number(b.id), b); return send(200, { ops: this.ops.list(true) }); }
+          if (act === 'free') { this.ops.free(Number(b.id)); return send(200, { ok: true }); }
           if (act === 'org') {
             const nodes = this.ops.orgOf(Number(b.id));
             try { this.db.replaceOrg(validateOrg(nodes)); } catch { throw new HttpError(400, 'badOrg'); }
             this.onOrgChange();
             return send(200, { nodes: this.db.org() });
           }
-          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u.username, u.admin));
+          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u));
           if (act === 'delete') return this.db.deleteOp(Number(b.id)) ? send(200, { ok: true }) : send(404, { error: 'noOp' });
         } catch (e) {
           const code = (e as Error).message;
-          const status = ({ noOp: 404, noOpOrg: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403 } as Record<string, number>)[code];
+          const status = ({ noOp: 404, noOpOrg: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403, sideLocked: 403 } as Record<string, number>)[code];
           if (status) throw new HttpError(status, code);
           throw e;
         }
@@ -471,7 +472,16 @@ export class Api {
       }
       // järelarutelu: mõlema poole vaated, seega alles pärast mängu lõppu ja ainult osalejatele ning adminile
       if (route === 'POST /api/aar') {
-        const { r, head, parts } = this.replayFile(need(), String((await body(req)).code ?? ''));
+        const u = need(), file = this.replayFile(u, String((await body(req)).code ?? '')), { r } = file;
+        let { head, parts } = file;
+        // teise inimese salvestatud plaani järgi mänginud arvuti: mängija saab ainult selle, mida ta lahingus nägi
+        const h = JSON.parse(head), hide: Side[] = u.admin ? [] : h.hide ?? [];
+        if (hide.length) {
+          let x = { scenario: parseScenario(h.scenario), command: h.command, plan: h.plan, frames: parts.flatMap((p) => JSON.parse(p)) } as Parameters<typeof coverReplay>[0];
+          for (const s of hide) x = coverReplay(x, s);
+          head = JSON.stringify({ ...h, scenario: serializeScenario(x.scenario), command: x.command, plan: x.plan });
+          parts = [JSON.stringify(x.frames)];
+        }
         const { who: _who, summary: _summary, ...info } = r.data;
         // jupid on JSON-massiivid: need liidetakse üheks ilma lahti lugemata
         const json = `{"name":${JSON.stringify(r.name)},"ended":${r.ended},"info":${JSON.stringify(info)},"head":${head},"frames":[${parts.map((x) => x.slice(1, -1)).join()}]}`;
