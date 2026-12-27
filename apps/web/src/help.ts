@@ -151,6 +151,8 @@ const H: Record<string, Txt> = {
   'bt.sC3': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
   'bt.sC4': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
   'bt.sC5': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
+  // --- kaardi otsing
+  place: { et: 'Otsib Eesti aadresse, külasid, talusid ja looduskohti (mäed, järved, metsad) Maa- ja Ruumiameti avalikust aadressiotsingust. Valitud koht tähistatakse, tuuakse ekraani keskele ja näha on umbes 10 × 10 km. Tähist näed ainult sina. Teenusele saadetakse ainult otsingutekst.', en: 'Searches Estonian addresses, villages, farms and natural features (hills, lakes, forests) in the Land and Spatial Development Board address service. The chosen place is marked, centred and shown with about 10 × 10 km around it. Only you see the mark. Only the search text is sent to the service.' },
 };
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

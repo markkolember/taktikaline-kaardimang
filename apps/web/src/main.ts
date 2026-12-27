@@ -3,6 +3,7 @@ import { initMgrsGrid } from './mgrsgrid';
 import { kitTableHtml } from './kitview';
 import { ENEMY_ARROWS } from './quickbar';
 import { LayerPicker } from './layerpicker';
+import { PlaceSearch } from './placesearch';
 import './style.css';
 import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
@@ -97,6 +98,8 @@ const layerPicker = new LayerPicker(() => settings, (v) => {
   if (more && !situation()?.foes.length) toast(t('an_noFoe'));
 }, (v) => { settings.opacity = v.opacity; applyBasemap(map, settings); });
 map.addControl(layerPicker, 'top-right');
+/** Koha ja aadressi otsing kihtide nupust vasakul. */
+map.addControl(new PlaceSearch(), 'top-right');
 
 type Tool = 'select' | 'force' | 'symbol' | 'route' | 'delete' | `g:${GraphicType}`;
 let mode: 'plan' | 'play' = 'plan';
