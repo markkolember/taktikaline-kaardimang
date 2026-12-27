@@ -74,6 +74,19 @@ function endLabel(to: (m: M) => LngLat, from: M, end: M, text: string, base: Rec
   return f({ type: 'Point', coordinates: to(end) }, { ...base, role: 'endlabel', text, rot, anchor, size: 13 });
 }
 
+/** Kas joon kulgeb pigem ida-lääne suunas: siis on selle pooled põhi ja lõuna, muidu lääs ja ida. */
+export function isFlat(c: LngLat[]) {
+  const P = proj(c[0]), [x, y] = P.to(c[c.length - 1]);
+  return Math.abs(x) >= Math.abs(y);
+}
+const inside = (p: M, ring: M[]) => ring.slice(1).reduce((n, b, i) => {
+  const a = ring[i];
+  return (a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + ((p[1] - a[1]) / (b[1] - a[1])) * (b[0] - a[0]) ? !n : n;
+}, false);
+/** Piki lõiku korduv nimi; `off` 1 = liikumise suunast paremal, -1 = vasakul. Lõik on alati läänest itta, et kiri poleks tagurpidi. */
+const along2 = (to: (m: M) => LngLat, a: M, b: M, text: string | undefined, off: number, base: Record<string, unknown>): Feature[] =>
+  text ? [f({ type: 'LineString', coordinates: [to(a), to(b)] }, { ...base, role: 'along', text, off, size: 12 })] : [];
+
 /** Teeb taktikalisest joonisest kaardi jaoks GeoJSON-objektid: jooned, pinnad ja sildid. */
 export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[] {
   // vastutusala piir ja ülevalt antud ajajoon on mustad; värviväli jääb poole omaks, et vastasele joont ei saadetaks
@@ -112,10 +125,17 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
     // kiri jätkab pikimat külge mõlemas otsas
     let i = 1;
     for (let k = 2; k < m.length; k++) if (len(m[k - 1], m[k]) > len(m[i - 1], m[i])) i = k;
-    const text = [g.label, g.resp].filter(Boolean).join(' · ');
+    const text = g.label;
     return [
       f({ type: 'Polygon', coordinates: [ring] }, { ...base, role: 'fill', opacity: 0.04 }),
       f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 3, dash: 0 }),
+      // vastutaja sees ja naaber väljas, iga külje kõrval
+      ...m.slice(1).flatMap((b, k) => {
+        const a = m[k], [from, to] = b[0] > a[0] || (b[0] === a[0] && b[1] > a[1]) ? [a, b] : [b, a], d = norm(from, to);
+        // liikumise suunast paremal olev punkt: kas see on ala sees
+        const right = inside([(from[0] + to[0]) / 2 + d[1], (from[1] + to[1]) / 2 - d[0]], m) ? 1 : -1;
+        return [...along2(P.from, from, to, g.resp, right, base), ...along2(P.from, from, to, g.outer, -right, base)];
+      }),
       ...(text ? [endLabel(P.from, m[i - 1], m[i], text, base), endLabel(P.from, m[i], m[i - 1], text, base)] : []),
     ];
   }
@@ -147,6 +167,15 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
   if (g.gtype === 'boundary' || g.gtype === 'phase') {
     const out = [f({ type: 'LineString', coordinates: c }, { ...base, role: 'line', width: g.gtype === 'boundary' ? 3 : 2.5, dash: g.gtype === 'phase' ? 1 : 0 })];
     const text = g.gtype !== 'phase' ? g.label : g.when ? [g.label, g.when].filter(Boolean).join(' ') : `PL ${g.label}`.trim();
+    if (g.gtype === 'boundary' && (g.resp || g.outer)) {
+      // `resp` on põhja (või lääne) pool, `outer` lõuna (või ida) pool
+      const flat = isFlat(c), v: M = [m[m.length - 1][0] - m[0][0], m[m.length - 1][1] - m[0][1]], fwd = (flat ? v[0] : v[1]) >= 0;
+      for (let k = 1; k < m.length; k++) {
+        let [from, to] = fwd ? [m[k - 1], m[k]] : [m[k], m[k - 1]], left = -1;
+        if (to[0] < from[0]) { [from, to] = [to, from]; left = 1; }
+        out.push(...along2(P.from, from, to, g.resp, left, base), ...along2(P.from, from, to, g.outer, -left, base));
+      }
+    }
     if (text) out.push(endLabel(P.from, m[1], m[0], text, base), endLabel(P.from, m[m.length - 2], m[m.length - 1], text, base));
     return out;
   }

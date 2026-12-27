@@ -209,6 +209,11 @@ describe('operatsioonid, tulemused ja seaded', () => {
 });
 
 describe('planForSide: vastase analüüs', () => {
+  it('oletatav vastase üksus läheb ainult hindajale', () => {
+    const d = { layers: [{ id: 'l', name: 'Plaan', owner: 'a' }], features: [{ id: 'u', kind: 'symbol', layer: 'l', aff: 'H', est: 'b' }], briefs: {} };
+    expect(planForSide(d, 'b').features).toHaveLength(1);
+    expect(planForSide(d, 'r').features).toHaveLength(0);
+  });
   it('admini kihis olev poole hinnang läheb ainult hindajale', () => {
     const d = { layers: [{ id: 'l', name: 'Plaan', owner: 'a' }], features: [{ id: 'e', kind: 'graphic', layer: 'l', color: 'r', est: 'b' }], briefs: {} };
     expect(planForSide(d, 'b').features).toHaveLength(1);

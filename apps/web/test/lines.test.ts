@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { lineTime } from '@tkm/engine';
 import { graphicToGeoJSON } from '../src/geometry';
 import type { GraphicFeature, LngLat } from '../src/plan';
+import { gameTypeOf } from '../src/session';
 import { timelineHtml } from '../src/timeline';
 import { timeLines } from '../src/timelines';
 
@@ -27,12 +28,35 @@ describe('vastutusala piir', () => {
     for (const e of ends) expect(e.rot).toBeCloseTo(-45, 0);
   });
 
-  it('alal on nimi ja vastutaja pikima külje otstes, mitte keskel', () => {
+  it('alal on nimi pikima külje otstes, mitte keskel', () => {
     const p = props(g('area', AREA, { resp: '1. kompanii' }));
     expect(p.filter((x) => x.role === 'label')).toHaveLength(0);
     const ends = p.filter((x) => x.role === 'endlabel');
-    expect(ends.map((e) => e.text)).toEqual(['Vastutusala 1 · 1. kompanii', 'Vastutusala 1 · 1. kompanii']);
+    expect(ends.map((e) => e.text)).toEqual(['Vastutusala 1', 'Vastutusala 1']);
     for (const e of ends) expect(Math.abs(e.rot as number)).toBeLessThanOrEqual(90);
+  });
+});
+
+describe('vastutaja piki piiri', () => {
+  const at = (more: Partial<GraphicFeature>, coords: LngLat[], k: GraphicFeature['gtype']) => graphicToGeoJSON(g(k, coords, more)).filter((x) => x.properties!.role === 'along');
+  /** Kummal pool lõiku kiri on: põhja poole nihutatud (1) või lõuna poole (-1); lõik kulgeb läänest itta. */
+  const north = (x: ReturnType<typeof at>[number]) => -x.properties!.off;
+  const SQUARE: LngLat[] = [[25, 58.5], [25.02, 58.5], [25.02, 58.51], [25, 58.51]];
+
+  it('ala vastutaja on iga külje kõrval sees ja naaber väljas, kiri pole tagurpidi', () => {
+    const list = at({ resp: 'SEES', outer: 'VÄLJAS' }, SQUARE, 'area');
+    expect(list).toHaveLength(8);
+    for (const x of list) {
+      const [a, b] = (x.geometry as { coordinates: LngLat[] }).coordinates;
+      expect(b[0]).toBeGreaterThanOrEqual(a[0] - 1e-9);
+    }
+    const lower = list.filter((x) => (x.geometry as { coordinates: LngLat[] }).coordinates.every((p) => Math.abs(p[1] - 58.5) < 1e-6));
+    expect(lower.map((x) => [x.properties!.text, north(x)])).toEqual([['SEES', 1], ['VÄLJAS', -1]]);
+  });
+
+  it('piirjoonel on kummalgi pool oma nimi, joonistamise suunast sõltumata', () => {
+    for (const coords of [[[25, 58.5], [25.02, 58.5]], [[25.02, 58.5], [25, 58.5]]] as LngLat[][])
+      expect(at({ resp: 'PÕHI', outer: 'LÕUNA' }, coords, 'boundary').map((x) => [x.properties!.text, north(x)])).toEqual([['PÕHI', 1], ['LÕUNA', -1]]);
   });
 });
 
@@ -59,5 +83,13 @@ describe('ajajoon', () => {
     const html = timelineHtml({ sc: { startMin: 600, month: 6, bbox: [25, 58, 26, 59] }, durationMin: 30, sides: ['b'], open: true, width: 800, briefs: {}, lines, unitName: () => '' });
     expect(html).toMatch(/class="bar far line"[^>]*>[^<]*D\+3/);
     expect(html).not.toContain('H+10');
+  });
+});
+
+describe('oletatav vastase üksus', () => {
+  it('ei ole mängus päris üksus', () => {
+    const u = { id: 'u', kind: 'symbol', layer: 'l', key: 'inf', aff: 'H', echelon: 'D', hq: false, pos: [25, 58.5], designation: '', higher: '', info: '', roster: [], route: [], roe: 'free' } as const;
+    expect(gameTypeOf({ ...u, pos: [25, 58.5], roster: [], route: [] })).not.toBeNull();
+    expect(gameTypeOf({ ...u, pos: [25, 58.5], roster: [], route: [], est: 'b', game: 'inf' })).toBeNull();
   });
 });

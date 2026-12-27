@@ -132,6 +132,8 @@ export interface Graphic {
   up?: true;
   /** Kes vastutusala sees vastutab. */
   resp?: string;
+  /** Kes vastutab teisel pool piiri. */
+  outer?: string;
   /** Ajajoone aeg (nt D+3). */
   when?: string;
   label: string;
