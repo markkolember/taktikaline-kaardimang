@@ -114,6 +114,8 @@ export interface Plan {
   odds?: Odds;
   /** Muudetud relvastuse seaded üksuse liigi kaupa. */
   arms?: Scenario['arms'];
+  /** Mängijate valikus (K) kummalegi poolele valitud struktuuriüksus: jääb alles ka siis, kui üksusi veel kaardil ei ole. */
+  structure?: Partial<Record<Side, string>>;
   /** Mängu algus: kellaaeg minutites keskööst ja kuu 1–12 (määrab valguse). */
   startMin: number;
   month: number;
@@ -275,6 +277,7 @@ export function validatePlan(raw: any): Plan {
     area: raw.area && Array.isArray(raw.area.bbox) && raw.area.terrain ? raw.area : null,
     durationMin: Number.isFinite(raw.durationMin) ? raw.durationMin : 30,
     digMin: parseDigMin(raw.digMin), ...(raw.odds ? { odds: parseOdds(raw.odds) } : {}), ...(parseArms(raw.arms) ? { arms: parseArms(raw.arms) } : {}),
+    ...(raw.structure && typeof raw.structure === 'object' ? { structure: Object.fromEntries((['b', 'r'] as Side[]).flatMap((s) => (typeof raw.structure[s] === 'string' && raw.structure[s] ? [[s, raw.structure[s].slice(0, 64)]] : []))) } : {}),
     startMin: Number.isFinite(raw.startMin) ? raw.startMin : GAME_DEFAULTS.startMin,
     ...(date ? { date } : {}), month: date ? +date.slice(5, 7) : Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,

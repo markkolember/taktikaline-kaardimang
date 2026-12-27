@@ -41,6 +41,12 @@ export function structureNow(p: Plan, org: OrgNode[], side: Side): string {
   return all.length ? all[0].find((id) => all.every((c) => c.includes(id))) ?? '' : '';
 }
 
+/** Mida valikuaken näitab: kasutaja enda valik, kuni see on struktuuris olemas, muidu kaardil olevate üksuste järgi. */
+export const structureShown = (p: Plan, org: OrgNode[], side: Side): string => {
+  const own = p.structure?.[side];
+  return own && org.some((n) => n.id === own && n.side === side) ? own : structureNow(p, org, side);
+};
+
 /** Varustuse kirjest mänguüksus: jao masin, miinipildujad ja luuremasinad. Muu varustus eraldi märki ei saa. */
 const KIT_UNIT: Record<string, UnitType> = { cv90: 'cv90', pasi: 'pasi', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm2: 'brdm', car: 'rec', mor81: 'mor81', mor82r: 'mor81', mor120: 'mor', ags17: 'ags' };
 const symbol = (type: UnitType, side: Side, layer: string, designation: string, org: string): SymbolFeature => {
@@ -122,7 +128,7 @@ export function frontMark(pos: LngLat, mils: number, metresPerPx: number, color:
 /** Sinised ja punased mängijate valikus: struktuuriüksus ja nupp, mis teeb kogu poole aktiivseks. */
 export function structureHtml(p: Plan, org: OrgNode[], o: { sides: Side[]; can: boolean; active: Record<Side, [on: number, all: number]> }, esc: Esc): string {
   return `<div class="strs">${o.sides.map((s) => {
-    const now = structureNow(p, org, s), [on, all] = o.active[s];
+    const now = structureShown(p, org, s), [on, all] = o.active[s];
     return `<div class="str t-${s}"><label for="str-${s}"><b>${esc(t(s === 'b' ? 'strBlue' : 'strRed'))}</b></label><select id="str-${s}" data-str="${s}" ${o.can ? '' : 'disabled'}><option value="">${esc(t('strPick'))}</option>${structureOptions(org, s).map(({ node, depth }) =>
       `<option value="${esc(node.id)}" ${node.id === now ? 'selected' : ''}>${'\u00a0\u00a0'.repeat(depth)}${esc(node.name)}</option>`).join('')}</select>
       <div class="row"><button data-stredge="${s}" ${o.can && now ? '' : 'disabled'}>${esc(t(s === 'b' ? 'strLeft' : 'strRight'))}</button><button data-stract="${s}" class="${all && on === all ? 'on' : ''}" ${all ? '' : 'disabled'}>${esc(t('strActive'))} ${on}/${all}</button></div></div>`;

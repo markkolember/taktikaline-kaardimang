@@ -49,7 +49,7 @@ import {
 } from './orderbook';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
-import { arrangeGroup, arrangedText, frontMark, placeStructure, structureHtml, structureNow } from './group';
+import { arrangeGroup, arrangedText, frontMark, placeStructure, structureHtml, structureShown } from './group';
 import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
@@ -448,13 +448,16 @@ function aimAt(ll: LngLat) {
 }
 /** Struktuuriüksuse valik mängijate valikus: üksused lähevad oma poole serva ja jäävad aktiivseks. */
 function pickStructure(s: Side, node: string) {
-  if (!node) return;
-  if (!store.plan.area) { renderRight(); return toast(t('needArea')); }
+  // valik jääb aknasse ka siis, kui üksusi kohe kaardile panna ei saa
+  const keep = (p: Plan) => { p.structure = { ...p.structure, [s]: node || undefined }; };
+  if (!node) return store.change(keep);
+  // ilma mängualata oodatakse: üksused lähevad kaardile, kui ala on määratud (readArea)
+  if (!store.plan.area) { store.change(keep); return toast(t('strWait')); }
   const got: { r: ReturnType<typeof placeStructure> } = { r: 'empty' };
-  store.change((p) => { got.r = placeStructure(p, orgNodes(), s, node, { add: mayAdd(s), move: (f) => canPlace(p, f) }); });
+  store.change((p) => { keep(p); got.r = placeStructure(p, orgNodes(), s, node, { add: mayAdd(s), move: (f) => canPlace(p, f) }); });
   const done = got.r;
   // vigase valiku korral plaan ei muutunud: tühi samm võetakse tagasi
-  if (typeof done === 'string') { store.undo(); renderRight(); return toast(t(done === 'tooMany' ? 'strMany' : done === 'needArea' ? 'needArea' : 'strEmpty')); }
+  if (typeof done === 'string') { store.undo(); store.change(keep); return toast(t(done === 'tooMany' ? 'strMany' : done === 'needArea' ? 'needArea' : 'strEmpty')); }
   setActive(done.ids);
   formed(done.ids, 'line', [{ text: arrangedText('line', done.laid) }]);
   const b = store.plan.area.bbox;
@@ -1589,7 +1592,7 @@ function renderPlayers(body: HTMLElement) {
     const side = (): Side => (document.getElementById('gSide') as HTMLSelectElement | null)?.value as Side ?? sideOfRole(currentRole());
     const on = (id: string, fn: () => void) => { const x = document.getElementById(id); if (x) x.onclick = fn; };
     body.querySelectorAll<HTMLSelectElement>('[data-str]').forEach((x) => (x.onchange = () => pickStructure(x.dataset.str as Side, x.value)));
-    body.querySelectorAll<HTMLElement>('[data-stredge]').forEach((x) => (x.onclick = () => pickStructure(x.dataset.stredge as Side, structureNow(store.plan, orgNodes(), x.dataset.stredge as Side))));
+    body.querySelectorAll<HTMLElement>('[data-stredge]').forEach((x) => (x.onclick = () => pickStructure(x.dataset.stredge as Side, structureShown(store.plan, orgNodes(), x.dataset.stredge as Side))));
     body.querySelectorAll<HTMLElement>('[data-stract]').forEach((x) => (x.onclick = () => groupAct(`all-${x.dataset.stract}`)));
     body.querySelectorAll<HTMLElement>('[data-pm]').forEach((b) => (b.onclick = () => { playMode = b.dataset.pm as typeof playMode; renderRight(); }));
     // mängija valik kehtib alustatava mängu kohta; kes tohib plaani muuta, selle plaani jääb see ka kirja
@@ -2494,8 +2497,11 @@ async function readArea(bbox: [number, number, number, number]) {
   busy = t('scanning'); renderTop(); renderRight();
   const res = await scanTerrain(bbox);
   busy = ''; renderTop();
+  const first = !store.plan.area;
   store.change((p) => (p.area = { bbox, terrain: res.encoded }));
   toast(!res.ok ? t('scanFailed') : res.elevOk ? t('areaReady') : t('noElev'));
+  // enne mänguala määramist valitud struktuuriüksused lähevad nüüd kaardi serva
+  if (first) for (const s of ['b', 'r'] as Side[]) if (store.plan.structure?.[s] && !movable(s).length) pickStructure(s, store.plan.structure[s]!);
 }
 
 // ---------------------------------------------------------------- mäng

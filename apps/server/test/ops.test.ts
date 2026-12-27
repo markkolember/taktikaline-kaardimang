@@ -64,6 +64,8 @@ describe('operatsioonid, tulemused ja seaded', () => {
     const d = { layers: [], features: [], briefs: {}, doctrine: { r: 'motor' } };
     expect(planForSide(d, 'b').doctrine).toBeUndefined();
     expect(planForSide(d, 'r').doctrine).toEqual({ r: 'motor' });
+    // mängijate valikus valitud struktuuriüksust näeb ainult sama pool
+    expect(planForSide({ ...d, structure: { b: 'b.1', r: 'r.2' } }, 'b').structure).toEqual({ b: 'b.1' });
   });
   // struktuurimallid: ainult admin, malli kasutamine muudab ühte poolt
   it('tüüpstruktuur ja enda mall', async () => {
