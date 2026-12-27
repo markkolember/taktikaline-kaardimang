@@ -2349,13 +2349,28 @@ async function afterRole() {
   void askExpired();
 }
 
-// --- Ajagraafik kaardi all: planeerimisel ja mängu ajal ---
+// --- Ajagraafik kaardi all: planeerimisel ja mängu ajal. Kolmnurk avab sündmused, klõps sündmusel näitab selle tervet teksti ---
+$('timeline').addEventListener('click', (e) => {
+  const x = e.target as HTMLElement, ev = x.closest<HTMLElement>('[data-ev]');
+  if (ev) toast(ev.dataset.ev!);
+  if (x.closest('#tlToggle')) { ui.tlOpen = !ui.tlOpen; saveSettings(settings); renderTimeline(); }
+});
+window.addEventListener('resize', () => { if (ui.tlOpen) renderTimeline(); });
 function renderTimeline() {
   const el = $('timeline');
   el.hidden = !ui.timeline;
   if (el.hidden) return;
-  if (mode === 'play' && session && state) morph(el, timelineHtml({ sc: session.scenario, durationMin: Math.max(session.scenario.durationMin, state.view.t / 60), side: session.side, briefs: session.scenario.briefs ?? {}, now: state.view.t }));
-  else if (mode === 'plan') morph(el, timelineHtml({ sc: planLight(store.plan), durationMin: store.plan.durationMin, side: planSide(), briefs: store.plan.briefs }));
+  // mängu juht näeb mõlema poole sündmusi, mängija ainult oma poole omi (teise poole käsku server talle ei saada)
+  const sides = (one: Side): Side[] => (twoMenus() ? ['b', 'r'] : [one]), open = ui.tlOpen, width = Math.max(120, el.clientWidth - 118);
+  if (mode === 'play' && session && state) {
+    const sc = session.scenario, now = state.view.t;
+    morph(el, timelineHtml({ sc, durationMin: Math.max(sc.durationMin, now / 60), sides: sides(session.side), briefs: sc.briefs ?? {}, now, clock: (sc.startMin ?? 600) + now / 60, open, width,
+      unitName: (id) => sc.units.find((u) => u.id === id)?.name || '–' }));
+  } else if (mode === 'plan') {
+    const names = new Map(open ? (['b', 'r'] as Side[]).flatMap((s) => sideUnits(store.plan, s)).map((u) => [u.id, u.name]) : []);
+    morph(el, timelineHtml({ sc: planLight(store.plan), durationMin: store.plan.durationMin, sides: sides(planSide()), briefs: store.plan.briefs, clock: session?.tom?.phase === 'wait' ? undefined : store.plan.startMin, open, width,
+      unitName: (id) => names.get(id) || '–' }));
+  }
 }
 
 function exportPng() {
