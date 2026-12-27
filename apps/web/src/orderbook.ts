@@ -146,14 +146,14 @@ export const triggerText = (f: FireTask, startMin: number) => (f.trigger.kind ==
 
 const metres = (a: LngLat, b: LngLat) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 110540);
 
-export function firesHtml(p: Plan, tr: Tiers, units: UnitName[], placing: string | null) {
+export function firesHtml(p: Plan, tr: Tiers, units: UnitName[], placing: string | null, sel: string | null = null) {
   const dis = tr.canEdit ? '' : 'disabled', list = p.briefs[tr.edit]?.fires ?? [], up = p.briefs[tr.read]?.fires ?? [];
   const mortars = units.filter((u) => u.type && UNITS[u.type as 'mor'].indirect);
   const card = (f: FireTask) => {
     const id = esc(f.id), g = f.trigger, u = units.find((x) => x.id === f.unit), spec = u?.type ? specOf(p, u.type as 'mor') : null;
     const d = u ? metres(u.pos, f.to) : 0, bad = !u ? t('fireNoUnit') : spec && (d > spec.range || d < spec.minRange) ? t('fireRange').replace('{d}', String(Math.round(d / 10) * 10)).replace('{a}', String(spec.minRange)).replace('{b}', String(spec.range)) : '';
     const text = (k: 'what' | 'why' | 'end', label: Key) => `<label class="f">${esc(t(label))}<input data-ft="${id}" data-k="${k}" value="${esc(f[k])}" ${dis}></label>`;
-    return `<div class="card"><div class="row"><input data-ft="${id}" data-k="name" value="${esc(f.name)}" aria-label="${esc(t('label'))}" ${dis}><button data-b="ftDel" data-id="${id}" aria-label="${esc(t('del'))}" ${dis}>✕</button></div>
+    return `<div class="card${f.id === sel ? ' cur' : ''}" id="ft-${id}"><div class="row"><input data-ft="${id}" data-k="name" value="${esc(f.name)}" aria-label="${esc(t('label'))}" ${dis}><button data-b="ftDel" data-id="${id}" aria-label="${esc(t('del'))}" ${dis}>✕</button></div>
       <label class="f">${esc(t('fTrigger'))}<select data-ft="${id}" data-k="kind" ${dis}>${(['time', 'enemy', 'manual'] as const).map((k) => opt(k, t(`trig_${k}`), g.kind)).join('')}</select></label>
       ${g.kind === 'time' ? `<label class="f">${esc(t('fAt'))}<input type="time" data-ft="${id}" data-k="at" value="${hhmm(p.startMin + g.at)}" ${dis}></label>` : ''}
       ${g.kind === 'enemy' ? `<label class="f">${esc(t('fRadius'))}<input type="number" min="25" max="2000" step="25" data-ft="${id}" data-k="r" value="${g.r}" ${dis}></label>` : ''}
