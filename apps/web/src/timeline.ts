@@ -3,6 +3,7 @@ import { info } from './help';
 import { t } from './i18n';
 import { codeHtml, sectionCode } from './labels';
 import { esc, hhmm, triggerText, type LightInput } from './orderbook';
+import type { TimeLine } from './timelines';
 
 /**
  * Ajagraafik kaardi all. Suletult on näha ainult kellaajad ja rõhutatult hetke kellaaeg; kolmnurk avab sündmused.
@@ -16,9 +17,11 @@ export interface TimelineData {
   /** Rõhutatud kellaaeg minutites; puudub, kui algusaeg pole veel teada. */
   clock?: number;
   unitName: (id: string) => string;
+  /** Kaardi ajajooned (timelines.ts). */
+  lines?: TimeLine[];
 }
 /** `far` on käsust leitud aeg, mis jääb lahingust kaugele: see on riba servas ega venita kellaaegu kokku. */
-interface Bar { start: number; end: number; text: string; title: string; far?: boolean }
+interface Bar { start: number; end: number; text: string; title: string; far?: boolean; /** Kaardi ajajoon: ajagraafikus katkendlik. */ line?: boolean }
 
 /** Kattuvad tegevused lähevad eri ridadele; `size` on sündmuse laius koos nimega samades ühikutes kui `at`. */
 function lanes(list: Bar[], at: (b: Bar) => number, size: (b: Bar) => number): Bar[][] {
@@ -57,7 +60,9 @@ function eventRows(d: TimelineData, side: Side, start: number): [string, string,
   });
   const fires: Bar[] = firesOf(d, side).flatMap((f) => (f.trigger.kind === 'time'
     ? [{ start: start + f.trigger.at, end: start + f.trigger.at, text: f.name, title: `${f.name}: ${triggerText(f, start)}. ${f.what}` }] : []));
-  return [['set', t('tlSet'), [...items(adm, false), ...found(adm)]], ['own', t('tlOwn'), [...items(own, false), ...found(own)]],
+  const lines = (up: boolean): Bar[] => (d.lines ?? []).filter((l) => l.side === side && l.up === up).map((l) => ({
+    start: l.start, end: l.start, text: l.text, title: l.text, line: true, far: l.start < start - 60 || l.start > start + d.durationMin + Math.max(60, d.durationMin) }));
+  return [['set', t('tlSet'), [...items(adm, false), ...found(adm), ...lines(true)]], ['own', t('tlOwn'), [...items(own, false), ...found(own), ...lines(false)]],
     ['ind', t('tlInd'), [...items(adm, true), ...items(own, true)]], ['fire', t('tlFire'), fires]];
 }
 
@@ -76,7 +81,7 @@ export function timelineHtml(d: TimelineData): string {
   for (let m = Math.ceil(from / step) * step; m <= to; m += step) ticks.push(m);
   const clock = d.clock === undefined ? '' : `<b class="tl-clock" style="left:clamp(0px, calc(${pct(d.clock)} - 27px), calc(100% - 54px))" title="${esc(t(d.now === undefined ? 'clockStart' : 'clockGame'))}">${hhmm(d.clock)}</b>`;
   const strip = `<div class="tl-row sky"><button id="tlToggle" class="tl-open" aria-expanded="${d.open}" title="${esc(t('tlToggle'))}">${codeHtml(sectionCode('tl'))}<span>${esc(t('timeline'))}</span></button>
-    <div class="tl-track" style="background:linear-gradient(90deg,${sky})">${ticks.map((m) => `<span class="tick" style="left:${pct(m)}">${hhmm(m)}</span>`).join('')}${clock}</div></div>`;
+    <div class="tl-track" style="background:linear-gradient(90deg,${sky})">${ticks.map((m) => `<span class="tick" style="left:${pct(m)}">${hhmm(m)}</span>`).join('')}${rows.flatMap((r) => r[2]).filter((b) => b.line && !b.far).map((b) => `<i class="tl-line" style="left:${pct(b.start)}" title="${esc(b.title)}"></i>`).join('')}${clock}</div></div>`;
   if (!d.open) return strip;
 
   // sündmused: nimi on riba peal või selle järel, terve tekst tuleb klõpsuga
@@ -84,7 +89,7 @@ export function timelineHtml(d: TimelineData): string {
   const px = (b: Bar) => Math.max(b.far ? 0 : (part(b.end) - part(b.start)) * d.width, short(b).length * 6.4 + 14);
   const at = (b: Bar) => Math.min(part(b.start) * d.width, Math.max(0, d.width - px(b)));
   const nowMin = d.now === undefined ? -Infinity : start + d.now / 60, next = Math.min(...all.filter((b) => b.start > nowMin).map((b) => b.start));
-  const cls = (b: Bar) => `bar${b.far ? ' far' : ''}${d.now === undefined ? '' : b.end < nowMin ? ' past' : b.start === next ? ' next' : ''}`;
+  const cls = (b: Bar) => `bar${b.far ? ' far' : ''}${b.line ? ' line' : ''}${d.now === undefined ? '' : b.end < nowMin ? ' past' : b.start === next ? ' next' : ''}`;
   const bar = (b: Bar) => `<button class="${cls(b)}" data-ev="${esc(b.title)}" style="left:${at(b).toFixed(0)}px;width:${px(b).toFixed(0)}px" title="${esc(b.title)}">${esc(short(b))}</button>`;
   const shown = rows.filter((r) => r[2].length);
   return `<div class="tl-box">${strip}

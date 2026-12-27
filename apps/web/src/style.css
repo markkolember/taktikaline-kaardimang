@@ -501,3 +501,7 @@ body.hide-left.pins-left.duo #left .lcol { max-height: 100%; }
 #sheet .scroll > button { width: auto; }
 /* alamridadel on kitsas: nupud päises väiksemad, et pealkiri ei murduks tähtede kaupa */
 #left .kids .sec .pinb, #left .kids .sec .dropb { width: 22px; } .kids .sec header .info { margin: 0; }
+/* ajajoon: väli menüüs ja katkendlik märge ajagraafikus */
+.whenbox { grid-column: 1 / -1; display: flex; gap: 4px; align-items: flex-end; } .whenbox label { flex: 1; min-width: 0; } #left .whenbox button { width: auto; flex: none; }
+.tl-box .bar.line { border-style: dashed; border-width: 2px; }
+.tl-track i.tl-line { position: absolute; top: 0; bottom: 0; border-left: 2px dashed #111; pointer-events: none; }

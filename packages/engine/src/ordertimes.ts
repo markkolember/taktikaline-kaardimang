@@ -69,3 +69,10 @@ export function orderEvents(b: Brief | undefined, start: number): OrderEvent[] {
   const seen = new Set<string>();
   return all.filter((e) => { const k = `${e.start}|${e.end}|${e.unit ?? ''}|${e.text.toLowerCase()}`; return !seen.has(k) && !!seen.add(k); }).sort((a, c) => a.start - c.start).slice(0, 100);
 }
+
+/** Kaardi ajajoone aeg minutites alguspäeva keskööst: D+3 (päevad, soovi korral kellaajaga), muidu nagu käsu tekstis (H+2 h, 14:00). `null`, kui aega ei leitud. */
+export function lineTime(when: string, start: number): number | null {
+  const d = /^\s*d\s?([+\-−–])\s?(\d{1,2})(?:\s+(?:kell\s+)?([01]?\d|2[0-3]):?([0-5]\d))?\s*$/i.exec(when);
+  if (d) return Math.max(0, (d[1] === '+' ? 1 : -1) * +d[2] * 1440 + (d[3] ? +d[3] * 60 + +d[4] : start));
+  return eventsInText(when, start)[0]?.start ?? null;
+}

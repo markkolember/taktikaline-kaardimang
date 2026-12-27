@@ -105,7 +105,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     });
   const graphics = plan.features
     .filter((f): f is GraphicFeature => f.kind === 'graphic' && (f.gtype !== 'objective' || !!f.up))
-    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.up ? { up: true as const } : {}), ...(g.resp ? { resp: g.resp } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
+    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.up ? { up: true as const } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: decodeTerrain(plan.area.terrain), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin, ...(plan.arms ? { arms: plan.arms } : {}), ...(plan.odds ? { odds: plan.odds } : {}),

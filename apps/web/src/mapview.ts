@@ -115,6 +115,12 @@ function addOverlayLayers(map: MLMap) {
   map.on('styleimagemissing', (e) => { const img = pointImage(e.id); if (img && !map.hasImage(e.id)) map.addImage(e.id, img, { pixelRatio: 2 }); });
   map.addLayer({ id: 'g-icon', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'icon'], layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addLayer({
+    id: 'g-end', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'endlabel'],
+    layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-rotate': ['get', 'rot'], 'text-anchor': ['get', 'anchor'], 'text-rotation-alignment': 'map', 'text-allow-overlap': true, 'text-max-width': 40,
+      'text-offset': ['case', ['==', ['get', 'anchor'], 'left'], ['literal', [0.4, 0]], ['literal', [-0.4, 0]]] },
+    paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
+  });
+  map.addLayer({
     id: 'g-label', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'label'],
     layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-allow-overlap': true },
     paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 2 },

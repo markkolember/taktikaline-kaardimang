@@ -67,9 +67,18 @@ function crosses(c: LngLat[], base: Record<string, unknown>): Feature[] {
   return lines.length ? [f({ type: 'MultiLineString', coordinates: lines }, { ...base, role: 'line', width: 2, dash: 0 })] : [];
 }
 
+/** Kiri joone otsas: algab otsast `end`, läheb joonega samas suunas edasi (suunast `from`) ja ei ole kunagi tagurpidi. */
+function endLabel(to: (m: M) => LngLat, from: M, end: M, text: string, base: Record<string, unknown>): Feature {
+  let rot = (-Math.atan2(end[1] - from[1], end[0] - from[0]) * 180) / Math.PI, anchor = 'left';
+  if (rot > 90 || rot < -90) { rot += rot > 0 ? -180 : 180; anchor = 'right'; }
+  return f({ type: 'Point', coordinates: to(end) }, { ...base, role: 'endlabel', text, rot, anchor, size: 13 });
+}
+
 /** Teeb taktikalisest joonisest kaardi jaoks GeoJSON-objektid: jooned, pinnad ja sildid. */
 export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[] {
-  const color = (g.est ? EST_COLORS : COLORS)[g.color];
+  // vastutusala piir ja ülevalt antud ajajoon on mustad; värviväli jääb poole omaks, et vastasele joont ei saadetaks
+  const black = !g.est && (g.gtype === 'boundary' || (!!g.up && (g.gtype === 'area' || g.gtype === 'phase')));
+  const color = black ? COLORS.k : (g.est ? EST_COLORS : COLORS)[g.color];
   const base = { fid: g.id, color, sel: selected ? 1 : 0 };
   const c = g.coords;
   if (!c.length) return [];
@@ -95,6 +104,19 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
     return [
       ...tk.shape.lines.map((l) => f({ type: 'LineString', coordinates: (bent ? dense(l) : l).map(at) }, { ...base, role: 'line', width: 2.5, dash: tk.shape.dash ? 1 : 0 })),
       f({ type: 'Point', coordinates: at(tk.shape.letterAt) }, { ...base, role: 'label', text: g.label ? `${tk.letter}\n${g.label}` : tk.letter, size: 16 }),
+    ];
+  }
+
+  if (g.gtype === 'area' && g.up && !g.est) {
+    const ring = [...c, c[0]], P = proj(c[0]), m = ring.map(P.to);
+    // kiri jätkab pikimat külge mõlemas otsas
+    let i = 1;
+    for (let k = 2; k < m.length; k++) if (len(m[k - 1], m[k]) > len(m[i - 1], m[i])) i = k;
+    const text = [g.label, g.resp].filter(Boolean).join(' · ');
+    return [
+      f({ type: 'Polygon', coordinates: [ring] }, { ...base, role: 'fill', opacity: 0.04 }),
+      f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 3, dash: 0 }),
+      ...(text ? [endLabel(P.from, m[i - 1], m[i], text, base), endLabel(P.from, m[i], m[i - 1], text, base)] : []),
     ];
   }
 
@@ -124,11 +146,8 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
   }
   if (g.gtype === 'boundary' || g.gtype === 'phase') {
     const out = [f({ type: 'LineString', coordinates: c }, { ...base, role: 'line', width: g.gtype === 'boundary' ? 3 : 2.5, dash: g.gtype === 'phase' ? 1 : 0 })];
-    const text = g.gtype === 'phase' ? `PL ${g.label}`.trim() : g.label;
-    if (text) {
-      out.push(f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'label', text, size: 13 }));
-      out.push(f({ type: 'Point', coordinates: c[c.length - 1] }, { ...base, role: 'label', text, size: 13 }));
-    }
+    const text = g.gtype !== 'phase' ? g.label : g.when ? [g.label, g.when].filter(Boolean).join(' ') : `PL ${g.label}`.trim();
+    if (text) out.push(endLabel(P.from, m[1], m[0], text, base), endLabel(P.from, m[m.length - 2], m[m.length - 1], text, base));
     return out;
   }
 

@@ -9,6 +9,12 @@ import { codeHtml, sectionCode } from './labels';
 import { ENEMY_ARROWS } from './quickbar';
 import type { GraphicFeature, GraphicType, LngLat, Plan } from './plan';
 
+/** Ajajoone väli ja nupp: sisestatud aeg läheb joonega kaasa ajagraafikusse. */
+export const timeField = (esc: (s: unknown) => string, on: boolean) =>
+  `<div class="whenbox"><label class="f">${esc(t('upWhen'))}<input data-whenin maxlength="20" placeholder="D+3"></label><button data-whendraw class="${on ? 'on' : ''}"><span>${esc(t('upWhenDraw'))}</span></button></div>`;
+/** Joonistatud ajajoone aeg muutmiseks. */
+export const whenInput = (esc: (s: unknown) => string, f: GraphicFeature) =>
+  `<label class="f">${esc(t('upWhen'))}<input data-gwhen="${esc(f.id)}" maxlength="20" value="${esc(f.when ?? '')}" placeholder="D+3"></label>`;
 /** Selle poole käsu juurde ülevalt määratud märgid. */
 export const upMarks = (p: Plan, side: Side): GraphicFeature[] => p.features.filter((f): f is GraphicFeature => f.kind === 'graphic' && !!f.up && !f.est && f.color === side);
 /** Poole oma vastase analüüs: kõik tema hinnangud, ka need, mis on joonistatud D1.2 ja D1.3 all. */
@@ -39,9 +45,9 @@ export function upMenuHtml(m: UpMenu): string {
     const name = !f.label ? kind : f.label.startsWith(kind) ? f.label : `${kind}: ${f.label}`;
     const row = `<div class="srow"><button data-upgo="${esc(f.id)}"><span class="u"><b>${esc(name)}</b>${f.resp && !can ? `<small>${esc(t('upResp'))}: ${esc(f.resp)}</small>` : ''}</span></button>${can ? `<button data-updel="${esc(f.id)}" class="act" aria-label="${esc(t('del'))}">✕</button>` : ''}</div>`;
     // vastutusala juures kohe, kes selle sees vastutab
-    return row + (can && !foe && f.gtype === 'area' ? `<label class="f">${esc(t('upResp'))}<input data-upresp="${esc(f.id)}" list="upUnits-${m.side}" maxlength="60" value="${esc(f.resp ?? '')}" placeholder="${esc(t('upRespPh'))}"></label>` : '');
+    return row + (can && !foe && f.gtype === 'phase' ? whenInput(esc, f) : '') + (can && !foe && f.gtype === 'area' ? `<label class="f">${esc(t('upResp'))}<input data-upresp="${esc(f.id)}" list="upUnits-${m.side}" maxlength="60" value="${esc(f.resp ?? '')}" placeholder="${esc(t('upRespPh'))}"></label>` : '');
   }).join('');
-  const own = m.edit ? `<div class="tools">${tool('area', t('upArea'), false, t('upArea'))}${tool('objective', t('upObj'), false)}${tool('boundary', t('g_boundary'), false)}${tool('phase', t('g_phase'), false)}${tool('text', t('g_text'), false)}</div>` : '';
+  const own = m.edit ? `<div class="tools">${tool('area', t('upArea'), false, t('upArea'))}${tool('objective', t('upObj'), false)}${tool('boundary', t('g_boundary'), false)}${tool('text', t('g_text'), false)}</div>${timeField(esc, m.active?.g === 'phase' && !m.active.foe)}` : '';
   const foe = m.canEstimate ? `<div class="tools">${tool('area', t('upFoeArea'), true)}${ENEMY_ARROWS.map(([g, k]) => tool(g, t(k), true)).join('')}${tool('text', t('g_text'), true)}</div>` : '';
   const units = `<datalist id="upUnits-${m.side}">${m.units.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
   return `${head('ordMap', 'sec_ordMap')}${units}${own}${list(m.marks, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}

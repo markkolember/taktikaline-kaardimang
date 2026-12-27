@@ -82,6 +82,8 @@ export interface GraphicFeature {
   up?: true;
   /** Kes vastutusala sees vastutab (üksuse nimi vaba tekstina). */
   resp?: string;
+  /** Ajajoone aeg (nt D+3, H+2, 14:00): joon läheb selle järgi ajagraafikusse. */
+  when?: string;
   label: string;
   coords: LngLat[];
 }
@@ -274,7 +276,7 @@ export function validatePlan(raw: any): Plan {
       features.push({
         id: String(f.id), kind: 'graphic', layer, gtype: f.gtype, color: ['b', 'r', 'k'].includes(f.color) ? f.color : 'k',
         ...(['b', 'r'].includes(f.est) && ['b', 'r'].includes(f.color) && f.est !== f.color ? { est: f.est } : {}),
-        ...(f.up === true ? { up: true } : {}), ...(typeof f.resp === 'string' && f.resp ? { resp: f.resp.slice(0, 60) } : {}), label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
+        ...(f.up === true ? { up: true } : {}), ...(typeof f.resp === 'string' && f.resp ? { resp: f.resp.slice(0, 60) } : {}), ...(typeof f.when === 'string' && f.when ? { when: f.when.slice(0, 20) } : {}), label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
       });
     }
   }
