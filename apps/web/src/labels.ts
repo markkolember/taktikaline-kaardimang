@@ -14,6 +14,7 @@ const SECTIONS: Record<string, string> = {
   run: 'G', adm: 'H', log: 'I', rep: 'I1', dmg: 'I2', aar: 'J', aarcmd: 'J1', aarplan: 'J2', aarord: 'J3', aarcmp: 'J4', aardmg: 'J5',
   // parem serv
   players: 'K', games: 'L', replay: 'M', templates: 'N', org: 'P', kits: 'R', arms: 'R1', kitlist: 'R2', odds: 'R3', shown: 'S', showF: 'S1', showH: 'S2', layers: 'S3',
+  tl: 'W',
   setup: 'T', area: 'T1', rules: 'T2', tomset: 'T3', config: 'T4', file: 'T5', props: 'V',
 };
 

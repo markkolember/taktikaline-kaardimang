@@ -108,18 +108,25 @@ blockquote { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--blue)
 /* ajagraafik kaardi all */
 #timeline { flex: none; position: relative; background: var(--panel); border-top: 1px solid var(--line); padding: 5px 10px 6px; font-size: 11px; max-height: 30vh; overflow-y: auto; }
 #timeline[hidden] { display: none; }
-.tl-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; margin-bottom: 3px; } .tl-row > b { color: var(--dim); font-weight: 600; }
+.tl-row { display: grid; grid-template-columns: 98px minmax(0, 1fr); align-items: center; margin-bottom: 3px; } .tl-row > b { color: var(--dim); font-weight: 600; }
 .tl-track { position: relative; min-height: 18px; background: #10181c; border-radius: 3px; overflow: hidden; }
 .lane { position: relative; height: 18px; }
 .tick { position: absolute; top: 1px; padding-left: 3px; border-left: 1px solid rgba(128,128,128,.8); color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; line-height: 16px; }
 .bar { position: absolute; top: 1px; height: 16px; line-height: 16px; padding: 0 4px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #0b1216; background: #9fb8c4; }
-.own .bar { background: var(--blue); } .set .bar { background: var(--acc); } .fire .bar { background: #ff9d2e; }
+.own .bar, .side-b .bar { background: var(--blue); } .set .bar { background: var(--acc); } .side-r .bar { background: var(--red); } .tl-row.side-b > b { color: var(--blue); } .tl-row.side-r > b { color: var(--red); } .fire .bar { background: #ff9d2e; }
 .tl-box { position: relative; }
+/* ajagraafiku avamise nupp, hetke kellaaeg, nupuks tehtud sündmused */
+.tl-open { display: flex; align-items: center; gap: 3px; min-height: 22px; padding: 0 4px 0 0; border: 0; background: none; color: var(--ink); font-size: 11px; font-weight: 600; cursor: pointer; }
+.tl-open::before { content: '▸'; flex: none; width: 10px; } .tl-open[aria-expanded=true]::before { content: '▾'; } .tl-open .code { font-size: 10px; padding: 0 3px; } .tl-open * { pointer-events: none; }
+.tl-row.sky { margin-bottom: 0; } .tl-row.sky .tl-track { min-height: 22px; } .tl-row.sky .tick { top: 3px; } .tl-row.sky + .tl-row { margin-top: 3px; }
+.tl-clock { position: absolute; top: 1px; z-index: 1; width: 54px; box-sizing: border-box; border-radius: 4px; background: var(--acc); color: #0b1216; font-size: 15px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px #10181c; }
+button.bar { min-height: 0; border: 0; border-left: 3px solid rgba(0,0,0,.55); text-align: left; font-size: 11px; cursor: pointer; } .bar.past { opacity: .45; } .bar.next { outline: 2px solid #fff; outline-offset: -2px; } .bar.far { border-style: dashed; }
+.tl-info { float: right; }
 .tl-row.day .small { margin: 1px 0 2px; font-size: 11px; }
 .tl-row.day .win { position: absolute; top: 0; bottom: 0; border: 2px solid var(--acc); border-radius: 3px; box-sizing: border-box; }
 .tl-row.day .sun { position: absolute; top: 0; bottom: 0; width: 1px; background: #ff9d2e; } .tl-row.day .sun.dawn, .tl-row.day .sun.dusk { background: #7fa8d8; }
 .tl-row.day .nowd { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
-.tl-now { position: absolute; left: 84px; right: 0; top: 0; bottom: 0; pointer-events: none; } .tl-now i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
+.tl-now { position: absolute; left: 98px; right: 0; top: 0; bottom: 0; pointer-events: none; } .tl-now i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
 .opnow { font-size: 12px; color: var(--acc); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud div { white-space: nowrap; } .hud .wx { font-weight: 500; font-size: 12px; line-height: 21px; }
 .hud > div { flex: none; } .hud > .wx { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
@@ -306,7 +313,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
   #top input { min-width: 90px; } #top > * { flex: none; }
   #timeline { max-height: 20vh; }
   /* ajagraafikul iga teine kellaaeg, muidu lähevad need üksteise peale */
-  #timeline .tick:nth-of-type(even) { color: transparent; text-shadow: none; }
+  #timeline .day .tick:nth-of-type(even) { color: transparent; text-shadow: none; }
 }
 /* kitsas kaart (telefon või mõlemad menüüd lahti): kompass kella alla ja väiksemaks */
 @container map (max-width: 620px) {

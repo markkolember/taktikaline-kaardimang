@@ -1,27 +1,33 @@
-import { firesOf, lightAt, sunTimes, tiersOf, type Brief, type BriefTier, type Side } from '@tkm/engine';
+import { firesOf, lightAt, orderEvents, sunTimes, tiersOf, type Brief, type BriefTier, type Side } from '@tkm/engine';
+import { info } from './help';
 import { t } from './i18n';
+import { codeHtml, sectionCode } from './labels';
 import { esc, hhmm, triggerText, type LightInput } from './orderbook';
 
 /**
- * Ajagraafik kaardi all: taust näitab pimedat ja valget aega, read on määratud (admini), enda ja kaudsed tegevused
- * ning kellaajaga tuleülesanded. Mängu ajal näitab joon praegust hetke.
+ * Ajagraafik kaardi all. Suletult on näha ainult kellaajad ja rõhutatult hetke kellaaeg; kolmnurk avab sündmused.
+ * Sündmused tulevad käsust ise: ajagraafiku tegevused, kellaajaga tuleülesanded ja kõik ajad käsu tekstist (ordertimes.ts).
  */
 export interface TimelineData {
-  sc: LightInput; /** Ajagraafiku pikkus; mängu ajal vähemalt nii pikk, kui lahing on kestnud. */ durationMin: number; side: Side;
+  sc: LightInput; /** Ajagraafiku pikkus; mängu ajal vähemalt nii pikk, kui lahing on kestnud. */ durationMin: number; sides: Side[]; /** Kas sündmused on lahti. */ open: boolean; /** Riba laius pikslites: selle järgi mahuvad sündmuste nimed üksteise kõrvale. */ width: number;
   briefs: Partial<Record<BriefTier, Brief>>;
   /** Mänguaeg sekundites, planeerimisel puudub. */
   now?: number;
+  /** Rõhutatud kellaaeg minutites; puudub, kui algusaeg pole veel teada. */
+  clock?: number;
+  unitName: (id: string) => string;
 }
-interface Bar { start: number; end: number; text: string; title: string }
+/** `far` on käsust leitud aeg, mis jääb lahingust kaugele: see on riba servas ega venita kellaaegu kokku. */
+interface Bar { start: number; end: number; text: string; title: string; far?: boolean }
 
-/** Kattuvad tegevused lähevad eri ridadele. */
-function lanes(list: Bar[]): Bar[][] {
-  const out: Bar[][] = [];
+/** Kattuvad tegevused lähevad eri ridadele; `size` on sündmuse laius koos nimega samades ühikutes kui `at`. */
+function lanes(list: Bar[], at: (b: Bar) => number, size: (b: Bar) => number): Bar[][] {
+  const out: { end: number; bars: Bar[] }[] = [];
   for (const b of [...list].sort((a, c) => a.start - c.start)) {
-    const l = out.find((x) => x.at(-1)!.end <= b.start);
-    if (l) l.push(b); else out.push([b]);
+    const x = at(b), l = out.find((o) => o.end <= x);
+    if (l) { l.bars.push(b); l.end = x + size(b); } else out.push({ end: x + size(b), bars: [b] });
   }
-  return out;
+  return out.map((o) => o.bars);
 }
 
 /** Terve ööpäev: kellaajad, pime, hämar ja valge aeg mänguala asukohas ja kuul ning lahingu aeg selle peal. */
@@ -39,26 +45,50 @@ function dayHtml(d: TimelineData, mix: (l: number) => string): string {
     ${d.now === undefined ? '' : `<i class="nowd" style="left:${pct((start + d.now / 60) % 1440)}"></i>`}</div><p class="small">${esc(text)}</p></div></div>`;
 }
 
-export function timelineHtml(d: TimelineData): string {
-  const start = d.sc.startMin ?? 600, [adm, own] = tiersOf(d.side).map((k) => d.briefs[k]);
+/** Ühe poole sündmused liikide kaupa. */
+function eventRows(d: TimelineData, side: Side, start: number): [string, string, Bar[]][] {
+  const [adm, own] = tiersOf(side).map((k) => d.briefs[k]);
+  const when = (a: number, b: number) => (b > a ? `${hhmm(a)}–${hhmm(b)}` : hhmm(a));
   const items = (b: Brief | undefined, indirect: boolean): Bar[] => (b?.timeline ?? []).filter((x) => x.indirect === indirect).map((x) => ({
-    start: x.start, end: Math.max(x.end, x.start + 1), text: x.text || '…', title: `${hhmm(x.start)}–${hhmm(x.end)} ${x.text}${x.who ? ` (${x.who})` : ''}` }));
-  const fires: Bar[] = firesOf(d, d.side).flatMap((f) => (f.trigger.kind === 'time'
-    ? [{ start: start + f.trigger.at, end: start + f.trigger.at + 2, text: f.name, title: `${f.name}: ${triggerText(f, start)}. ${f.what}` }] : []));
-  const rows: [string, string, Bar[]][] = [
-    ['set', t('tlSet'), items(adm, false)], ['own', t('tlOwn'), items(own, false)], ['ind', t('tlInd'), [...items(adm, true), ...items(own, true)]], ['fire', t('tlFire'), fires],
-  ];
+    start: x.start, end: x.end, text: x.text || '…', title: `${when(x.start, x.end)} ${x.text}${x.who ? ` (${x.who})` : ''}` }));
+  const found = (b: Brief | undefined): Bar[] => orderEvents(b, start).map((x) => {
+    const text = `${x.unit ? `${d.unitName(x.unit)}: ` : ''}${x.text}`, slack = Math.max(60, d.durationMin);
+    return { start: x.start, end: x.end, text, title: `${when(x.start, x.end)} ${text}`, far: x.start < start - 60 || x.end > start + d.durationMin + slack };
+  });
+  const fires: Bar[] = firesOf(d, side).flatMap((f) => (f.trigger.kind === 'time'
+    ? [{ start: start + f.trigger.at, end: start + f.trigger.at, text: f.name, title: `${f.name}: ${triggerText(f, start)}. ${f.what}` }] : []));
+  return [['set', t('tlSet'), [...items(adm, false), ...found(adm)]], ['own', t('tlOwn'), [...items(own, false), ...found(own)]],
+    ['ind', t('tlInd'), [...items(adm, true), ...items(own, true)]], ['fire', t('tlFire'), fires]];
+}
+
+export function timelineHtml(d: TimelineData): string {
+  const start = d.sc.startMin ?? 600, both = d.sides.length > 1;
+  // mängu juht näeb mõlema poole sündmusi: siis on kummalgi poolel üks rida
+  const rows: [string, string, Bar[]][] = both ? d.sides.map((s) => [`side-${s}`, t(s === 'b' ? 'sideB' : 'sideR'), eventRows(d, s, start).flatMap((r) => r[2])]) : eventRows(d, d.sides[0], start);
   // vahemik: kogu mäng ja kõik sellest välja jäävad tegevused
-  const all = rows.flatMap((r) => r[2]);
+  const all = rows.flatMap((r) => r[2]).filter((x) => !x.far);
   const from = Math.min(start, ...all.map((x) => x.start)), to = Math.max(start + d.durationMin, ...all.map((x) => x.end)), span = Math.max(1, to - from);
-  const pct = (m: number) => `${(((m - from) / span) * 100).toFixed(2)}%`;
+  const part = (m: number) => Math.max(0, Math.min(1, (m - from) / span)), pct = (m: number) => `${(part(m) * 100).toFixed(2)}%`;
   const mix = (l: number) => `rgb(${[[14, 214], [22, 226], [48, 232]].map(([a, b]) => Math.round(a + (b - a) * l)).join()})`;
   const sky = Array.from({ length: 41 }, (_, i) => { const m = from + (span * i) / 40; return `${mix(lightAt(d.sc, (m - start) * 60))} ${i * 2.5}%`; }).join();
-  const step = [5, 10, 15, 30, 60, 120, 240, 480].find((s) => span / s <= 12) ?? 720;
+  const step = [5, 10, 15, 30, 60, 120, 240, 480].find((s) => span / s <= Math.max(4, Math.min(12, d.width / 52))) ?? 720;
   const ticks: number[] = [];
   for (let m = Math.ceil(from / step) * step; m <= to; m += step) ticks.push(m);
-  return `${dayHtml(d, mix)}<div class="tl-box"><div class="tl-row sky"><b>${esc(t('tlLight'))}</b><div class="tl-track" style="background:linear-gradient(90deg,${sky})">${ticks.map((m) => `<span class="tick" style="left:${pct(m)}">${hhmm(m)}</span>`).join('')}</div></div>
-    ${rows.filter((r) => r[2].length || r[0] === 'set' || r[0] === 'own').map(([k, label, list]) => `<div class="tl-row ${k}"><b>${esc(label)}</b><div class="tl-track">${(lanes(list).length ? lanes(list) : [[]]).map((l) =>
-      `<div class="lane">${l.map((b) => `<span class="bar" style="left:${pct(b.start)};width:max(6px,${pct(from + b.end - b.start)})" title="${esc(b.title)}">${esc(b.text)}</span>`).join('')}</div>`).join('')}</div></div>`).join('')}
-    ${d.now === undefined ? '' : `<div class="tl-now"><i style="left:${pct(start + d.now / 60)}"></i></div>`}</div>`;
+  const clock = d.clock === undefined ? '' : `<b class="tl-clock" style="left:clamp(0px, calc(${pct(d.clock)} - 27px), calc(100% - 54px))" title="${esc(t(d.now === undefined ? 'clockStart' : 'clockGame'))}">${hhmm(d.clock)}</b>`;
+  const strip = `<div class="tl-row sky"><button id="tlToggle" class="tl-open" aria-expanded="${d.open}" title="${esc(t('tlToggle'))}">${codeHtml(sectionCode('tl'))}<span>${esc(t('timeline'))}</span></button>
+    <div class="tl-track" style="background:linear-gradient(90deg,${sky})">${ticks.map((m) => `<span class="tick" style="left:${pct(m)}">${hhmm(m)}</span>`).join('')}${clock}</div></div>`;
+  if (!d.open) return strip;
+
+  // sündmused: nimi on riba peal või selle järel, terve tekst tuleb klõpsuga
+  const short = (b: Bar) => { const at = hhmm(b.start), s = b.text.includes(at) ? b.text : `${at} ${b.text}`; return s.length > 34 ? `${s.slice(0, 33)}…` : s; };
+  const px = (b: Bar) => Math.max(b.far ? 0 : (part(b.end) - part(b.start)) * d.width, short(b).length * 6.4 + 14);
+  const at = (b: Bar) => Math.min(part(b.start) * d.width, Math.max(0, d.width - px(b)));
+  const nowMin = d.now === undefined ? -Infinity : start + d.now / 60, next = Math.min(...all.filter((b) => b.start > nowMin).map((b) => b.start));
+  const cls = (b: Bar) => `bar${b.far ? ' far' : ''}${d.now === undefined ? '' : b.end < nowMin ? ' past' : b.start === next ? ' next' : ''}`;
+  const bar = (b: Bar) => `<button class="${cls(b)}" data-ev="${esc(b.title)}" style="left:${at(b).toFixed(0)}px;width:${px(b).toFixed(0)}px" title="${esc(b.title)}">${esc(short(b))}</button>`;
+  const shown = rows.filter((r) => r[2].length);
+  return `<div class="tl-box">${strip}
+    ${shown.map(([k, label, list]) => `<div class="tl-row ${k}"><b>${esc(label)}</b><div class="tl-track">${lanes(list, at, px).map((l) => `<div class="lane">${l.map(bar).join('')}</div>`).join('')}</div></div>`).join('')}
+    ${d.now === undefined ? '' : `<div class="tl-now"><i style="left:${pct(start + d.now / 60)}"></i></div>`}</div>
+    ${shown.length ? '' : `<p class="small">${esc(t('tlNone'))}</p>`}<div class="tl-info">${info('sec.tl', t('timeline'))}</div>${dayHtml(d, mix)}`;
 }
