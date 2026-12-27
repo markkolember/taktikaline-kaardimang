@@ -1,5 +1,5 @@
 import type { Advice } from '@tkm/engine';
-import type { AiLevel, Attach, Eye, Fix, Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
+import type { AiLevel, Attach, Eye, Fix, Odds, Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
 import type { ScenarioFile } from '@tkm/engine';
 
 /** Brauser -> server. Roll valitakse pärast sisselogimist (pool + struktuuri sõlm või admin). */
@@ -23,7 +23,7 @@ export type ClientMsg =
   /** Admini korrektuur ühele üksusele, ainult pausi ajal. */
   | { t: 'fix'; fix: Fix }
   /** `vision` (mida mängijad vastasest näevad) tohib muuta ainult admin-konto. `end` lõpetab lahingu enne aega. */
-  | { t: 'control'; paused?: boolean; speed?: number; vision?: Vision; end?: boolean; /** Ajahüpe minutites. */ jump?: number; /** Kas hüpe peatub olulise sündmuse peale. */ jumpStop?: boolean; /** Admini enda vaade. */ eye?: Eye; /** TOM: admin alustab järgmist etappi enne aja lõppu. */ next?: boolean };
+  | { t: 'control'; paused?: boolean; speed?: number; vision?: Vision; end?: boolean; /** Jõudude suhe, ainult admin. */ odds?: Odds; /** Ajahüpe minutites. */ jump?: number; /** Kas hüpe peatub olulise sündmuse peale. */ jumpStop?: boolean; /** Admini enda vaade. */ eye?: Eye; /** TOM: admin alustab järgmist etappi enne aja lõppu. */ next?: boolean };
 
 /** Mitu mängijat on kummalgi poolel ja mitu admini jälgib. */
 export interface Peers { b: number; r: number; a: number; ai?: Side }
@@ -52,5 +52,5 @@ export type ServerMsg =
   | { t: 'scene'; scenario: ScenarioFile; cmd: string[] }
   | { t: 'saved'; name: string }
   | { t: 'cmd'; cmd: string[] }
-  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean; /** Hüpe ei peatu sündmuste peale. */ jumpThrough?: boolean; /** Abilise vihjed sellele mängijale. */ advice?: Advice[]; /** Ainult admin-kontole: tema enda vaade. */ eye?: Eye }
+  | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean; /** Hüpe ei peatu sündmuste peale. */ jumpThrough?: boolean; /** Jõudude suhe adminile. */ odds?: Odds; /** Abilise vihjed sellele mängijale. */ advice?: Advice[]; /** Ainult admin-kontole: tema enda vaade. */ eye?: Eye }
   | { t: 'error'; message: string };

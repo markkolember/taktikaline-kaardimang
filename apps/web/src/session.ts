@@ -2,11 +2,11 @@ import {
   TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, endGame, fixUnit, jump, otherSide, parseScenario, serializeScenario, step, toLocal, viewAll, viewFor,
   type Advice, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
-import { ruleCommand, type AiLevel, type TomPhase, type TomSettings } from '@tkm/engine';
+import { ruleCommand, type AiLevel, type Odds, type TomPhase, type TomSettings } from '@tkm/engine';
 import type { GraphicFeature, Plan, SymbolFeature } from './plan';
 import { entry } from './symbols';
 
-export interface StateMsg { view: SideView; paused: boolean; speed: number; jumping?: boolean; jumpThrough?: boolean; advice?: Advice[]; /** Admini enda vaade (tavalisel mängijal puudub). */ eye?: Eye }
+export interface StateMsg { view: SideView; paused: boolean; speed: number; jumping?: boolean; jumpThrough?: boolean; advice?: Advice[]; /** Admini enda vaade (tavalisel mängijal puudub). */ eye?: Eye; /** Jõudude suhe adminile. */ odds?: Odds }
 
 /** Ühine liides: mäng arvutivastase vastu (brauseris) ja võrgumäng (serveris) näevad välja ühtemoodi. */
 /** `ai` on pool, mida juhib arvuti. */
@@ -20,7 +20,7 @@ export interface TomStatus {
 export type TomEvent = { kind: 'tom'; before: TomStatus } | { kind: 'plan'; data: any; sides: Partial<Record<Side, any>> } | { kind: 'side'; side: Side; data: any } | { kind: 'scenario' };
 
 /** Mängu juhtimine. `eye` on admini enda vaade, `next` alustab TOM-i järgmist etappi (mõlemad ainult admin). */
-export interface Control { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number; jumpStop?: boolean; eye?: Eye; next?: boolean }
+export interface Control { paused?: boolean; speed?: number; vision?: Vision; end?: boolean; jump?: number; jumpStop?: boolean; eye?: Eye; next?: boolean; /** Jõudude suhe (ainult admin). */ odds?: Odds }
 
 export interface Session {
   tom?: TomStatus;
@@ -106,7 +106,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
-    terrain: decodeTerrain(plan.area.terrain), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin, ...(plan.arms ? { arms: plan.arms } : {}),
+    terrain: decodeTerrain(plan.area.terrain), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin, ...(plan.arms ? { arms: plan.arms } : {}), ...(plan.odds ? { odds: plan.odds } : {}),
     startMin: plan.startMin, month: plan.month, date: plan.date, aiLevel: plan.aiLevel, doctrine: plan.doctrine, tactics: plan.tactics, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
     vision: plan.vision, weatherMode: plan.weatherMode, weather: plan.weather,
     briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),
@@ -167,7 +167,7 @@ export class LocalSession implements Session {
   private emit() {
     const e = this.eye, view = e?.vision === 'all' ? viewAll(this.g, this.seen, this.side) : viewFor(this.g, e?.side ?? this.side, this.seen, e?.vision);
     this.seen = this.g.eventN;
-    this.onState({ view, advice: advise(this.g, this.side, this.cmd), paused: this.paused, speed: this.speed, jumping: this.jumpTo !== null, jumpThrough: !this.jumpStop, eye: this.eye });
+    this.onState({ view, advice: advise(this.g, this.side, this.cmd), paused: this.paused, speed: this.speed, jumping: this.jumpTo !== null, jumpThrough: !this.jumpStop, eye: this.eye, ...(this.eye ? { odds: this.g.scenario.odds } : {}) });
   }
 
   order(o: Order) {
@@ -185,6 +185,7 @@ export class LocalSession implements Session {
     if (c.speed !== undefined) this.speed = c.speed;
     if (c.vision) this.g.vision = c.vision;
     if (c.eye && this.role.kind === 'admin') this.eye = c.eye;
+    if (c.odds && this.role.kind === 'admin') this.g.scenario.odds = c.odds;
     if (c.end) { endGame(this.g); this.paused = true; this.jumpTo = null; }
     this.emit();
   }
@@ -314,7 +315,7 @@ export class NetSession implements Session {
     try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'state') {
       if (m.eye && this.role.kind === 'admin') this.side = m.eye.side;
-      this.onState({ eye: m.eye, view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping, jumpThrough: !!m.jumpThrough, advice: m.advice });
+      this.onState({ eye: m.eye, odds: m.odds, view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping, jumpThrough: !!m.jumpThrough, advice: m.advice });
     } else if (m.t === 'scene') { this.scenario = parseJoined(m.scenario); this.cmd = new Set(m.cmd); }
     else if (m.t === 'saved') this.onInfo('saved', String(m.name));
     else if (m.t === 'peers') this.onInfo('peers', undefined, m.peers);

@@ -55,6 +55,7 @@ import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type S
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
 import { attachHtml, nodeSymbols, sitSideHtml, spareNodes, type SitSide } from './situation';
+import { oddsChange, oddsHtml } from './oddsview';
 import { echelonName } from './rood';
 import { presetPlan, presetsHtml } from './presets';
 import { ReplaySession, commandHtml, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
@@ -1052,13 +1053,13 @@ function rightSections(): Section[] {
   const box = (id: string, title: Key, kids?: Section[]): Section => ({ id, title: t(title), body: kids ? '' : `<div id="rb_${id}"></div>`, kids });
   const adm = currentRole()?.kind === 'admin', free = !session;
   return [
-    box('players', 'sec_players'), box('games', 'sec_games'), box('replay', 'sec_replay'), box('templates', 'sec_templates'), box('org', 'sec_org'), box('kits', 'sec_kits', [box('arms', 'armsT'), box('kitlist', 'sec_kitlist')]),
+    box('players', 'sec_players'), box('games', 'sec_games'), box('replay', 'sec_replay'), box('templates', 'sec_templates'), box('org', 'sec_org'), box('kits', 'sec_kits', [box('arms', 'armsT'), box('kitlist', 'sec_kitlist'), box('odds', 'oddsT')]),
     box('shown', 'sec_shown', [...showSections(settings, session instanceof ReplaySession ? null : myNode(), esc), box('layers', 'layers')]),
     box('setup', 'sec_setup', [...(free ? [box('area', 'sec_area'), box('rules', 'sec_rules'), ...(adm && tiers().canWeather ? [box('tomset', 'sec_tomset')] : [])] : []), box('config', 'config'), box('file', 'file')]),
   ];
 }
 const RIGHT: Record<string, (body: HTMLElement) => void> = {
-  players: (b) => renderPlayers(b), games: (b) => renderGames(b), replay: (b) => renderReplays(b), templates: (b) => renderTemplates(b), org: (b) => renderOrg(b), arms: (b) => renderArms(b), kitlist: (b) => renderKits(b),
+  players: (b) => renderPlayers(b), games: (b) => renderGames(b), replay: (b) => renderReplays(b), templates: (b) => renderTemplates(b), org: (b) => renderOrg(b), arms: (b) => renderArms(b), odds: (b) => renderOdds(b), kitlist: (b) => renderKits(b),
   layers: (b) => renderLayers(b), area: (b) => renderArea(b), rules: (b) => renderRules(b), tomset: (b) => renderTomSet(b), config: (b) => renderConfig(b), file: (b) => renderFile(b),
 };
 function renderRight() {
@@ -1104,6 +1105,16 @@ function renderArms(body: HTMLElement) {
     const type = x.dataset.arm as UnitType, own = { ...pl.arms?.[type], [x.dataset.k!]: x.value === '' ? undefined : +x.value };
     pl.arms = parseArms({ ...pl.arms, [type]: own });
   })));
+}
+/** R3. Jõudude suhe rünnakul (oddsview.ts). Plaanis muudab see, kes määrab mängu reeglid, pooleli mängus ainult admin. */
+function renderOdds(body: HTMLElement) {
+  const live = !!state?.odds && !state.view.over, cur = () => (session ? state?.odds ?? session.scenario.odds : store.plan.odds);
+  body.innerHTML = oddsHtml(cur(), esc, (session ? live : !rulesLock()) ? '' : 'disabled');
+  body.querySelectorAll<HTMLElement>('[data-odds]').forEach((x) => (x.onchange = () => {
+    const o = oddsChange(x, cur());
+    if (!o) return;
+    if (session) session.control({ odds: o }); else store.change((pl) => (pl.odds = o));
+  }));
 }
 /** R2. Poole kõik masinad ja relvad kokku koos kauguste ja mõjuga. Mängija näeb ainult oma poolt. */
 function renderKits(body: HTMLElement) {
@@ -2603,8 +2614,11 @@ function enterPlay() {
   if (!session) return;
   mode = 'play'; gameSel = null; gameSet = new Set(); aim = 'move'; multiSelect = false; part = null; man = null; missionAim = null; planTroops = []; reports = []; fly = null; state = null; selected = null; tool = 'select'; draft = [];
   session.onState = (m) => {
-    const wasOver = state?.view.over, wasJump = state?.jumping;
+    const wasOver = state?.view.over, wasJump = state?.jumping, wasOdds = JSON.stringify(state?.odds);
     state = m;
+    // admini jõudude suhte väli (R3) saab väärtuse alles esimese seisuga
+    const oddsBox = document.getElementById('rb_odds');
+    if (oddsBox && JSON.stringify(m.odds) !== wasOdds) renderOdds(oddsBox);
     const lastN = reports.at(-1)?.n ?? 0;
     const fresh = m.view.events.filter((x) => x.n > lastN);
     // järelarutelus sisaldab iga seis kõiki ettekandeid kuni selle hetkeni, ka tagasi kerides

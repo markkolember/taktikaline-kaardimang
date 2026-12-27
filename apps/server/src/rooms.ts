@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  parseShell, AI_LEVELS, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
+  parseShell, AI_LEVELS, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
   type AiLevel, type Command, type Scenario, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { ClientMsg, Peers, ServerMsg } from './protocol.js';
@@ -278,6 +278,8 @@ export class Rooms {
           room.paused = false; room.dirty = true;
           return this.advance(room);
         }
+        // jõudude suhe kehtib kohe ja jääb mängu salvestusse
+        if (m.odds && account.admin) { room.game.scenario.odds = parseOdds(m.odds); room.dirty = true; this.broadcast(room); }
         if (VISIONS.includes(m.vision!) && account.admin) { room.game.vision = m.vision; room.dirty = true; this.broadcast(room); }
         if (!this.isHost(room, player)) return;
         // TOM-is on aeg osa ülesandest: seisma saab selle panna ainult admin
@@ -702,11 +704,11 @@ export class Rooms {
       if (p.ws.readyState !== WebSocket.OPEN) continue;
       const advice = p.role.kind === 'side' ? advise(room.game, p.role.side, p.cmd) : [];
       const eye = this.eyeOf(room, p), side = eye?.side ?? (p.role as { side: Side }).side;
-      const k = side + (eye ? eye.vision : '') + ' ' + p.seen + JSON.stringify(advice);
+      const k = side + (eye ? eye.vision : '') + (p.account.admin ? 'a' : '') + ' ' + p.seen + JSON.stringify(advice);
       let msg = views.get(k);
       if (!msg) {
         const view = eye?.vision === 'all' ? viewAll(room.game, p.seen, side) : viewFor(room.game, side, p.seen, eye?.vision);
-        msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(eye ? { eye } : {}), ...(advice.length ? { advice } : {}), ...(room.jumpTo !== null ? { jumping: true } : {}), ...(room.jumpStop ? {} : { jumpThrough: true }) });
+        msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(eye ? { eye } : {}), ...(p.account.admin ? { odds: parseOdds(room.game.scenario.odds) } : {}), ...(advice.length ? { advice } : {}), ...(room.jumpTo !== null ? { jumping: true } : {}), ...(room.jumpStop ? {} : { jumpThrough: true }) });
         views.set(k, msg);
       }
       p.seen = room.game.eventN;

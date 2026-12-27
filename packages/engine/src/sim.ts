@@ -10,6 +10,7 @@ import { visionFactor } from './light.js';
 import { seeRange, smokeDrift, smokeFactor, startWeather, weatherMove, windSpread } from './weather.js';
 import { firesOf } from './brief.js';
 import { lineOfSight, spotRange, throughSmoke } from './sight.js';
+import { oddsFactor } from './odds.js';
 import { discover, isWork, knows, obstacleAt, onMines, shelterAt } from './works.js';
 import { trackFights } from './advisor.js';
 import { heightAt } from './elevation.js';
@@ -463,7 +464,7 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
     useAmmo(g, u, dt);
     const arms = armsOf(g.scenario, u.type);
     let k = aim * coverAt(ter, t, arms.trees / 100) * Math.min(protection(t.dug, 'direct', arms.dug / 100), shelterAt(g, t)) * PACE[t.path.length ? t.pace : 'normal'].hurt;
-    k *= armorFactor(g, u, t, bd);
+    k *= armorFactor(g, u, t, bd) * oddsFactor(g, u, t);
     // paigal olev soomuk pöörab esikülje sihtmärgi poole, umbes 10 kraadi sekundis
     if (isArmor(u) && !u.path.length) {
       const want = Math.atan2(t.y - u.y, t.x - u.x), turn = norm(want - (u.face ?? want));

@@ -9,16 +9,16 @@ import { t, type Key } from './i18n';
 import { emptyPlan, uid, type GameArea, type GraphicFeature, type Plan } from './plan';
 
 type Esc = (s: unknown) => string;
-interface Unit { side: Side; key: ForceKey; scheme: SchemeKey; /** Koht mänguala osana (0–1). */ at: Pt; coy: number; /** Positsioonid on alguseks valmis kaevatud. */ dug?: boolean }
+interface Unit { side: Side; key: ForceKey; scheme: SchemeKey; /** Koht mänguala osana (0–1). */ at: Pt; coy: number; /** Terve kompanii (muidu rühm): ründaja, kes peab kaitsjast 3 korda tugevam olema. */ big?: boolean; /** Positsioonid on alguseks valmis kaevatud. */ dug?: boolean }
 interface Preset { key: string; /** Eesmärgi koht mänguala osana ja nimi. */ goal: Pt; min: number; units: Unit[] }
 
 // Järjekord on oluline: kes liigub, vaatab eesmärgi poole ja pannakse enne; kaitsja vaatab juba kaardil oleva vastase poole.
 export const PRESETS: Preset[] = [
-  { key: 'defend', goal: [0.32, 0.5], min: 60, units: [{ side: 'r', key: 'motor', scheme: 'attack', at: [0.86, 0.45], coy: 1 }, { side: 'b', key: 'own', scheme: 'defend', at: [0.34, 0.5], coy: 2, dug: true }] },
-  { key: 'attack', goal: [0.68, 0.45], min: 60, units: [{ side: 'b', key: 'own', scheme: 'attack', at: [0.16, 0.55], coy: 1 }, { side: 'r', key: 'motor', scheme: 'defend', at: [0.68, 0.45], coy: 1, dug: true }] },
+  { key: 'defend', goal: [0.32, 0.5], min: 60, units: [{ side: 'r', key: 'motor', scheme: 'attack', at: [0.86, 0.45], coy: 1, big: true }, { side: 'b', key: 'own', scheme: 'defend', at: [0.34, 0.5], coy: 2, dug: true }] },
+  { key: 'attack', goal: [0.68, 0.45], min: 60, units: [{ side: 'b', key: 'own', scheme: 'attack', at: [0.16, 0.55], coy: 1, big: true }, { side: 'r', key: 'motor', scheme: 'defend', at: [0.68, 0.45], coy: 1, dug: true }] },
   { key: 'assembly', goal: [0.3, 0.5], min: 90, units: [{ side: 'r', key: 'airborne', scheme: 'screen', at: [0.82, 0.4], coy: 1 }, { side: 'b', key: 'own', scheme: 'assembly', at: [0.3, 0.5], coy: 3 }] },
   { key: 'march', goal: [0.85, 0.5], min: 90, units: [{ side: 'b', key: 'own', scheme: 'march', at: [0.2, 0.5], coy: 2 }, { side: 'r', key: 'airborne', scheme: 'ambush', at: [0.62, 0.35], coy: 1 }] },
-  { key: 'delay', goal: [0.2, 0.5], min: 60, units: [{ side: 'r', key: 'motor', scheme: 'attack', at: [0.88, 0.5], coy: 1 }, { side: 'b', key: 'own', scheme: 'delay', at: [0.55, 0.5], coy: 1 }] },
+  { key: 'delay', goal: [0.2, 0.5], min: 60, units: [{ side: 'r', key: 'motor', scheme: 'attack', at: [0.88, 0.5], coy: 1, big: true }, { side: 'b', key: 'own', scheme: 'delay', at: [0.55, 0.5], coy: 1 }] },
 ];
 
 export function presetPlan(key: string, area: GameArea): Plan {
@@ -32,9 +32,12 @@ export function presetPlan(key: string, area: GameArea): Plan {
       ar: { ...emptyBrief(), text: { mission: tr('r') } },
     } };
   for (const u of x.units) {
-    const add = forceFeatures(plan, { key: u.key, side: u.side, size: 'plt', coy: u.coy, scheme: u.scheme }, ll(u.at), layer(u.side));
-    // sõiduk tuleb kompanii järgi, aga alluvus on alati 1. kompanii 1. rühm: siis juhib seda sama rühmaülem igas mängus
-    for (const f of add) if (f.kind === 'symbol' && f.org) f.org = f.org.replace(/^([br]\.\d+)\.\d+/, '$1.1');
+    const add = forceFeatures(plan, { key: u.key, side: u.side, size: u.big ? 'coy' : 'plt', coy: u.coy, scheme: u.scheme }, ll(u.at), layer(u.side));
+    // sõiduk tuleb kompanii järgi, aga alluvus on alati 1. kompanii all: rühma toetus 1. rühmal, kompanii 3. rühm ja toetus kompaniiülemal
+    for (const f of add) if (f.kind === 'symbol' && f.org) {
+      const [, side, coy, rest] = f.org.match(/^([br])\.(\d+)(.*)$/)!, line = +coy === u.coy && /^\.[12]\./.test(rest);
+      f.org = line ? `${side}.1${rest}` : u.big ? `${side}.1` : `${side}.1.1`;
+    }
     if (u.dug) for (const f of add) if (f.kind === 'symbol' && f.dig) f.dugIn = true;
     plan.features.push(...add);
     if (u.key !== 'own') plan.doctrine = { ...plan.doctrine, [u.side]: u.key };
