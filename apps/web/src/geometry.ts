@@ -2,7 +2,8 @@ import type { Feature, Geometry } from 'geojson';
 import type { GraphicFeature, LngLat } from './plan';
 import { whenText } from '@tkm/engine';
 import { areaNote, phaseName, type SchedCtx } from './sched';
-import { CTRL_SHORT, isArea, isCtrl } from './plan';
+import { CTRL_SHORT, OB_COLORS, isArea, isCtrl, isObstacle } from './plan';
+import { OB_SHORT } from './hardground';
 import { pointIconId } from './pointmarks';
 import { task } from './tasks';
 
@@ -165,6 +166,17 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false, ctx: Sched
       f({ type: 'LineString', coordinates: ring }, { ...style, role: 'line', width: 2.5, dash: 0 }),
       ...(g.gtype === 'killzone' ? [f({ type: 'MultiLineString', coordinates: hatch(ring.map(P.to)).map((l) => l.map(P.from)) }, { ...style, role: 'line', width: 1, dash: 0 })] : []),
       f({ type: 'Point', coordinates: centroid(c) }, { ...style, role: 'label', text: g.label || CTRL_SHORT[g.gtype], size: 14 }),
+    ];
+  }
+
+  // raskesti läbitav ala: värviline viirutus, et erineks kõrgema ülema aladest
+  if (isObstacle(g.gtype)) {
+    const ring = [...c, c[0]], P = proj(c[0]), style = { ...base, color: OB_COLORS[g.gtype] };
+    return [
+      f({ type: 'Polygon', coordinates: [ring] }, { ...style, role: 'fill', opacity: 0.18 }),
+      f({ type: 'LineString', coordinates: ring }, { ...style, role: 'line', width: 2.5, dash: 0 }),
+      f({ type: 'MultiLineString', coordinates: hatch(ring.map(P.to)).map((l) => l.map(P.from)) }, { ...style, role: 'line', width: 1.5, dash: 0 }),
+      f({ type: 'Point', coordinates: centroid(c) }, { ...style, role: 'label', text: g.label || OB_SHORT[g.gtype], size: 13 }),
     ];
   }
 

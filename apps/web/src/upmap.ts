@@ -9,7 +9,8 @@ import { codeHtml, sectionCode } from './labels';
 import { ENEMY_ARROWS } from './quickbar';
 import { isArrow, isFlat } from './geometry';
 import { phaseName } from './sched';
-import { CTRL_AREAS, CTRL_SHORT, isCtrl } from './plan';
+import { CTRL_AREAS, CTRL_SHORT, OB_AREAS, isCtrl, isObstacle } from './plan';
+import { OB_SHORT } from './hardground';
 import type { GraphicFeature, GraphicType, LngLat, Plan, SymbolFeature } from './plan';
 
 /** Ajajoone väli ja nupp: sisestatud aeg läheb joonega kaasa Timeline’i. */
@@ -34,6 +35,8 @@ export interface UpMenu {
   /** Kas see kasutaja tohib muuta kõrgema ülema käsku ja oma poole analüüsi. */
   edit: boolean; canEstimate: boolean;
   estShown: boolean;
+  /** Raskesti läbitava maastiku kiht on näha; `hasTerrain` = mänguala maastik on loetud. */
+  hardShown: boolean; hasTerrain: boolean;
   /** Käimasolev joonistamine selles menüüs. */
   active: { g: string; foe: boolean } | null;
   /** Oma poole struktuuri üksused, mida saab vastutajaks valida; kirjutada võib ka muu nime (näiteks naaber). */
@@ -72,9 +75,13 @@ export function upMenuHtml(m: UpMenu): string {
   const names = `<datalist id="upUnits-${m.side}">${m.units.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
   // B4: kontrollalad, mille annab kõrgem ülem
   const ctrl = m.edit ? `<div class="tools">${CTRL_AREAS.map((g) => tool(g, m.name(g), false, CTRL_SHORT[g])).join('')}</div>` : '';
-  const marks = m.marks.filter((f) => !isCtrl(f.gtype)), areas = m.marks.filter((f) => isCtrl(f.gtype));
+  const marks = m.marks.filter((f) => !isCtrl(f.gtype) && !isObstacle(f.gtype)), areas = m.marks.filter((f) => isCtrl(f.gtype));
+  // B5: andmetest loetud veetõkked ja soo ning käsitsi lisatud alad
+  const hardTools = m.edit ? `<div class="tools">${OB_AREAS.map((g) => tool(g, m.name(g), false, OB_SHORT[g])).join('')}</div>` : '';
+  const hard = `<label class="chk"><input type="checkbox" data-hard ${m.hardShown ? 'checked' : ''}> ${esc(t('upHardShow'))}</label><p class="small">${esc(t(m.hasTerrain ? 'upHardData' : 'upHardNone'))}</p>${hardTools}${list(m.marks.filter((f) => isObstacle(f.gtype)), false, m.edit)}`;
   return `${head('ordMap', 'sec_ordMap')}${names}${own}${list(marks, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}
     ${head('ordFoeU', 'sec_ordFoeU')}<label class="chk"><input type="checkbox" data-upfoe ${m.estShown ? 'checked' : ''}> ${esc(t('upFoeShow'))}</label>${foeMoves}${units}${list(m.estimate.filter((f) => isArrow(f.gtype)), true, m.canEstimate)}
     ${head('ordFoe', 'sec_ordFoe')}${foe}${list(m.estimate.filter((f) => !isArrow(f.gtype)), true, m.canEstimate)}
-    ${head('ordAreas', 'sec_ordAreas')}${ctrl}${list(areas, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}`;
+    ${head('ordAreas', 'sec_ordAreas')}${ctrl}${list(areas, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}
+    ${head('ordHard', 'sec_ordHard')}${hard}`;
 }

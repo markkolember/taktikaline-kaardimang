@@ -18,8 +18,13 @@ export function renameTitle(title: string, old: string, name: string): string {
 /** Mängu salvestuse nimi: lõpus on kuni kuus osalejat ja aeg. Osalejad tulevad plaani nime järel, seega otsitakse lõpust. */
 export function renameGame(title: string, old: string, name: string): string {
   const words = renameTitle(title, old, name).split(' '), end = words.length - 2;
-  const at = new RegExp(` ${STAMP}$`).test(title) ? words.lastIndexOf(short(old), end - 1) : -1;
-  if (at > 0 && at >= end - 7) words[at] = short(name);
+  if (!new RegExp(` ${STAMP}$`).test(title)) return title;
+  // samanimeline külaline („ann (külaline)“) ei ole see kasutaja; külalise nimes on mitu sõna
+  for (let i = end - 1, n = 0; i > 0 && n < 7; i--) {
+    if (words[i] === '(külaline)') { i--; n++; continue; }
+    if (words[i] === short(old)) { words[i] = short(name); break; }
+    n++;
+  }
   return words.join(' ');
 }
 

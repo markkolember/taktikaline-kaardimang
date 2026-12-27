@@ -45,6 +45,7 @@ describe('kasutajanime ja e-posti vahetamine', () => {
     expect(renameTitle('Öine kaitse homme', 'kaitse', 'uus')).toBe('Öine kaitse homme');
     expect(renameGame('Öine kaitse kaitse teine 20261227 1734', 'kaitse', 'uus')).toBe('Öine kaitse uus teine 20261227 1734');
     expect(renameGame('Algseis ann 20261227 1200 ann teine 20261227 1734', 'ann', 'uus')).toBe('Algseis uus 20261227 1200 uus teine 20261227 1734');
+    expect(renameGame('Algseis ann ann (külaline) 20261227 1734', 'ann', 'uus')).toBe('Algseis uus ann (külaline) 20261227 1734');
     expect(renameGame('Kaitse', 'kaitse', 'uus')).toBe('Kaitse');
   });
 
@@ -56,6 +57,11 @@ describe('kasutajanime ja e-posti vahetamine', () => {
     const op = db.saveOp(null, 'Mäng', '{}', '{}')!;
     db.saveOpSide(op.id, 'b', '{}', '{}', OLD);
     const title = 'Algseis eraisik 20261227 1200', copy = db.savePlan(me.id, null, title, JSON.stringify({ name: title }), { shared: true })!;
+    // mustand ja varasem seis on omaniku enda pealkirjaga; seotud plaan võib puududa
+    db.saveDraft(me.id, JSON.stringify({ name: title, features: [] }), JSON.stringify({ name: title }), false);
+    db.keepDraft(me.id, JSON.stringify({ name: title, features: [] }), null, 1);
+    db.saveDraft(other.id, JSON.stringify({ name: title, features: [] }), null, false);
+    const rev = db.draft(me.id)!.updated;
     const foreign = db.savePlan(other.id, null, 'Öine eraisik', '{}')!;
     db.putResult('Öine eraisik teine 20261227 1300', { winner: 'b', who: [other.id], players: [] }, 'CCCC');
     db.putResult(`${title} eraisik teine 20261227 1734`, { winner: 'b', who: [me.id, other.id], players: [{ name: OLD, side: 'b' }, { name: 'teine', side: 'r' }] }, 'AAAA');
@@ -95,6 +101,10 @@ describe('kasutajanime ja e-posti vahetamine', () => {
     expect(db.plan(me.id, plan.id)?.name).toBe('Plaan');
     // plaani koopia ja mängu salvestuse nimes on uus nimi, muutmise aeg ja teiste omad jäid samaks
     expect(db.plan(me.id, copy.id)).toMatchObject({ name: 'Algseis mang.konto 20261227 1200', updated: copy.updated, shared: true, data: JSON.stringify({ name: 'Algseis mang.konto 20261227 1200' }) });
+    const fresh = 'Algseis mang.konto 20261227 1200';
+    expect(db.draft(me.id)).toEqual({ data: JSON.stringify({ name: fresh, features: [] }), link: JSON.stringify({ name: fresh }), updated: rev });
+    expect(db.draftStates(me.id)).toMatchObject([{ name: fresh, at: 1 }]);
+    expect(db.draft(other.id)!.data).toContain(title);
     expect(db.plan(other.id, foreign.id)!.name).toBe('Öine eraisik');
     expect(db.resultOf('AAAA')!.name).toBe('Algseis mang.konto 20261227 1200 mang.konto teine 20261227 1734');
     expect(db.resultOf('CCCC')!.name).toBe('Öine eraisik teine 20261227 1300');
@@ -114,7 +124,7 @@ describe('kasutajanime ja e-posti vahetamine', () => {
 
     // teine admin ei saa e-posti aadressi üheski vastuses
     const seen = [];
-    for (const p of ['/api/admin', '/api/alerts', '/api/ops', '/api/results', '/api/snaps']) seen.push(JSON.stringify((await call(p, undefined, his)).data));
+    for (const p of ['/api/admin', '/api/alerts', '/api/ops', '/api/results', '/api/snaps', '/api/games', '/api/plans', '/api/org/templates']) seen.push(JSON.stringify((await call(p, undefined, his)).data));
     seen.push(JSON.stringify((await call('/api/aar', { code: 'AAAA' }, his)).data));
     expect(seen.join()).not.toContain(OLD);
     expect(JSON.parse(seen[0]).users.find((u: any) => u.id === me.id)).toMatchObject({ username: NEW, email: null, hasEmail: true });

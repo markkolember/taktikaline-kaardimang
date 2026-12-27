@@ -5,9 +5,12 @@
  */
 import { CHILD_KINDS, commandNode, squadOf, type OrgKind, type OrgNode, type Role, type Side } from '@tkm/engine';
 import { kindName, roodNames } from './rood';
+import { info } from './help';
 import { t, type Key } from './i18n';
 
-export interface Me { id: number; username: string; email: string | null; admin: boolean; pwDefault?: boolean; verified?: boolean; /** Admini loendis: teise konto aadressi asemel ainult see, kas aadress on olemas. */ hasEmail?: boolean }
+export interface Me { id: number; username: string; email: string | null; admin: boolean; pwDefault?: boolean; verified?: boolean; /** Admini loendis: teise konto aadressi asemel ainult see, kas aadress on olemas. */ hasEmail?: boolean; /** Koodiga liitunud külaline: ainult üks mäng. */ guest?: GuestGame }
+interface GuestGame { code: string; name: string; ai?: Side | 'both' }
+interface GuestAnswer { guest: { id: number; username: string } | null; game: GuestGame; nodes: OrgNode[] }
 interface Config { registration: boolean; mail: boolean; emailVerify: boolean }
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -55,15 +58,17 @@ export function setOrg(nodes: OrgNode[]) {
 }
 
 const ROLE_KEY = 'tkm-role';
+/** Külalise pool ja koht jäävad ainult sellesse aknasse, et need ei muudaks samas arvutis konto valikut. */
+const roleStore = () => (me?.guest ? sessionStorage : localStorage);
 function savedRole(): Role | null {
-  try { return JSON.parse(localStorage.getItem(ROLE_KEY) || 'null'); } catch { return null; }
+  try { return JSON.parse(roleStore().getItem(ROLE_KEY) || 'null'); } catch { return null; }
 }
 
 /** Rolli vahetus vasaku menüü algusest (rolepick.ts), ilma rolli valiku aknata. */
 export function setRole(r: Role) {
   if (!validRole(r)) return;
   role = r; pick = null; sideChosen = false;
-  try { localStorage.setItem(ROLE_KEY, JSON.stringify(r)); } catch { /* */ }
+  try { roleStore().setItem(ROLE_KEY, JSON.stringify(r)); } catch { /* */ }
   onReady();
 }
 
@@ -131,7 +136,13 @@ export async function startAccount(ready: () => void) {
     }
     if (link?.[1] === 'email') mailToken = link[2];
     me = r.user;
-    if (!me) return showLogin('login', '', mailToken ? t('mailLoginFirst') : '');
+    if (!me && mailToken) return showLogin('login', '', t('mailLoginFirst'));
+    if (!me) {
+      // külaline tuleb lehe uuesti laadimisel oma mängu tagasi; uus link viib uude mängu
+      const g = await api<GuestAnswer>('/api/guest'), want = sessionStorage.getItem('tkm-join');
+      if (g.guest && (!want || want === g.game.code)) return enterGuest(g, true);
+      return showLogin(want ? 'code' : 'login');
+    }
     await afterLogin(true);
   } catch (e) {
     showMessage(errText(e));
@@ -170,17 +181,64 @@ function showMessage(text: string) {
   (document.getElementById('gRetry') as HTMLButtonElement).onclick = () => location.reload();
 }
 
-function showLogin(tab: 'login' | 'register' | 'forgot' = 'login', err = '', note = '') {
+/** Külaline valib poole ja koha ning läheb otse mängu. */
+function enterGuest(g: GuestAnswer, auto: boolean) {
+  me = { id: g.guest!.id, username: g.guest!.username, email: null, admin: false, guest: g.game };
+  org = roodNames(g.nodes);
+  sessionStorage.removeItem('tkm-join');
+  const saved = auto ? savedRole() : null;
+  if (saved && validRole(saved)) { role = saved; closeGate(); onReady(); return; }
+  role = null; pick = null; sideChosen = true; lobbySide = g.game.ai === 'b' ? 'r' : 'b';
+  showLobby();
+}
+/** Külaline lahkus mängust: tagasi sisselogimise lehele. */
+export async function leaveGuest() {
+  sessionStorage.removeItem(ROLE_KEY);
+  try { await api('/api/logout', {}); } catch { /* */ }
+  location.reload();
+}
+
+const loginTabs = (tab: string) => `<div class="tabs2">
+  <button type="button" id="aLogin" class="${tab === 'login' ? 'on' : ''}">${esc(t('login'))}</button>
+  ${cfg.registration ? `<button type="button" id="aReg" class="${tab === 'register' ? 'on' : ''}">${esc(t('register'))}</button>` : ''}
+  <button type="button" id="aCode" class="${tab === 'code' ? 'on' : ''}">${esc(t('ngJoinCode'))}</button></div>`;
+function bindTabs() {
+  for (const [id, tab] of [['aLogin', 'login'], ['aReg', 'register'], ['aCode', 'code']] as const) { const b = document.getElementById(id); if (b) b.onclick = () => showLogin(tab); }
+}
+/** Mängu saab ka ilma kontota: kood ja mängijanimi. */
+function showCodeLogin(err = '') {
+  const el = openGate();
+  el.innerHTML = `
+    <form class="card" id="codeForm" autocomplete="off">
+      <h2>${esc(t('appTitle'))}</h2>
+      ${loginTabs('code')}
+      <label for="cCode">${esc(t('joinCode'))}${info('guest', t('ngJoinCode'))}</label>
+      <input id="cCode" class="codein" required minlength="4" maxlength="6" autocapitalize="characters" spellcheck="false" value="${esc(sessionStorage.getItem('tkm-join') ?? '')}">
+      <label for="cName">${esc(t('gsName'))}</label>
+      <input id="cName" required minlength="2" maxlength="30" autocomplete="nickname">
+      <p class="err" role="alert">${esc(err)}</p>
+      <button type="submit" class="on wide">${esc(t('gsNext'))}</button>
+      <ol class="small how">${(['gsHow1', 'gsHow2', 'gsHow3', 'gsHow4'] as const).map((k) => `<li>${esc(t(k))}</li>`).join('')}</ol>
+      <p class="small">${esc(t('gsAccount'))}</p>
+    </form>`;
+  bindTabs();
+  const v = (id: string) => document.getElementById(id) as HTMLInputElement;
+  (v('cCode').value ? v('cName') : v('cCode')).focus();
+  (document.getElementById('codeForm') as HTMLFormElement).onsubmit = async (e) => {
+    e.preventDefault();
+    try { enterGuest(await api<GuestAnswer>('/api/guest', { code: v('cCode').value, name: v('cName').value }), false); } catch (ex) { el.querySelector('.err')!.textContent = errText(ex); }
+  };
+}
+
+function showLogin(tab: 'login' | 'register' | 'forgot' | 'code' = 'login', err = '', note = '') {
+  if (tab === 'code') return showCodeLogin(err);
   const el = openGate();
   const reg = tab === 'register', forgot = tab === 'forgot';
   const needMail = reg && cfg.emailVerify;
   el.innerHTML = `
     <form class="card" id="authForm" autocomplete="on">
       <h2>${esc(t('appTitle'))}</h2>
-      <div class="tabs2">
-        <button type="button" id="aLogin" class="${tab === 'login' ? 'on' : ''}">${esc(t('login'))}</button>
-        ${cfg.registration ? `<button type="button" id="aReg" class="${reg ? 'on' : ''}">${esc(t('register'))}</button>` : ''}
-      </div>
+      ${loginTabs(tab)}
       ${forgot ? `<p class="small">${esc(t('forgotHelp'))}</p>` : ''}
       <label for="aUser">${esc(t(forgot ? 'usernameOrEmail' : 'username'))}</label>
       <input id="aUser" name="username" autocomplete="username" required minlength="3" maxlength="${forgot ? 254 : 64}" autofocus>
@@ -201,8 +259,7 @@ function showLogin(tab: 'login' | 'register' | 'forgot' = 'login', err = '', not
     </form>`;
   addEyes(el);
   const $ = (id: string) => document.getElementById(id);
-  $('aLogin')!.onclick = () => showLogin('login');
-  if ($('aReg')) $('aReg')!.onclick = () => showLogin('register');
+  bindTabs();
   if ($('aForgot')) $('aForgot')!.onclick = () => showLogin('forgot');
   const v = (id: string) => ($(id) as HTMLInputElement | null)?.value ?? '';
   if ($('aResend')) $('aResend')!.onclick = async () => {
@@ -334,13 +391,13 @@ export function showLobby(err = '') {
   el.innerHTML = `
     <div class="card lobby">
       <div class="row" style="align-items:baseline">
-        <h2 style="flex:1">${esc(t('chooseRole'))}</h2>
+        <h2 style="flex:1">${esc(me.guest ? t('gsPick').replace('{n}', me.guest.name) : t('chooseRole'))}</h2>
         <span class="small">${esc(me.username)}</span>
         <button type="button" id="lLogout" style="flex:none">${esc(t('logout'))}</button>
       </div>
-      <p class="small">${esc(t('chooseRoleHelp'))}</p>
+      <p class="small">${esc(t(me.guest ? 'gsPickH' : 'chooseRoleHelp'))}</p>
       <div class="sides">
-        ${sideBtn('b', t('sideB'), 'sb')}${sideBtn('r', t('sideR'), 'sr')}${me.admin ? sideBtn('admin', t('roleAdmin'), 'sa') : ''}
+        ${me.guest?.ai === 'b' ? '' : sideBtn('b', t('sideB'), 'sb')}${me.guest?.ai === 'r' ? '' : sideBtn('r', t('sideR'), 'sr')}${me.admin ? sideBtn('admin', t('roleAdmin'), 'sa') : ''}
       </div>
       ${lobbySide === 'admin' ? adminHtml() : `
         <div class="tree">${treeHtml(lobbySide, null)}</div>
@@ -349,9 +406,9 @@ export function showLobby(err = '') {
       <p class="err" role="alert">${esc(err)}</p>
       <div class="row">
         ${role ? `<button type="button" id="lCancel">${esc(t('cancel'))}</button>` : ''}
-        <button type="button" id="lGo" class="on" ${lobbySide === 'admin' || sel ? '' : 'disabled'}>${esc(t('startAsRole'))}</button>
+        <button type="button" id="lGo" class="on" ${lobbySide === 'admin' || sel ? '' : 'disabled'}>${esc(t(me.guest ? 'gsGo' : 'startAsRole'))}</button>
       </div>
-      <details class="mine"><summary>${esc(t('myAccount'))}</summary>
+      ${me.guest ? '' : `<details class="mine"><summary>${esc(t('myAccount'))}</summary>
         <label for="mName">${esc(t('username'))}</label><input id="mName" value="${esc(me.username)}" maxlength="64" autocapitalize="off" spellcheck="false">
         <p class="small">${esc(t('nameHelp'))}</p>
         <label for="mMail">${esc(t('emailOptional'))}</label><input id="mMail" type="email" value="${esc(me.email ?? '')}" maxlength="254">
@@ -360,7 +417,7 @@ export function showLobby(err = '') {
         <button type="button" id="mSave" style="margin-top:6px">${esc(t('saveAccount'))}</button>
         <label for="mNew">${esc(t('newPassword'))}</label><input id="mNew" type="password" autocomplete="new-password" minlength="8">
         <button type="button" id="mPass" style="margin-top:6px">${esc(t('changePassword'))}</button>
-      </details>
+      </details>`}
     </div>`;
   addEyes(el);
   bindLobby(el);
@@ -442,14 +499,14 @@ function bindLobby(el: HTMLElement) {
     e.preventDefault(); // ära ava/sulge puud, kui klõpsatakse sõlme nimel
     pick = b.dataset.node!; showLobby();
   }));
-  $('lLogout')!.onclick = logout;
+  $('lLogout')!.onclick = () => void (me?.guest ? leaveGuest() : logout());
   const cancel = $('lCancel');
   if (cancel) cancel.onclick = () => { sideChosen = false; pick = null; closeGate(); };
   $('lGo')!.onclick = () => {
     const r: Role = lobbySide === 'admin' ? { kind: 'admin' } : { kind: 'side', side: lobbySide, node: pick! };
     if (!validRole(r)) return;
     role = r; sideChosen = false;
-    try { localStorage.setItem(ROLE_KEY, JSON.stringify(r)); } catch { /* */ }
+    try { roleStore().setItem(ROLE_KEY, JSON.stringify(r)); } catch { /* */ }
     closeGate();
     onReady();
   };
@@ -516,6 +573,7 @@ function bindLobby(el: HTMLElement) {
   el.querySelectorAll<HTMLInputElement>('[data-adm]').forEach((c) => (c.onchange = async () => {
     try { adminData!.users = (await api(`/api/admin/users/${c.dataset.adm}`, { admin: c.checked }, 'PATCH')).users; showLobby(); } catch (ex) { showLobby(errText(ex)); }
   }));
+  if (me?.guest) return;
   // viga jääb samale vormile, et sisestatud nimi ja aadress ei kaoks
   $('mSave')!.onclick = async () => {
     const v = (id: string) => ($(id) as HTMLInputElement).value;

@@ -28,6 +28,9 @@ export interface PublicPlan { id: number; name: string; updated: number; by: str
 
 export interface Alert { id: number; t: number; text: string; by: number | null }
 
+/** Varasemad seisud: kõige rohkem üks iga 10 minuti kohta ja alles viimased 10. */
+const DRAFT_STEP_MS = 10 * 60_000, DRAFT_STATES = 10;
+
 interface UserRow { id: number; username: string; email: string | null; pass: string; admin: number; tv: number; created: number; verified: number; pw_default: number }
 const toUser = (r: UserRow | undefined): User | null => (r ? {
   id: r.id, username: r.username, email: r.email, pass: r.pass, admin: !!r.admin, tv: r.tv, created: r.created,
@@ -192,6 +195,15 @@ export class Db {
         PRAGMA user_version = 11;
         COMMIT;`);
     }
+    // struktuurimallidel on looja ja linnuke „Avalik“; varasemad mallid jäävad ilma omanikuta ja neid näeb admin nagu enne
+    if (!(this.sql.prepare('PRAGMA table_info(org_templates)').all() as { name: string }[]).some((c) => c.name === 'owner')) {
+      this.sql.exec('ALTER TABLE org_templates ADD COLUMN shared INTEGER NOT NULL DEFAULT 0; ALTER TABLE org_templates ADD COLUMN owner INTEGER REFERENCES users(id) ON DELETE CASCADE;');
+    }
+    // mustandid serveris. Need tabelid on eraldi ja ei sõltu versiooninumbrist, seega võivad teised muudatused tulla enne või pärast
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS drafts (owner INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL, link TEXT, updated INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS draft_states (id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL, link TEXT, at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS draft_states_owner ON draft_states(owner);`);
     // avalik või privaatne plaan; koopia puhul ka see, millisest plaanist ja millisest salvestusest see tehti
     if (v < 12) {
       this.sql.exec(`
@@ -206,6 +218,36 @@ export class Db {
     // et see ei sõltuks järjekorrast, milles teised skeemi muudatused serverisse jõuavad.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS email_change (
       user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL, hash TEXT NOT NULL, until INTEGER NOT NULL)`);
+  }
+
+  // ------------------------------------------------------------ mustandid: üks konto kohta ja selle varasemad seisud
+  draft(owner: number): { data: string; link: string | null; updated: number } | null {
+    return (this.sql.prepare('SELECT data, link, updated FROM drafts WHERE owner = ?').get(owner) as any) ?? null;
+  }
+  /**
+   * Uus mustand eelmise asemele. Eelmine jääb varasemaks seisuks, kui viimasest seisust on 10 minutit möödas või `keep` on antud
+   * (avati midagi muud või kustutati suur osa). Alles on viimased 10.
+   */
+  saveDraft(owner: number, data: string, link: string | null, keep: boolean): number {
+    const cur = this.draft(owner), now = Math.max(Date.now(), (cur?.updated ?? 0) + 1);
+    const last = (this.sql.prepare('SELECT MAX(at) AS at FROM draft_states WHERE owner = ?').get(owner) as { at: number | null }).at ?? 0;
+    this.sql.exec('BEGIN');
+    try {
+      if (cur && (keep || cur.updated - last >= DRAFT_STEP_MS)) this.keepDraft(owner, cur.data, cur.link, cur.updated);
+      this.sql.prepare('INSERT INTO drafts (owner, data, link, updated) VALUES (?, ?, ?, ?) ON CONFLICT(owner) DO UPDATE SET data = excluded.data, link = excluded.link, updated = excluded.updated').run(owner, data, link, now);
+      this.sql.exec('COMMIT');
+    } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
+    return now;
+  }
+  keepDraft(owner: number, data: string, link: string | null, at: number) {
+    this.sql.prepare('INSERT INTO draft_states (owner, data, link, at) VALUES (?, ?, ?, ?)').run(owner, data, link, at);
+    this.sql.prepare('DELETE FROM draft_states WHERE owner = ? AND id NOT IN (SELECT id FROM draft_states WHERE owner = ? ORDER BY id DESC LIMIT ?)').run(owner, owner, DRAFT_STATES);
+  }
+  draftStates(owner: number): { id: number; at: number; name: string; count: number }[] {
+    return this.sql.prepare("SELECT id, at, json_extract(data, '$.name') AS name, json_array_length(data, '$.features') AS count FROM draft_states WHERE owner = ? ORDER BY at DESC, id DESC").all(owner) as any;
+  }
+  draftState(owner: number, id: number): { data: string; link: string | null } | null {
+    return (this.sql.prepare('SELECT data, link FROM draft_states WHERE owner = ? AND id = ?').get(owner, id) as any) ?? null;
   }
 
   close() { this.sql.close(); }
@@ -279,12 +321,13 @@ export class Db {
       const places: [table: string, own: string, columns: Record<string, (x: string) => string>][] = [
         ['results', `WHERE EXISTS (SELECT 1 FROM json_each(results.data, '$.who') WHERE value = ?)`, { name: game, data: json }], ['games', '', { name: title, data: json }], ['snaps', '', { name: title, data: json }],
         ['ops', '', { name: title, data: json, scenario: json }], ['plans', 'WHERE owner = ?', { name: title, data: json }],
+        ['drafts', 'WHERE owner = ?', { data: json, link: json }], ['draft_states', 'WHERE owner = ?', { data: json, link: json }],
       ];
       for (const [table, own, columns] of places) {
         const rows = this.sql.prepare(`SELECT rowid AS k FROM ${table} ${own}`).all(...(own ? [id] : [])) as { k: number }[];
         for (const [col, change] of Object.entries(columns)) {
           const get = this.sql.prepare(`SELECT ${col} AS x FROM ${table} WHERE rowid = ?`), put = this.sql.prepare(`UPDATE ${table} SET ${col} = ? WHERE rowid = ?`);
-          for (const { k } of rows) { const { x } = get.get(k) as { x: string }, next = change(x); if (next !== x) put.run(next, k); }
+          for (const { k } of rows) { const { x } = get.get(k) as { x: string | null }, next = x && change(x); if (next !== x) put.run(next, k); }
         }
       }
       // järelarutelu jupid on pakitud: need loetakse ükshaaval, et kõik korraga mällu ei tuleks
@@ -359,27 +402,26 @@ export class Db {
   }
 
   // ------------------------------------------------------------ struktuurimallid
-  orgTemplates(): { id: number; name: string; units: number }[] {
-    return (this.sql.prepare('SELECT id, name, nodes FROM org_templates ORDER BY name').all() as any[])
-      .map((r) => ({ id: r.id, name: r.name, units: (JSON.parse(r.nodes) as OrgNode[]).filter((n) => n.kind !== 'pos').length }));
+  /** Kasutajale nähtavad mallid: enda omad, teiste avalikud ja adminile ka vanad ilma omanikuta mallid. */
+  orgTemplates(user: { id: number; admin: boolean }): { id: number; name: string; units: number; updated: number; shared: boolean; mine: boolean; by: string | null }[] {
+    return (this.sql.prepare(`SELECT o.id, o.name, o.nodes, o.updated, o.shared, o.owner, u.username AS by FROM org_templates o LEFT JOIN users u ON u.id = o.owner
+        WHERE o.owner = ? OR o.shared = 1 OR (o.owner IS NULL AND ?) ORDER BY o.name`).all(user.id, user.admin ? 1 : 0) as any[])
+      .map((r) => ({ id: r.id, name: r.name, units: (JSON.parse(r.nodes) as OrgNode[]).filter((n) => n.kind !== 'pos').length, updated: r.updated, shared: !!r.shared, mine: r.owner === user.id || (r.owner === null && user.admin), by: r.by }));
   }
+  /** Mitu malli kontol juba on. */
+  orgTemplateCount(owner: number): number { return (this.sql.prepare('SELECT COUNT(*) AS n FROM org_templates WHERE owner = ?').get(owner) as { n: number }).n; }
   /** Salvestab ühe poole praeguse struktuuri mallina. */
-  saveOrgTemplate(name: string, side: Side) {
-    const nodes = this.org().filter((n) => n.side === side);
-    this.sql.prepare('INSERT INTO org_templates (name, nodes, updated) VALUES (?, ?, ?)').run(name, JSON.stringify(orgToSide(nodes, 'b')), Date.now());
-  }
-  /** Salvestab malli otse sõlmedest (redaktorist). id = olemasoleva malli ülekirjutamine. Sõlmed on juba kontrollitud. */
-  putOrgTemplate(id: number | null, name: string, nodes: OrgNode[]): boolean {
+  saveOrgTemplate(owner: number, name: string, side: Side) { this.putOrgTemplate(owner, null, name, this.org().filter((n) => n.side === side)); }
+  /** Salvestab malli otse sõlmedest (redaktorist). id = olemasoleva malli ülekirjutamine. Sõlmed ja õigus on juba kontrollitud. */
+  putOrgTemplate(owner: number, id: number | null, name: string, nodes: OrgNode[]): boolean {
     const data = JSON.stringify(orgToSide(nodes, 'b'));
-    if (id == null) { this.sql.prepare('INSERT INTO org_templates (name, nodes, updated) VALUES (?, ?, ?)').run(name, data, Date.now()); return true; }
+    if (id == null) { this.sql.prepare('INSERT INTO org_templates (name, nodes, updated, owner) VALUES (?, ?, ?, ?)').run(name, data, Date.now(), owner); return true; }
     return this.sql.prepare('UPDATE org_templates SET name = ?, nodes = ?, updated = ? WHERE id = ?').run(name, data, Date.now(), id).changes > 0;
   }
-  orgTemplateName(id: number): string | null {
-    return (this.sql.prepare('SELECT name FROM org_templates WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? null;
-  }
-  orgTemplate(id: number): OrgNode[] | null {
-    const r = this.sql.prepare('SELECT nodes FROM org_templates WHERE id = ?').get(id) as { nodes: string } | undefined;
-    return r ? JSON.parse(r.nodes) : null;
+  shareOrgTemplate(id: number, shared: boolean) { this.sql.prepare('UPDATE org_templates SET shared = ? WHERE id = ?').run(shared ? 1 : 0, id); }
+  orgTemplate(id: number): { name: string; nodes: OrgNode[] } | null {
+    const r = this.sql.prepare('SELECT name, nodes FROM org_templates WHERE id = ?').get(id) as { name: string; nodes: string } | undefined;
+    return r ? { name: r.name, nodes: JSON.parse(r.nodes) } : null;
   }
   deleteOrgTemplate(id: number) { return this.sql.prepare('DELETE FROM org_templates WHERE id = ?').run(id).changes > 0; }
 
