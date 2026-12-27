@@ -359,12 +359,17 @@ const et = {
   ev_attached: '{unit}: ajutiselt allutatud, uus ülem: {to}', ev_detached: '{unit}: tagasi oma ülema all',
   // salvestamise olek ja algseisu kaitse
   sv_none: 'Ainult brauseris', sv_saved: 'Salvestatud {t}', sv_dirty: 'Salvestamata', sv_bad: 'MUSTAND EI SALVESTU',
-  svEditGame: 'Muudad mängu „{n}“.', svEditPlan: 'Muudad plaani „{n}“.', svBase: 'Algseis serveris: salvestatud {t}.', svNoBase: 'Serveris koopiat ei ole.', svNoSide: 'Sinu poole plaani ei ole veel serverisse salvestatud.', svSame: 'Muudatusi pärast seda ei ole.',
+  svEditGame: 'Muudad mängu „{n}“.', svEditPlan: 'Muudad plaani „{n}“.', svBase: 'Algseis serveris: salvestatud {t}.', svNoBase: 'Nimega salvestust serveris ei ole.', svNoSide: 'Sinu poole plaani ei ole veel serverisse salvestatud.', svSame: 'Muudatusi pärast seda ei ole.',
   svDraft: 'Sinu muudatused on mustandina selles brauseris (viimati {t}). Algseisu need ei muuda.', svEarlier: 'varem', svDraftBad: 'Brauser ei võta mustandit vastu! Salvesta kohe serverisse või faili.',
   svBack: 'Tagasi', svCopy: 'Salvesta uue nimega, vana jääb alles', svOver: 'Kirjuta algseis üle', svDrop: 'Jätka salvestamata, muudatused kaovad', svPlayBase: 'Mängi salvestatud algseisust', svNothing: 'Kõik on juba salvestatud, muudatusi ei ole.',
   svOverT: 'Kas kirjutada „{n}“ üle?', svOverH: 'Algseis on salvestatud {t}. Ülekirjutamisel vana seisu tagasi ei saa.',
   svLoseT: 'Sul on salvestamata muudatusi', svLoseNew: 'Seda plaani ei ole serverisse salvestatud. Kui avad midagi muud, läheb see kaduma.', svLoseH: 'Algseis ({t}) on serveris alles, aga hilisemad muudatused lähevad kaduma.',
   svChangedT: '„{n}“ on muudetud', svPlayH: 'Algseis on salvestatud {t} ja sina oled seda pärast muutnud. Mida mängida? Salvestamata muudatused jäävad mustandisse alles.', svRoleH: 'Algseis on salvestatud {t} ja sina oled seda pärast muutnud. Poole vahetamisel laaditakse mäng uuesti.',
+  // mustand serveris ja varasemad seisud
+  sv_draft: 'Mustand {t}', sv_clash: 'Vali mustand', svDraftSrv: 'Sinu muudatused on mustandina serveris (salvestatud {t}) ja avanevad ka teises arvutis. Algseisu need ei muuda.',
+  svKeptH: 'Praegune seis on alles varasemate seisude hulgas, seal hoitakse viimased 10. Kindlaks koopiaks salvesta see nimega.', svDropKept: 'Jätka nimega salvestamata',
+  drStates: 'Varasemad seisud', drStatesH: 'Mustandi viimased 10 seisu: umbes iga 10 minuti järel ja enne suuri muudatusi. Avamisel jääb praegune seis samuti siia alles.', drNone: 'Varasemaid seise veel ei ole.', drCount: '{n} märki kaardil', drBack: 'Varasem seis on avatud. Eelmine seis jäi loendisse alles.', drOffline: 'Praegust seisu ei saanud serverisse salvestada, seega jäi kõik muutmata.',
+  drClashT: 'Mustand on muudetud kahes kohas', drClashH: 'Selles arvutis: {m} märki. Serveris: {s} märki, muudetud {t}. Kumb jääb? Teine läheb varasemate seisude hulka.', drClashS: 'Mustand on muudetud kahes kohas. Serverisse ei salvestata enne, kui valid, kumb jääb.', drMine: 'Jätka selle arvuti omaga', drServer: 'Võta serverist', drPick: 'Vali, kumb jääb',
   // avalik ja privaatne plaan
   shPublic: 'Avalik', shPublicL: 'Avalik: teised kasutajad näevad seda plaani (linnukeseta on privaatne)', shOnH: 'Plaan on avalik: teised kasutajad näevad seda.', shOffH: 'Plaan on privaatne: näed ainult sina.',
   shTitle: 'Teiste avalikud plaanid', shHelp: 'Avalikus plaanis on näha kõik, ka vastane. Avaja saab oma koopia, algne plaan jääb muutmata.', shEmpty: 'Avalikke plaane praegu ei ole.', shMine: 'Ava minu koopia', shFresh: 'Tee uus koopia',
@@ -751,6 +756,11 @@ const en: Partial<Record<Key, string>> = {
   svOverT: 'Overwrite “{n}”?', svOverH: 'The starting position was saved {t}. Overwriting cannot be undone.',
   svLoseT: 'You have unsaved changes', svLoseNew: 'This plan is not saved on the server. It is lost if you open something else.', svLoseH: 'The starting position ({t}) stays on the server, but later changes are lost.',
   svChangedT: '“{n}” has changed', svPlayH: 'The starting position was saved {t} and you have changed it since. What do you want to play? Unsaved changes stay in the draft.', svRoleH: 'The starting position was saved {t} and you have changed it since. Changing sides reloads the game.',
+  // draft on the server and earlier states
+  sv_draft: 'Draft {t}', sv_clash: 'Pick a draft', svDraftSrv: 'Your changes are a draft on the server (saved {t}) and open on another computer too. They do not change the starting position.',
+  svKeptH: 'The current state is kept among the earlier states, which hold the last 10. Save it under a name for a lasting copy.', svDropKept: 'Go on without saving by name',
+  drStates: 'Earlier states', drStatesH: 'The last 10 states of the draft: about every 10 minutes and before big changes. Opening one keeps the current state here too.', drNone: 'There are no earlier states yet.', drCount: '{n} items on the map', drBack: 'The earlier state is open. The previous one stays in the list.', drOffline: 'The current state could not be saved on the server, so nothing was changed.',
+  drClashT: 'The draft was changed in two places', drClashH: 'On this computer: {m} items. On the server: {s} items, changed {t}. Which one stays? The other goes to the earlier states.', drClashS: 'The draft was changed in two places. Nothing is saved on the server until you pick one.', drMine: 'Go on with this computer’s', drServer: 'Take the server’s', drPick: 'Pick which one stays',
   // public and private plans
   shPublic: 'Public', shPublicL: 'Public: other users see this plan (unticked = private)', shOnH: 'The plan is public: other users see it.', shOffH: 'The plan is private: only you see it.',
   shTitle: 'Public plans of others', shHelp: 'A public plan shows everything, the enemy too. Whoever opens it gets their own copy; the original does not change.', shEmpty: 'There are no public plans now.', shMine: 'Open my copy', shFresh: 'Make a new copy',

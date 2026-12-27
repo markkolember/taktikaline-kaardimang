@@ -182,4 +182,70 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect((await (await a.get(`${base}/api/plans`)).json()).plans.find((p: { id: number }) => p.id === plan.id)).toEqual(plan);
     await owner.close(); await ctx.close();
   }, 60_000);
+
+  // Markko 2026-12-27: mustand salvestub ise serverisse, viimased 10 seisu jäävad alles ja töö ei lähe kaduma.
+  it('mustand on serveris: avaneb teises arvutis, vastuolu küsib, varasem seis tuleb tagasi', async () => {
+    const open = async (user: string, fresh: boolean, plan?: object) => {
+      const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 }, reducedMotion: 'reduce' });
+      await enter(ctx, user, fresh);
+      await ctx.addInitScript((p: string | null) => {
+        if (localStorage.getItem('tkm-role')) return;
+        localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));
+        if (p) localStorage.setItem('tkm-plan', p);
+      }, plan ? JSON.stringify(plan) : null);
+      const page = await ctx.newPage();
+      page.on('pageerror', (e: Error) => errors.push(e.message));
+      await page.goto(base);
+      return { ctx, page };
+    };
+    const enter = async (ctx: any, user: string, fresh: boolean) => expect((await ctx.request.post(`${base}/api/${fresh ? 'register' : 'login'}`, { data: { username: user, password: 'pikkparool1' } })).ok()).toBe(true);
+    const errors: string[] = [], pick = 'dialog:has(.ask)';
+    const rename = async (page: any, name: string) => { await page.fill('#planName', name); await page.press('#planName', 'Enter'); await page.locator('#planName').blur(); };
+    const a = await open('kolmas', true, { ...presetPlan('defend', blankTerrain()), name: 'Kaitse' });
+    const draft = async () => (await (await a.ctx.request.get(`${base}/api/draft`)).json()).draft?.data;
+    const states = async () => (await (await a.ctx.request.get(`${base}/api/draft/states`)).json()).states.map((s: { name: string }) => s.name) as string[];
+    const name = (page: any) => expect.poll(() => page.inputValue('#planName'), { timeout: 8000 });
+    await expect.poll(async () => (await draft())?.name, { timeout: 12_000 }).toBe('Kaitse');
+    const count = (await draft()).features.length, terrain = (await draft()).area;
+    await rename(a.page, 'Esimene'); await expect.poll(async () => (await draft()).name, { timeout: 12_000 }).toBe('Esimene');
+    expect((await draft()).area).toEqual(terrain);
+    // olek mahub ülaribal nuppu ära
+    await a.page.waitForFunction(() => /\d\d:\d\d/.test(document.querySelector('#saveNow')!.textContent!));
+    expect(await a.page.locator('#saveNow').evaluate((e: HTMLElement) => e.scrollWidth <= e.clientWidth)).toBe(true);
+
+    // teine arvuti: sama mustand; mõlemas muudetud mustandi kohta küsitakse ja valimata jäänu läheb varasemate seisude hulka
+    const b = await open('kolmas', false);
+    await name(b.page).toBe('Esimene');
+    await rename(b.page, 'Teises arvutis'); await expect.poll(async () => (await draft()).name, { timeout: 12_000 }).toBe('Teises arvutis');
+    await rename(a.page, 'Siin arvutis');
+    await a.page.locator(`${pick} [data-x]`).click();
+    expect((await draft()).name).toBe('Teises arvutis');
+    expect(await a.page.inputValue('#planName')).toBe('Siin arvutis');
+    await a.page.click('#saveNow'); await a.page.locator('[data-drpick]').first().click();
+    await a.page.locator(`${pick} [data-ask="server"]`).click();
+    await name(a.page).toBe('Teises arvutis');
+    expect(await states()).toContain('Siin arvutis');
+
+    // varasema seisu avamine ei kaota praegust
+    await a.page.click('#fStates');
+    await a.page.locator('dialog tr', { hasText: 'Siin arvutis' }).locator('[data-ds]').click();
+    await name(a.page).toBe('Siin arvutis');
+    await expect.poll(states).toContain('Teises arvutis');
+
+    // ühenduseta töö jõuab serverisse, kui ühendus taastub; uus plaan jätab eelmise seisu alles
+    await a.ctx.setOffline(true); await rename(a.page, 'Ühenduseta'); await a.page.waitForTimeout(3500);
+    expect(await a.page.locator('#saveNow').textContent()).not.toMatch(/\d\d:\d\d/);
+    await a.ctx.setOffline(false); await expect.poll(async () => (await draft()).name, { timeout: 20_000 }).toBe('Ühenduseta');
+    await a.page.click('#fNew'); await a.page.locator(`${pick} [data-ask="drop"]`).click();
+    await expect.poll(states, { timeout: 12_000 }).toContain('Ühenduseta');
+
+    // sama brauser, teine kasutaja: eelmise mustandit ta ei näe ja eelmisele jääb see alles
+    await rename(a.page, 'Kolmanda oma');
+    await enter(a.ctx, 'neljas', true); await a.page.reload();
+    await name(a.page).not.toBe('Kolmanda oma');
+    await enter(a.ctx, 'kolmas', false); await a.page.reload();
+    await name(a.page).toBe('Kolmanda oma');
+    expect(count).toBeGreaterThan(0); expect(errors).toEqual([]);
+    await a.ctx.close(); await b.ctx.close();
+  }, 120_000);
 });

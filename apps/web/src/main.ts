@@ -54,7 +54,8 @@ import { timeLines } from './timelines';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
 import { arrangeGroup, arrangedText, frontMark, placeStructure, structureHtml, structureShown } from './group';
-import { baseOf, markSaved, nextName, saveState } from './saved';
+import { DraftSync, type Link } from './draft';
+import { baseOf, getBases, markSaved, nextName, saveState, setBases } from './saved';
 import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
@@ -252,7 +253,7 @@ function renderTop() {
   $<HTMLInputElement>('planName').onchange = (e) => store.change((p) => (p.name = (e.target as HTMLInputElement).value.slice(0, 80)));
   $<HTMLSelectElement>('langSel').onchange = (e) => { setLang((e.target as HTMLSelectElement).value); renderAll(); };
   document.getElementById('roleBtn')?.addEventListener('click', async () => { if (!store.plan.op || await settle('role')) showLobby(); });
-  document.getElementById('logoutBtn')?.addEventListener('click', () => { quitGame(); logout(); });
+  document.getElementById('logoutBtn')?.addEventListener('click', async () => { quitGame(); await soon(drafts.flush()); logout(); });
 }
 
 // ---------------------------------------------------------------- vasak serv: tegevusmenüü
@@ -1387,7 +1388,7 @@ function renderGames(body: HTMLElement) {
     ${op ? `<p><b>${esc(op.name)}</b> (${esc(t(`own_${op.as}`))})</p>` : ''}
     ${plan ? `<div id="saveInfo" class="saveinfo ${savedKind()}">${savedHtml()}</div>` : ''}
     <div class="col">${b('fOps', 'opsT')}${op ? b('fOpSave', 'opUpdate', plan && canSaveOp(store.plan)) + b('fOpLeave', 'opLeave') : ''}</div>
-    <h4>${esc(t('planGroup'))}</h4><div class="col">${b('fNew', 'newPlan')}<label class="chk" title="${esc(t(op ? 'err_opPlanPublic' : 'shHelp'))}"><input type="checkbox" id="fShared" ${planShared && !op ? 'checked' : ''} ${plan && !op ? '' : 'disabled'}>${esc(t('shPublicL'))}</label>${b('fSrvSave', 'srvSave')}${b('fSrvList', 'srvList')}</div>`;
+    <h4>${esc(t('planGroup'))}</h4><div class="col">${b('fNew', 'newPlan')}<label class="chk" title="${esc(t(op ? 'err_opPlanPublic' : 'shHelp'))}"><input type="checkbox" id="fShared" ${planShared && !op ? 'checked' : ''} ${plan && !op ? '' : 'disabled'}>${esc(t('shPublicL'))}</label>${b('fSrvSave', 'srvSave')}${b('fSrvList', 'srvList')}${b('fStates', 'drStates')}</div>`;
   bindFiles();
 }
 /** Mängitud mängud ja uus mäng salvestatud olukorrast. */
@@ -1436,6 +1437,7 @@ function bindFiles() {
     if (!serverPlanId) setShared(x.checked); else if (!(await sharePlan(serverPlanId, x.checked))) x.checked = !x.checked;
   });
   on('fSrvSave', () => void askSavePlan());
+  on('fStates', () => void showDraftStates());
   on('fSrvList', () => void showPlans());
   on('fSave', savePlanFile);
   on('fOpen', () => $('fileInput').click());
@@ -2331,12 +2333,13 @@ let serverPlanId: number | null = Number(localStorage.getItem('tkm-plan-srv')) |
 let planRev: number | null = Number(localStorage.getItem('tkm-plan-rev')) || null;
 /** Linnuke „Avalik“: avatud plaani praegune olek, salvestamata plaanil see, kuidas esimene kord salvestatakse. Vaikimisi privaatne. */
 let planShared = localStorage.getItem('tkm-plan-shared') === '1';
-function setShared(on: boolean) { planShared = on; if (on) localStorage.setItem('tkm-plan-shared', '1'); else localStorage.removeItem('tkm-plan-shared'); }
+function setShared(on: boolean) { planShared = on; if (on) localStorage.setItem('tkm-plan-shared', '1'); else localStorage.removeItem('tkm-plan-shared'); drafts.touch(); }
 function setServerPlan(id: number | null, rev: number | null = null, shared = false) {
   setShared(shared);
   serverPlanId = id; planRev = rev;
   if (rev) localStorage.setItem('tkm-plan-rev', String(rev)); else localStorage.removeItem('tkm-plan-rev');
   queueSaved();
+  drafts.touch();
   if (id) localStorage.setItem('tkm-plan-srv', String(id)); else localStorage.removeItem('tkm-plan-srv');
 }
 async function saveToServer(asNew: boolean, shared = false): Promise<boolean> {
@@ -2561,7 +2564,12 @@ function renderSaved() {
   if (chip) { chip.className = `savenow ${savedKind()}`; chip.textContent = savedShort(); chip.title = savedText().join(' '); }
   if (info) { info.className = `saveinfo ${savedKind()}`; info.innerHTML = savedHtml(); }
 }
-const savedShort = () => t(`sv_${savedKind()}` as Key).replace('{t}', baseWhen());
+const savedShort = () => {
+  const k = savedKind();
+  if (k === 'saved' || k === 'bad') return t(`sv_${k}`).replace('{t}', baseWhen());
+  return drafts.status === 'clash' ? t('sv_clash') : drafts.at ? t('sv_draft').replace('{t}', timeText(drafts.at)) : t(`sv_${k}`);
+};
+const timeText = (ms: number) => new Date(ms).toLocaleTimeString('et-EE', { hour: '2-digit', minute: '2-digit' });
 const baseWhen = () => { const b = baseOf(store.plan, serverPlanId); return b?.at ? dateText(b.at) : '–'; };
 /** Mida muudetakse, mis on serveris ja mis ainult selles brauseris. */
 function savedText(): string[] {
@@ -2569,10 +2577,42 @@ function savedText(): string[] {
   return [
     t(p.op ? 'svEditGame' : 'svEditPlan').replace('{n}', name),
     firstSave() ? t('svNoSide') : serverPlanId || p.op ? t('svBase').replace('{t}', baseWhen()) : t('svNoBase'),
-    k === 'bad' ? t('svDraftBad') : k === 'saved' || (k === 'none' && p.op) ? t('svSame') : t('svDraft').replace('{t}', store.draftAt ? new Date(store.draftAt).toLocaleTimeString('et-EE', { hour: '2-digit', minute: '2-digit' }) : t('svEarlier')),
+    k === 'bad' ? t('svDraftBad') : k === 'saved' || (k === 'none' && p.op) ? t('svSame') : drafts.status === 'clash' ? t('drClashS') : drafts.at ? t('svDraftSrv').replace('{t}', timeText(drafts.at)) : t('svDraft').replace('{t}', store.draftAt ? timeText(store.draftAt) : t('svEarlier')),
   ];
 }
-const savedHtml = () => savedText().map((x) => `<p>${esc(x)}</p>`).join('');
+const savedHtml = () => savedText().map((x) => `<p>${esc(x)}</p>`).join('') + (drafts.status === 'clash' ? `<button data-drpick>${esc(t('drPick'))}</button>` : '');
+document.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest?.('[data-drpick]')) void drafts.resolve(); });
+
+// --- Mustand serveris (draft.ts): saatmine, võtmine teisest arvutist ja varasemad seisud ---
+
+const draftLink = (): Link => ({ planId: serverPlanId, planRev, shared: planShared, bases: getBases() });
+/** Ootab salvestust, aga mitte kauem kui 4 sekundit: aeglane ühendus ei tohi kasutajat kinni hoida. */
+const soon = (p: Promise<boolean>) => Promise.race([p, new Promise<false>((r) => setTimeout(() => r(false), 4000))]);
+const drafts = new DraftSync({
+  plan: () => store.plan, link: draftLink, busy: () => store.temp || inTom(), changed: () => renderSaved(),
+  take: (p, l) => {
+    setBases(l?.bases);
+    setServerPlan(l?.planId ?? null, l?.planRev ?? null, l?.shared ?? false);
+    selected = null;
+    store.reset(p);
+    const b = p.area?.bbox;
+    if (b) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40 });
+  },
+  ask: (mine, server, at) => {
+    const n = (p: Plan) => `„${p.name}“, ${p.features.length}`;
+    return choose(t('drClashT'), t('drClashH').replace('{m}', n(mine)).replace('{s}', n(server)).replace('{t}', dateText(at)), [['mine', t('drMine')], ['server', t('drServer')]]);
+  },
+});
+async function showDraftStates() {
+  let list: Awaited<ReturnType<typeof drafts.states>>;
+  try { list = await drafts.states(); } catch (e) { return toast(errText(e)); }
+  const dlg = dialog(`<h2>${esc(t('drStates'))}</h2><p class="small">${esc(t('drStatesH'))}</p>${list.length ? `<table>${list.map((s) => `<tr><td>${esc(dateText(s.at))}</td><td>${esc(s.name ?? '')}<br><span class="small">${esc(t('drCount').replace('{n}', String(s.count)))}</span></td><td><button data-ds="${s.id}">${esc(t('openBtn'))}</button></td></tr>`).join('')}</table>` : `<p>${esc(t('drNone'))}</p>`}${closeRow()}`);
+  dlg.querySelectorAll<HTMLButtonElement>('[data-ds]').forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { if (await drafts.restore(+b.dataset.ds!)) { dlg.close(); checkOpRole(); return toast(t('drBack')); } toast(t('drOffline')); } catch (e) { toast(errText(e)); }
+    b.disabled = false;
+  }));
+}
 
 /** Küsimus mitme vastusega. Akna sulgemine tähendab „Tagasi“ (null). */
 function choose<T extends string>(title: string, text: string, options: [T, string][]): Promise<T | null> {
@@ -2620,14 +2660,16 @@ async function askSavePlan() {
 async function settle(why: 'play' | 'role' | 'open'): Promise<false | 'ok' | 'asis'> {
   const p = store.plan, st = saveState(p, serverPlanId), mine = !!p.op && canSaveOp(p);
   if (st === 'saved' || (st === 'none' && p.op) || (why === 'open' && !p.op && !serverPlanId && !p.features.length && !Object.keys(p.briefs).length)) return 'ok';
+  // praegune seis serverisse: siis jääb see teise plaani avamisel varasemate seisude hulka
+  const kept = why !== 'play' && await soon(drafts.flush());
   if (why === 'open') {
-    const a = await choose(t('svLoseT'), t(st === 'none' ? 'svLoseNew' : 'svLoseH').replace('{t}', baseWhen()), [['copy', t('svCopy')], ['drop', t('svDrop')]]);
+    const a = await choose(t('svLoseT'), t(kept ? 'svKeptH' : st === 'none' ? 'svLoseNew' : 'svLoseH').replace('{t}', baseWhen()), [['copy', t('svCopy')], ['drop', t(kept ? 'svDropKept' : 'svDrop')]]);
     return a === 'copy' ? (await saveCopy(mine && p.op!.as === 'a' ? 'op' : 'plan')) && 'ok' : a ? 'asis' : false;
   }
   // vaataja ei saa midagi salvestada
   if (!mine) return 'asis';
   if (firstSave()) return (await saveOp(false)) && 'ok';
-  const asis: ['asis', string] = ['asis', t(why === 'play' ? 'svPlayBase' : 'svDrop')], copy: ['copy', string][] = p.op!.as === 'a' ? [['copy', t('svCopy')]] : [];
+  const asis: ['asis', string] = ['asis', t(why === 'play' ? 'svPlayBase' : kept ? 'svDropKept' : 'svDrop')], copy: ['copy', string][] = p.op!.as === 'a' ? [['copy', t('svCopy')]] : [];
   const a = await choose(t('svChangedT').replace('{n}', p.op!.name), t(why === 'play' ? 'svPlayH' : 'svRoleH').replace('{t}', baseWhen()), [...(why === 'play' ? [asis, ...copy] : [...copy]), ['over', t('svOver')] as ['over', string], ...(why === 'play' ? [] : [asis])]);
   if (!a || a === 'asis') return a ?? false;
   return (await (a === 'copy' ? saveCopy('op') : saveOp(false))) && 'ok';
@@ -2696,13 +2738,17 @@ async function afterRole() {
       }
     } catch { /* jäävad brauseri seaded */ }
     prefsUser = u.id;
+    await drafts.start(u.id);
   }
-  // roll muutus: operatsioonist tuleb laadida selle rolli vaade, muidu jääks teise poole plaan nähtavale
+  await checkOpRole();
+  void askExpired();
+}
+/** Roll muutus või avanes teises rollis tehtud mustand: mängust tuleb laadida praeguse rolli vaade, muidu jääks teise poole plaan nähtavale. */
+async function checkOpRole() {
   const op = store.plan.op, role = currentRole();
   if (op && role && op.as !== (role.kind === 'admin' ? 'a' : role.side)) {
     try { await loadOp(op.id); } catch (e) { store.reset(emptyPlan()); toast(errText(e)); }
   }
-  void askExpired();
 }
 
 // --- Timeline kaardi all: planeerimisel ja mängu ajal. Kolmnurk avab sündmused, klõps sündmusel näitab selle tervet teksti ---
@@ -3592,6 +3638,7 @@ store.onChange(() => {
   if (!drag) { renderLeft(); renderRight(); renderTop(); renderTimeline(); }
   queueSaved();
 });
+store.onChange(() => drafts.touch(store.replaced));
 
 map.on('load', () => {
   refreshGrid = initMgrsGrid(map, () => settings.mgrs, 'night');

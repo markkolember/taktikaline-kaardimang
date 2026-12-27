@@ -448,6 +448,28 @@ export class Api {
         return send(200, { ok: true });
       }
 
+      // ------------------------------------------------ mustand: iga konto oma pooleli töö, mida teised ei näe
+      if (route === 'GET /api/draft') { const d = this.db.draft(need().id); return send(200, { draft: d && { rev: d.updated, data: JSON.parse(d.data), link: d.link && JSON.parse(d.link) } }); }
+      if (route === 'GET /api/draft/states') return send(200, { states: this.db.draftStates(need().id) });
+      if (route === 'POST /api/draft/state') {
+        const s = this.db.draftState(need().id, Number((await body(req)).id));
+        if (!s) throw new HttpError(404, 'noPlan');
+        return send(200, { state: { data: JSON.parse(s.data), link: s.link && JSON.parse(s.link) } });
+      }
+      if (route === 'POST /api/draft/save' || route === 'POST /api/draft/keep') {
+        const u = need(), b = await body(req, PLAN_MAX + 8192), cur = this.db.draft(u.id);
+        if (!b.data || typeof b.data !== 'object' || b.data.version !== 1 || !Array.isArray(b.data.features)) throw new HttpError(400, 'badPlan');
+        const link = b.link && typeof b.link === 'object' ? JSON.stringify(b.link) : null;
+        if ((link?.length ?? 0) > 4096) throw new HttpError(400, 'badRequest');
+        if (path.endsWith('/keep')) { this.db.keepDraft(u.id, JSON.stringify(b.data), link, Date.now()); return send(200, { ok: true }); }
+        // teises arvutis vahepeal muudetud mustandit üle ei kirjutata
+        if ((cur?.updated ?? null) !== (b.rev ?? null)) throw new HttpError(409, 'draftChanged');
+        const was = cur && JSON.parse(cur.data), data = JSON.stringify(b.sameArea === true && was ? { ...b.data, area: was.area } : b.data);
+        if (data.length > PLAN_MAX) throw new HttpError(413, 'tooBig');
+        const cut = !!was && was.features.length >= 4 && b.data.features.length < was.features.length / 2;
+        return send(200, { rev: this.db.saveDraft(u.id, data, link, b.keep === true || cut) });
+      }
+
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
       if (route === 'GET /api/ops') { const ops = this.ops.list(need().admin), seen = new Set(ops.map((o) => o.id)); return send(200, { ops, open: this.openGames().filter((g) => seen.has(g.op)) }); }
       if (path.startsWith('/api/ops/') && method === 'POST') {
