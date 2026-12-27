@@ -114,6 +114,19 @@ function addOverlayLayers(map: MLMap) {
   map.addLayer({ id: 'g-dash', type: 'line', source: 'graphics', filter: ['all', ['==', ['get', 'role'], 'line'], ['==', ['get', 'dash'], 1]], paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-dasharray': [3, 2] } });
   map.on('styleimagemissing', (e) => { const img = pointImage(e.id); if (img && !map.hasImage(e.id)) map.addImage(e.id, img, { pixelRatio: 2 }); });
   map.addLayer({ id: 'g-icon', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'icon'], layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  // vastutaja nimi piki piiri: vahemaa on ekraanil püsiv ja kattuvad kirjad jäetakse ära
+  map.addLayer({
+    id: 'g-along', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'along'],
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 150, 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-keep-upright': false, 'text-max-angle': 30,
+      'text-offset': ['case', ['>', ['get', 'off'], 0], ['literal', [0, 0.9]], ['literal', [0, -0.9]]] },
+    paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
+  });
+  map.addLayer({
+    id: 'g-end', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'endlabel'],
+    layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-rotate': ['get', 'rot'], 'text-anchor': ['get', 'anchor'], 'text-rotation-alignment': 'map', 'text-allow-overlap': true, 'text-max-width': 40,
+      'text-offset': ['case', ['==', ['get', 'anchor'], 'left'], ['literal', [0.4, 0]], ['literal', [-0.4, 0]]] },
+    paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
+  });
   map.addLayer({
     id: 'g-label', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'label'],
     layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-allow-overlap': true },

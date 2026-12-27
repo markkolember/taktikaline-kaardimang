@@ -7,16 +7,28 @@ import { t, type Key } from './i18n';
 import { info } from './help';
 import { codeHtml, sectionCode } from './labels';
 import { ENEMY_ARROWS } from './quickbar';
-import type { GraphicFeature, GraphicType, LngLat, Plan } from './plan';
+import { isArrow, isFlat } from './geometry';
+import { CTRL_AREAS, CTRL_SHORT, isCtrl } from './plan';
+import type { GraphicFeature, GraphicType, LngLat, Plan, SymbolFeature } from './plan';
 
+/** Ajajoone väli ja nupp: sisestatud aeg läheb joonega kaasa ajagraafikusse. */
+export const timeField = (esc: (s: unknown) => string, on: boolean) =>
+  `<div class="whenbox"><label class="f">${esc(t('upWhen'))}<input data-whenin maxlength="20" placeholder="D+3"></label><button data-whendraw class="${on ? 'on' : ''}"><span>${esc(t('upWhenDraw'))}</span></button></div>`;
+/** Joonistatud ajajoone aeg muutmiseks. */
+export const whenInput = (esc: (s: unknown) => string, f: GraphicFeature) =>
+  `<label class="f">${esc(t('upWhen'))}<input data-gwhen="${esc(f.id)}" maxlength="20" value="${esc(f.when ?? '')}" placeholder="D+3"></label>`;
 /** Selle poole käsu juurde ülevalt määratud märgid. */
 export const upMarks = (p: Plan, side: Side): GraphicFeature[] => p.features.filter((f): f is GraphicFeature => f.kind === 'graphic' && !!f.up && !f.est && f.color === side);
 /** Poole oma vastase analüüs: kõik tema hinnangud, ka need, mis on joonistatud D1.2 ja D1.3 all. */
 export const estMarks = (p: Plan, side: Side): GraphicFeature[] => p.features.filter((f): f is GraphicFeature => f.kind === 'graphic' && f.est === side);
 
+/** Poole oletatavad vastase üksused. */
+export const estUnits = (p: Plan, side: Side): SymbolFeature[] => p.features.filter((f): f is SymbolFeature => f.kind === 'symbol' && f.est === side);
+
 export const middle = (c: LngLat[]): LngLat => c.reduce<LngLat>((a, p) => [a[0] + p[0] / c.length, a[1] + p[1] / c.length], [0, 0]);
 
 export interface UpMenu {
+  foeUnits: { id: string; name: string }[]; placingUnit: boolean;
   side: Side; marks: GraphicFeature[]; estimate: GraphicFeature[];
   /** Kas see kasutaja tohib muuta kõrgema ülema käsku ja oma poole analüüsi. */
   edit: boolean; canEstimate: boolean;
@@ -37,13 +49,24 @@ export function upMenuHtml(m: UpMenu): string {
   const list = (marks: GraphicFeature[], foe: boolean, can: boolean) => marks.map((f) => {
     const kind = f.gtype === 'objective' ? t('upObj') : f.gtype === 'area' ? t(foe ? 'upFoeArea' : 'upArea') : m.name(f.gtype);
     const name = !f.label ? kind : f.label.startsWith(kind) ? f.label : `${kind}: ${f.label}`;
-    const row = `<div class="srow"><button data-upgo="${esc(f.id)}"><span class="u"><b>${esc(name)}</b>${f.resp && !can ? `<small>${esc(t('upResp'))}: ${esc(f.resp)}</small>` : ''}</span></button>${can ? `<button data-updel="${esc(f.id)}" class="act" aria-label="${esc(t('del'))}">✕</button>` : ''}</div>`;
-    // vastutusala juures kohe, kes selle sees vastutab
-    return row + (can && !foe && f.gtype === 'area' ? `<label class="f">${esc(t('upResp'))}<input data-upresp="${esc(f.id)}" list="upUnits-${m.side}" maxlength="60" value="${esc(f.resp ?? '')}" placeholder="${esc(t('upRespPh'))}"></label>` : '');
+    const row = `<div class="srow"><button data-upgo="${esc(f.id)}"><span class="u"><b>${esc(name)}</b>${!can && (f.resp || f.outer) ? `<small>${esc([f.resp, f.outer].filter(Boolean).join(' / '))}</small>` : ''}</span></button>${can ? `<button data-updel="${esc(f.id)}" class="act" aria-label="${esc(t('del'))}">✕</button>` : ''}</div>`;
+    // vastutusala ja piirjoone juures kohe, kes kummalgi pool vastutab
+    const who = (key: 'resp' | 'outer', label: Key) => `<label class="f">${esc(t(label))}<input data-upwho="${key}" data-id="${esc(f.id)}" list="upUnits-${m.side}" maxlength="60" value="${esc(f[key] ?? '')}" placeholder="${esc(t('upRespPh'))}"></label>`;
+    const flat = f.gtype === 'boundary' && isFlat(f.coords);
+    const fields = f.gtype === 'area' ? who('resp', 'upResp') + who('outer', 'upOuter') : f.gtype === 'boundary' ? who('resp', flat ? 'upNorth' : 'upWest') + who('outer', flat ? 'upSouth' : 'upEast') : '';
+    return row + (can && !foe ? (f.gtype === 'phase' ? whenInput(esc, f) : fields) : '');
   }).join('');
-  const own = m.edit ? `<div class="tools">${tool('area', t('upArea'), false, t('upArea'))}${tool('objective', t('upObj'), false)}${tool('boundary', t('g_boundary'), false)}${tool('phase', t('g_phase'), false)}${tool('text', t('g_text'), false)}</div>` : '';
-  const foe = m.canEstimate ? `<div class="tools">${tool('area', t('upFoeArea'), true)}${ENEMY_ARROWS.map(([g, k]) => tool(g, t(k), true)).join('')}${tool('text', t('g_text'), true)}</div>` : '';
-  const units = `<datalist id="upUnits-${m.side}">${m.units.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
-  return `${head('ordMap', 'sec_ordMap')}${units}${own}${list(m.marks, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}
-    ${head('ordFoe', 'sec_ordFoe')}<label class="chk"><input type="checkbox" data-upfoe ${m.estShown ? 'checked' : ''}> ${esc(t('upFoeShow'))}</label>${foe}${list(m.estimate, true, m.canEstimate)}`;
+  const own = m.edit ? `<div class="tools">${tool('area', t('upArea'), false, t('upArea'))}${tool('objective', t('upObj'), false)}${tool('boundary', t('g_boundary'), false)}${tool('text', t('g_text'), false)}</div>${timeField(esc, m.active?.g === 'phase' && !m.active.foe)}` : '';
+  // B2: vastase üksused ja nende manöövrid; B3: muu analüüs (alad ja märkused). Mõlemad on oma poole oletus
+  const foeMoves = m.canEstimate ? `<div class="tools"><button data-estsym class="${m.placingUnit ? 'on' : ''}"><i class="foe"></i><span>${esc(t('upFoeUnit'))}</span></button>${ENEMY_ARROWS.map(([g, k]) => tool(g, t(k), true)).join('')}${tool('text', t('g_text'), true)}</div>` : '';
+  const foe = m.canEstimate ? `<div class="tools">${tool('area', t('upFoeArea'), true)}</div>` : '';
+  const units = m.foeUnits.map((x) => `<div class="srow"><button data-upgo="${esc(x.id)}"><span class="u"><b>${esc(x.name)}</b></span></button>${m.canEstimate ? `<button data-updel="${esc(x.id)}" class="act" aria-label="${esc(t('del'))}">✕</button>` : ''}</div>`).join('');
+  const names = `<datalist id="upUnits-${m.side}">${m.units.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
+  // B4: kontrollalad, mille annab kõrgem ülem
+  const ctrl = m.edit ? `<div class="tools">${CTRL_AREAS.map((g) => tool(g, m.name(g), false, CTRL_SHORT[g])).join('')}</div>` : '';
+  const marks = m.marks.filter((f) => !isCtrl(f.gtype)), areas = m.marks.filter((f) => isCtrl(f.gtype));
+  return `${head('ordMap', 'sec_ordMap')}${names}${own}${list(marks, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}
+    ${head('ordFoeU', 'sec_ordFoeU')}<label class="chk"><input type="checkbox" data-upfoe ${m.estShown ? 'checked' : ''}> ${esc(t('upFoeShow'))}</label>${foeMoves}${units}${list(m.estimate.filter((f) => isArrow(f.gtype)), true, m.canEstimate)}
+    ${head('ordFoe', 'sec_ordFoe')}${foe}${list(m.estimate.filter((f) => !isArrow(f.gtype)), true, m.canEstimate)}
+    ${head('ordAreas', 'sec_ordAreas')}${ctrl}${list(areas, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}`;
 }

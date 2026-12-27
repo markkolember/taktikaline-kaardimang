@@ -44,22 +44,30 @@ export interface SymbolFeature {
   front?: number;
   /** Reservis: ei ole kaardil ega osale mängus. */
   reserve?: boolean;
+  /** Poole oletus vastase üksusest (menüü B2): ainult kaardil, mängus ei osale ja teine pool seda ei näe. */
+  est?: Side;
   /** Taktikalehe element, kuhu üksus kuulub. */
   el?: string;
   /** Millise üksusena märk mängus osaleb ('none' = ainult kaardil). Puudub = kataloogi vaikeväärtus. */
   game?: UnitType | 'none';
 }
 
+/** Kõrgema ülema kontrollalad (B4): TAI, NAI, koordineerimisala ja hävitusala. */
+export type CtrlGraphic = 'tai' | 'nai' | 'coord' | 'killzone';
+export const CTRL_AREAS: CtrlGraphic[] = ['tai', 'nai', 'coord', 'killzone'];
+export const isCtrl = (g: GraphicType): g is CtrlGraphic => (CTRL_AREAS as GraphicType[]).includes(g);
+/** Nimi kaardil, kui alale oma nime pole antud. */
+export const CTRL_SHORT: Record<CtrlGraphic, string> = { tai: 'TAI', nai: 'NAI', coord: 'KOORD', killzone: 'KZ' };
 type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'reserve' | 'flank' | 'area' | 'objective' | 'text'
   /** Kaugtule tulepositsioon ja sihtmärgid, punktmärk lühendiga ning tule alustamise joon. */
-  | 'firepos' | 'tgt' | 'tgtline' | 'tgtarea' | 'point' | 'fireline';
+  | 'firepos' | 'tgt' | 'tgtline' | 'tgtarea' | 'point' | 'fireline' | CtrlGraphic;
 /** Kaitserajatised: mõjutavad mängus varjet ja liikumist (mängumootori works.ts). */
 export type WorkGraphic = 'trench' | 'bunker' | 'strongpoint' | 'wire' | 'atditch' | 'minefield';
 /** Tegevuse tingmärgi võti failist tasks.ts (algab "t_"). */
 export type GraphicType = BaseGraphic | WorkGraphic | `t_${string}`;
-export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text', 'firepos', 'tgt', 'tgtline', 'tgtarea', 'point', 'fireline'];
+export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text', 'firepos', 'tgt', 'tgtline', 'tgtarea', 'point', 'fireline', 'tai', 'nai', 'coord', 'killzone'];
 export const WORK_GRAPHICS: WorkGraphic[] = ['trench', 'bunker', 'strongpoint', 'wire', 'atditch', 'minefield'];
-const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield', 'tgtarea'];
+const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield', 'tgtarea', 'tai', 'nai', 'coord', 'killzone'];
 const POINTS: GraphicType[] = ['text', 'bunker', 'firepos', 'tgt', 'point'];
 export const isPoint = (g: GraphicType) => POINTS.includes(g);
 export const isArea = (g: GraphicType) => AREAS.includes(g);
@@ -82,6 +90,10 @@ export interface GraphicFeature {
   up?: true;
   /** Kes vastutusala sees vastutab (üksuse nimi vaba tekstina). */
   resp?: string;
+  /** Kes vastutab teisel pool piiri: alal väljaspool, piirjoonel lõuna või ida pool (`resp` on siis põhja või lääne pool). */
+  outer?: string;
+  /** Ajajoone aeg (nt D+3, H+2, 14:00): joon läheb selle järgi ajagraafikusse. */
+  when?: string;
   label: string;
   coords: LngLat[];
 }
@@ -268,13 +280,14 @@ export function validatePlan(raw: any): Plan {
         ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
         ...(typeof f.att === 'string' && f.att ? { att: f.att.slice(0, 64) } : {}), ...(f.reserve === true ? { reserve: true } : {}),
         ...(typeof f.app6 === 'string' && /^\d{12}$/.test(f.app6) ? { app6: f.app6 } : {}),
+        ...(['b', 'r'].includes(f.est) ? { est: f.est } : {}),
         ...(f.game === 'none' || (typeof f.game === 'string' && f.game in UNITS) ? { game: f.game } : {}),
       });
     } else if (f.kind === 'graphic' && Array.isArray(f.coords) && f.coords.every(isLL) && GRAPHIC_KEYS.has(f.gtype)) {
       features.push({
         id: String(f.id), kind: 'graphic', layer, gtype: f.gtype, color: ['b', 'r', 'k'].includes(f.color) ? f.color : 'k',
         ...(['b', 'r'].includes(f.est) && ['b', 'r'].includes(f.color) && f.est !== f.color ? { est: f.est } : {}),
-        ...(f.up === true ? { up: true } : {}), ...(typeof f.resp === 'string' && f.resp ? { resp: f.resp.slice(0, 60) } : {}), label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
+        ...(f.up === true ? { up: true } : {}), ...(typeof f.resp === 'string' && f.resp ? { resp: f.resp.slice(0, 60) } : {}), ...(typeof f.outer === 'string' && f.outer ? { outer: f.outer.slice(0, 60) } : {}), ...(typeof f.when === 'string' && f.when ? { when: f.when.slice(0, 20) } : {}), label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
       });
     }
   }

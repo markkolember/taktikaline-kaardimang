@@ -18,7 +18,7 @@ export function planForSide(data: any, side: Side) {
   const open = (l: any) => l.shared === true || l.shared === side, closed = (l: any) => l.shared === foe;
   const shared = new Set((data.layers ?? []).filter(open).map((l: any) => l.id));
   const hidden = new Set((data.layers ?? []).filter(closed).map((l: any) => l.id));
-  const features = (data.features ?? []).filter((f: any) => !hidden.has(f.layer) && (shared.has(f.layer) || (f.kind === 'symbol' ? f.aff !== foeAff : (f.est ?? f.color) !== foe)));
+  const features = (data.features ?? []).filter((f: any) => !hidden.has(f.layer) && (shared.has(f.layer) || (f.kind === 'symbol' ? (f.est ? f.est === side : f.aff !== foeAff) : (f.est ?? f.color) !== foe)));
   const used = new Set(features.map((f: any) => f.layer));
   return {
     ...data, features,
