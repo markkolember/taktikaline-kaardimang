@@ -43,6 +43,8 @@ const pt = (p: unknown): [number, number] => {
   return [p[0], p[1]];
 };
 
+/** Suund tuhandikes 0–6399; vigane jäetakse välja. */
+export const parseMils = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? ((Math.round(v) % 6400) + 6400) % 6400 : undefined);
 function parseUnit(u: UnitPlan): UnitPlan {
   if (!u || !SIDES.includes(u.side) || !(u.type in UNITS) || !isNum(u.x) || !isNum(u.y)) throw new Error('Vigane üksus');
   return {
@@ -55,6 +57,7 @@ function parseUnit(u: UnitPlan): UnitPlan {
     ...(typeof u.att === 'string' && u.att ? { att: str(u.att, 64) } : {}),
     ...(u.look && typeof u.look === 'object' ? { look: parseLook(u.look) } : {}),
     ...(u.dig === 2 || u.dig === 3 ? { dig: u.dig } : {}),
+    ...(parseMils(u.watch) !== undefined ? { watch: parseMils(u.watch) } : {}), ...(parseMils(u.front) !== undefined ? { front: parseMils(u.front) } : {}),
     ...(parseMission(u.task) ? { task: parseMission(u.task) } : {}),
     ...(u.dugIn === true ? { dugIn: true } : {}),
     ...(parseDrones(u.drones) ? { drones: parseDrones(u.drones) } : {}),

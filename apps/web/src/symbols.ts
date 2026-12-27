@@ -181,13 +181,17 @@ export interface SymbolText {
   designation?: string;
   higher?: string;
   info?: string;
+  /** Kaotused 0–1: raam on poole värvi (sinine või punane) ja sisemus nii palju läbipaistvam, kui palju on kaotatud. */
+  loss?: number;
 }
+/** Raami värv kaotustega üksusel; teised pooled jäävad mustaks. */
+const LOSS_FRAME = { Civilian: '#111111', Friend: '#0a5fd6', Hostile: '#d61f1f', Neutral: '#111111', Unknown: '#111111', Suspect: '#d61f1f' };
 
 /** Joonistab tingmärgi pildiks. `size` on raami kõrgus pikslites. */
 export function symbolImage(sidc: string, size: number, text: SymbolText = {}, ratio = 2): SymbolImage {
   // ajutisel asendusmärgil on oma id, muidu jääks see kaardile ka pärast õigete märkide laadimist
   const d = drawable(sidc);
-  const id = `ms${d.final ? '' : '-tmp'}|${sidc}|${size}|${text.designation ?? ''}|${text.higher ?? ''}|${text.info ?? ''}|${ratio}`;
+  const id = `ms${d.final ? '' : '-tmp'}|${sidc}|${size}|${text.designation ?? ''}|${text.higher ?? ''}|${text.info ?? ''}|${text.loss ?? 0}|${ratio}`;
   const hit = cache.get(id);
   if (hit) return hit;
   // NB: milsymbol ei talu võtmeid väärtusega undefined, nii et tekstiväljad lisatakse ainult siis, kui need on olemas
@@ -200,6 +204,7 @@ export function symbolImage(sidc: string, size: number, text: SymbolText = {}, r
     fontfamily: 'Arial',
   };
   if (text.designation) opts.uniqueDesignation = text.designation;
+  if (text.loss) { opts.fillOpacity = 1 - text.loss; opts.frameColor = LOSS_FRAME; opts.strokeWidth = 6; }
   if (text.higher) opts.higherFormation = text.higher;
   if (text.info) opts.additionalInformation = text.info;
   const s = new (ms as any).Symbol(d.sidc, opts);

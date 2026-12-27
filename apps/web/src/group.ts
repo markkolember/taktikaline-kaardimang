@@ -1,0 +1,130 @@
+/**
+ * KIHT: FRONTEND. Mitu aktiivset üksust korraga planeerimisel ja struktuuriüksuse valik mängijate valikus (K).
+ * Siin on ainult nupud ja plaani muutmine: rivi ja rännaku kohad arvutab mängumootor (arrange.ts), klõpsud ühendab main.ts.
+ */
+import type { Feature } from 'geojson';
+import {
+  UNITS, arrange, arrangeRules, bboxSize, chain, decodeTerrain, edgeStart, milsRad, toLngLat, toLocal,
+  type Arranged, type Formation, type OrgNode, type Pt, type Side, type UnitType,
+} from '@tkm/engine';
+import { t } from './i18n';
+import { uid, type LngLat, type Plan, type SymbolFeature } from './plan';
+import { GAME_KEY, gameTypeOf } from './session';
+import { nodeSymbols, spareNodes } from './situation';
+import { entry, type RoleKey } from './symbols';
+
+type Esc = (s: unknown) => string;
+const AFF = { b: 'F', r: 'H' } as const;
+const sideOf = (f: SymbolFeature): Side => (f.aff === 'F' ? 'b' : 'r');
+/** Mänguala meetrites ja selle maastik; tühi, kui mänguala pole valitud. */
+const field = (p: Plan) => (p.area ? { bbox: p.area.bbox, ...bboxSize(p.area.bbox), terrain: decodeTerrain(p.area.terrain) } : null);
+const rulesFor = (p: Plan, s: Side) => arrangeRules(p.doctrine?.[s], p.tactics?.[s]);
+const unitsOf = (list: SymbolFeature[]) => list.flatMap((f) => { const type = gameTypeOf(f); return type ? [{ id: f.id, type, ...(f.org ? { org: f.org } : {}) }] : []; });
+
+// --- Struktuuriüksuse valik: üksused struktuurist kaardi serva ---
+
+/** Valikus on pataljonist jaoni kõik üksused. Terve brigaad ühele mängualale ei mahu. */
+export const structureOptions = (org: OrgNode[], side: Side): { node: OrgNode; depth: number }[] => {
+  const out: { node: OrgNode; depth: number }[] = [];
+  const walk = (parent: string | null, depth: number) => {
+    for (const n of org.filter((x) => x.side === side && x.parent === parent && x.kind !== 'pos' && x.kind !== 'half').sort((a, b) => a.sort - b.sort)) {
+      if (n.kind !== 'bde') out.push({ node: n, depth });
+      walk(n.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+};
+/** Milline struktuuriüksus on praegu kaardil: kõige väiksem, mille alla kõik selle poole üksused kuuluvad. */
+export function structureNow(p: Plan, org: OrgNode[], side: Side): string {
+  const all = p.features.filter((f): f is SymbolFeature => f.kind === 'symbol' && f.aff === AFF[side] && !f.reserve && !!f.org && !!gameTypeOf(f)).map((f) => chain(org, f.org)).filter((c) => c.length);
+  return all.length ? all[0].find((id) => all.every((c) => c.includes(id))) ?? '' : '';
+}
+
+/** Varustuse kirjest mänguüksus: jao masin, miinipildujad ja luuremasinad. Muu varustus eraldi märki ei saa. */
+const KIT_UNIT: Record<string, UnitType> = { cv90: 'cv90', pasi: 'pasi', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm2: 'brdm', car: 'rec', mor81: 'mor81', mor82r: 'mor81', mor120: 'mor', ags17: 'ags' };
+const symbol = (type: UnitType, side: Side, layer: string, designation: string, org: string): SymbolFeature => {
+  const key = GAME_KEY[type], e = entry(key);
+  return { id: uid(), kind: 'symbol', layer, key, aff: AFF[side], echelon: e.echelon ?? 'B', hq: false, pos: [0, 0], designation: designation.slice(0, 30), higher: '', info: '', roster: [...(e.roster ?? [])] as RoleKey[], route: [], roe: 'free', org };
+};
+/** Puuduvad märgid: jalaväejaod koos oma masinaga ning ilma jagudeta rühmad (tuletoetus, luure) nende varustuse järgi. */
+function missingSymbols(org: OrgNode[], node: string, side: Side, layer: string, used: (string | undefined)[]): SymbolFeature[] {
+  const squads = nodeSymbols(org, spareNodes(org, side, used).free, node, side, layer, [0, 0]), by = new Map(org.map((n) => [n.id, n])), taken = new Set(used);
+  const out = squads.flatMap((s) => {
+    const car = by.get(s.org!)?.kit?.veh.map((v) => KIT_UNIT[v.key ?? '']).find((x) => x && UNITS[x].seats > 0);
+    if (!car) return [s];
+    return [{ ...s, roster: s.roster.slice(0, UNITS[car].seats) }, symbol(car, side, layer, s.designation, s.org!)];
+  });
+  for (const n of org.filter((x) => x.side === side && x.kind === 'plt' && !taken.has(x.id) && chain(org, x.id).includes(node) && !org.some((k) => k.parent === x.id && k.kind === 'sqd'))) {
+    const type = [...(n.kit?.wpn ?? []), ...(n.kit?.veh ?? [])].map((v) => KIT_UNIT[v.key ?? '']).find((x) => x && !UNITS[x].seats);
+    if (type) out.push(symbol(type, side, layer, n.name, n.id));
+  }
+  return out;
+}
+
+const MAX_UNITS = 95;
+/**
+ * Paneb valitud struktuuriüksuse mänguala serva lahingrivistusse, sinise vasakule ja punase paremale. Kaardil olevad selle üksuse märgid
+ * liiguvad, puuduvad tulevad juurde ja sama poole ülejäänud üksused lähevad reservi. Tagastab paigutatud märkide id-d.
+ */
+export function placeStructure(p: Plan, org: OrgNode[], side: Side, node: string, may: { add: boolean; move: (f: SymbolFeature) => boolean }): { ids: string[]; laid: Arranged } | 'needArea' | 'empty' | 'tooMany' {
+  const f = field(p);
+  if (!f) return 'needArea';
+  const mine = p.features.filter((x): x is SymbolFeature => x.kind === 'symbol' && x.aff === AFF[side] && !!gameTypeOf(x)), under = (x: SymbolFeature) => chain(org, x.org).includes(node);
+  const have = mine.filter((x) => under(x) && may.move(x)), fresh = may.add ? missingSymbols(org, node, side, p.activeLayer, mine.map((x) => x.org)) : [], all = [...have, ...fresh];
+  if (!all.length) return 'empty';
+  if (all.length > MAX_UNITS) return 'tooMany';
+  const laid = edgeStart(f, unitsOf(all), side, rulesFor(p, side));
+  for (const x of mine) if (!under(x) && may.move(x) && !x.reserve) { x.reserve = true; x.route = []; }
+  for (const x of all) { const at = laid.spots.get(x.id); if (at) x.pos = toLngLat(f.bbox, at[0], at[1]); delete x.reserve; x.watch = x.front = side === 'b' ? 1600 : 4800; }
+  p.features.push(...fresh);
+  return { ids: all.map((x) => x.id), laid };
+}
+
+// --- Aktiivsed üksused: rivistus ja suund ---
+
+/** Suund, kuhu üksused praegu vaatavad: antud suund, muidu vastase üksuste või kaardi vastasserva poole. */
+function facing(p: Plan, list: SymbolFeature[], side: Side, at: Pt): number {
+  const given = list.map((f) => f.front ?? f.watch).filter((m): m is number => m !== undefined);
+  if (given.length) return Math.atan2(given.reduce((n, m) => n - Math.cos(milsRad(m)), 0), given.reduce((n, m) => n + Math.sin(milsRad(m)), 0));
+  const foes = p.features.filter((f): f is SymbolFeature => f.kind === 'symbol' && f.aff === AFF[side === 'b' ? 'r' : 'b'] && !f.reserve).map((f) => toLocal(p.area!.bbox, f.pos[0], f.pos[1]));
+  if (!foes.length) return side === 'b' ? 0 : Math.PI;
+  return Math.atan2(foes.reduce((n, x) => n + x[1], 0) / foes.length - at[1], foes.reduce((n, x) => n + x[0], 0) / foes.length - at[0]);
+}
+/** Rivistab aktiivsed üksused ümber nende praeguse keskkoha, kummagi poole eraldi. `keep` piirab koha (TOM-i nihutamise piir). */
+export function arrangeGroup(p: Plan, ids: string[], kind: Formation, keep: (id: string, to: LngLat) => LngLat): Arranged[] {
+  const f = field(p);
+  if (!f) return [];
+  return (['b', 'r'] as Side[]).flatMap((side) => {
+    const list = p.features.filter((x): x is SymbolFeature => x.kind === 'symbol' && ids.includes(x.id) && x.aff === AFF[side] && !!gameTypeOf(x));
+    if (!list.length) return [];
+    const pts = list.map((x) => toLocal(f.bbox, x.pos[0], x.pos[1])), at: Pt = [pts.reduce((n, x) => n + x[0], 0) / pts.length, pts.reduce((n, x) => n + x[1], 0) / pts.length];
+    const laid = arrange(f, unitsOf(list), kind, at, facing(p, list, side, at), rulesFor(p, side));
+    for (const x of list) { const to = laid.spots.get(x.id); if (to) x.pos = keep(x.id, toLngLat(f.bbox, to[0], to[1])); }
+    return [laid];
+  });
+}
+/** Lühike kokkuvõte: kui lai või pikk rivistus tuli ja kas maastik piiras. */
+export function arrangedText(kind: Formation, a: Arranged): string {
+  const m = (n: number) => String(Math.round(n / 10) * 10), level = t(`k_${a.level}`);
+  if (kind === 'march') return t(a.rows > 1 ? 'grpMarched2' : 'grpMarched').replace('{k}', level).replace('{m}', m(a.depth)).replace('{n}', String(a.rows)).replace('{w}', m(a.width));
+  return `${t('grpLined').replace('{k}', level).replace('{m}', m(a.width)).replace('{n}', String(a.rows))}${a.room + 25 < a.want ? ` ${t('grpTight').replace('{m}', m(a.want)).replace('{r}', m(a.room))}` : ''}`;
+}
+
+/** Kaitsesuund kaardil: kaar märgi ees, avatud üksuse poole. */
+export function frontMark(pos: LngLat, mils: number, metresPerPx: number, color: string): Feature {
+  const a = milsRad(mils), k = Math.cos((pos[1] * Math.PI) / 180), at = (d: number, px: number): LngLat => [pos[0] + (Math.sin(a + d) * px * metresPerPx) / (111320 * k), pos[1] + (Math.cos(a + d) * px * metresPerPx) / 110540];
+  return { type: 'Feature', geometry: { type: 'LineString', coordinates: [at(-0.75, 24), ...[-0.6, -0.3, 0, 0.3, 0.6].map((d) => at(d, 32)), at(0.75, 24)] }, properties: { color, solid: 4 } };
+}
+
+// --- Nupud ---
+
+/** Sinised ja punased mängijate valikus: struktuuriüksus ja nupp, mis teeb kogu poole aktiivseks. */
+export function structureHtml(p: Plan, org: OrgNode[], o: { sides: Side[]; can: boolean; active: Record<Side, [on: number, all: number]> }, esc: Esc): string {
+  return `<div class="strs">${o.sides.map((s) => {
+    const now = structureNow(p, org, s), [on, all] = o.active[s];
+    return `<div class="str t-${s}"><label for="str-${s}"><b>${esc(t(s === 'b' ? 'strBlue' : 'strRed'))}</b></label><select id="str-${s}" data-str="${s}" ${o.can ? '' : 'disabled'}><option value="">${esc(t('strPick'))}</option>${structureOptions(org, s).map(({ node, depth }) =>
+      `<option value="${esc(node.id)}" ${node.id === now ? 'selected' : ''}>${'\u00a0\u00a0'.repeat(depth)}${esc(node.name)}</option>`).join('')}</select>
+      <div class="row"><button data-stredge="${s}" ${o.can && now ? '' : 'disabled'}>${esc(t(s === 'b' ? 'strLeft' : 'strRight'))}</button><button data-stract="${s}" class="${all && on === all ? 'on' : ''}" ${all ? '' : 'disabled'}>${esc(t('strActive'))} ${on}/${all}</button></div></div>`;
+  }).join('')}<p class="small">${esc(t('strHelp'))}</p></div>`;
+}
