@@ -1,5 +1,5 @@
 /**
- * KIHT: FRONTEND. Kaks läbikumavat menüüd kaardil kompassist paremal, „Omad kaardil“ ja „VA kaardil“ (ainult mängus ja järelarutelus, mitte planeerimisel):
+ * KIHT: FRONTEND. Kaks läbikumavat menüüd kaardil kompassist paremal, „Omad kaardil“ ja „VA kaardil“ (planeerimisel, mängus ja järelarutelus):
  * millised tasemed ja joonised on kaardil näha ning omade puhul ka kelle üksusi näidatakse. Valikud on seadetes (kasutaja kontol).
  * Vastase osa ainult peidab: see, mida server mängijale ei saada, ei tule siit ka nähtavale.
  */
@@ -32,15 +32,14 @@ function showSections(s: Settings, me: OrgNode | null, esc: (x: unknown) => stri
 
 /** Lahti olev menüü. Korraga on lahti üks, et kaarti jääks rohkem näha; avaneb klõpsuga ja sulgub teise klõpsuga. */
 let opened: string | null = null;
-/** Joonistab menüüd kaardi peale või võtab need ära, kui mängu ei käi (`on`). `change` kutsutakse, kui kasutaja muutis mõnda valikut. */
-export function renderShowMenus(host: HTMLElement, on: boolean, s: Settings, me: OrgNode | null, esc: (x: unknown) => string, change: () => void) {
+/** Joonistab menüüd kaardi peale. `change` kutsutakse, kui kasutaja muutis mõnda valikut. */
+export function renderShowMenus(host: HTMLElement, s: Settings, me: OrgNode | null, esc: (x: unknown) => string, change: () => void) {
   let el = document.getElementById('mapshow');
-  if (!on) { el?.remove(); opened = null; return; }
   if (!el) { el = document.createElement('div'); el.id = 'mapshow'; host.appendChild(el); }
   const box = el, list = showSections(s, me, esc), scroll = box.querySelector('.msb')?.scrollTop ?? 0, now = list.find((x) => x.id === opened);
   box.innerHTML = `<div class="mst">${list.map((x) => `<div class="msh ${x.id}${x === now ? ' on' : ''}"><button type="button" data-ms="${x.id}" aria-expanded="${x === now}">${codeHtml(sectionCode(x.id))}<span>${esc(x.title)}</span></button>${info(`sec.${x.id}`, x.title)}</div>`).join('')}</div>${now ? `<div class="msb">${now.body}</div>` : ''}`;
   if (now) box.querySelector('.msb')!.scrollTop = scroll;
-  const again = () => renderShowMenus(host, on, s, me, esc, change);
+  const again = () => renderShowMenus(host, s, me, esc, change);
   box.onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-ms],[data-who]');
     if (b?.dataset.ms) { opened = opened === b.dataset.ms ? null : b.dataset.ms; again(); box.querySelector<HTMLElement>(`[data-ms=${b.dataset.ms}]`)?.focus(); } else if (b && showChange(b, s)) change();
