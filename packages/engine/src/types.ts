@@ -208,6 +208,8 @@ export const VISIONS: Vision[] = ['all', 'seen', 'live', 'memory'];
 /** Admini enda vaade: mõlemad pooled korraga ('all') või ühe poole pilt sama täpselt, nagu see pool ise näeks. */
 export interface Eye { vision: Vision; side: Side }
 
+/** Jõudude suhe (odds.ts): mitu korda peab ründaja olema kaevunud kaitsjast tugevam ja kui tugevalt see mõjub (%). */
+export interface Odds { need: number; effect: number }
 /** Relvastuse seaded ühe üksuse liigi kohta (arms.ts). Protsendid on mängu tasakaalu jaoks, 100 = tavaline. */
 export interface Arms {
   /** Suurim ja vähim laskekaugus (m); `lob` on kaartult laskmise kaugus relval, mis laseb muidu otse (0 = ei lase). */
@@ -236,6 +238,8 @@ export interface Scenario {
   durationMin: number;
   /** Mitu minutit kestab kaeviku (tase 2) valmimine. Kerge vari on valmis kolmandiku, katvari kahekordse ajaga. */
   digMin?: number;
+  /** Ründaja vajalik ülekaal kaitstud positsiooni vastu; puudumisel ODDS_DEFAULTS. */
+  odds?: Odds;
   /** Plaanis muudetud relvastuse seaded. */
   arms?: ArmsSet;
   seed: number;

@@ -86,6 +86,7 @@ const H: Record<string, Txt> = {
   'sec.replay': { et: 'Mängitud mängude vaatamine ja taasesitamine ning uus mäng varem salvestatud olukorrast. Järelarutelus saab siit uuesti mängida alates hetkest, kuhu salvestis on keritud.', en: 'Watch played games, or start again from a saved situation or from any moment of a replay.' },
   'sec.templates': { et: 'Varem salvestatud ja tüüpstruktuurid: võta kasutusele, muuda või pane tüüpüksus kaardile.', en: 'Saved and ready-made structures.' },
   'sec.kits': { et: 'Relvade ja masinate võimekus ja mõju: mängus kehtivad arvud ning struktuuri varustus.', en: 'Weapon and vehicle capability and effect.' },
+  'sec.odds': { et: 'Mitu korda peab ründaja olema kaevunud kaitsjast tugevam. Jalaväejagu loetakse üheks, soomuk relvastuse järgi kuni kaheks; kaudtuli ei loe.', en: 'How many times stronger than a dug-in defender the attacker must be.' },
   'sec.arms': { et: 'Arvud, millega mäng arvestab, üksuse liigi kaupa. Admin saab iga arvu muuta; tühi lahter taastab vaikeväärtuse.', en: 'The numbers the game uses, by unit type. The admin can change them; an empty cell restores the default.' },
   'arm.range': { et: 'Kaugeim kaugus, kuhu relv laseb. Otsetulel väheneb täpsus kauguse kasvades.', en: 'Farthest range.' },
   'arm.minRange': { et: 'Sellest lähemale relv lasta ei saa.', en: 'The weapon cannot fire closer than this.' },
