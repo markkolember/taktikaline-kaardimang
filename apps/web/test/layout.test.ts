@@ -305,6 +305,27 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await c.page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
     await c.page.locator('.ng-game', { hasText: `Reede ${width}` }).waitFor();
     expect(await c.page.locator('#gCode').isVisible()).toBe(true);
+
+    // ilma kontota: sisselogimise lehel „Liitu koodiga“, siis pool ja struktuuriüksus. Samas brauseris olev mustand jääb puutumata
+    const g = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    await g.addInitScript((p: string) => { if (!localStorage.getItem('tkm-plan')) localStorage.setItem('tkm-plan', p); }, JSON.stringify({ ...plan, name: 'Kellegi mustand' }));
+    const guest = await g.newPage();
+    guest.on('pageerror', (e: Error) => errors.push(e.message));
+    await guest.goto(base); await guest.click('#aCode');
+    expect(await guest.locator('#gate .card').evaluate((e: HTMLElement) => e.scrollWidth <= e.clientWidth && [...e.querySelectorAll('.tabs2 button')].every((b) => b.scrollWidth <= b.clientWidth))).toBe(true);
+    expect(await guest.locator('#gate .how li').count()).toBe(4);
+    await guest.fill('#cCode', code.toLowerCase()); await guest.fill('#cName', 'Mari'); await guest.click('#codeForm [type="submit"]');
+    await guest.click('#gate [data-side="r"]'); await guest.locator('#gate [data-node]').nth(1).click(); await guest.click('#lGo');
+    await guest.waitForSelector('#gQuit', { state: 'attached' });
+    expect(await guest.locator('#rb_players .code').textContent()).toBe(code);
+    expect(await guest.locator('#gQuit').textContent()).toBe('Lahku mängust');
+    expect(await guest.locator('#rb_games, #rb_templates, #rb_replay, #saveNow').count()).toBe(0);
+    // uuesti laadides on külaline kohe samas mängus, lahkudes sisselogimise lehel
+    await guest.reload(); await guest.waitForSelector('#gQuit', { state: 'attached' });
+    await guest.evaluate(() => (document.querySelector('#gQuit') as HTMLElement).click());
+    await guest.waitForSelector('#aCode');
+    expect(await guest.evaluate(() => [JSON.parse(localStorage.getItem('tkm-plan')!).name, localStorage.getItem('tkm-role')])).toEqual(['Kellegi mustand', null]);
+    await g.close();
     expect(errors).toEqual([]);
     await Promise.all([a, b, c].map((x) => x.ctx.close()));
   }, 90_000);

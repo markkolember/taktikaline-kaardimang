@@ -84,7 +84,7 @@ import {
   type NewGame,
 } from './session';
 import {
-  api, currentRole, currentUser, errText, logout, orgNodes, orgOptions, roleLabel, setOrg, setRole, describe, showLobby, sideOfRole, startAccount,
+  api, currentRole, currentUser, errText, leaveGuest, logout, orgNodes, orgOptions, roleLabel, setOrg, setRole, describe, showLobby, sideOfRole, startAccount,
 } from './account';
 
 // ---------------------------------------------------------------- olek
@@ -255,7 +255,7 @@ function renderTop() {
   $<HTMLInputElement>('planName').onchange = (e) => store.change((p) => (p.name = (e.target as HTMLInputElement).value.slice(0, 80)));
   $<HTMLSelectElement>('langSel').onchange = (e) => { setLang((e.target as HTMLSelectElement).value); renderAll(); };
   document.getElementById('roleBtn')?.addEventListener('click', async () => { if (!store.plan.op || await settle('role')) showLobby(); });
-  document.getElementById('logoutBtn')?.addEventListener('click', async () => { quitGame(); await soon(drafts.flush()); logout(); });
+  document.getElementById('logoutBtn')?.addEventListener('click', async () => { quitGame(); if (currentUser()?.guest) return; await soon(drafts.flush()); logout(); });
 }
 
 // ---------------------------------------------------------------- vasak serv: tegevusmenüü
@@ -1223,6 +1223,8 @@ function renderSide() {
 function rightSections(): Section[] {
   const box = (id: string, title: Key, kids?: Section[]): Section => ({ id, title: t(title), body: kids ? '' : `<div id="rb_${id}"></div>`, kids });
   const adm = currentRole()?.kind === 'admin', free = !session;
+  // külalisel ei ole plaane, salvestusi ega struktuuri muutmist
+  if (currentUser()?.guest) return [box('players', 'sec_players'), box('arms', 'armsT'), box('shown', 'sec_shown', [box('layers', 'layers')]), box('config', 'config')];
   return [
     box('players', 'sec_players'), box('games', 'sec_games'), box('replay', 'sec_replay'), box('templates', 'sec_templates'), box('org', 'sec_org'), box('kits', 'sec_kits', [box('arms', 'armsT'), box('kitlist', 'sec_kitlist'), box('odds', 'oddsT')]),
     box('shown', 'sec_shown', [box('layers', 'layers')]),
@@ -1700,7 +1702,7 @@ function renderPlayers(body: HTMLElement) {
     ${session instanceof ReplaySession ? '' : `<p class="small">${esc(roleLabel(session.role))}</p>`}
     <div class="score"><div class="b">${esc(t('sideB'))} ${v?.score.b ?? 0}</div><div class="r">${esc(t('sideR'))} ${v?.score.r ?? 0}</div></div>
     ${canEnd() ? `<button id="gEnd" style="width:100%;margin-top:6px">${esc(t(endSure ? 'deleteSure' : 'endNow'))}</button>` : ''}
-    <button id="gQuit" style="width:100%;margin-top:6px">${esc(t(session instanceof ReplaySession ? 'aarClose' : 'quit'))}</button>
+    <button id="gQuit" style="width:100%;margin-top:6px">${esc(t(session instanceof ReplaySession ? 'aarClose' : currentUser()?.guest ? 'gsLeave' : 'quit'))}</button>
     ${v ? `<h3>${esc(t('weather'))}</h3><p class="small">${esc(weatherText(v.weather))}</p><p class="small">${esc(skyText(session.scenario, v.t))}</p>` : ''}`);
   const end = document.getElementById('gEnd');
   if (end) end.onclick = () => { if (!endSure) { endSure = true; end.textContent = t('deleteSure'); setTimeout(() => { endSure = false; renderRight(); }, 4000); return; } endSure = false; session?.control({ end: true }); };
@@ -2691,7 +2693,7 @@ let prefsUser = 0, prefsTimer = 0;
 onSettingsSave((s) => {
   if (!prefsUser) return;
   clearTimeout(prefsTimer);
-  prefsTimer = window.setTimeout(() => { if (prefsUser === currentUser()?.id) api('/api/prefs', { prefs: s }).catch(() => { /* järgmine muudatus proovib uuesti */ }); }, 4000);
+  prefsTimer = window.setTimeout(() => { if (!currentUser()?.guest && prefsUser === currentUser()?.id) api('/api/prefs', { prefs: s }).catch(() => { /* järgmine muudatus proovib uuesti */ }); }, 4000);
 });
 /** Pärast sisselogimist või rolli vahetust. */
 async function afterRole() {
@@ -2933,6 +2935,15 @@ function takeJoinLink() {
 }
 takeJoinLink();
 window.addEventListener('hashchange', () => { takeJoinLink(); void offerJoin(); });
+/** Külaline: kasutaja plaani asemel tühi kaart (mustandit ei puututa) ja kohe oma mängu. */
+async function enterAsGuest() {
+  store.temp = true;
+  store.reset(emptyPlan());
+  renderAll();
+  void ownMaps();
+  await joinGame(currentUser()!.guest!.code);
+  if (!session) { await new Promise((ok) => setTimeout(ok, 3000)); void leaveGuest(); }
+}
 async function offerJoin() {
   const code = sessionStorage.getItem('tkm-join');
   if (!code || !currentRole() || session) return;
@@ -3255,6 +3266,8 @@ function bindInfo() {
 
 function quitGame() {
   session?.close();
+  // külalisel muud ei ole kui see mäng: lahkudes läheb ta sisselogimise lehele
+  if (currentUser()?.guest) return void leaveGuest();
   if (session) sessionStorage.removeItem('tkm-code');
   clearTimeout(draftTimer); draftTimer = 0; tomData = null;
   session = null; state = null; mode = 'plan'; peers = { b: 0, r: 0, a: 0 };
@@ -3288,7 +3301,7 @@ function showOver() {
   el.innerHTML = `<div><h2>${esc(title)}</h2><p>${esc(t(`over_${o.reason}`))}</p>
     ${m ? `<table class="sum"><tr><td></td><td class="b">${esc(t('sideB'))}</td><td class="r">${esc(t('sideR'))}</td></tr>
       ${row('score', (x) => String(x.score))}${row('unitsLost', (x) => `${x.unitsLost}/${x.units}`)}${row('menLost', (x) => `${x.menLost}/${x.men}`)}</table>` : ''}
-    <div class="row">${session instanceof NetSession ? `<button id="bnAar">${esc(t('aarTitle'))}</button>` : ''}<button id="bnMap">${esc(t('lookMap'))}</button><button id="bnOk" class="on">${esc(t('quit'))}</button></div></div>`;
+    <div class="row">${session instanceof NetSession && !currentUser()?.guest ? `<button id="bnAar">${esc(t('aarTitle'))}</button>` : ''}<button id="bnMap">${esc(t('lookMap'))}</button><button id="bnOk" class="on">${esc(t('quit'))}</button></div></div>`;
   $('map').appendChild(el);
   $('bnMap').onclick = () => el.remove();
   $('bnOk').onclick = quitGame;
@@ -3789,7 +3802,7 @@ map.on('load', () => {
 });
 renderAll();
 // Sisselogimine ja rolli valik katavad äpi, kuni kasutaja on sisse loginud ja rolli valinud.
-startAccount(() => { renderAll(); void afterRole().then(ownMaps).then(offerJoin); });
+startAccount(() => { if (currentUser()?.guest) return void enterAsGuest(); renderAll(); void afterRole().then(ownMaps).then(offerJoin); });
 
 /** Enda kaardid serverist: lisatakse aluskaartide valikusse ja kõrgusmudel 3D-vaatesse. */
 async function ownMaps() {

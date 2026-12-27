@@ -92,6 +92,25 @@ export class Sessions {
     return u && u.tv === p.v && u.pass ? u : null;
   }
 
+  // --- Külaline: liitus koodiga ilma kontota. Andmebaasi teda ei panda, küpsis kehtib ainult ühe mängu kohta ---
+  static GUEST = 'tkm_g';
+
+  /** Külalise küpsis või selle kustutamine. Allkirja ees on eraldi sõna: konto küpsisena see ei kehti ja vastupidi. */
+  guestCookie(req: IncomingMessage, g: (Guest & { until: number }) | null): string {
+    const secure = isHttps(req) ? '; Secure' : '', data = g && Buffer.from(JSON.stringify({ i: g.id, n: g.username, c: g.code, e: Math.floor(g.until / 1000) })).toString('base64url');
+    return `${Sessions.GUEST}=${data ? `${data}.${this.sign(`guest.${data}`)}` : ''}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${g ? Math.max(0, Math.floor((g.until - Date.now()) / 1000)) : 0}${secure}`;
+  }
+  guest(req: IncomingMessage): Guest | null {
+    const [data, sig] = (cookies(req)[Sessions.GUEST] ?? '').split('.');
+    if (!data || !sig) return null;
+    const want = Buffer.from(this.sign(`guest.${data}`)), got = Buffer.from(sig);
+    if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
+    try {
+      const p = JSON.parse(Buffer.from(data, 'base64url').toString());
+      return p.e > Date.now() / 1000 && p.i < 0 ? { id: p.i, username: String(p.n), code: String(p.c) } : null;
+    } catch { return null; }
+  }
+
   cookie(req: IncomingMessage, u: User | null): string {
     const secure = isHttps(req) ? '; Secure' : '';
     // SameSite=Strict: teiselt saidilt tehtud päringud ja WebSocketi ühendused küpsist kaasa ei saa.
@@ -99,6 +118,14 @@ export class Sessions {
       ? `${Sessions.COOKIE}=${this.token(u)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Sessions.MAX_AGE}${secure}`
       : `${Sessions.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`;
   }
+}
+
+/** Koodiga liitunud külaline: number on negatiivne, et see ei langeks kokku ühegi kontoga. */
+export interface Guest { id: number; username: string; code: string }
+/** Külalise nimi: 2–30 märki. Lõppu lisatakse „(külaline)“, et keegi ei saaks esineda kontoga kasutajana. */
+export function guestName(raw: unknown): string | null {
+  const s = String(raw ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  return /^[\p{L}\p{N}][\p{L}\p{N} ._-]{1,29}$/u.test(s) ? `${s} (külaline)` : null;
 }
 
 export function cookies(req: IncomingMessage): Record<string, string> {

@@ -381,6 +381,10 @@ const et = {
   ngLinkT: 'Liitu mänguga {c}', ngLinkH: 'Kontrolli enne, kas pool ja üksus on õiged. Mängu ajal poolt vahetada ei saa.', ngLinkGo: 'Liitu: {r}', ngLinkRole: 'Vali teine pool või üksus',
   cdT: 'Mäng on loodud', cdH: 'Saada kood või link teisele mängijale. Koodi näed hiljem paremal osas K.', cdCopy: 'Kopeeri kood', cdLink: 'Kopeeri link', cdDone: 'Kopeeritud.', cdFail: 'Kopeerimine ei õnnestunud, kirjuta kood ise üles.',
   svLevels: 'Mis salvestub ise ja mida salvestad sina',
+  // koodiga liitumine ilma kontota
+  gsName: 'Mängijanimi', gsNext: 'Edasi', gsHow1: 'Küsi mängu loojalt kuuekohalist koodi. Tema näeb seda pärast mängu alustamist paremal osas K.', gsHow2: 'Kirjuta kood ja oma mängijanimi.', gsHow3: 'Vali pool ja struktuuriüksus, kes sa oled.', gsHow4: 'Vajuta „Liitu mänguga“.',
+  gsAccount: 'Kontot ei ole vaja. Külalisena näed ainult seda mängu ja oma poolt. Kontoga liitumiseks logi enne sisse.', gsPick: 'Mäng: {n}', gsPickH: 'Vali pool ja siis struktuuriüksus, kes sa oled. Mängu ajal poolt vahetada ei saa.', gsGo: 'Liitu mänguga', gsLeave: 'Lahku mängust',
+  err_badGuestName: 'Mängijanimi peab olema 2–30 märki: tähed, numbrid, tühik või . _ -', err_guestOnly: 'Külalisena saad olla ainult selles mängus, mille koodi sisestasid.', err_gameFull: 'Mäng on täis.',
   // avalik ja privaatne plaan
   shPublic: 'Avalik', shPublicL: 'Avalik: teised kasutajad näevad seda plaani (linnukeseta on privaatne)', shOnH: 'Plaan on avalik: teised kasutajad näevad seda.', shOffH: 'Plaan on privaatne: näed ainult sina.',
   shTitle: 'Teiste avalikud plaanid', shHelp: 'Avalikus plaanis on näha kõik, ka vastane. Avaja saab oma koopia, algne plaan jääb muutmata.', shEmpty: 'Avalikke plaane praegu ei ole.', shMine: 'Ava minu koopia', shFresh: 'Tee uus koopia',
@@ -783,6 +787,10 @@ const en: Partial<Record<Key, string>> = {
   ngLinkT: 'Join game {c}', ngLinkH: 'Check your side and unit first. You cannot change sides during the game.', ngLinkGo: 'Join: {r}', ngLinkRole: 'Pick another side or unit',
   cdT: 'The game is ready', cdH: 'Send the code or the link to the other player. Later you find the code on the right, in K.', cdCopy: 'Copy the code', cdLink: 'Copy the link', cdDone: 'Copied.', cdFail: 'Copying failed, please write the code down.',
   svLevels: 'What saves itself and what you save',
+  // joining with a code without an account
+  gsName: 'Player name', gsNext: 'Next', gsHow1: 'Ask the game’s creator for the six-character code. They see it on the right, in K, after starting the game.', gsHow2: 'Type the code and your player name.', gsHow3: 'Pick your side and the unit you are.', gsHow4: 'Press “Join the game”.',
+  gsAccount: 'No account is needed. As a guest you see only this game and your own side. To join with your account, log in first.', gsPick: 'Game: {n}', gsPickH: 'Pick a side and then the unit you are. You cannot change sides during the game.', gsGo: 'Join the game', gsLeave: 'Leave the game',
+  err_badGuestName: 'The player name must have 2–30 characters: letters, digits, space or . _ -', err_guestOnly: 'As a guest you can only be in the game whose code you entered.', err_gameFull: 'The game is full.',
   // public and private plans
   shPublic: 'Public', shPublicL: 'Public: other users see this plan (unticked = private)', shOnH: 'The plan is public: other users see it.', shOffH: 'The plan is private: only you see it.',
   shTitle: 'Public plans of others', shHelp: 'A public plan shows everything, the enemy too. Whoever opens it gets their own copy; the original does not change.', shEmpty: 'There are no public plans now.', shMine: 'Open my copy', shFresh: 'Make a new copy',

@@ -64,6 +64,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
   api.openGames = () => rooms.open();
   api.joinGames = (user) => rooms.list(user);
+  api.guestGame = (code, guest) => rooms.guestGame(code, guest);
   api.onOrgChange = () => rooms.refreshCommands();
   const WEB = opts.webDir;
 
@@ -92,7 +93,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     }
   });
 
-  // Mänguühendus (/ws) ainult sisseloginud kasutajale ja ainult sama saidi lehelt.
+  // Mänguühendus (/ws) ainult sisseloginud kasutajale või koodiga liitunud külalisele ja ainult sama saidi lehelt.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024,
     // järjestikused seisud on väga sarnased, pakkimine vähendab andmemahtu mitu korda
     perMessageDeflate: { threshold: 256, zlibDeflateOptions: { level: 4, memLevel: 7 } },
@@ -100,13 +101,13 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
   http.on('upgrade', (req, socket, head) => {
     let path = '';
     try { path = new URL(req.url || '/', 'http://x').pathname; } catch { /* */ }
-    const user = path === '/ws' && sameOrigin(req) ? sessions.user(req) : null;
-    if (!user) {
+    const own = path === '/ws' && sameOrigin(req), user = own ? sessions.user(req) : null, guest = own && !user ? sessions.guest(req) : null;
+    if (!user && !guest) {
       socket.end(`HTTP/1.1 ${path === '/ws' ? '401 Unauthorized' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const account = { id: user.id, username: user.username, admin: user.admin };
+      const account = user ? { id: user.id, username: user.username, admin: user.admin } : { id: guest!.id, username: guest!.username, admin: false, guest: guest!.code };
       ws.on('message', (d) => rooms.handle(ws, d.toString(), account));
       ws.on('close', () => rooms.leave(ws));
     });

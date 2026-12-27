@@ -1,14 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { copyName, shortName } from './names.js';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
 import { ORG_KINDS, coverReplay, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
-  Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
+  Limiter, Sessions, checkPassword, clientIp, guestName, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
+  type Guest,
 } from './auth.js';
 import { Ops } from './ops.js';
-import type { JoinGame, OpenGame } from './rooms.js';
+import type { GuestGame, JoinGame, OpenGame } from './rooms.js';
 import { WeatherSource } from './weather.js';
 import { MapFiles } from './maps.js';
 import { Ollama } from './ollama.js';
@@ -58,6 +59,13 @@ export class Api {
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
   /** Käimasolevad mängud, mille saab valmis mängude loendist valida (rooms.ts). */
   openGames: () => OpenGame[] = () => [];
+  /** Mäng, kuhu külaline selle koodiga pääseb (rooms.ts). */
+  guestGame: (code: string, guest: number | null) => GuestGame | null = () => null;
+  /** Valed koodid: ühelt aadressilt ja kogu serveris. */
+  private guestIp = new Limiter(10, 15 * 60_000);
+  private guestAll = new Limiter(2000, 15 * 60_000);
+  /** Struktuur, millest külaline oma koha valib. Varustust ta ei näe. */
+  private guestAnswer(g: Guest, game: GuestGame) { return { guest: { id: g.id, username: g.username }, game: { code: game.code, name: game.name, ai: game.ai }, nodes: this.db.org().map(({ kit: _kit, ...n }) => n) }; }
   /** Mängud, millega kasutaja saab liituda ilma koodi küsimata: avalikud ja need, kus ta juba osaleb. */
   joinGames: (user: number) => JoinGame[] = () => [];
   onOrgChange: () => void = () => {};
@@ -146,8 +154,8 @@ export class Api {
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, path: string) {
-    const send = (status: number, data: unknown, cookie?: string) => {
-      const h: Record<string, string> = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
+    const send = (status: number, data: unknown, cookie?: string | string[]) => {
+      const h: Record<string, string | string[]> = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
       if (cookie) h['set-cookie'] = cookie;
       res.writeHead(status, h).end(JSON.stringify(data));
     };
@@ -157,11 +165,29 @@ export class Api {
       const me = this.sessions.user(req);
       const need = () => { if (!me) throw new HttpError(401, 'login'); return me; };
       const needAdmin = () => { if (!need().admin) throw new HttpError(403, 'adminOnly'); return me!; };
+      // kaardipilt on vajalik ka külalisele
+      const needView = () => { if (!me && !this.sessions.guest(req)) need(); };
       const route = `${method} ${path}`;
       const ip = clientIp(req);
 
       if (route === 'GET /api/config') return send(200, this.config());
       if (route === 'GET /api/me') return send(200, { user: me ? publicUser(me) : null, ...this.config() });
+
+      // ------------------------------------------------ külaline: koodiga ühte mängu ilma kontota. Muud API osad nõuavad kontot
+      if (route === 'GET /api/guest') {
+        const g = me ? null : this.sessions.guest(req), game = g && this.guestGame(g.code, g.id);
+        return send(200, g && game ? this.guestAnswer(g, game) : { guest: null });
+      }
+      if (route === 'POST /api/guest') {
+        if (this.guestIp.blocked(ip) || this.guestAll.blocked('all')) throw new HttpError(429, 'tooMany');
+        const b = await body(req), name = guestName(b.name), code = String(b.code ?? '').trim().toUpperCase(), old = this.sessions.guest(req);
+        if (!name) throw new HttpError(400, 'badGuestName');
+        // samasse mängu tagasi tulles jääb külaline samaks, et ta ei saaks poolt vahetada
+        const same = old?.code === code ? old : null, game = /^[A-Z0-9]{4,6}$/.test(code) ? this.guestGame(code, same?.id ?? null) : null;
+        if (!game) { this.guestIp.hit(ip); this.guestAll.hit('all'); throw new HttpError(404, 'noGame'); }
+        const g = same ?? { id: -randomInt(1, 2 ** 47), username: name, code };
+        return send(200, this.guestAnswer(g, game), this.sessions.guestCookie(req, { ...g, until: game.until }));
+      }
 
       if (route === 'POST /api/register') {
         if (!this.registrationOpen()) throw new HttpError(403, 'regClosed');
@@ -220,7 +246,7 @@ export class Api {
         return send(200, { ok: true });
       }
 
-      if (route === 'POST /api/logout') return send(200, { ok: true }, this.sessions.cookie(req, null));
+      if (route === 'POST /api/logout') return send(200, { ok: true }, [this.sessions.cookie(req, null), this.sessions.guestCookie(req, null)]);
 
       // unustatud parool: kasutajanimi või e-post. Vastus on alati sama, et kontosid ei saaks välja uurida.
       if (route === 'POST /api/forgot') {
@@ -402,9 +428,9 @@ export class Api {
       }
 
       // ------------------------------------------------ enda kaardid serveri kaustast: ainult sisselogitud kasutajale (maps.ts)
-      if (route === 'GET /api/maps') { need(); return send(200, { maps: this.maps.list() }); }
+      if (route === 'GET /api/maps') { needView(); return send(200, { maps: this.maps.list() }); }
       if (path.startsWith('/api/maps/') && method === 'GET') {
-        need();
+        needView();
         const m = /^\/api\/maps\/([^/]+)\/(\d+)\/(\d+)\/(\d+)$/.exec(path), tile = m && this.maps.tile(m[1], +m[2], +m[3], +m[4]);
         // brauser ei tohi kaarti kettale jätta
         res.setHeader('cache-control', 'private, no-store');
