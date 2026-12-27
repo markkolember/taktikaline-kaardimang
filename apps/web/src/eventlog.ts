@@ -46,6 +46,8 @@ export function renderEventLog(host: HTMLElement, s: LogState | null, row: (e: G
   head.innerHTML = `<i></i>${esc(t('sec_rep'))} <small>${s.reports.length}</small>`;
   const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 24 || !list.childElementCount, top = list.scrollTop;
   // kinnisena on näha ainult viimane sündmus
-  list.innerHTML = (s.open ? s.reports : s.reports.slice(-1)).map(row).join('') || `<p class="rep">${esc(t('logEmpty'))}</p>`;
+  list.innerHTML = (s.open ? s.reports : s.reports.slice(-1)).map(row).join('');
+  // tühi loend ei võta kaardilt ruumi
+  list.hidden = !s.reports.length;
   list.scrollTop = stick ? list.scrollHeight : top;
 }

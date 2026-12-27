@@ -13,7 +13,9 @@ export type UnitType = 'inf' | 'mech' | 'rec' | 'mor' | 'boat'
   // iseliikuv kaudtuli: 120 mm 2S9 Nona, 152/155 mm haubits ja reaktiivsuurtükk
   | 'nona' | 'spg' | 'mlrs'
   // tank, pioneerid ja kerge (81 mm) miinipilduja
-  | 'tank' | 'eng' | 'mor81';
+  | 'tank' | 'eng' | 'mor81'
+  // vastase automaatgranaadiheitja (AGM): laseb otse ja kaugemale kaartult
+  | 'ags';
 
 /** Mille järgi arvutivastane tegutseb: üldine, motolaskurid (tuli ja kaks ešeloni) või õhudessant (tiivalt ja kiiresti) või admini taktikaleht (tactics.ts). */
 export type Doctrine = 'general' | 'motor' | 'airborne' | 'custom';
@@ -40,7 +42,8 @@ export const COURSES: CourseId[] = ['attack', 'flank_left', 'flank_right', 'dela
 /** Arvuti juhitava poole valitud variant ja põhjendus. Vastaspool näeb seda alles järelarutelus. */
 export interface Command { coa: CourseId; why: string; by: 'rules' | 'ollama'; model?: string; level: AiLevel }
 /** Kaudtule laskemoon: kildmürsk või suits. */
-export type Shell = 'he' | 'smoke';
+export type Shell = 'he' | 'air' | 'smoke';
+export const parseShell = (x: unknown): Shell => (x === 'smoke' || x === 'air' ? x : 'he');
 
 /** Punkt mänguala kohalikus koordinaadistikus meetrites: x itta, y lõunasse, alguspunkt ala loodenurgas. */
 export type Pt = [number, number];
@@ -207,8 +210,17 @@ export interface Eye { vision: Vision; side: Side }
 
 /** Jõudude suhe (odds.ts): mitu korda peab ründaja olema kaevunud kaitsjast tugevam ja kui tugevalt see mõjub (%). */
 export interface Odds { need: number; effect: number }
-/** Relvastuse seaded ühe üksuse liigi kohta (arms.ts): kaugused meetrites, mõju metsas (%), varu täitmise aeg (min) ja päevavarud. */
-export interface Arms { range: number; minRange: number; trees: number; refill: number; dos: number }
+/** Relvastuse seaded ühe üksuse liigi kohta (arms.ts). Protsendid on mängu tasakaalu jaoks, 100 = tavaline. */
+export interface Arms {
+  /** Suurim ja vähim laskekaugus (m); `lob` on kaartult laskmise kaugus relval, mis laseb muidu otse (0 = ei lase). */
+  range: number; minRange: number; lob: number;
+  /** Efektiivne mõju (kahju, %), häiriv mõju (mahasurumine, %) ja plahvatuse mõjuala raadius (m). */
+  effect: number; harass: number; area: number;
+  /** Kui suur osa mõjust (%) jõuab metsa ja kaevikusse; `air` on sama kaeviku kohta õhus lõhkedes. */
+  trees: number; dug: number; air: number;
+  /** Päevanorm ehk 1 DOS (laske, otsetulel minutit tuld), päevanormide arv varus ja tühja laskemoonavaru täitmise aeg (min). */
+  norm: number; dos: number; refill: number;
+}
 export type ArmsSet = Partial<Record<UnitType, Partial<Arms>>>;
 
 export interface Scenario {
@@ -341,6 +353,9 @@ export interface Round {
   dmg?: number;
   /** Kui suur osa mõjust metsas alles jääb (0–1). */
   trees?: number;
+  /** Kui suur osa mõjust kaevikusse jõuab ja häiriva mõju kordaja (arms.ts). */
+  dug?: number;
+  harass?: number;
 }
 
 /** Millest kahju tekkis: otsetuli, kaudtuli, FPV-droon, drooni heide või miin. */

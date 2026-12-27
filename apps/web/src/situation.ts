@@ -51,19 +51,17 @@ export function nodeSymbols(org: OrgNode[], free: Set<string>, node: string, sid
 
 // --- Vorm: kaks rida noolega, avatud real positsioonid ja kasutamata üksused ---
 
-export interface SitSide { side: Side; label: string; open: boolean; map: SitRow[]; reserve: SitRow[]; spare: SitSpare[]; /** Millist kasutamata üksust kaardile oodatakse. */ placing: string; help?: string }
+export interface SitSide { side: Side; map: SitRow[]; reserve: SitRow[]; spare: SitSpare[]; /** Millist kasutamata üksust kaardile oodatakse. */ placing: string; help?: string }
 
-export function sitSidesHtml(list: SitSide[], esc: Esc): string {
-  return list.map((s) => {
+/** Ühe poole üksused: kaardil, reservis ja veel paigutamata. */
+export function sitSideHtml(s: SitSide, esc: Esc): string {
     const row = (x: SitRow, act: string) => `<div class="srow"><button data-sitgo="${esc(x.id)}" class="${x.on ? 'on' : ''}"><span class="u"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></button>${act}</div>`;
     const place = (key: string) => `<button data-sitput="${esc(key)}" data-side="${s.side}" class="act${s.placing === key ? ' on' : ''}">${esc(t(s.placing === key ? 'sitClick' : 'sitPut'))}</button>`;
-    const body = !s.open ? '' : `<div class="sitbox">
+    return `<div class="sitbox">
       <h4>${esc(t('sitOnMap'))} (${s.map.length})</h4>${s.map.map((x) => row(x, x.can ? `<button data-sitres="${esc(x.id)}" class="act">${esc(t('sitToRes'))}</button>` : '')).join('') || `<p class="small">${esc(t('sitNone'))}</p>`}
       ${s.reserve.length ? `<h4>${esc(t('sitReserve'))} (${s.reserve.length})</h4>${s.reserve.map((x) => row(x, x.can ? place(`s:${x.id}`) : '')).join('')}` : ''}
       ${s.spare.length ? `<details><summary>${esc(t('sitSpare'))}</summary>${s.spare.map((x) => `<div class="srow" style="padding-left:${x.depth * 8}px"><span class="nm">${esc(x.name)} <small>${esc(x.sub)}</small></span>${x.key ? place(x.key) : ''}</div>`).join('')}</details>` : ''}
       ${s.help ? `<p class="small">${esc(s.help)}</p>` : ''}</div>`;
-    return `<button data-sitside="${s.side}" class="sitside p-${s.side}" aria-expanded="${s.open}"><b>${esc(s.label)}</b><small>${s.map.length}</small><i>${s.open ? '▾' : '▸'}</i></button>${body}`;
-  }).join('');
 }
 
 // --- Ajutine allutamine valitud üksusele või selle osale ---
