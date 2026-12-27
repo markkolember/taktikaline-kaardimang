@@ -35,6 +35,8 @@ export const SMOKE_TIME = 150;
 export const PINNED = 80;
 /** Kui kaua jääb nähtud vastane kaardile viimati nähtud kohta (sekundites). */
 export const CONTACT_TTL = 15 * 60;
+/** Kauem kadunud olnud vastane on uus kontakt: sellest kantakse uuesti ette ja jälgimine algab algusest (s). */
+const TRACK_GAP = 180;
 /** Algkohast nii kaugel saab üksus laskemoona juurde. */
 export const RESUPPLY_RADIUS = 150;
 
@@ -449,12 +451,12 @@ function updateContacts(g: GameState, vis: Record<Side, Set<string>>) {
     for (const id of vis[side]) {
       const e = g.units.find((x) => x.id === id)!;
       const old = list.find((c) => c.id === id);
-      if (!old || g.t - old.t > 180) {
+      if (!old || g.t - old.t > TRACK_GAP) {
         const own = g.units.filter((x) => x.side === side).sort((a, b) => dist(a, e) - dist(b, e))[0];
         report(g, 'contact', { unit: own.name, type: e.type, dist: Math.round(dist(own, e) / 10) * 10, dir: bearing(own, e) }, side, e);
       }
-      if (old) { old.x = e.x; old.y = e.y; old.t = g.t; }
-      else list.push({ id, type: e.type, x: e.x, y: e.y, t: g.t });
+      if (old) { if (g.t - old.t > TRACK_GAP) old.since = g.t; old.x = e.x; old.y = e.y; old.t = g.t; }
+      else list.push({ id, type: e.type, x: e.x, y: e.y, t: g.t, since: g.t });
     }
     g.contacts[side] = list.filter((c) => g.t - c.t < CONTACT_TTL);
   }

@@ -422,6 +422,8 @@ export interface Contact {
   x: number;
   y: number;
   t: number;
+  /** Mis ajast teda jälgitakse; algab uuesti, kui ta oli vahepeal pikemalt kadunud. */
+  since?: number;
 }
 
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
