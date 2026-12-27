@@ -60,6 +60,26 @@ describe('vastutaja piki piiri', () => {
   });
 });
 
+describe('kontrollalad (B4)', () => {
+  const RING: LngLat[] = [[25, 58.5], [25.02, 58.5], [25.02, 58.51], [25, 58.51]];
+  it('TAI, NAI, koordineerimisala ja hävitusala on nimega musta pideva piiriga alad', () => {
+    for (const k of ['tai', 'nai', 'coord', 'killzone'] as const) {
+      const out = graphicToGeoJSON(g(k, RING, { up: true, label: 'NIMI' }));
+      expect(out.find((x) => x.properties!.role === 'label')!.properties!.text).toBe('NIMI');
+      expect(out.filter((x) => x.properties!.role === 'line').every((x) => x.properties!.dash === 0 && x.properties!.color === '#111111')).toBe(true);
+    }
+    expect(graphicToGeoJSON(g('tai', RING, { label: '' })).find((x) => x.properties!.role === 'label')!.properties!.text).toBe('TAI');
+  });
+
+  it('viirutatud on ainult hävitusala ja viirud jäävad ala sisse', () => {
+    const lines = (k: 'nai' | 'killzone') => graphicToGeoJSON(g(k, RING)).filter((x) => x.geometry.type === 'MultiLineString');
+    expect(lines('nai')).toHaveLength(0);
+    const all = (lines('killzone')[0].geometry as { coordinates: LngLat[][] }).coordinates.flat();
+    expect(all.length).toBeGreaterThan(10);
+    for (const [x, y] of all) expect(x >= 25 - 1e-6 && x <= 25.02 + 1e-6 && y >= 58.5 - 1e-6 && y <= 58.51 + 1e-6).toBe(true);
+  });
+});
+
 describe('ajajoon', () => {
   const line = g('phase', [[25, 58.5], [25.02, 58.5]], { label: '', when: 'D+3' });
 

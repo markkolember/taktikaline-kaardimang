@@ -8,6 +8,7 @@ import { info } from './help';
 import { codeHtml, sectionCode } from './labels';
 import { ENEMY_ARROWS } from './quickbar';
 import { isArrow, isFlat } from './geometry';
+import { CTRL_AREAS, CTRL_SHORT, isCtrl } from './plan';
 import type { GraphicFeature, GraphicType, LngLat, Plan, SymbolFeature } from './plan';
 
 /** Ajajoone väli ja nupp: sisestatud aeg läheb joonega kaasa ajagraafikusse. */
@@ -61,7 +62,11 @@ export function upMenuHtml(m: UpMenu): string {
   const foe = m.canEstimate ? `<div class="tools">${tool('area', t('upFoeArea'), true)}</div>` : '';
   const units = m.foeUnits.map((x) => `<div class="srow"><button data-upgo="${esc(x.id)}"><span class="u"><b>${esc(x.name)}</b></span></button>${m.canEstimate ? `<button data-updel="${esc(x.id)}" class="act" aria-label="${esc(t('del'))}">✕</button>` : ''}</div>`).join('');
   const names = `<datalist id="upUnits-${m.side}">${m.units.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
-  return `${head('ordMap', 'sec_ordMap')}${names}${own}${list(m.marks, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}
+  // B4: kontrollalad, mille annab kõrgem ülem
+  const ctrl = m.edit ? `<div class="tools">${CTRL_AREAS.map((g) => tool(g, m.name(g), false, CTRL_SHORT[g])).join('')}</div>` : '';
+  const marks = m.marks.filter((f) => !isCtrl(f.gtype)), areas = m.marks.filter((f) => isCtrl(f.gtype));
+  return `${head('ordMap', 'sec_ordMap')}${names}${own}${list(marks, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}
     ${head('ordFoeU', 'sec_ordFoeU')}<label class="chk"><input type="checkbox" data-upfoe ${m.estShown ? 'checked' : ''}> ${esc(t('upFoeShow'))}</label>${foeMoves}${units}${list(m.estimate.filter((f) => isArrow(f.gtype)), true, m.canEstimate)}
-    ${head('ordFoe', 'sec_ordFoe')}${foe}${list(m.estimate.filter((f) => !isArrow(f.gtype)), true, m.canEstimate)}`;
+    ${head('ordFoe', 'sec_ordFoe')}${foe}${list(m.estimate.filter((f) => !isArrow(f.gtype)), true, m.canEstimate)}
+    ${head('ordAreas', 'sec_ordAreas')}${ctrl}${list(areas, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}`;
 }

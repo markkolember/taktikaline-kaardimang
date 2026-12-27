@@ -52,16 +52,22 @@ export interface SymbolFeature {
   game?: UnitType | 'none';
 }
 
+/** Kõrgema ülema kontrollalad (B4): TAI, NAI, koordineerimisala ja hävitusala. */
+export type CtrlGraphic = 'tai' | 'nai' | 'coord' | 'killzone';
+export const CTRL_AREAS: CtrlGraphic[] = ['tai', 'nai', 'coord', 'killzone'];
+export const isCtrl = (g: GraphicType): g is CtrlGraphic => (CTRL_AREAS as GraphicType[]).includes(g);
+/** Nimi kaardil, kui alale oma nime pole antud. */
+export const CTRL_SHORT: Record<CtrlGraphic, string> = { tai: 'TAI', nai: 'NAI', coord: 'KOORD', killzone: 'KZ' };
 type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'reserve' | 'flank' | 'area' | 'objective' | 'text'
   /** Kaugtule tulepositsioon ja sihtmärgid, punktmärk lühendiga ning tule alustamise joon. */
-  | 'firepos' | 'tgt' | 'tgtline' | 'tgtarea' | 'point' | 'fireline';
+  | 'firepos' | 'tgt' | 'tgtline' | 'tgtarea' | 'point' | 'fireline' | CtrlGraphic;
 /** Kaitserajatised: mõjutavad mängus varjet ja liikumist (mängumootori works.ts). */
 export type WorkGraphic = 'trench' | 'bunker' | 'strongpoint' | 'wire' | 'atditch' | 'minefield';
 /** Tegevuse tingmärgi võti failist tasks.ts (algab "t_"). */
 export type GraphicType = BaseGraphic | WorkGraphic | `t_${string}`;
-export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text', 'firepos', 'tgt', 'tgtline', 'tgtarea', 'point', 'fireline'];
+export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text', 'firepos', 'tgt', 'tgtline', 'tgtarea', 'point', 'fireline', 'tai', 'nai', 'coord', 'killzone'];
 export const WORK_GRAPHICS: WorkGraphic[] = ['trench', 'bunker', 'strongpoint', 'wire', 'atditch', 'minefield'];
-const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield', 'tgtarea'];
+const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield', 'tgtarea', 'tai', 'nai', 'coord', 'killzone'];
 const POINTS: GraphicType[] = ['text', 'bunker', 'firepos', 'tgt', 'point'];
 export const isPoint = (g: GraphicType) => POINTS.includes(g);
 export const isArea = (g: GraphicType) => AREAS.includes(g);

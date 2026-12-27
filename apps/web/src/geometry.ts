@@ -1,6 +1,6 @@
 import type { Feature, Geometry } from 'geojson';
 import type { GraphicFeature, LngLat } from './plan';
-import { isArea } from './plan';
+import { CTRL_SHORT, isArea, isCtrl } from './plan';
 import { pointIconId } from './pointmarks';
 import { task } from './tasks';
 
@@ -87,6 +87,19 @@ const inside = (p: M, ring: M[]) => ring.slice(1).reduce((n, b, i) => {
 const along2 = (to: (m: M) => LngLat, a: M, b: M, text: string | undefined, off: number, base: Record<string, unknown>): Feature[] =>
   text ? [f({ type: 'LineString', coordinates: [to(a), to(b)] }, { ...base, role: 'along', text, off, size: 12 })] : [];
 
+/** 45-kraadised viirujooned hulknurga sees. */
+function hatch(ring: M[]): M[][] {
+  // pööratud teljestik: u piki viiru, v risti sellega
+  const r = ring.map(([x, y]): M => [x + y, y - x]), vs = r.map((q) => q[1]);
+  const lo = Math.min(...vs), hi = Math.max(...vs), gap = (hi - lo) / 12, out: M[][] = [];
+  const back = (u: number, v: number): M => [(u - v) / 2, (u + v) / 2];
+  for (let v = lo + gap / 2; gap > 0 && v < hi; v += gap) {
+    const us = r.slice(1).flatMap((b, i) => { const a = r[i]; return (a[1] > v) !== (b[1] > v) ? [a[0] + ((v - a[1]) / (b[1] - a[1])) * (b[0] - a[0])] : []; }).sort((a, b) => a - b);
+    for (let k = 0; k + 1 < us.length; k += 2) out.push([back(us[k], v), back(us[k + 1], v)]);
+  }
+  return out;
+}
+
 /** Teeb taktikalisest joonisest kaardi jaoks GeoJSON-objektid: jooned, pinnad ja sildid. */
 export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[] {
   // vastutusala piir ja ülevalt antud ajajoon on mustad; värviväli jääb poole omaks, et vastasele joont ei saadetaks
@@ -137,6 +150,18 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
         return [...along2(P.from, from, to, g.resp, right, base), ...along2(P.from, from, to, g.outer, -right, base)];
       }),
       ...(text ? [endLabel(P.from, m[i - 1], m[i], text, base), endLabel(P.from, m[i], m[i - 1], text, base)] : []),
+    ];
+  }
+
+  // kontrollalad: pidev must piir, nimi keskel; hävitusala on viirutatud
+  if (isCtrl(g.gtype)) {
+    const ring = [...c, c[0]], P = proj(c[0]), line = g.est ? color : COLORS.k;
+    const style = { ...base, color: line };
+    return [
+      f({ type: 'Polygon', coordinates: [ring] }, { ...style, role: 'fill', opacity: 0.04 }),
+      f({ type: 'LineString', coordinates: ring }, { ...style, role: 'line', width: 2.5, dash: 0 }),
+      ...(g.gtype === 'killzone' ? [f({ type: 'MultiLineString', coordinates: hatch(ring.map(P.to)).map((l) => l.map(P.from)) }, { ...style, role: 'line', width: 1, dash: 0 })] : []),
+      f({ type: 'Point', coordinates: centroid(c) }, { ...style, role: 'label', text: g.label || CTRL_SHORT[g.gtype], size: 14 }),
     ];
   }
 
