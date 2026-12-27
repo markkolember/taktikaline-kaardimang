@@ -101,7 +101,7 @@ const H: Record<string, Txt> = {
   'arm.dos': { et: 'Mitu päevanormi on üksusel varus lisaks kaasas olevale laskemoonale. Täiendada saab algkohas, kui on rahulik.', en: 'Days of supply in stock besides the ammunition carried.' },
   'arm.refill': { et: 'Mitu minutit kestab tühja laskemoonavaru täitmine.', en: 'Minutes to refill from empty.' },
   'sec.kitlist': { et: 'Poole kõik relvad ja masinad struktuuri järgi: kogus, laskekaugused ja mõju kaitse järgi. Admin muudab neid struktuuri redaktoris üksuse juures.', en: 'All weapons and vehicles of the side from the structure; the admin edits them in the structure editor.' },
-  'sec.shown': { et: 'Milliseid üksusi, jooniseid ja kihte kaardil näidatakse.', en: 'Which units, drawings and layers are shown.' },
+  'sec.shown': { et: 'Milliseid kaardikihte näidatakse. Omade ja VA märkide valik (S1 ja S2) on mängu ajal kaardil kompassist paremal.', en: 'Which map layers are shown. Own and enemy symbols (S1 and S2) are on the map during a game, right of the compass.' },
   'sec.showF': { et: 'Omad kaardil: ainult minu üksus, minu üksus ja alluvad või kõik omad ning mis tasemed.', en: 'Own units on the map.' },
   'sec.showH': { et: 'VA kaardil. Siin saab ainult peita: näha on niikuinii vaid see, mida sinu pool teab.', en: 'Enemy on the map; you can only hide here.' },
   'sec.setup': { et: 'Kõik seadistused: mänguala, reeglid, TOM, vaade ja failid.', en: 'All settings.' },

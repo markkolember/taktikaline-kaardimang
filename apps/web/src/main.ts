@@ -28,7 +28,7 @@ import {
   DEFAULT_SETTINGS, REL_KEYS, SIZE_MAX, SIZE_MIN, loadSettings, onSettingsSave, parseSettings, saveSettings, sizeFor, splitUnit,
   type RelKey,
 } from './settings';
-import { ownScope, showChange, showSections } from './showmenu';
+import { ownScope, renderShowMenus } from './showmenu';
 import { graphicMenu, planUnitMenu, playUnitMenu, unitMenuFrame, type MenuTab } from './unitmenu';
 import { canBend, canDrop, graphicHandles, mergesWith } from './bend';
 import { tagNear } from './unittag';
@@ -172,8 +172,10 @@ const isNarrow = () => window.innerWidth <= 900;
 const graphicName = (g: GraphicType) => { const k = task(g); return k ? nameOf(k) : t(('g_' + g) as Key); };
 const showKeyOf = (gtype: string): ShowKey => (isWork(gtype) ? 'works' : isTask(gtype) ? 'tasks' : gtype === 'objective' ? 'objectives' : 'graphics');
 
+/** Omade ja VA kuvamise valik (S1, S2) kehtib ainult mängus; planeerimisel on kõik märgid näha. */
+const shown = () => (mode === 'play' ? settings : DEFAULT_SETTINGS);
 /** Kas joonis on näha: vastase värviga joonised käivad vastase linnukeste järgi. */
-const shows = (gtype: string, color: string, side: Side) => { const k = showKeyOf(gtype); return color === otherSide(side) && k !== 'objectives' && k !== 'sky' ? settings.showE[k] : settings.show[k]; };
+const shows = (gtype: string, color: string, side: Side) => { const k = showKeyOf(gtype); return color === otherSide(side) && k !== 'objectives' && k !== 'sky' ? shown().showE[k] : shown().show[k]; };
 
 const workSvg = (inner: string) => `<svg width="74" height="40" viewBox="0 0 74 40" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">${inner}</svg>`;
 const WORK_SVG: Record<(typeof WORK_GRAPHICS)[number], string> = {
@@ -202,7 +204,7 @@ const ICON = {
 let realClock = localStorage.getItem('tkm-clock') === 'real';
 /** Mida taevas näidata: mängus mängu kell ja ilm, planeerimisel algusaeg. Enne TOM-i kella ja juhusliku ilma puhul pole vastav osa veel teada. */
 const sky = createSky(map, $('map'), () => {
-  if (!settings.show.sky || session?.tom?.phase === 'wait') return null;
+  if (!shown().show.sky || session?.tom?.phase === 'wait') return null;
   if (mode === 'play') return session && state ? { sc: session.scenario, t: state.view.t, cloud: state.view.weather.cloud } : null;
   return { sc: planLight(store.plan), t: 0, cloud: store.plan.weatherMode === 'random' ? 0 : store.plan.weather.cloud };
 });
@@ -341,11 +343,7 @@ function myNode(): OrgNode | null {
   const role = session?.role ?? currentRole();
   return role && role.kind === 'side' ? commandNode(orgNodes(), role) ?? squadOf(orgNodes(), role) : null;
 }
-for (const ev of ['click', 'change'] as const) $('right').addEventListener(ev, (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>(ev === 'click' ? 'button[data-who]' : 'input[data-showf],input[data-showh]');
-  if (!el || !showChange(el, settings)) return;
-  saveSettings(settings); renderRight(); renderPlanMap(); renderGame();
-});
+const drawShowMenus = () => renderShowMenus($('map'), mode === 'play', settings, session instanceof ReplaySession ? null : myNode(), esc, () => { saveSettings(settings); drawShowMenus(); renderGame(); });
 // kaardikihi linnukesed käsu punktide sees: analüüs ja maastiku läbitavus
 $('left').addEventListener('change', (e) => {
   const x = e.target as HTMLInputElement, k = x.dataset.an as AnalysisKey | undefined;
@@ -1054,7 +1052,7 @@ function rightSections(): Section[] {
   const adm = currentRole()?.kind === 'admin', free = !session;
   return [
     box('players', 'sec_players'), box('games', 'sec_games'), box('replay', 'sec_replay'), box('templates', 'sec_templates'), box('org', 'sec_org'), box('kits', 'sec_kits', [box('arms', 'armsT'), box('kitlist', 'sec_kitlist'), box('odds', 'oddsT')]),
-    box('shown', 'sec_shown', [...showSections(settings, session instanceof ReplaySession ? null : myNode(), esc), box('layers', 'layers')]),
+    box('shown', 'sec_shown', [box('layers', 'layers')]),
     box('setup', 'sec_setup', [...(free ? [box('area', 'sec_area'), box('rules', 'sec_rules'), ...(adm && tiers().canWeather ? [box('tomset', 'sec_tomset')] : [])] : []), box('config', 'config'), box('file', 'file')]),
   ];
 }
@@ -1070,6 +1068,7 @@ function renderRight() {
   document.body.classList.toggle('pins-right', anyPin(list, ui.pins));
   for (const k in RIGHT) { const b = document.getElementById('rb_' + k); if (b) RIGHT[k](b); }
   $('rlist').scrollTop = scroll;
+  drawShowMenus();
 }
 
 /** Üksuste struktuur vaatamiseks. Muutmine käib rolli valiku ekraanil, kus on ka õiguste kontroll. */
@@ -1759,15 +1758,15 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
     }
   };
   // vastase kihid: mängus peidetakse need tasemed, mille kasutaja ise välja lülitas
-  const E = settings.showE, foe = mode === 'plan' && planSide() === 'r' ? 'F' : 'H';
+  const E = shown().showE, foe = mode === 'plan' && planSide() === 'r' ? 'F' : 'H';
   for (const u of list) if (u.always && (u.aff !== foe || (u.id.startsWith('seen:') ? E.contacts : u.id.startsWith('drone:') || E[tierOf(u.echelon)]))) draw(u);
   for (const aff of ['F', 'H', 'N', 'U'] as Aff[]) {
     const all = list.filter((u) => !u.always && u.aff === aff), own = aff !== foe && (aff === 'F' || aff === 'H'), node = myNode();
-    const units = own ? ownScope(all, settings.who, node, orgNodes()) : all;
+    const units = own ? ownScope(all, shown().who, node, orgNodes()) : all;
     if (!units.length) continue;
-    const show = aff === foe ? { ...settings.show, ...E } : settings.show;
+    const show = aff === foe ? { ...shown().show, ...E } : shown().show;
     // „ainult minu üksus“: kõik alluvad ühe märgina, kuni suumitakse jagudeni
-    const one = own && node && settings.who === 'me' && units.length > 1 && z < SQUAD_ZOOM;
+    const one = own && node && shown().who === 'me' && units.length > 1 && z < SQUAD_ZOOM;
     const { single, merged } = one ? { single: [], merged: [{ node, tier: node.kind === 'plt' ? 'plt' as const : 'coy' as const, members: units, pos: [0, 1].map((i) => units.reduce((n, u) => n + u.pos[i], 0) / units.length) as LngLat }] }
       : mergeUnits(units, z >= SQUAD_ZOOM && (show.plt || show.coy) ? { ...show, sqd: true, plt: true } : show, orgNodes());
     single.forEach(draw);
@@ -1799,7 +1798,7 @@ function renderPlanMap() {
   const symbols = vis.filter((f): f is SymbolFeature => f.kind === 'symbol');
   const tr = tiers();
   setData(map, 'graphics', [...graphics.filter((g) => shows(g.gtype, g.color, planSide())).flatMap((g) => graphicToGeoJSON(g, g.id === selected)),
-    ...(settings.show.tasks ? [...fireMarks(firesOf(p, planSide())), ...missionMarks(symbols.flatMap((x) => (x.task && x.route.length ? [{ kind: x.task, to: x.route.at(-1)! }] : [])))] : [])]);
+    ...(shown().show.tasks ? [...fireMarks(firesOf(p, planSide())), ...missionMarks(symbols.flatMap((x) => (x.task && x.route.length ? [{ kind: x.task, to: x.route.at(-1)! }] : [])))] : [])]);
   // NATO kataloogi märgil pole koosseisu kaasas: siis kehtib selle relvaliigi tavaline koosseis
   const crewed = symbols.map((s): MapUnit => ({ ...s, roster: s.roster.length ? s.roster : [...(entry(GAME_KEY[gameTypeOf(s) ?? 'inf']).roster ?? [])].filter(() => !!gameTypeOf(s)),
     ...(s.route.length ? { stance: planStance(s) } : {}) }));
@@ -2913,7 +2912,7 @@ function renderGame() {
   for (const u of v.units) if (u.fire) shots.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ll(u.x, u.y), ll(u.fire.x, u.fire.y)] }, properties: { color: '#ff9d2e' } });
   setData(map, 'shots', shots);
   setData(map, 'blasts', v.blasts.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: ll(s.x, s.y) }, properties: { eta: s.eta } })));
-  setData(map, 'sounds', (settings.showE.sounds ? v.sounds : []).filter((x, k, l) => l.findIndex((y) => y.kind === x.kind && y.x === x.x && y.y === x.y) === k).map((x) => {
+  setData(map, 'sounds', (shown().showE.sounds ? v.sounds : []).filter((x, k, l) => l.findIndex((y) => y.kind === x.kind && y.x === x.x && y.y === x.y) === k).map((x) => {
     const img = bubbleImage(x.kind);
     ensureImage(map, img);
     return { type: 'Feature', geometry: { type: 'Point', coordinates: ll(x.x, x.y) }, properties: { icon: img.id } };
@@ -2927,7 +2926,7 @@ function renderGame() {
     const s = specOf(scn, u.type);
     return [ring(u, seeRange(s.vision, light, v.weather), '#ffffff'), ring(u, s.range, '#f2b631'), ...(s.minRange ? [ring(u, s.minRange, '#f2b631')] : [])];
   }));
-  const objs: Feature[] = settings.show.objectives ? scn.objectives.flatMap((o) => {
+  const objs: Feature[] = shown().show.objectives ? scn.objectives.flatMap((o) => {
     const c = v.control[o.id];
     const color = c ? affColor(affOf(c)) : '#111111';
     return [
@@ -2942,8 +2941,8 @@ function renderGame() {
   const drawings = [...known.values()].filter((g) => g.pts.length && shows(g.gtype, g.color, v.side)).flatMap((g) =>
     graphicToGeoJSON({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, label: g.label, coords: g.pts.map((p) => ll(p[0], p[1])) }));
   const mine: Side[] = v.all && session.role.kind === 'admin' ? ['b', 'r'] : [v.side];
-  const targets = settings.show.tasks ? fireMarks(mine.flatMap((x) => firesOf(scn, x)).filter((x) => !v.fired.includes(x.id)).map((x) => ({ name: x.name, to: ll(x.to[0], x.to[1]) }))) : [];
-  setData(map, 'graphics', [...drawings, ...objs, ...targets, ...(settings.show.tasks ? missionMarks(v.units.flatMap((u) => (u.mission && !u.mission.done ? [{ kind: u.mission.kind, to: ll(...u.mission.to) }] : []))) : [])]);
+  const targets = shown().show.tasks ? fireMarks(mine.flatMap((x) => firesOf(scn, x)).filter((x) => !v.fired.includes(x.id)).map((x) => ({ name: x.name, to: ll(x.to[0], x.to[1]) }))) : [];
+  setData(map, 'graphics', [...drawings, ...objs, ...targets, ...(shown().show.tasks ? missionMarks(v.units.flatMap((u) => (u.mission && !u.mission.done ? [{ kind: u.mission.kind, to: ll(...u.mission.to) }] : []))) : [])]);
   setData(map, 'area', [{ type: 'Feature', geometry: { type: 'LineString', coordinates: bboxRing(b) }, properties: {} }]);
   drawFog(light);
   renderLook();
