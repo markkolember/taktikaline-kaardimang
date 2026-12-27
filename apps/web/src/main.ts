@@ -105,7 +105,7 @@ const ui = settings.ui;
 /** Kelle käsku admin parajasti kirjutab. */
 let briefSide: Side = 'b';
 /** Enda plaanis (ilma ühise mänguta) saab kirjutada mõlemat kihti: kas praegu on lahti enda plaan või kõrgema üksuse käsk. */
-let briefOwn: boolean | null = null;
+const briefOwn: Record<Side, boolean | null> = { b: null, r: null };
 /** Kaardile joonistatava ala nimi (koondtuleala). */
 let drawLabel = '';
 /** Joonistatakse vastase tegevust (teise poole värviga). */
@@ -131,7 +131,7 @@ let draft: LngLat[] = [];
 let cursor: LngLat | null = null;
 let busy = '';
 /** Avab menüü osa (ka alammenüü korral tuleb nimetada mõlemad). */
-function openSec(...ids: string[]) { for (const id of ids) if (!ui.open.includes(id)) ui.open.push(id); }
+function openSec(...ids: string[]) { for (const id of ids.flatMap((x) => [x, `r:${x}`])) if (!ui.open.includes(id)) ui.open.push(id); }
 
 let session: Session | null = null;
 let state: StateMsg | null = null;
@@ -206,7 +206,7 @@ const sky = createSky(map, $('map'), () => {
 });
 /** Mängus käiv aeg, planeerimisel lahingu algusaeg. Enne TOM-i kella käivitamist pole algusaeg veel teada. */
 const gameClock = () => (mode === 'play' && session && state ? clockAt(state.view.t) : session?.tom?.phase === 'wait' ? '--:--' : hhmm(store.plan.startMin));
-const clockHtml = () => `<small>${esc(t(realClock ? 'clockReal' : 'clockGame'))}</small> <b>${realClock ? hhmm(localMin()) : gameClock()}</b>`;
+const clockHtml = () => `<small>${esc(t(realClock ? 'clockReal' : mode === 'play' ? 'clockGame' : 'clockStart'))}</small> <b>${realClock ? hhmm(localMin()) : gameClock()}</b>`;
 function renderClock() {
   const el = document.getElementById('clockBtn'), html = clockHtml();
   if (el && el.innerHTML !== html) el.innerHTML = html;
@@ -221,7 +221,7 @@ function renderTop() {
       <button id="mPlay" class="${mode === 'play' ? 'on' : ''}">${esc(t('play'))}</button>
     </div>
     <button id="clockBtn" title="${esc(t('clockSwitch'))}">${clockHtml()}</button>
-    <input id="planName" value="${esc(store.plan.name)}" aria-label="Plaani nimi" ${mode === 'play' || session ? 'disabled' : ''}>
+    <label for="planName" class="small pn">${esc(t('planNameL'))}</label><input id="planName" value="${esc(store.plan.name)}" title="${esc(t('planNameH'))}" ${mode === 'play' || session ? 'disabled' : ''}>
     <span class="grow small">${esc(busy)}</span>
     ${store.plan.op && mode === 'plan' && !session ? `<span class="opnow" title="${esc(t('opNow'))}">${esc(t('opNow'))}: ${esc(store.plan.op.name)} (${esc(t(`own_${store.plan.op.as}`))})</span>` : ''}
     <button id="tlBtn" class="${ui.timeline ? 'on' : ''}" aria-pressed="${ui.timeline}">${esc(t('timeline'))}</button>
@@ -249,7 +249,7 @@ const soloPlan = () => !session && !store.plan.op;
 function tiers(): Tiers {
   const as = store.plan.op?.as ?? (currentRole()?.kind === 'side' ? sideOfRole(currentRole()) : 'a');
   if (soloPlan()) {
-    const side = as === 'a' ? briefSide : as, adm: BriefTier = side === 'b' ? 'ab' : 'ar', own = briefOwn ?? as !== 'a';
+    const side = as === 'a' ? briefSide : as, adm: BriefTier = side === 'b' ? 'ab' : 'ar', own = briefOwn[side] ?? as !== 'a';
     return { edit: own ? side : adm, read: own ? adm : side, canEdit: !store.locked, canWeather: true };
   }
   const side = as === 'a' ? briefSide : as, adm: BriefTier = side === 'b' ? 'ab' : 'ar';
@@ -257,14 +257,59 @@ function tiers(): Tiers {
 }
 const planSide = (): Side => (tiers().edit.endsWith('r') ? 'r' : 'b');
 
+// --- Mängu juhi kaks menüüd kõrvuti: sinise käsk vasakul, punase käsk paremal ---
+
+/** Kaks menüüd on ainult mängu juhil (admini rollis); mängija näeb alati ainult oma poole menüüd. */
+function twoMenus(): boolean {
+  if (session) return !(session instanceof ReplaySession) && session.role.kind === 'admin' && session.tom?.phase !== 'wait';
+  return currentRole()?.kind === 'admin' && (store.plan.op?.as ?? 'a') === 'a';
+}
+/** Väikesel ekraanil mahub korraga lahti üks menüü. */
+let narrowCol: Side = 'b';
+const colShut = (s: Side) => (isNarrow() ? s !== narrowCol : ui.hidden.includes(`col-${s}`));
+/** Mõlemale poolele ühised osad (mängu käik, admin, ettekanded, TOM-i kell) on esimeses lahtises menüüs. */
+const mainCol = (): Side => (colShut('b') && !colShut('r') ? 'r' : 'b');
+function toggleCol(s: Side) {
+  if (isNarrow()) narrowCol = colShut(s) ? s : otherSide(s);
+  else { ui.hidden = colShut(s) ? ui.hidden.filter((x) => x !== `col-${s}`) : [...ui.hidden, `col-${s}`]; saveSettings(settings); }
+  renderLeft();
+}
+/** Plaani menüü ühe poole kohta. Joonistamise nupud on esile tõstetud ainult selles menüüs, mille käsku praegu kirjutatakse. */
+function sideSections(s: Side): Section[] {
+  if (mode === 'play') return playSections(s);
+  const was = { briefSide, tool, placing, fly };
+  if (s !== briefSide) { briefSide = s; tool = '' as typeof tool; placing = null; fly = null; }
+  try { return planSections(s); } finally { ({ briefSide, tool, placing, fly } = was); }
+}
+function twoMenusHtml(): string {
+  // esimesel korral on punase menüü samad osad lahti mis sinisel
+  if (!ui.open.some((x) => x.startsWith('r:'))) ui.open.push(...ui.open.map((x) => `r:${x}`));
+  return (['b', 'r'] as Side[]).map((s) => {
+    const shut = colShut(s), name = esc(t(s === 'b' ? 'sideB' : 'sideR')), act = mode === 'plan' && s === briefSide;
+    return `<div class="lcol c-${s}${shut ? ' shut' : ''}${act ? ' act' : ''}" data-side="${s}"><button class="lhead" data-col="${s}" aria-expanded="${!shut}" title="${esc(t('colToggle'))}"><i></i><span>${name}</span>${act && !shut && !store.locked ? `<small>${esc(t('colActive'))}</small>` : ''}</button>${
+      shut ? '' : `<div class="lbody">${sectionsHtml(sideSections(s), ui, { pin: t('pin') }, esc, s === 'r' ? 'r:' : '')}</div>`}</div>`;
+  }).join('');
+}
+/** Menüü, mida kasutaja puudutab, määrab poole enne, kui klõps või tekst ise käsitletakse: nii läheb iga muudatus õigesse käsku. */
+function activateCol(s: Side) {
+  if (mode !== 'plan' || s === briefSide || !twoMenus()) return;
+  briefSide = s; placing = null;
+  setTimeout(() => { renderLeft(); renderPlanMap(); renderTimeline(); });
+}
+for (const ev of ['focusin', 'click', 'input', 'change']) $('left').addEventListener(ev, (e) => {
+  const s = (e.target as HTMLElement).closest<HTMLElement>('.lcol')?.dataset.side as Side | undefined;
+  if (s) activateCol(s);
+}, true);
+$('left').addEventListener('click', (e) => { const s = (e.target as HTMLElement).closest<HTMLElement>('[data-col]')?.dataset.col as Side | undefined; if (s) toggleCol(s); });
+
 /** Planeerimise menüü: tööriistad, kõrgema üksuse lahinguplaan (punktid 0–5) ülevalt alla ja selle järel lahenduskäik. Joonistamise nupud on selle punkti all, mille juurde nad kuuluvad. */
-function planSections(): Section[] {
+function planSections(col?: Side): Section[] {
   const p = store.plan, tr = tiers(), units = sideUnits(p, planSide()), solo = soloPlan(), isAdm = tr.edit.startsWith('a');
   const own = planSide(), adm: BriefTier = own === 'b' ? 'ab' : 'ar', canOwn = tr.canEdit && (solo || tr.edit === own), clip = loadOrder();
   const draw = (...g: GraphicType[]) => g.map((k) => btn('g_' + k, t(('g_' + k) as Key), tool === `g:${k}` && !drawFoe)).join('');
   // kelle käsku kirjutatakse: admin valib poole, enda plaanis saab valida ka kõrgema üksuse käsu ja oma plaani vahel
-  const sides: Side[] = store.plan.op || currentRole()?.kind !== 'side' ? ['b', 'r'] : [own];
-  const who = isAdm || solo ? `<div class="row side2">${sides.flatMap((x) => (solo ? [`a${x}`, x] : [`a${x}`]) as BriefTier[]).map((k) => `<button data-bs="${k}" class="${tr.edit === k ? 'on' : ''}">${esc(t(`tier_${k}`))}</button>`).join('')}</div>` : '';
+  const sides: Side[] = col ? [col] : store.plan.op || currentRole()?.kind !== 'side' ? ['b', 'r'] : [own];
+  const who = solo || (isAdm && !col) ? `<div class="row side2">${sides.flatMap((x) => (solo ? [`a${x}`, x] : [`a${x}`]) as BriefTier[]).map((k) => `<button data-bs="${k}" class="${tr.edit === k ? 'on' : ''}">${esc(t(`tier_${k}`))}</button>`).join('')}</div>` : '';
   // iga punkti all kopeerimise nupud: kõrgema üksuse käsust oma plaani, lõikelauale ja sealt siia
   const has = (k: BriefTier, id: PointId | 'all') => hasPoint(p.briefs[k], id) || ((id === 'time' || id === 'all') && phaseLines(p, k, solo).length > 0);
   const cp = (id: PointId | 'all') => copyBarHtml(id, { mine: canOwn && hasPoint(p.briefs[adm], id) || canOwn && !solo && has(adm, id), copy: has(tr.edit, id) || has(tr.read, id),
@@ -272,7 +317,7 @@ function planSections(): Section[] {
   const point = (id: PointId, body: string, tools = '', kids?: Section[]): Section => ({ id, title: t(`sec_${id}`), body: `${cp(id)}${tools && `<div class="tools">${tools}</div>`}${body}`, kids });
   // TOM: kõigepealt etapp ja valmisolek; lahtimõtlemise ajal ainult olukord ja ülesanne, sest kaarti see etapp ei muuda
   const s = inTom() ? session!.tom! : null;
-  const tom: Section[] = s ? [{ id: 'tom', title: t('tomTitle'), body: tomSectionHtml(s, session!.role.kind === 'side' ? session!.side : null, session!.isHost, !!currentUser()?.admin) }] : [];
+  const tom: Section[] = s && (!col || col === mainCol()) ? [{ id: 'tom', title: t('tomTitle'), body: tomSectionHtml(s, session!.role.kind === 'side' ? session!.side : null, session!.isHost, !!currentUser()?.admin) }] : [];
   if (s?.phase === 'wait') return tom;
   const think = s?.phase === 'think';
   // TOM-is näeb pool admini käsku ainult lugemiseks; enda plaanis (ilma ühise mänguta) saab kirjutada mõlemad
@@ -373,10 +418,10 @@ function planSit(): { foe: string; ours: string } {
   const attach = can ? attachHtml({ name: [(f as SymbolFeature).designation, t(`ut_${gameTypeOf(f as SymbolFeature)!}`)].filter(Boolean).join(' '), now: (f as SymbolFeature).att, nodes: orgOptions(me), give: true, take: false }, esc) : '';
   return { foe: sitSideHtml(side(otherSide(me)), esc), ours: sitSideHtml(side(me), esc) + attach };
 }
-function gameSit(): Section[] {
+function gameSit(me: Side = session?.side ?? 'b'): Section[] {
   const v = state?.view;
   if (!v || !session) return [];
-  const me = session.side, sc = session.scenario, foe: Side = me === 'b' ? 'r' : 'b';
+  const sc = session.scenario, foe: Side = me === 'b' ? 'r' : 'b';
   const orgOf = (u: UnitView) => sc.units.find((x) => x.id === rootOf(u))?.org;
   const row = (u: UnitView) => ({ id: u.id, name: u.name || t(`ut_${u.type}`), on: gameSet.has(u.id), sub: u.att ? `${t('attNow')}: ${nodeName(u.att) ?? '–'}` : [nodeName(orgOf(u)), unitStatus(u)].filter(Boolean).join(' · ') });
   const res = (s: Side) => (sc.reserve ?? []).filter((u) => u.side === s).map((u) => ({ id: u.id, name: u.name }));
@@ -471,11 +516,11 @@ const missionMarks = (list: { kind: MissionKind; to: LngLat }[]): Feature[] => l
 const give = (o: Order) => session?.order(part && o.unitId === part.id && PART_ORDERS.includes(o.kind) ? { ...o, slots: part.slots } : o);
 
 /** Mängu menüü: aeg, valitud üksus, käsud, üksused, tuletoetus, ettekanded ja kirjalik käsk. */
-function playSections(): Section[] {
+function playSections(col?: Side): Section[] {
   if (session instanceof ReplaySession) return replaySections(session);
-  const own = commandedUnits(), c = orderContext(), host = session!.isHost, v = state?.view, off = host ? '' : 'disabled';
+  const own = commandedUnits().filter((u) => !col || u.side === col), c = orderContext(), host = session!.isHost, v = state?.view, off = host ? '' : 'disabled';
   const noPause = canPause() ? '' : 'disabled';
-  const sides: Side[] = v?.all && session!.role.kind === 'admin' ? ['b', 'r'] : [session!.side], sc = session!.scenario;
+  const sides: Side[] = col ? [col] : v?.all && session!.role.kind === 'admin' ? ['b', 'r'] : [session!.side], sc = session!.scenario;
   const nameOfUnit = (id: string) => v?.units.find((u) => u.id === id)?.name || sc.units.find((u) => u.id === id)?.name || '–';
   const fires = sides.flatMap((x) => firesOf(sc, x));
   const run: Section = { id: 'run', title: t('sec_run'), body: `<p class="small">${esc(t('hudClock'))} <b>${v ? clockAt(v.t) : ''}</b> · ${esc(t('hudElapsed'))} <b>${v ? fmtTime(v.t) : ''}</b></p><div class="clock"><button id="gPause" class="${state?.paused ? '' : 'on'}" ${noPause}>${esc(state?.paused ? t('resume') : t('pause'))}</button></div>
@@ -496,10 +541,11 @@ function playSections(): Section[] {
   const dmg: Section = { id: 'dmg', title: t('sec_dmg'), body: v ? damageHtml(reports, !!v.all, v.side, esc) : '' };
   const rep: Section = { id: 'rep', title: t('sec_rep'), body: `<div id="events">${reports.slice(-80).reverse().map(reportRow).join('')}</div>` };
   const brief: Section = { id: 'brief', title: t('sec_brief'), body: briefReadHtml(sides.flatMap(tiersOf).map((k) => [k, sc.briefs?.[k]]), nameOfUnit) };
+  const common = !col || col === mainCol();
   return [
-    roleSection(), run, ...adminSection(), brief,
-    { id: 'own', title: t('sec_own'), body: '', kids: [{ id: 'sit', title: t('sec_sit'), body: '', kids: gameSit() }, { id: 'bat', title: t('sec_bat'), body: '', kids: [fir, orders, mine] }] },
-    { id: 'log', title: t('sec_log'), body: '', kids: [rep, dmg] },
+    roleSection(), ...(common ? [run, ...adminSection()] : []), brief,
+    { id: 'own', title: t('sec_own'), body: '', kids: [{ id: 'sit', title: t('sec_sit'), body: '', kids: gameSit(col) }, { id: 'bat', title: t('sec_bat'), body: '', kids: [fir, orders, mine] }] },
+    ...(common ? [{ id: 'log', title: t('sec_log'), body: '', kids: [rep, dmg] }] : []),
   ];
 }
 
@@ -615,15 +661,18 @@ $('quick').addEventListener('wheel', (e) => {
 function renderLeft() {
   const el = $('left');
   if (mode === 'play' && !session) return;
-  const list = mode === 'plan' ? planSections() : playSections();
-  document.body.classList.toggle('pins-left', anyPin(list, ui.pins));
-  morph(el, sectionsHtml(list, ui, { pin: t('pin') }, esc));
+  const two = twoMenus(), list = two ? sideSections('b') : mode === 'plan' ? planSections() : playSections(), shut = two ? (['b', 'r'] as Side[]).filter(colShut).length : 0;
+  document.body.classList.toggle('pins-left', anyPin(list, ui.pins) || (two && anyPin(sideSections('r'), ui.pins, 'r:')));
+  document.body.classList.toggle('duo', two);
+  document.body.classList.toggle('shut1', shut === 1);
+  document.body.classList.toggle('shut2', shut === 2);
+  morph(el, two ? twoMenusHtml() : sectionsHtml(list, ui, { pin: t('pin') }, esc));
   renderQuick();
   renderSide();
   renderWho();
   if (mode === 'play') { const b = document.getElementById('gPause'); if (b) b.onclick = () => session?.control({ paused: !state?.paused }); return; }
   // planeerimise nupud (avatud osades)
-  const on = (id: string, fn: () => void) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+  const on = (id: string, fn: () => void) => { for (const b of document.querySelectorAll<HTMLElement>(`[id="${id}"]`)) b.onclick = fn; };
   for (const [id, k] of [['fTasks', 'tasks'], ['fWorks', 'works']] as const) on(id, () => {
     fly = fly === k ? null : k;
     if (tool === 'symbol') tool = 'select';
@@ -774,7 +823,7 @@ $('left').addEventListener('change', (e) => { if (mode === 'plan') applyField(e.
 $('left').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');
   if (!b || mode !== 'plan' || sitClick(b)) return;
-  if (b.dataset.bs) { const k = b.dataset.bs as BriefTier; briefSide = tierSide(k); briefOwn = !k.startsWith('a'); placing = null; renderLeft(); renderPlanMap(); return renderTimeline(); }
+  if (b.dataset.bs) { const k = b.dataset.bs as BriefTier; briefSide = tierSide(k); briefOwn[briefSide] = !k.startsWith('a'); placing = null; renderLeft(); renderPlanMap(); return renderTimeline(); }
   if (b.dataset.b === 'weather') return void fetchWeather();
   if (b.dataset.cp) return copyOrder(b.dataset.cp as 'mine', b.dataset.pt as PointId | 'all');
   // tingmärgi valik avaneb kohe õige poolega; telefonis läheb menüü eest ära, et valik ja kaart oleksid korraga näha
@@ -1904,7 +1953,12 @@ map.on('click', (e) => {
   }
   if (missionAim && plannedSel().length) { const m = missionAim; missionAim = null; return planMission(m, ll, e.originalEvent.shiftKey); }
   closeUnitMenu();
-  if (tool === 'select') { selected = hit(e); renderPlanMap(); renderLeft(); if (selected) openUnitMenu(selected, e.point.x, e.point.y); return; }
+  if (tool === 'select') {
+    selected = hit(e);
+    // mängu juhil läheb kirjutamine selle poole menüüsse, kelle märgi ta valis
+    const f = store.find(selected), s = f?.kind === 'symbol' ? affSide(f.aff) : null;
+    if (s) activateCol(s);
+    renderPlanMap(); renderLeft(); if (selected) openUnitMenu(selected, e.point.x, e.point.y); return; }
   if (tool === 'delete') {
     const fid = hit(e);
     const f = store.find(fid);
@@ -3105,7 +3159,7 @@ function renderHandles() {
       b.onclick = () => {
         togglePanel(side);
         if (isNarrow()) return;
-        ui.hidden = (['left', 'right'] as const).filter((x) => document.body.classList.contains(`hide-${x}`));
+        ui.hidden = [...ui.hidden.filter((x) => x.startsWith('col-')), ...(['left', 'right'] as const).filter((x) => document.body.classList.contains(`hide-${x}`))];
         saveSettings(settings);
       };
       $('app').appendChild(b);
