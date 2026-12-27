@@ -8,15 +8,16 @@ import { info } from './help';
 import { codeHtml, sectionCode } from './labels';
 import { ENEMY_ARROWS } from './quickbar';
 import { isArrow, isFlat } from './geometry';
+import { phaseName } from './sched';
 import { CTRL_AREAS, CTRL_SHORT, isCtrl } from './plan';
 import type { GraphicFeature, GraphicType, LngLat, Plan, SymbolFeature } from './plan';
 
-/** Ajajoone väli ja nupp: sisestatud aeg läheb joonega kaasa ajagraafikusse. */
+/** Ajajoone väli ja nupp: sisestatud aeg läheb joonega kaasa Timeline’i. */
 export const timeField = (esc: (s: unknown) => string, on: boolean) =>
-  `<div class="whenbox"><label class="f">${esc(t('upWhen'))}<input data-whenin maxlength="20" placeholder="D+3"></label><button data-whendraw class="${on ? 'on' : ''}"><span>${esc(t('upWhenDraw'))}</span></button></div>`;
+  `<div class="whenbox"><label class="f">${esc(t('upWhen'))}<input data-whenin maxlength="30" placeholder="D+3"></label><button data-whendraw class="${on ? 'on' : ''}"><span>${esc(t('upWhenDraw'))}</span></button></div>`;
 /** Joonistatud ajajoone aeg muutmiseks. */
 export const whenInput = (esc: (s: unknown) => string, f: GraphicFeature) =>
-  `<label class="f">${esc(t('upWhen'))}<input data-gwhen="${esc(f.id)}" maxlength="20" value="${esc(f.when ?? '')}" placeholder="D+3"></label>`;
+  `<label class="f">${esc(t('upWhen'))}<input data-gwhen="${esc(f.id)}" maxlength="30" value="${esc(f.when ?? '')}" placeholder="D+3"></label>`;
 /** Selle poole käsu juurde ülevalt määratud märgid. */
 export const upMarks = (p: Plan, side: Side): GraphicFeature[] => p.features.filter((f): f is GraphicFeature => f.kind === 'graphic' && !!f.up && !f.est && f.color === side);
 /** Poole oma vastase analüüs: kõik tema hinnangud, ka need, mis on joonistatud D1.2 ja D1.3 all. */
@@ -54,7 +55,14 @@ export function upMenuHtml(m: UpMenu): string {
     const who = (key: 'resp' | 'outer', label: Key) => `<label class="f">${esc(t(label))}<input data-upwho="${key}" data-id="${esc(f.id)}" list="upUnits-${m.side}" maxlength="60" value="${esc(f[key] ?? '')}" placeholder="${esc(t('upRespPh'))}"></label>`;
     const flat = f.gtype === 'boundary' && isFlat(f.coords);
     const fields = f.gtype === 'area' ? who('resp', 'upResp') + who('outer', 'upOuter') : f.gtype === 'boundary' ? who('resp', flat ? 'upNorth' : 'upWest') + who('outer', flat ? 'upSouth' : 'upEast') : '';
-    return row + (can && !foe ? (f.gtype === 'phase' ? whenInput(esc, f) : fields) : '');
+    const sched = (key: 'stage' | 'from' | 'until' | 'next', label: Key, ph: string) => `<label class="f">${esc(t(label))}<input data-sched="${key}" data-id="${esc(f.id)}" maxlength="${key === 'from' || key === 'until' ? 30 : 60}"${key === 'next' ? ` list="upUnits-${m.side}"` : ''} value="${esc(f.sched?.[key] ?? '')}" placeholder="${esc(ph)}"></label>`;
+    // vastutusala etapp ja ajad; üleandmise saab siduda ülevalt antud etapijoonega
+    const lines = m.marks.filter((x) => x.gtype === 'phase');
+    const times = f.gtype === 'area' ? sched('stage', 'upStage', t('upStagePh')) + sched('from', 'upFrom', 'D+1') + sched('until', 'upUntil', '271500DET26')
+      + `<label class="f">${esc(t('upHandLine'))}<select data-sched="line" data-id="${esc(f.id)}"><option value="">–</option>${lines.map((x) => `<option value="${esc(x.id)}"${f.sched?.line === x.id ? ' selected' : ''}>${esc([phaseName(x.label) || 'PL', x.when].filter(Boolean).join(' '))}</option>`).join('')}</select></label>`
+      + sched('next', 'upNext', t('upRespPh')) : '';
+    const phase = f.gtype === 'phase' ? `<label class="f">${esc(t('upLineName'))}<input data-gname="${esc(f.id)}" maxlength="40" value="${esc(f.label)}" placeholder="JACK"></label>${whenInput(esc, f)}` : '';
+    return row + (can && !foe ? phase + fields + times : '');
   }).join('');
   const own = m.edit ? `<div class="tools">${tool('area', t('upArea'), false, t('upArea'))}${tool('objective', t('upObj'), false)}${tool('boundary', t('g_boundary'), false)}${tool('text', t('g_text'), false)}</div>${timeField(esc, m.active?.g === 'phase' && !m.active.foe)}` : '';
   // B2: vastase üksused ja nende manöövrid; B3: muu analüüs (alad ja märkused). Mõlemad on oma poole oletus

@@ -6,11 +6,11 @@ import { esc, hhmm, triggerText, type LightInput } from './orderbook';
 import type { TimeLine } from './timelines';
 
 /**
- * Ajagraafik kaardi all. Suletult on näha ainult kellaajad ja rõhutatult hetke kellaaeg; kolmnurk avab sündmused.
- * Sündmused tulevad käsust ise: ajagraafiku tegevused, kellaajaga tuleülesanded ja kõik ajad käsu tekstist (ordertimes.ts).
+ * Timeline kaardi all. Suletult on näha ainult kellaajad ja rõhutatult hetke kellaaeg; kolmnurk avab sündmused.
+ * Sündmused tulevad käsust ise: Timeline’i tegevused, kellaajaga tuleülesanded ja kõik ajad käsu tekstist (ordertimes.ts).
  */
 export interface TimelineData {
-  sc: LightInput; /** Ajagraafiku pikkus; mängu ajal vähemalt nii pikk, kui lahing on kestnud. */ durationMin: number; sides: Side[]; /** Kas sündmused on lahti. */ open: boolean; /** Riba laius pikslites: selle järgi mahuvad sündmuste nimed üksteise kõrvale. */ width: number;
+  sc: LightInput; /** Timeline’i pikkus; mängu ajal vähemalt nii pikk, kui lahing on kestnud. */ durationMin: number; sides: Side[]; /** Kas sündmused on lahti. */ open: boolean; /** Riba laius pikslites: selle järgi mahuvad sündmuste nimed üksteise kõrvale. */ width: number;
   briefs: Partial<Record<BriefTier, Brief>>;
   /** Mänguaeg sekundites, planeerimisel puudub. */
   now?: number;
@@ -21,7 +21,7 @@ export interface TimelineData {
   lines?: TimeLine[];
 }
 /** `far` on käsust leitud aeg, mis jääb lahingust kaugele: see on riba servas ega venita kellaaegu kokku. */
-interface Bar { start: number; end: number; text: string; title: string; far?: boolean; /** Kaardi ajajoon: ajagraafikus katkendlik. */ line?: boolean }
+interface Bar { start: number; end: number; text: string; title: string; far?: boolean; /** Kaardi ajajoon: Timeline’is katkendlik. */ line?: boolean }
 
 /** Kattuvad tegevused lähevad eri ridadele; `size` on sündmuse laius koos nimega samades ühikutes kui `at`. */
 function lanes(list: Bar[], at: (b: Bar) => number, size: (b: Bar) => number): Bar[][] {
@@ -66,22 +66,37 @@ function eventRows(d: TimelineData, side: Side, start: number): [string, string,
     ['ind', t('tlInd'), [...items(adm, true), ...items(own, true)]], ['fire', t('tlFire'), fires]];
 }
 
+const dayOf = (min: number) => Math.floor(min / 1440);
+const dName = (day: number) => `D${day < 0 ? '' : '+'}${day}`;
+
 export function timelineHtml(d: TimelineData): string {
   const start = d.sc.startMin ?? 600, both = d.sides.length > 1;
   // mängu juht näeb mõlema poole sündmusi: siis on kummalgi poolel üks rida
   const rows: [string, string, Bar[]][] = both ? d.sides.map((s) => [`side-${s}`, t(s === 'b' ? 'sideB' : 'sideR'), eventRows(d, s, start).flatMap((r) => r[2])]) : eventRows(d, d.sides[0], start);
+  // kaardi ajajooned mitmel päeval: siis on riba päevade mõõtkavas ja iga sündmus oma õigel kohal
+  const multi = rows.some((r) => r[2].some((b) => b.line && dayOf(b.start) !== dayOf(start)));
+  if (multi) for (const r of rows) r[2] = r[2].map((b) => ({ ...b, far: false }));
   // vahemik: kogu mäng ja kõik sellest välja jäävad tegevused
   const all = rows.flatMap((r) => r[2]).filter((x) => !x.far);
-  const from = Math.min(start, ...all.map((x) => x.start)), to = Math.max(start + d.durationMin, ...all.map((x) => x.end)), span = Math.max(1, to - from);
+  let from = Math.min(start, ...all.map((x) => x.start)), to = Math.max(start + d.durationMin, ...all.map((x) => x.end));
+  if (multi) { from = dayOf(from) * 1440; to = (dayOf(to) + 1) * 1440; }
+  const span = Math.max(1, to - from);
   const part = (m: number) => Math.max(0, Math.min(1, (m - from) / span)), pct = (m: number) => `${(part(m) * 100).toFixed(2)}%`;
   const mix = (l: number) => `rgb(${[[14, 214], [22, 226], [48, 232]].map(([a, b]) => Math.round(a + (b - a) * l)).join()})`;
-  const sky = Array.from({ length: 41 }, (_, i) => { const m = from + (span * i) / 40; return `${mix(lightAt(d.sc, (m - start) * 60))} ${i * 2.5}%`; }).join();
+  const samples = multi ? Math.min(200, Math.ceil(span / 180)) : 40;
+  const sky = Array.from({ length: samples + 1 }, (_, i) => { const m = from + (span * i) / samples; return `${mix(lightAt(d.sc, (m - start) * 60))} ${+((i * 100) / samples).toFixed(2)}%`; }).join();
   const step = [5, 10, 15, 30, 60, 120, 240, 480].find((s) => span / s <= Math.max(4, Math.min(12, d.width / 52))) ?? 720;
   const ticks: number[] = [];
-  for (let m = Math.ceil(from / step) * step; m <= to; m += step) ticks.push(m);
+  if (!multi) for (let m = Math.ceil(from / step) * step; m <= to; m += step) ticks.push(m);
+  // mitu päeva: päevade piirid (nii tihedalt, kui nimed mahuvad) ja laia päeva sees keskpäev
+  const days = multi ? span / 1440 : 0, every = Math.max(1, Math.ceil(days / Math.max(1, Math.floor(d.width / 44))));
+  const marks = multi
+    ? Array.from({ length: Math.ceil(days / every) }, (_, i) => from + i * every * 1440).map((m) => `<span class="tick day" style="left:${pct(m)}">${dName(dayOf(m))}</span>`).join('')
+      + (d.width / days >= 140 ? Array.from({ length: days }, (_, i) => from + i * 1440 + 720).map((m) => `<span class="tick" style="left:${pct(m)}">12:00</span>`).join('') : '')
+    : ticks.map((m) => `<span class="tick" style="left:${pct(m)}">${hhmm(m)}</span>`).join('');
   const clock = d.clock === undefined ? '' : `<b class="tl-clock" style="left:clamp(0px, calc(${pct(d.clock)} - 27px), calc(100% - 54px))" title="${esc(t(d.now === undefined ? 'clockStart' : 'clockGame'))}">${hhmm(d.clock)}</b>`;
   const strip = `<div class="tl-row sky"><button id="tlToggle" class="tl-open" aria-expanded="${d.open}" title="${esc(t('tlToggle'))}">${codeHtml(sectionCode('tl'))}<span>${esc(t('timeline'))}</span></button>
-    <div class="tl-track" style="background:linear-gradient(90deg,${sky})">${ticks.map((m) => `<span class="tick" style="left:${pct(m)}">${hhmm(m)}</span>`).join('')}${rows.flatMap((r) => r[2]).filter((b) => b.line && !b.far).map((b) => `<i class="tl-line" style="left:${pct(b.start)}" title="${esc(b.title)}"></i>`).join('')}${clock}</div></div>`;
+    <div class="tl-track" style="background:linear-gradient(90deg,${sky})">${marks}${rows.flatMap((r) => r[2]).filter((b) => b.line && !b.far).map((b) => `<i class="tl-line" style="left:${pct(b.start)}" title="${esc(b.title)}"></i>`).join('')}${clock}</div></div>`;
   if (!d.open) return strip;
 
   // sündmused: nimi on riba peal või selle järel, terve tekst tuleb klõpsuga

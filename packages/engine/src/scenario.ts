@@ -1,3 +1,4 @@
+import { parseSched } from './types.js';
 import type { GameState, Graphic, Scenario, Side, TerrainFile, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
 import { DOCTRINES, MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
@@ -71,7 +72,7 @@ export const parseDoctrine = (v: any): Scenario['doctrine'] =>
 
 const parseGraphics = (raw: unknown): Graphic[] => (Array.isArray(raw) ? raw : []).slice(0, 300).map((w) => ({
   id: str(w?.id, 64), gtype: str(w?.gtype, 24), color: w?.color === 'b' || w?.color === 'r' ? w.color : 'k', label: str(w?.label, 60),
-  ...(w?.up === true ? { up: true as const } : {}), ...(w?.resp ? { resp: str(w.resp, 60) } : {}), ...(w?.outer ? { outer: str(w.outer, 60) } : {}), ...(w?.when ? { when: str(w.when, 20) } : {}),
+  ...(w?.up === true ? { up: true as const } : {}), ...(w?.resp ? { resp: str(w.resp, 60) } : {}), ...(w?.outer ? { outer: str(w.outer, 60) } : {}), ...(parseSched(w?.sched) ? { sched: parseSched(w?.sched) } : {}), ...(w?.when ? { when: str(w.when, 20) } : {}),
   ...((w?.est === 'b' && w?.color === 'r') || (w?.est === 'r' && w?.color === 'b') ? { est: w.est as Side } : {}),
   pts: (Array.isArray(w?.pts) ? w.pts : []).slice(0, 500).map(pt),
 }));

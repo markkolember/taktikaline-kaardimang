@@ -55,8 +55,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
 
   afterAll(async () => { await browser?.close();
     // server salvestab peatudes veel mängud: kaust kustutatakse alles pärast seda
-    if (server && server.exitCode === null) { const gone = new Promise((ok) => server.once('exit', ok)); server.kill(); await gone; }
-    rmSync(data, { recursive: true, force: true }); });
+    if (server && server.exitCode === null) { const gone = new Promise((ok) => server!.once('exit', ok)); server.kill(); await gone; }
+    rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
   it.each(SIZES)('välja A nupud ja nende kirjad ei kattu, ekraan %i x %i', async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });

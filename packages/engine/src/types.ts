@@ -134,6 +134,8 @@ export interface Graphic {
   resp?: string;
   /** Kes vastutab teisel pool piiri. */
   outer?: string;
+  /** Vastutusala etapp ja ajad. */
+  sched?: AreaSched;
   /** Ajajoone aeg (nt D+3). */
   when?: string;
   label: string;
@@ -198,7 +200,7 @@ export interface FireTask {
   why: string;
   end: string;
 }
-/** Ajagraafiku tegevus. Aeg on minutites alguspäeva keskööst. `indirect` on kaudne tegevus (näiteks naabri oma). */
+/** Timeline’i tegevus. Aeg on minutites alguspäeva keskööst. `indirect` on kaudne tegevus (näiteks naabri oma). */
 export interface TimelineItem { id: string; start: number; end: number; text: string; who: string; indirect: boolean }
 /** Üksuse ülesanne käsus: mida, millega, miks ja lõppeesmärk. */
 export interface UnitTask { unit: string; what: string; with: string; why: string; end: string }
@@ -254,7 +256,7 @@ export interface Scenario {
   /** Reserv: need üksused on olemas, aga ei ole kaardil ega osale mängus. */
   reserve?: UnitPlan[];
   objectives: Objective[];
-  /** Planeeritud kestus minutites: ajagraafiku pikkus ja arvuti tempo. Mängu see ei lõpeta. */
+  /** Planeeritud kestus minutites: Timeline’i pikkus ja arvuti tempo. Mängu see ei lõpeta. */
   durationMin: number;
   /** Mitu minutit kestab kaeviku (tase 2) valmimine. Kerge vari on valmis kolmandiku, katvari kahekordse ajaga. */
   digMin?: number;
@@ -584,3 +586,12 @@ export type OrderBody =
   | { kind: 'drop'; unitId: string }
   /** Käivitab tuletoetuse plaani ülesande kohe. */
   | { kind: 'fireTask'; unitId: string; task: string };
+
+/** Vastutusala vastutus ajas: mis etapis, mis ajast mis ajani ning millisel etapijoonel kellele üle antakse. */
+export interface AreaSched { stage?: string; from?: string; until?: string; /** Üleandmise etapijoone id. */ line?: string; /** Kes võtab üle. */ next?: string }
+export const SCHED_KEYS = ['stage', 'from', 'until', 'line', 'next'] as const;
+export function parseSched(raw: unknown): AreaSched | undefined {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const got = SCHED_KEYS.flatMap((k) => (typeof o[k] === 'string' && o[k] ? [[k, (o[k] as string).slice(0, 60)]] : []));
+  return got.length ? Object.fromEntries(got) : undefined;
+}

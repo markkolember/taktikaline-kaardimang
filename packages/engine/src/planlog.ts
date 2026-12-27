@@ -18,7 +18,7 @@ export type PlanAct =
   | { k: 'route'; name: string; n: number }
   | { k: 'unit'; name: string }
   | { k: 'text'; f: BriefText; text: string }
-  /** Mitu joonist, ülesannet, tuleülesannet või ajagraafiku rida plaanis nüüd on. */
+  /** Mitu joonist, ülesannet, tuleülesannet või Timeline’i rida plaanis nüüd on. */
   | { k: 'graphics' | 'tasks' | 'fires' | 'timeline'; n: number }
   | { k: 'ready' | 'unready' };
 export interface PlanStep {
