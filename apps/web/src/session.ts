@@ -233,10 +233,10 @@ export class NetSession implements Session {
   }
 
   /** Mäng ühisest operatsioonist: stsenaariumi paneb kokku server ja saadab ainult selle poole osa. */
-  static hostOp(op: number, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel): Promise<NetSession> {
+  static hostOp(op: number, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel, help?: boolean): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
     s.setRole(role);
-    return s.open({ t: 'create', op, role, ai, keepH, level }, 'joined');
+    return s.open({ t: 'create', op, role, ai, keepH, level, help }, 'joined');
   }
 
   /** Uus mäng salvestatud olukorrast. */

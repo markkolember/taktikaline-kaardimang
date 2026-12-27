@@ -127,7 +127,11 @@ button.bar { min-height: 0; border: 0; border-left: 3px solid rgba(0,0,0,.55); t
 .tl-row.day .sun { position: absolute; top: 0; bottom: 0; width: 1px; background: #ff9d2e; } .tl-row.day .sun.dawn, .tl-row.day .sun.dusk { background: #7fa8d8; }
 .tl-row.day .nowd { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
 .tl-now { position: absolute; left: 98px; right: 0; top: 0; bottom: 0; pointer-events: none; } .tl-now i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
-.opnow { font-size: 12px; color: var(--acc); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* salvestamise olek ülaribal ja osas L: roheline = salvestatud, kollane = salvestamata, punane = mustand ei salvestu */
+#top .savenow { font-size: 12px; }
+.savenow::before { content: '●'; margin-right: 5px; } .savenow.saved::before { color: #6fcf7f; } .savenow.dirty::before, .savenow.none::before { color: #f0b94a; } .savenow.bad { color: var(--red); font-weight: 700; }
+.saveinfo { margin: 8px 0; padding: 6px 10px; border-left: 3px solid #f0b94a; font-size: 13px; } .saveinfo.saved { border-color: #6fcf7f; } .saveinfo.bad { border-color: var(--red); } .saveinfo p { margin: 2px 0; }
+dialog .ask { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; } dialog.plans:has(.ask) { width: min(440px, 92vw); min-width: 0; }
 .hud div { white-space: nowrap; } .hud .wx { font-weight: 500; font-size: 12px; line-height: 21px; }
 .hud > div { flex: none; } .hud > .wx { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 @container map (max-width: 780px) { .hud .wx { display: none; } } .hud { box-sizing: border-box; max-width: calc(100% - 236px); }

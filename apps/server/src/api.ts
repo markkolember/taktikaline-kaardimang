@@ -411,6 +411,8 @@ export class Api {
         if (data.length > PLAN_MAX) throw new HttpError(413, 'tooBig');
         const id = b.id == null ? null : Number(b.id);
         if (id == null && this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
+        // `rev` on salvestus, mille pealt muudeti: teises arvutis vahepeal salvestatut üle ei kirjutata
+        if (id != null && Number.isInteger(b.rev) && (this.db.plan(u.id, id)?.updated ?? b.rev) !== b.rev) throw new HttpError(409, 'baseChanged');
         const meta = this.db.savePlan(u.id, id, name, data);
         if (!meta) throw new HttpError(404, 'noPlan');
         return send(200, { plan: meta });
@@ -431,7 +433,7 @@ export class Api {
         const name = String(b.name ?? '').trim().slice(0, 80) || 'Operatsioon';
         try {
           if (act === 'get') return send(200, this.ops.get(Number(b.id), u, b.role));
-          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000)) });
+          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000), { rev: Number.isInteger(b.rev) ? b.rev : null, from: Number.isInteger(b.from) ? b.from : null }) });
           if (act === 'meta') { this.ops.meta(Number(b.id), b); return send(200, { ops: this.ops.list(true) }); }
           if (act === 'free') { this.ops.free(Number(b.id)); return send(200, { ok: true }); }
           if (act === 'org') {
@@ -444,7 +446,7 @@ export class Api {
           if (act === 'delete') return this.db.deleteOp(Number(b.id)) ? send(200, { ok: true }) : send(404, { error: 'noOp' });
         } catch (e) {
           const code = (e as Error).message;
-          const status = ({ noOp: 404, noOpOrg: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403, sideLocked: 403 } as Record<string, number>)[code];
+          const status = ({ noOp: 404, noOpOrg: 404, opChanged: 409, baseChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403, sideLocked: 403 } as Record<string, number>)[code];
           if (status) throw new HttpError(status, code);
           throw e;
         }
