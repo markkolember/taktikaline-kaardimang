@@ -1,6 +1,7 @@
 import type { AiLevel, Contact, GameState, Objective, Order, Side, Unit } from './types.js';
 import { callForFire } from './fires.js';
 import { UNITS } from './units.js';
+import { specOf } from './arms.js';
 import { CONTROL_RADIUS, PINNED, applyOrder, dist, random } from './sim.js';
 import { droneAI } from './drones.js';
 import { runColumns } from './column.js';
@@ -58,7 +59,7 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
   const column = runColumns(g, side, units.filter(led), known, seen, order);
 
   for (const u of units) {
-    const spec = UNITS[u.type];
+    const spec = specOf(g.scenario, u.type);
     const busy = u.path.length > 0 || u.route.length > 0;
     const home = { x: u.home[0], y: u.home[1] };
     const recentFire = g.t - u.hitAt < 15;

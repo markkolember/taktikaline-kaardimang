@@ -13,7 +13,7 @@ const SECTIONS: Record<string, string> = {
   // vasak serv ainult mängu ajal ja järelarutelus
   run: 'G', adm: 'H', log: 'I', rep: 'I1', dmg: 'I2', aar: 'J', aarcmd: 'J1', aarplan: 'J2', aarord: 'J3', aarcmp: 'J4', aardmg: 'J5',
   // parem serv
-  players: 'K', games: 'L', replay: 'M', templates: 'N', org: 'P', kits: 'R', shown: 'S', showF: 'S1', showH: 'S2', layers: 'S3',
+  players: 'K', games: 'L', replay: 'M', templates: 'N', org: 'P', kits: 'R', arms: 'R1', kitlist: 'R2', shown: 'S', showF: 'S1', showH: 'S2', layers: 'S3',
   setup: 'T', area: 'T1', rules: 'T2', tomset: 'T3', config: 'T4', file: 'T5', props: 'V',
 };
 
@@ -32,7 +32,7 @@ const OTHER: Record<string, string> = {
   basemap: 'Z1', analysis: 'Z2', overlays: 'Z3', mgrs: 'Z4', showTerrain: 'Z5',
   relief: 'T4.1', exag: 'T4.2', buildings3d: 'T4.3', assist: 'T4.4', symbolSize: 'T4.5', levels: 'T4.6',
   forces: 'N1', tpl: 'N2', lead: 'P1', pair: 'P2', addBde: 'P3', oeCount: 'P4', oeUnder: 'P5',
-  kit: 'R1', kitN: 'R2', kitRng: 'R3', kitEff: 'R4', kitCap: 'R5', kitNote: 'R6', kitSum: 'R7',
+  kit: 'R2.1', kitN: 'R2.2', kitRng: 'R2.3', kitEff: 'R2.4', kitCap: 'R2.5', kitNote: 'R2.6', kitSum: 'R2.7',
 };
 
 export const sectionCode = (id: string) => SECTIONS[id] ?? '';

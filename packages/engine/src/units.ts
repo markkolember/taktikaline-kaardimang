@@ -62,7 +62,7 @@ const SPECS: Record<UnitType, UnitSpec> = {
   },
   mor: {
     name: 'Miinipildujarühm', speed: 1.2, terrainSpeed: [1, 0.6, 0.4, 0, 0.8, 1.1],
-    vision: 500, range: 3000, minRange: 400, firepower: 0.3, armored: false, sidc: 'SFGPUCFM---C---', strength: 6, dismounted: true, indirect: true, ammoTime: 180,
+    vision: 500, range: 6000, minRange: 400, firepower: 0.3, armored: false, sidc: 'SFGPUCFM---C---', strength: 6, dismounted: true, indirect: true, ammoTime: 180,
     role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 6, rounds: 6, blast: 70, dmg: 9, spread: 35, flight: 20, safe: 150 },
   },
   boat: {
@@ -90,7 +90,7 @@ const SPECS: Record<UnitType, UnitSpec> = {
   },
   mtlb: {
     name: 'MT-LB', speed: 8, terrainSpeed: [0.8, 0, 0.3, 0.17, 0.6, 1.6],
-    vision: 800, range: 800, minRange: 0, firepower: 0.3, armored: true, sidc: 'SFGPEVAA-------', strength: 2, dismounted: false, indirect: false, ammoTime: 900,
+    vision: 800, range: 1900, minRange: 0, firepower: 0.3, armored: true, sidc: 'SFGPEVAA-------', strength: 2, dismounted: false, indirect: false, ammoTime: 900,
     role: 'afv', anti: 0.15, tough: 1, seats: 11,
   },
   bmd2: {
@@ -116,20 +116,20 @@ const SPECS: Record<UnitType, UnitSpec> = {
     role: 'inf', anti: 0.35, tough: 1, seats: 0,
   },
   mor81: {
-    name: '81 mm miinipildujad', speed: 1.3, terrainSpeed: [1, 0.65, 0.4, 0, 0.8, 1.1],
-    vision: 500, range: 2400, minRange: 150, firepower: 0.25, armored: false, sidc: 'SFGPUCFML--B---', strength: 6, dismounted: true, indirect: true, ammoTime: 200,
+    name: '81/82 mm miinipildujad', speed: 1.3, terrainSpeed: [1, 0.65, 0.4, 0, 0.8, 1.1],
+    vision: 500, range: 5000, minRange: 150, firepower: 0.25, armored: false, sidc: 'SFGPUCFML--B---', strength: 6, dismounted: true, indirect: true, ammoTime: 200,
     role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 4, rounds: 8, blast: 45, dmg: 6, spread: 30, flight: 18, safe: 120 },
   },
 
   // --- Iseliikuv kaudtuli ---
   nona: {
     name: '2S9 Nona', speed: 8, terrainSpeed: [0.9, 0, 0, 0.25, 0.6, 1.6],
-    vision: 600, range: 8800, minRange: 500, firepower: 0.35, armored: true, sidc: 'SFGPUCFMS------', strength: 4, dismounted: false, indirect: true, ammoTime: 320,
+    vision: 600, range: 6000, minRange: 500, firepower: 0.35, armored: true, sidc: 'SFGPUCFMS------', strength: 4, dismounted: false, indirect: true, ammoTime: 320,
     role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 8, rounds: 6, blast: 75, dmg: 10, spread: 40, flight: 25, safe: 200 },
   },
   spg: {
     name: 'Iseliikuv haubits', speed: 7, terrainSpeed: [0.7, 0, 0, 0, 0.5, 1.5],
-    vision: 500, range: 15000, minRange: 2000, firepower: 0.5, armored: true, sidc: 'SFGPUCFHE------', strength: 5, dismounted: false, indirect: true, ammoTime: 300,
+    vision: 500, range: 8000, minRange: 2000, firepower: 0.5, armored: true, sidc: 'SFGPUCFHE------', strength: 5, dismounted: false, indirect: true, ammoTime: 300,
     role: 'fires', anti: 1, tough: 1, seats: 0, gun: { interval: 10, rounds: 6, blast: 100, dmg: 16, spread: 50, flight: 30, safe: 300 },
   },
   mlrs: {

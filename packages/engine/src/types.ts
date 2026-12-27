@@ -205,6 +205,10 @@ export const VISIONS: Vision[] = ['all', 'seen', 'live', 'memory'];
 /** Admini enda vaade: mõlemad pooled korraga ('all') või ühe poole pilt sama täpselt, nagu see pool ise näeks. */
 export interface Eye { vision: Vision; side: Side }
 
+/** Relvastuse seaded ühe üksuse liigi kohta (arms.ts): kaugused meetrites, mõju metsas (%), varu täitmise aeg (min) ja päevavarud. */
+export interface Arms { range: number; minRange: number; trees: number; refill: number; dos: number }
+export type ArmsSet = Partial<Record<UnitType, Partial<Arms>>>;
+
 export interface Scenario {
   id: string;
   name: string;
@@ -220,6 +224,8 @@ export interface Scenario {
   durationMin: number;
   /** Mitu minutit kestab kaeviku (tase 2) valmimine. Kerge vari on valmis kolmandiku, katvari kahekordse ajaga. */
   digMin?: number;
+  /** Plaanis muudetud relvastuse seaded. */
+  arms?: ArmsSet;
   seed: number;
   graphics?: Graphic[];
   /** Mängu algusaeg minutites keskööst (kohalik aeg) ja kuu 1–12. Neist sõltub valgus. */
@@ -288,6 +294,8 @@ export interface Unit extends UnitPlan {
   supp: number;
   /** Laskemoon protsentides. */
   ammo: number;
+  /** Järelejäänud päevavarud (DOS), millest laskemoona täiendatakse. */
+  dos?: number;
   /** Kaevumine 0–3 (vt DigLevel): kasvab paigal olles ja vähendab kahju. */
   dug: number;
   /** Millise tasemeni kaevutakse. */
@@ -327,6 +335,8 @@ export interface Round {
   /** Plahvatuse raadius ja kahju, kui need erinevad miinipilduja omast. */
   r?: number;
   dmg?: number;
+  /** Kui suur osa mõjust metsas alles jääb (0–1). */
+  trees?: number;
 }
 
 /** Millest kahju tekkis: otsetuli, kaudtuli, FPV-droon, drooni heide või miin. */

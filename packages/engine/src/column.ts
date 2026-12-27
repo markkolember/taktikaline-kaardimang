@@ -9,6 +9,7 @@
  */
 import type { Contact, GameState, Objective, Order, Pt, Side, Unit, UnitType } from './types.js';
 import { UNITS } from './units.js';
+import { specOf } from './arms.js';
 import { cellAt, Terrain } from './terrain.js';
 import { findPath } from './path.js';
 import { dist, men } from './sim.js';
@@ -151,7 +152,7 @@ export function runColumns(g: GameState, side: Side, units: Unit[], known: Conta
     // vaba stiil saadab reservi juba siis, kui teadaolevaid vastaseid on pool nii palju kui ees olijaid
     return left <= 1 - t.battle.commitLoss / 100 || g.t > g.scenario.durationMin * 60 * 0.6 || (t.style === 'free' && known.length * 2 >= size * left);
   };
-  const engaged = (u: Unit) => !UNITS[u.type].indirect && seen.some((c) => dist(c, u) <= UNITS[u.type].range * 0.9);
+  const engaged = (u: Unit) => !UNITS[u.type].indirect && seen.some((c) => dist(c, u) <= specOf(g.scenario, u.type).range * 0.9);
 
   let prev: Unit[] = [];
   for (const { e, own } of els) {
@@ -175,7 +176,7 @@ export function runColumns(g: GameState, side: Side, units: Unit[], known: Conta
   function march(e: TacticElement, own: Unit[], s: ElementState, called: boolean, enemy: number, toGoal: number) {
     const cars = own.filter((u) => UNITS[u.type].seats > 0), riders = (v: Unit) => v.cargo ?? [];
     // miinipildujad tulevad maha ja kaudtuli jääb tavaliste reeglite hooleks, kui sihtmärk või eesmärk on laskekauguses
-    const ready = (u: Unit) => UNITS[u.type].indirect && (toGoal <= UNITS[u.type].range * 0.5 || known.some((c) => dist(c, u) <= UNITS[u.type].range * 0.9 && dist(c, u) >= UNITS[u.type].minRange));
+    const ready = (u: Unit) => UNITS[u.type].indirect && (toGoal <= specOf(g.scenario, u.type).range * 0.5 || known.some((c) => dist(c, u) <= specOf(g.scenario, u.type).range * 0.9 && dist(c, u) >= UNITS[u.type].minRange));
     const waiting = new Set<string>();
     for (const v of cars) if (riders(v).some((c) => ready({ ...c, x: v.x, y: v.y }))) { order({ kind: 'dismount', unitId: v.id }); done.add(v.id); waiting.add(v.id); }
     const move: Unit[] = [], far = toGoal > t!.battle.deployAt && enemy > MUST_DEPLOY;

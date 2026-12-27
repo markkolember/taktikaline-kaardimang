@@ -9,11 +9,12 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  AI_LEVELS, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  AI_LEVELS, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, parseArms, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsTo, crewOf, partSlots, rootOf, type MissionKind, type Order, type Stance,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
+import { armsHtml } from './armsview';
 import {
   BRANCHES, CATALOG, ECHELONS, ROLES, app6Sidc, entry, loadApp6, nameOf, sidcFor, symbolImage, symbolSvg, unitSidc,
   type Aff, type RoleKey,
@@ -1051,13 +1052,13 @@ function rightSections(): Section[] {
   const box = (id: string, title: Key, kids?: Section[]): Section => ({ id, title: t(title), body: kids ? '' : `<div id="rb_${id}"></div>`, kids });
   const adm = currentRole()?.kind === 'admin', free = !session;
   return [
-    box('players', 'sec_players'), box('games', 'sec_games'), box('replay', 'sec_replay'), box('templates', 'sec_templates'), box('org', 'sec_org'), box('kits', 'sec_kits'),
+    box('players', 'sec_players'), box('games', 'sec_games'), box('replay', 'sec_replay'), box('templates', 'sec_templates'), box('org', 'sec_org'), box('kits', 'sec_kits', [box('arms', 'armsT'), box('kitlist', 'sec_kitlist')]),
     box('shown', 'sec_shown', [...showSections(settings, session instanceof ReplaySession ? null : myNode(), esc), box('layers', 'layers')]),
     box('setup', 'sec_setup', [...(free ? [box('area', 'sec_area'), box('rules', 'sec_rules'), ...(adm && tiers().canWeather ? [box('tomset', 'sec_tomset')] : [])] : []), box('config', 'config'), box('file', 'file')]),
   ];
 }
 const RIGHT: Record<string, (body: HTMLElement) => void> = {
-  players: (b) => renderPlayers(b), games: (b) => renderGames(b), replay: (b) => renderReplays(b), templates: (b) => renderTemplates(b), org: (b) => renderOrg(b), kits: (b) => renderKits(b),
+  players: (b) => renderPlayers(b), games: (b) => renderGames(b), replay: (b) => renderReplays(b), templates: (b) => renderTemplates(b), org: (b) => renderOrg(b), arms: (b) => renderArms(b), kitlist: (b) => renderKits(b),
   layers: (b) => renderLayers(b), area: (b) => renderArea(b), rules: (b) => renderRules(b), tomset: (b) => renderTomSet(b), config: (b) => renderConfig(b), file: (b) => renderFile(b),
 };
 function renderRight() {
@@ -1092,7 +1093,18 @@ function renderTemplates(body: HTMLElement) {
   body.innerHTML = forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force' && !tacticPick, admin: currentRole()?.kind === 'admin', saved: templates });
   bindForces(body);
 }
-/** Poole kõik masinad ja relvad kokku koos kauguste ja mõjuga. Mängija näeb ainult oma poolt. */
+/** R1. Relvastuse tabel üksuse liigi kaupa (armsview.ts). Muuta tohib see, kes määrab mängu reeglid; mängu ajal on see lugemiseks. */
+function renderArms(body: HTMLElement) {
+  const arms = session ? session.scenario.arms : store.plan.arms;
+  const used = session ? state?.view.units.map((u) => u.type) ?? [] : gameUnits(store.plan).map((x) => x.type);
+  body.innerHTML = armsHtml(arms, used, !session && !rulesLock()) || `<p class="small">${esc(t('armsNone'))}</p>`;
+  // tühi lahter taastab vaikeväärtuse
+  body.querySelectorAll<HTMLInputElement>('[data-arm]').forEach((x) => (x.onchange = () => store.change((pl) => {
+    const type = x.dataset.arm as UnitType, own = { ...pl.arms?.[type], [x.dataset.k!]: x.value === '' ? undefined : +x.value };
+    pl.arms = parseArms({ ...pl.arms, [type]: own });
+  })));
+}
+/** R2. Poole kõik masinad ja relvad kokku koos kauguste ja mõjuga. Mängija näeb ainult oma poolt. */
 function renderKits(body: HTMLElement) {
   const role = currentRole(), side = role?.kind === 'side' ? role.side : null;
   body.innerHTML = `${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => {
@@ -1634,7 +1646,7 @@ function renderUnitInfo(body: HTMLElement) {
   const u = v?.units.find((x) => x.id === gameSel);
   if (!u || !v || !session) { body.innerHTML = `<p class="small">${esc(t('orderHelp'))}</p>`; return; }
   const own = u.side === v.side || !!v.all;
-  const spec = UNITS[u.type];
+  const spec = specOf(session.scenario, u.type);
   const meter = (label: string, val: number, cls: string) => `<div class="meter"><span>${esc(label)}</span><b>${Math.round(val)}%</b><i class="${cls}" style="width:${Math.max(0, Math.min(100, val))}%"></i></div>`;
   morph(body, `
     <div style="text-align:center">${symbolSvg(lookSidc(u), 40)}</div>
@@ -1642,7 +1654,7 @@ function renderUnitInfo(body: HTMLElement) {
     ${gameSet.size > 1 ? `<p class="small">${esc(t('selectedN').replace('{n}', String(gameSet.size)))}</p>` : ''}
     ${meter(t('hp'), u.hp, 'hp')}
     ${own ? `<p>${men(u)}/${u.strength} ${esc(t('men'))}</p>
-      ${meter(t('ammo'), u.ammo ?? 0, 'am')}${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
+      ${meter(t('ammo'), u.ammo ?? 0, 'am')}<p class="small">${esc(t('dosLeft'))}: ${((u.dos10 ?? 0) / 10).toLocaleString(lang() === 'en' ? 'en' : 'et')}</p>${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
       <p class="small">${esc(t('task'))}: ${esc(unitStatus(u))}</p>
       ${spec.dismounted ? `<p class="small">${esc(digText(u))}</p>` : spec.armored && u.type !== 'boat' && (u.dug ?? 0) < 100 ? `<p class="small">${esc(t('hullHelp'))}</p>` : ''}
       ${spec.seats ? `<p class="small">${esc(seatsText(u))}</p>` : ''}${u.drones ? `<p class="small">${esc(droneText(u))}</p>` : ''}
@@ -2772,7 +2784,7 @@ function flyTo(sel: UnitView[], to: Pt, kind: 'fpv' | 'isr') {
 
 function fireAt(sel: UnitView[], to: Pt, shell: 'he' | 'smoke') {
   const able = sel.filter((u) => {
-    const d = Math.hypot(u.x - to[0], u.y - to[1]), s = UNITS[u.type];
+    const d = Math.hypot(u.x - to[0], u.y - to[1]), s = specOf(session!.scenario, u.type);
     return canFireAt(u) && (u.ammo ?? 0) > 0 && d <= s.range && d >= s.minRange;
   });
   if (!able.length) return toast(t('outOfRange'));
@@ -2870,7 +2882,7 @@ function renderGame() {
   const ring = (u: UnitView, r: number, color: string): Feature => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: circle(ll(u.x, u.y), r, 64) }, properties: { color } });
   const ringed = selectedOrInfo();
   setData(map, 'rings', (ringed.length > 3 ? ringed.filter((u) => u.id === gameSel) : ringed).flatMap((u) => {
-    const s = UNITS[u.type];
+    const s = specOf(scn, u.type);
     return [ring(u, seeRange(s.vision, light, v.weather), '#ffffff'), ring(u, s.range, '#f2b631'), ...(s.minRange ? [ring(u, s.minRange, '#f2b631')] : [])];
   }));
   const objs: Feature[] = settings.show.objectives ? scn.objectives.flatMap((o) => {
