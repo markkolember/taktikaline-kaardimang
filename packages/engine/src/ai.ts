@@ -1,4 +1,4 @@
-import type { AiLevel, Contact, GameState, Objective, Order, Side, Unit } from './types.js';
+import type { AiLevel, Contact, GameState, Objective, Order, Pt, Side, Unit } from './types.js';
 import { callForFire } from './fires.js';
 import { UNITS } from './units.js';
 import { specOf } from './arms.js';
@@ -7,7 +7,7 @@ import { droneAI } from './drones.js';
 import { runColumns } from './column.js';
 import { commitSecond, followPoint, ride, staffFor, wingPoint } from './doctrine.js';
 import { ahead, courseOf, flankPoint, holdPoint } from './commander.js';
-import { CONCEAL, Terrain, terrainAt } from './terrain.js';
+import { CONCEAL, Terrain, cellCenter, terrainAt } from './terrain.js';
 
 /**
  * Mängusisene arvuti: juhib vastast ja neid oma poole üksusi, mida ükski mängija ei juhi.
@@ -22,7 +22,8 @@ import { CONCEAL, Terrain, terrainAt } from './terrain.js';
  *  5. Droonidega üksus saadab luuredrooni eesmärgi kohale ja FPV nähtava vastase pihta.
  *  6. Jalavägi sõidab pikema maa masina peal ja tuleb enne eesmärki maha. Valitud taktika (motolaskurid, õhudessant)
  *     lisab tuleettevalmistuse, teise ešeloni ja tiivalt mineku (doctrine.ts).
- *  7. Lahinguüksus läheb nähtava vastase suhtes tuleulatusse, eelistades varjet, muidu oma eesmärgile.
+ *  7. Lahinguüksus läheb nähtava vastase suhtes tuleulatusse, eelistades varjet, muidu oma eesmärgile. Kui eesmärk pole kohale
+ *     jõudes veel oma käes ja vastast ei nähta, otsitakse eesmärgi ümbrus läbi. Oma üksused ei lähe samasse punkti.
  *
  * Vastase ülema valitud variant (commander.ts) muudab punkte 1 ja 7: tiivalt minek, kaitse või viivitus.
  * Raskusaste kehtib ainult arvuti juhitavale poolele; mängija poole juhtimata üksused tegutsevad keskmiselt.
@@ -34,6 +35,8 @@ const LEVEL: Record<AiLevel, { think: number; memory: number; mass: boolean; smo
   /** Reageerib kiiresti, mäletab kaua, hoiab jõu koos. */
   hard: { think: 3, memory: 240, mass: true, smoke: true, drones: true, together: true },
 };
+/** Nii suur vahe (m) jäetakse oma üksuste vahele, kui neile kohta valitakse. */
+export const SPACING = 40;
 /** Kaitses loetakse selle raadiuse sees olev üksus positsioonil olevaks. */
 const HOLD_RADIUS = 500;
 const levelOf = (l?: AiLevel) => LEVEL[l ?? 'normal'];
@@ -50,6 +53,8 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
   const modeOf = (u: Unit) => (g.ai.includes(side) || g.auto.includes(u.id) || u.mode === 'manual' ? (UNITS[u.type].role === 'rec' ? 'recon' : 'attack') : u.mode);
   const goals = assignGoals(g, side, units.filter((u) => modeOf(u) !== 'defend'), known, lv.mass);
   const led = (u: Unit) => g.ai.includes(side) || g.auto.includes(u.id);
+  // jalavägi sõidab masinaga ka siis, kui mängija on käitumiseks valinud rünnaku
+  const riders = units.filter((u) => led(u) || u.mode === 'attack');
   // kaitses ja viivituses saadetakse kõik ühele eesmärgile, muidu jagab staap need ise
   if (post) for (const u of units) goals.set(u.id, post);
   const staff = holding ? undefined : staffFor(g, side);
@@ -69,8 +74,12 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     if (u.hp < 30 || u.ammo < (spec.gun?.interval === 1 ? 80 : 8)) {
       if (lv.smoke && recentFire && u.smoke > 0 && u.supp > 40) order({ kind: 'smoke', unitId: u.id });
       if (dist(u, home) > 100 && (!busy || !headingTo(u, home))) {
-        order({ kind: 'pace', unitId: u.id, pace: 'normal' });
-        order({ kind: 'move', unitId: u.id, to: u.home });
+        // algkoht võib olla metsas, kuhu masin tagasi ei pääse: siis lähim vaba koht, mitte kõik samasse ruutu
+        const to = passable(g, u, home.x, home.y) ? u.home : coverNear(g, u, home.x, home.y, 60);
+        if (dist(u, { x: to[0], y: to[1] }) > SPACING / 2) {
+          order({ kind: 'pace', unitId: u.id, pace: 'normal' });
+          order({ kind: 'move', unitId: u.id, to });
+        }
       }
       continue;
     }
@@ -81,7 +90,7 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     }
 
     if (column.has(u.id)) continue;
-    if (led(u) && ride(g, u, goals, units, known, order)) continue;
+    if (riders.includes(u) && ride(g, u, goals, riders, known, order)) continue;
     // tühi veok lahingusse ei lähe
     if (spec.role === 'truck' && !u.cargo?.length) continue;
 
@@ -169,9 +178,11 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       if (u.digTo < 2) order({ kind: 'dig', unitId: u.id, level: 2 });
       continue;
     }
-    if (!o || dist(u, o) < 60) continue;
+    if (!o) continue;
+    const open = combat && !holding && g.control[o.id] !== side;
+    if (dist(u, o) < 60 && !open) continue;
     // tühi soomuk toetab jalaväge tulega tagantpoolt, mitte ei sõida ees eesmärgile
-    if (led(u) && spec.role === 'afv' && spec.seats && !u.cargo?.length && g.control[o.id] !== side && dist(u, o) < 450
+    if (riders.includes(u) && spec.role === 'afv' && spec.seats && !u.cargo?.length && g.control[o.id] !== side && dist(u, o) < 450
       && g.units.some((x) => x.side === side && UNITS[x.type].role === 'inf' && dist(x, u) < 800)) continue;
     if (u.type === 'boat') {
       if (dist(u, o) > spec.range * 0.7) order({ kind: 'move', unitId: u.id, to: [o.x + (random(g) - 0.5) * 800, o.y + (random(g) - 0.5) * 800] });
@@ -185,12 +196,15 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     } else if (dist(u, o) > CONTROL_RADIUS * 0.8) {
       const wing = course === 'flank_left' || course === 'flank_right' ? flankPoint(g.scenario, u, o, course === 'flank_left' ? -1 : 1) : staff && wingPoint(g, u, o, staff);
       if (wing && order({ kind: 'move', unitId: u.id, to: coverNear(g, u, wing[0], wing[1], 200) })) {
-        order({ kind: 'move', unitId: u.id, to: [o.x, o.y], append: true });
+        order({ kind: 'move', unitId: u.id, to: coverNear(g, u, o.x, o.y, CONTROL_RADIUS * 0.6), append: true });
         pace();
         continue;
       }
-      order({ kind: 'move', unitId: u.id, to: coverNear(g, u, o.x, o.y, CONTROL_RADIUS * 0.6) });
-    }
+      const to = coverNear(g, u, o.x, o.y, CONTROL_RADIUS * 0.6);
+      // lähemal kohta ei ole: jäädakse siia, aga oma käes mitteolevat eesmärki otsitakse edasi
+      if (dist(u, { x: to[0], y: to[1] }) > SPACING / 2) order({ kind: 'move', unitId: u.id, to });
+      else if (open) search(g, u, o, order);
+    } else if (open) search(g, u, o, order);
     pace();
   }
 }
@@ -248,15 +262,50 @@ function nearest<T extends { x: number; y: number }>(u: { x: number; y: number }
   return b;
 }
 
-/** Otsib antud punkti lähedalt kõige parema varjega maastiku (mets või asula), kuhu üksus pääseb. */
-function coverNear(g: GameState, u: Unit, x: number, y: number, r: number): [number, number] {
-  const ter = g.scenario.terrain, spd = UNITS[u.type].terrainSpeed;
-  let best: [number, number] = [x, y], bc = CONCEAL[terrainAt(ter, x, y)] ?? 1;
-  for (let i = 0; i < 12; i++) {
-    const a = random(g) * Math.PI * 2, d = random(g) * r;
-    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
-    const cls = terrainAt(ter, px, py), c = CONCEAL[cls] ?? 1;
-    if (c < bc && cls !== Terrain.water && spd[cls] > 0) { bc = c; best = [px, py]; }
+/** Kohad, kus oma teised üksused seisavad või kuhu nad lähevad. */
+const takenBy = (g: GameState, u: Unit): Pt[] => g.units.filter((x) => x.side === u.side && x !== u).map((x) => x.route.at(-1) ?? x.path.at(-1) ?? [x.x, x.y]);
+const gapTo = (list: Pt[], x: number, y: number) => list.reduce((m, p) => Math.min(m, Math.hypot(p[0] - x, p[1] - y)), Infinity);
+const passable = (g: GameState, u: Unit, x: number, y: number) => {
+  const cls = terrainAt(g.scenario.terrain, x, y);
+  return cls !== Terrain.water && UNITS[u.type].terrainSpeed[cls] > 0;
+};
+
+/** Otsib antud punkti lähedalt kõige parema varjega maastiku (mets või asula), kuhu üksus pääseb ja kus oma üksusi ei ole. */
+function coverNear(g: GameState, u: Unit, x: number, y: number, r: number): Pt {
+  const ter = g.scenario.terrain, taken = takenBy(g, u);
+  let best: Pt | null = null, bc = Infinity;
+  for (let i = 0; i <= 12; i++) {
+    // esimesena proovitakse punkti ennast
+    const a = i ? random(g) * Math.PI * 2 : 0, d = i ? random(g) * r : 0;
+    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d, c = CONCEAL[terrainAt(ter, px, py)] ?? 1;
+    if (c < bc && passable(g, u, px, py) && gapTo(taken, px, py) >= SPACING) { bc = c; best = [px, py]; }
   }
-  return best;
+  return best ?? freeCell(g, u, x, y, taken) ?? [x, y];
+}
+
+/** Lähim vaba ruut, kuhu üksus pääseb: ringide kaupa punktist väljapoole, kuni 500 m. */
+function freeCell(g: GameState, u: Unit, x: number, y: number, taken: Pt[]): Pt | null {
+  const ter = g.scenario.terrain, cx = Math.floor(x / ter.cell), cy = Math.floor(y / ter.cell);
+  for (let r = 0; r * ter.cell <= 500; r++) {
+    let best: Pt | null = null, bd = Infinity;
+    for (let j = cy - r; j <= cy + r; j++) for (let i = cx - r; i <= cx + r; i++) {
+      if (Math.max(Math.abs(i - cx), Math.abs(j - cy)) !== r || i < 0 || j < 0 || i >= ter.w || j >= ter.h) continue;
+      const p = cellCenter(ter, j * ter.w + i), d = Math.hypot(p[0] - x, p[1] - y);
+      if (d < bd && passable(g, u, p[0], p[1]) && gapTo(taken, p[0], p[1]) >= SPACING) { bd = d; best = p; }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+/** Eesmärgi ümbruse läbiotsimine: minnakse sinna, kus oma üksusi kõige vähem on. Nii jagavad kõik ala omavahel ära. */
+function search(g: GameState, u: Unit, o: Objective, order: (o: Order) => boolean) {
+  const taken = [...takenBy(g, u), [u.x, u.y] as Pt];
+  let best: Pt | null = null, bd = SPACING;
+  for (let i = 0; i < 12; i++) {
+    const a = random(g) * Math.PI * 2, d = Math.sqrt(random(g)) * CONTROL_RADIUS, x = o.x + Math.cos(a) * d, y = o.y + Math.sin(a) * d;
+    const gap = gapTo(taken, x, y);
+    if (gap > bd && passable(g, u, x, y)) { bd = gap; best = [x, y]; }
+  }
+  if (best) order({ kind: 'move', unitId: u.id, to: best });
 }

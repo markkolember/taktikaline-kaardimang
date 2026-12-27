@@ -19,12 +19,27 @@ const offsetOf = (x: string, y: string): any => {
   return ['interpolate', ['linear'], ['coalesce', ['get', x], 0], -4096, at(-4096), 4096, at(4096)];
 };
 
+// --- Algvaade: koht, kus kasutaja viimati oli, esimesel korral kogu Eesti ---
+
+const VIEW_KEY = 'tkm-view';
+const ESTONIA: [number, number, number, number] = [21.7, 57.45, 28.3, 59.75];
+function startView(): Partial<maplibregl.MapOptions> {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY) || 'null');
+    if (Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) && Math.abs(v[0]) <= 180 && Math.abs(v[1]) <= 85) return { center: [v[0], v[1]], zoom: v[2] };
+  } catch { /* localStorage puudub või on vigane */ }
+  return { bounds: ESTONIA, fitBoundsOptions: { padding: 20 } };
+}
+function keepView(map: MLMap) {
+  const c = map.getCenter();
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify([+c.lng.toFixed(5), +c.lat.toFixed(5), +map.getZoom().toFixed(2)])); } catch { /* */ }
+}
+
 export function createMap(container: HTMLElement, s: Settings): MLMap {
   registerLest();
   const map = new maplibregl.Map({
     container,
-    center: [24.05, 59.32],
-    zoom: 13,
+    ...startView(),
     maxZoom: 20,
     hash: false,
     attributionControl: { compact: true },
@@ -46,6 +61,7 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
+  map.on('moveend', () => keepView(map));
   map.on('load', () => {
     addOverlayLayers(map);
     applyBasemap(map, s);
@@ -153,9 +169,10 @@ function addOverlayLayers(map: MLMap) {
     },
     paint: { 'icon-opacity': ['coalesce', ['get', 'op'], 1] },
   });
-  map.addLayer({
-    id: 'sym-hp', type: 'symbol', source: 'symbols', filter: ['has', 'hp'],
-    layout: { 'text-field': ['get', 'hp'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': offsetOf('hx', 'hy'), 'text-allow-overlap': true },
+  // seis märgi all: kattuvatest jääb nähtavale üks, valitud üksuse oma on alati näha (ülemine kiht saab koha enne)
+  for (const sel of [0, 1]) map.addLayer({
+    id: sel ? 'sym-hp-sel' : 'sym-hp', type: 'symbol', source: 'symbols', filter: ['all', ['has', 'hp'], ['==', ['coalesce', ['get', 'keep'], 0], sel]],
+    layout: { 'text-field': ['get', 'hp'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': offsetOf('hx', 'hy'), 'text-padding': 1, 'text-allow-overlap': !!sel },
     paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
 
