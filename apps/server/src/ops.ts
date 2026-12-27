@@ -124,7 +124,8 @@ export class Ops {
   saveSide(id: number, rawRole: unknown, data: any, part: unknown, rev: number | null, user: { id: number; username: string; admin: boolean }) {
     const side = this.sideOf(rawRole, true);
     if (JSON.parse(this.find(id, user.admin).data).tom?.on === true) fail('tomOp');
-    this.claim(id, user, side);
+    // salvestamine ise poolt ei lukusta: poole vahetusel salvestab leht enne senise poole töö ja see lukustaks vana poole uuesti
+    this.claim(id, user, side, false);
     if (!data || !Array.isArray(data.features) || !Array.isArray(data.layers)) fail('badPlan');
     const cur = this.db.opSide(id, side);
     if ((cur?.updated ?? null) !== (rev ?? null)) fail('opChanged');

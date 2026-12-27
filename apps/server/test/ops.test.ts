@@ -275,7 +275,10 @@ describe('operatsioonid, tulemused ja seaded', () => {
     // admin vabastab valiku, mängija ise ei saa
     expect((await call('/api/ops/free', { id: op.id }, max)).status).toBe(403);
     expect((await call('/api/ops/free', { id: op.id }, boss)).status).toBe(200);
+    // leht salvestab poole vahetusel enne senise poole plaani: see ei tohi vana poolt uuesti lukustada
+    expect((await call('/api/ops/side', { id: op.id, role: blue, ...stf }, max)).status).toBe(200);
     expect((await get(red, max)).status).toBe(200);
+    expect((await get(blue, max)).data.error).toBe('sideLocked');
     await call('/api/ops/delete', { id: op.id }, boss);
   });
 
