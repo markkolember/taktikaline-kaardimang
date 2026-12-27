@@ -4,22 +4,23 @@
  * info('võti') lisab nupu; kui võtit pole, ei lisata midagi.
  */
 import { lang } from './i18n';
+import { codeHtml, infoCode } from './labels';
 
 type Txt = { et: string; en: string };
 const H: Record<string, Txt> = {
   // --- vasak: käsk ja selle punktid
-  'sec.ord': { et: 'Kõrgema ülema käsk, mille alusel sa planeerid. Ühises mängus kirjutab selle admin kummalegi poolele eraldi.', en: 'The higher commander’s order you plan from.' },
-  'sec.own': { et: 'Minu käsk: sinu enda käsk alluvatele. Tee enne lahenduskäik.', en: 'Your own order to your subordinates.' },
+  'sec.ord': { et: 'Kõrgema ülema viie punkti käsk või eelkäsk (WARNO), mille alusel sa planeerid. Ühises mängus kirjutab selle admin kummalegi poolele eraldi.', en: 'The higher commander’s five-point order or warning order you plan from.' },
+  'sec.own': { et: 'Minu käsk alluvatele punktide 0–5 järgi. Iga punkti taga on selle etapi tööriistad. Tee enne lahenduskäik (C).', en: 'Your order to subordinates, points 0–5. Each point holds the tools for that step.' },
   'sec.adm': { et: 'Admin: mida mängijad ja sina näed, korrektuurid pausi ajal ja hetke olukorra salvestamine.', en: 'Admin: visibility, corrections while paused and saving the situation.' },
-  'sec.env': { et: '0. Keskkond: ilm, valgus, maastik ja muu, mis mõjutab kõiki pooli (nähtavus, liikumine, side).', en: '0. Environment: weather, light, terrain and anything else that affects all sides.' },
-  'sec.sit': { et: '1. Olukord: vastase jõud, asukoht ja tõenäoline tegevus ning omade naaberüksused ja toetus.', en: '1. Situation: enemy forces, location and likely action, plus own neighbours and support.' },
-  'sec.up': { et: '2. Kõrgema ülema tahe: mida ülem tahab saavutada ja miks. Selle järgi otsustad ka siis, kui olukord muutub.', en: '2. Higher commander’s intent: what is to be achieved and why.' },
-  'sec.bat': { et: '3. Lahinguplaan: kuidas ülesanne täidetakse ja mis on iga allüksuse ülesanne. Nooled ja alad joonistad kaardile siit.', en: '3. Battle plan: how the mission is done and the task of each sub-unit.' },
-  'sec.time': { et: '3.1 Ajagraafik ja etapijooned: millal mis toimub ja millise joone ületamine alustab järgmist etappi.', en: '3.1 Timeline and phase lines: when things happen and which line starts the next phase.' },
-  'sec.fire': { et: '3.2 Tuletoetus: kaudtule ülesanded, sihtmärgid ja millal tuli avatakse (kellaaeg, vastane lähedal või käsu peale).', en: '3.2 Fire support: indirect fire tasks, targets and triggers.' },
-  'sec.sup': { et: '4. Tagamine: laskemoon, toit, vesi, kütus, haavatute evakuatsioon ja remont.', en: '4. Sustainment: ammunition, food, water, fuel, casualty evacuation and repair.' },
-  'sec.sig': { et: '5. Side ja juhtimine: ülema asukoht, asendaja, sidevahendid, kutsungid ja kokkulepitud märguanded.', en: '5. Signal and command: commander’s location, deputy, means, call signs and signals.' },
-  'sec.sol': { et: 'Lahenduskäik: sinu enda mõttekäik käsu põhjal – järeldused, vastase tõenäoline manööver, võtmemaastik ja ülesanded jagudele.', en: 'Your solution: your own reasoning from the order.' },
+  'sec.env': { et: 'Keskkond: ilm, valgus, maastik ja muu, mis mõjutab kõiki pooli (nähtavus, liikumine, side).', en: 'Environment: weather, light, terrain and anything else that affects all sides.' },
+  'sec.sit': { et: 'Olukord: vastase jõud, asukoht ja tõenäoline tegevus ning omade naaberüksused ja toetus.', en: 'Situation: enemy forces, location and likely action, plus own neighbours and support.' },
+  'sec.up': { et: 'Kõrgema ülema tahe: mida ülem tahab saavutada ja miks. Selle järgi otsustad ka siis, kui olukord muutub.', en: 'Higher commander’s intent: what is to be achieved and why.' },
+  'sec.bat': { et: 'Lahinguplaan: ülema kavatsus, ülesanded üksuste kaupa, positsioonid, manööver, ajagraafik ja tuletoetus.', en: 'Battle plan: intent, tasks per unit, positions, manoeuvre, timeline and fires.' },
+  'sec.time': { et: 'Ajagraafik ja etapijooned: millal mis toimub ja millise joone ületamine alustab järgmist etappi.', en: 'Timeline and phase lines: when things happen and which line starts the next phase.' },
+  'sec.fire': { et: 'Tuletoetus: kaudtule ülesanded, sihtmärgid ja millal tuli avatakse (kellaaeg, vastane lähedal või käsu peale).', en: 'Fire support: indirect fire tasks, targets and triggers.' },
+  'sec.sup': { et: 'Tagamine: laskemoon, toit, vesi, kütus, haavatute evakuatsioon ja remont.', en: 'Sustainment: ammunition, food, water, fuel, casualty evacuation and repair.' },
+  'sec.sig': { et: 'Side ja juhtimine: ülema asukoht, asendaja, sidevahendid, kutsungid ja kokkulepitud märguanded.', en: 'Signal and command: commander’s location, deputy, means, call signs and signals.' },
+  'sec.sol': { et: 'Otsustusprotsess ja lahenduskäik: tavaliselt 15 minutit ülesande lahtimõtlemiseks ja 30 minutit plaani tegemiseks. KOOSTA: VA tõenäoline manööver, võtmemaastik, ülesanded jagudele, positsioonid, koondtulealad, pioneeri- ja kaudtulekavand, probleemid. KIRJELDA: 5 olulisimat järeldust, HVT, HPT, ISR ja FPV.', en: 'Decision process and solution: usually 15 minutes to think and 30 minutes to plan.' },
   'sec.tom': { et: 'Taktikaline otsustusmäng: kõigepealt aeg ülesande lahtimõtlemiseks, siis plaani tegemiseks, siis lahing.', en: 'Tactical decision game: first time to think, then to plan, then the battle.' },
   // --- mängu ajal
   'sec.run': { et: 'Mängu kell, paus, kiirus ja ajahüpe. Kiirust ja hüpet muudab ainult mängu looja või admin.', en: 'Game clock, pause, speed and time jump.' },
@@ -35,8 +36,6 @@ const H: Record<string, Txt> = {
   'sec.layers': { et: 'Plaani kihid: joonistuste ja tingmärkide rühmad. Aktiivsele kihile (●) läheb kõik uus; linnuke peidab või näitab kihti.', en: 'Plan layers: groups of drawings and symbols.' },
   'sec.file': { et: 'Plaani salvestamine, avamine, eksport ja import failina.', en: 'Save, open, export and import plans.' },
   'sec.config': { et: 'Vaate seaded: 3D, tingmärkide suurus ja mis suumil mida koondatakse.', en: 'Map and view settings.' },
-  'sec.game': { et: 'Mängu seaded ja mängud: mänguala, ilm, raskusaste, nähtavus ning mängu loomine ja jagamine.', en: 'Game settings and games.' },
-  'sec.tools': { et: 'Tööriistad: vali ja nihuta, lisa tingmärk, marsruut, kustuta, võta tagasi. Valitud tööriist on kollane.', en: 'Tools. The active tool is yellow.' },
   // --- kaart ja kihid
   basemap: { et: 'Aluskaart on alumine pilt: ortofoto, Eesti kaart, topograafiline, põhikaart jne. Korraga võib olla mitu; ülemise läbipaistvust muutes paistab alumine läbi.', en: 'The base map. You can stack several and change their transparency.' },
   analysis: { et: 'Analüüsi arvutab mäng ise reeglite järgi, välist tehisaru ei kasutata. Tõenäoline manööver on vastase kiireim tee eesmärgile; ohtlikem on tee, mida meie üksused ei näe ega oota. Arvesse läheb ainult see vastane, kellest sinu pool teab.', en: 'The game computes this itself by rules; no external AI is used. The likely manoeuvre is the enemy\'s fastest way to the objective; the most dangerous one avoids what our units see and expect. Only enemies your side knows about are used.' },
@@ -64,19 +63,88 @@ const H: Record<string, Txt> = {
   kitSum: { et: 'Kõigi selle üksuse alluvate masinad ja relvad kokku liidetud.', en: 'Total of all sub-units.' },
   tpl: { et: 'Tüüpstruktuur on valmis puu (nt motolaskurpataljon), mille saab ühe klõpsuga kasutusele võtta. „Muuda“ avab selle redaktoris; valmis tüüp avaneb koopiana ja originaal jääb alles.', en: 'Template structure. Ready-made types open as a copy.' },
   forces: { et: 'Tüüpüksused: vali tüüp, pool ja suurus ning klõpsa kaardil – rühm või kompanii koos toetusega tuleb kaardile rivisse.', en: 'Place a ready-made unit on the map.' },
+  // --- menüüde osad ja käsu väljad
+  'sec.role': { et: 'Kes sa selles mängus oled: pool, ametikoht ja üksus struktuuris. Mängu ajal rolli ei vahetata.', en: 'Who you are: side, post and unit. The role is locked during a game.' },
+  'sec.make': { et: 'KOOSTA: mida sa valmis teed – VA tõenäoline manööver, võtmemaastik, ülesanded jagudele, positsioonid, koondtulealad, pioneerikavand, kaudtulekavand ning probleemid ja toetusvajadus.', en: 'PREPARE: what you produce from the order.' },
+  'sec.tell': { et: 'KIRJELDA: 5 olulisimat järeldust olukorrahinnangust ning HVT, HPT, ISR ja FPV.', en: 'DESCRIBE: five key conclusions, HVT, HPT, ISR and FPV.' },
+  'sec.foe': { et: 'VA üksused, keda sa tead: kus nad on ja kes on reservis. „Lisa VA märk“ paneb kaardile uue.', en: 'Known enemy units and adding new ones.' },
+  'sec.coa': { et: 'VA tõenäoline manööver: kirjelda ja joonista kaardile nooltega. Nool tuleb VA värvi ja nimega „Tõenäoline“. Analüüsi kiht näitab mängu enda arvutatud varianti.', en: 'Likely enemy manoeuvre: describe it and draw it on the map.' },
+  'sec.dng': { et: 'VA ohtlikeim manööver: mis teeks meile kõige rohkem kahju. Nool tuleb VA värvi ja nimega „Ohtlikeim“. Analüüsi kiht näitab mängu enda arvutatud varianti.', en: 'Most dangerous enemy manoeuvre: describe it and draw it on the map.' },
+  'sec.ours': { et: 'Omad üksused ja naabrid: kes on kaardil, reservis või veel paigutamata ning kes on ajutiselt juurde antud.', en: 'Own units and neighbours.' },
+  'sec.troops': { et: 'Ülesanded üksuste kaupa: vali tase ja üksus, siis missioon ja klõps kaardil. Plaanis saab iga üksuse ülesande ka kirjutada.', en: 'Tasks per unit: pick level and unit, then a mission and click the map.' },
+  'sec.pos': { et: 'Omade positsioonid: vastutusalad ja piirid, maastiku läbitavus, oma üksuste märgid ning kaevikud ja tõkked.', en: 'Own positions: areas of responsibility, trafficability, units, trenches and obstacles.' },
+  'sec.man': { et: 'Omade manööver: löögisuunad, marsruudid ja taktikalised tegevused.', en: 'Own manoeuvre: axes, routes and tactical tasks.' },
+  'sec.log': { et: 'Mis mängus juhtus: ettekanded ja kahjud.', en: 'What happened: reports and damage.' },
+  'sec.aar': { et: 'Kelle silmadega ja kui kiiresti salvestust vaadata.', en: 'Whose view and how fast to watch the recording.' },
+  'sec.aarcmd': { et: 'Mida arvuti ülem otsustas ja miks.', en: 'What the computer commander decided.' },
+  'sec.aarplan': { et: 'Kuidas plaan samm-sammult tekkis.', en: 'How the plan came about step by step.' },
+  'sec.aarord': { et: 'Kõik antud käsud kellaajaga.', en: 'All orders with time.' },
+  'sec.aarcmp': { et: 'Plaani ja tegelikkuse võrdlus.', en: 'Plan compared with reality.' },
+  'sec.aardmg': { et: 'Kõik kahjud põhjuse ja ajaga.', en: 'All damage with cause and time.' },
+  'sec.players': { et: 'Kes kelle vastu mängib: arvuti arvuti vastu, inimene arvuti vastu, inimene inimese vastu või inimesed arvuti abiga. Arvuti arvuti vastu algab kiirusega 5×; seda saab mängu käigus muuta.', en: 'Who plays whom: computer v computer, human v computer, human v human, or humans with computer help.' },
+  'sec.games': { et: 'Salvestatud mängud ja plaanid: ava, jätka, salvesta või jaga osalejatele.', en: 'Saved games and plans.' },
+  'sec.replay': { et: 'Mängitud mängude vaatamine ja taasesitamine ning uus mäng varem salvestatud olukorrast.', en: 'Watch played games, or start again from a saved situation.' },
+  'sec.templates': { et: 'Varem salvestatud ja tüüpstruktuurid: võta kasutusele, muuda või pane tüüpüksus kaardile.', en: 'Saved and ready-made structures.' },
+  'sec.kits': { et: 'Relvade ja masinate võimekus: laskekaugused ja mõju kaitse järgi. Admin muudab arve struktuuri redaktoris üksuse juures.', en: 'Weapon and vehicle capability; the admin edits it in the structure editor.' },
+  'sec.shown': { et: 'Milliseid üksusi, jooniseid ja kihte kaardil näidatakse.', en: 'Which units, drawings and layers are shown.' },
+  'sec.showF': { et: 'Omad kaardil: ainult minu üksus, minu üksus ja alluvad või kõik omad ning mis tasemed.', en: 'Own units on the map.' },
+  'sec.showH': { et: 'VA kaardil. Siin saab ainult peita: näha on niikuinii vaid see, mida sinu pool teab.', en: 'Enemy on the map; you can only hide here.' },
+  'sec.setup': { et: 'Kõik seadistused: mänguala, reeglid, TOM, vaade ja failid.', en: 'All settings.' },
+  'sec.area': { et: 'Mänguala, mängu pikkus, algusaeg ja kuupäev.', en: 'Game area, length, start time and date.' },
+  'sec.rules': { et: 'Mängu reeglid: kaevumise aeg, poolte taktika, vaikimisi käitumine ja mida mängijad VA-st näevad.', en: 'Game rules.' },
+  'sec.tomset': { et: 'Taktikaline otsustusmäng: lahtimõtlemise ja plaani tegemise aeg.', en: 'Tactical decision game settings.' },
+  'bt.terrain': { et: 'Kuidas maastik liikumist, varjet ja vaatlust mõjutab.', en: '' },
+  'bt.choke': { et: 'Kohad, kust peab läbi minema ja mida on lihtne sulgeda.', en: '' },
+  'bt.weather': { et: 'Kuidas ilm ja pimedus nähtavust, liikumist ja sidet mõjutavad.', en: '' },
+  'bt.restrict': { et: 'Kus ei tohi liikuda või tuld anda.', en: '' },
+  'bt.civil': { et: 'Kes alal elavad ja kuidas nad meisse suhtuvad.', en: '' },
+  'bt.enemy': { et: 'VA koosseis, asukoht, tugevus ja seisund.', en: '' },
+  'bt.enemyCoa': { et: 'Mida VA kõige tõenäolisemalt teeb, kust ja millal.', en: '' },
+  'bt.enemyDng': { et: 'Mis VA tegevus oleks meile kõige ohtlikum.', en: '' },
+  'bt.own': { et: 'Omad ja naaberüksused ning nende ülesanded.', en: '' },
+  'bt.attach': { et: 'Kes on juurde antud või ära võetud ja mis ajani.', en: '' },
+  'bt.upAim': { et: 'Mida kõrgem ülem tahab saavutada ja miks.', en: '' },
+  'bt.upKey': { et: 'Tegevused, milleta eesmärki ei saavutata.', en: '' },
+  'bt.upEnd': { et: 'Milline peab olukord lõpus olema.', en: '' },
+  'bt.mission': { et: 'Kes, mida, kus, millal ja miks.', en: '' },
+  'bt.limits': { et: 'Mida peab ja mida ei tohi teha.', en: '' },
+  'bt.intent': { et: 'Mida ma tahan saavutada ja kuidas, ühe või kahe lausega.', en: '' },
+  'bt.info': { et: 'Mida ülem peab kohe teada saama.', en: '' },
+  'bt.reserve': { et: 'Kes on reserv, kus ta asub ja millal teda kasutatakse.', en: '' },
+  'bt.concept': { et: 'Kuidas lahing etappide kaupa kulgeb.', en: '' },
+  'bt.coord': { et: 'Ajad, piirid ja kokkulepped, mis kehtivad kõigile.', en: '' },
+  'bt.support': { et: 'Laskemoon, toit, vesi, kütus ja täiendamine.', en: '' },
+  'bt.medic': { et: 'Kuhu ja kuidas haavatud viiakse.', en: '' },
+  'bt.signal': { et: 'Sidevahendid, kutsungid ja märguanded.', en: '' },
+  'bt.command': { et: 'Kus ülem on ja kes teda asendab.', en: '' },
+  'bt.sEnemy': { et: 'VA tõenäoline manööver sinu rühma vastutusalas.', en: '' },
+  'bt.sKeyFoe': { et: 'Maastik, mis annab eelise VA-le.', en: '' },
+  'bt.sKeyOwn': { et: 'Maastik, mis annab eelise meile.', en: '' },
+  'bt.sPos': { et: 'Kus iga jagu asub.', en: '' },
+  'bt.sHeavy': { et: 'Kus on raskerelvad.', en: '' },
+  'bt.sKill': { et: 'Kuhu tuli koondatakse.', en: '' },
+  'bt.sEng': { et: 'Tõkked ja kindlustamine.', en: '' },
+  'bt.sFire': { et: 'Kaudtule sihtmärgid ja päästikud.', en: '' },
+  'bt.sNeeds': { et: 'Mis on puudu ja millist tuge vajad.', en: '' },
+  'bt.sHvt': { et: 'Mis on VA-le kõige väärtuslikum.', en: '' },
+  'bt.sHpt': { et: 'Mida meie ründame esimesena.', en: '' },
+  'bt.sIsr': { et: 'Mida, kust ja millega jälgime.', en: '' },
+  'bt.sFpv': { et: 'Millal ja mille vastu FPV-sid kasutame.', en: '' },
+  'bt.sC1': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
+  'bt.sC2': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
+  'bt.sC3': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
+  'bt.sC4': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
+  'bt.sC5': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
 };
 
-/** Selgituse number (1, 2, …) faili järjekorras: Markko saab parandusi anda numbri järgi („i 12: …“). Uued lisa lõppu, et numbrid ei muutuks. */
-const NUM = new Map(Object.keys(H).map((k, i) => [k, i + 1]));
-export const helpNumber = (key: string) => NUM.get(key) ?? 0;
-
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-export const helpText = (key: string) => { const h = H[key]; return h ? (lang() === 'en' ? h.en : h.et) : ''; };
-const numbered = (key: string) => `i ${helpNumber(key)}. ${helpText(key)}`;
+export const helpText = (key: string) => { const h = H[key]; return h ? ((lang() === 'en' && h.en) || h.et) : ''; };
+/** „Inf D0 Keskkond“: sama tähis, mis on välja enda ees. */
+const head = (key: string, title: string) => ['Inf', infoCode(key), title].filter(Boolean).join(' ');
 /** i-nupp kirje taha. Span (mitte nupp), et see ei segaks nuppude klõpsukäsitlejaid. */
-export const info = (key: string) => {
-  const s = helpText(key) && numbered(key);
-  return s ? `<span class="info" role="button" tabindex="0" data-info="${esc(key)}" title="${esc(s)}" aria-label="${esc(s)}">i</span>` : '';
+export const info = (key: string, title = '') => {
+  const h = head(key, title), s = helpText(key) && `${h}: ${helpText(key)}`;
+  return s ? `${/^(sec|bt)\./.test(key) ? '' : codeHtml(infoCode(key))}<span class="info" role="button" tabindex="0" data-info="${esc(key)}" data-head="${esc(h)}" title="${esc(s)}" aria-label="${esc(s)}">i</span>` : '';
 };
 
 let pop: HTMLDivElement | null = null;
@@ -88,7 +156,7 @@ function show(el: HTMLElement) {
   pop = document.createElement('div');
   pop.className = 'infopop'; pop.dataset.key = key; pop.setAttribute('role', 'tooltip');
   const no = document.createElement('b');
-  no.className = 'infono'; no.textContent = `i ${helpNumber(key)}`;
+  no.className = 'infono'; no.textContent = el.dataset.head ?? '';
   pop.append(no, document.createTextNode(helpText(key)));
   document.body.appendChild(pop);
   const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;

@@ -1,5 +1,5 @@
 /**
- * KIHT: FRONTEND. Vasaku menüü kolmnurga taha käivad osad „Omad: näita kaardil“ ja „Vastane: näita kaardil“:
+ * KIHT: FRONTEND. Parema menüü osad „Omad: näita kaardil“ ja „Vastane: näita kaardil“:
  * millised tasemed ja joonised on kaardil näha ning omade puhul ka kelle üksusi näidatakse. Valikud on seadetes (kasutaja kontol).
  * Vastase osa ainult peidab: see, mida server mängijale ei saada, ei tule siit ka nähtavale.
  */

@@ -12,7 +12,7 @@ export const tierSide = (k: BriefTier): Side => (k === 'ab' || k === 'b' ? 'b' :
 /** Kõrgema üksuse lahinguplaani punktid. `tasks`, `timeline` ja `fires` näitavad, millised loendid punkti juurde kuuluvad. */
 export const ORDER_POINTS = [
   { id: 'env', no: '0', texts: ['terrain', 'choke', 'weather', 'restrict', 'civil'] },
-  { id: 'sit', no: '1', texts: ['enemy', 'enemyCoa', 'own', 'attach'] },
+  { id: 'sit', no: '1', texts: ['enemy', 'enemyCoa', 'enemyDng', 'own', 'attach'] },
   { id: 'up', no: '2', texts: ['upAim', 'upKey', 'upEnd', 'mission', 'limits'] },
   { id: 'bat', no: '3', texts: ['intent', 'concept', 'reserve', 'info'], tasks: true },
   { id: 'time', no: '3.1', texts: ['coord'], timeline: true },
