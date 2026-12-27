@@ -59,6 +59,8 @@ interface Room {
   command: Partial<Record<Side, Command>> | null;
   /** Kõik kontod, kes on mängus osalenud: nemad tohivad järelarutelu avada. */
   who: number[];
+  /** Kumma poole eest konto selles mängus on. Lahingu ajal teist poolt võtta ei saa. */
+  sides: Record<number, Side>;
   /** Admin-kontode enda valitud vaade (konto järgi, et see jääks ühenduse katkemisel alles). */
   eyes: Map<number, Eye>;
   /** Valmis mäng, millest see tuba tehti: selle järgi leiavad pooled üksteist ilma koodita. */
@@ -68,6 +70,10 @@ interface Room {
 function oldCommand(c: any, ai?: Side[]): Room['command'] {
   if (!c || typeof c !== 'object') return null;
   return typeof c.coa === 'string' ? { [ai?.[0] ?? 'r']: c } : c;
+}
+/** Salvestatud mängijate pooled. Vanemas salvestuses neid ei ole: siis lukustub pool järgmisel liitumisel. */
+function parseSides(x: any): Room['sides'] {
+  return Object.fromEntries(Object.entries(x && typeof x === 'object' ? x : {}).filter(([k, s]) => Number.isInteger(+k) && (s === 'b' || s === 'r'))) as Room['sides'];
 }
 /** Pooled, mida juhib arvuti. Mängija enda pool see olla ei saa, mõlemat poolt korraga saab arvutile anda ainult admini rollis. */
 function aiSides(ai: AiSide | undefined, role: Role): Side[] {
@@ -117,6 +123,10 @@ export interface RoomsOptions {
   org?: () => OrgNode[];
   /** Operatsiooni stsenaarium andmebaasist. */
   loadOp?: (id: number, admin: boolean) => OpGame;
+  /** Valmis mängu poole lukustus (ops.ts): viga, kui mängija on selles mängus juba teisel poolel. */
+  claimSide?: (op: number, account: Account, side: Side, keep: boolean) => void;
+  /** Valmis mängust tehtud mäng sai läbi: mängijad võivad järgmisel korral poolt vahetada. */
+  releaseSides?: (op: number, sides: Record<number, Side>) => void;
   /** Mäng lõppes: tulemus andmebaasi. */
   onOver?: (name: string, data: object, code: string) => void;
   /** Seisvate ja aegunud mängude hoidla andmebaasis. */
@@ -214,7 +224,7 @@ export class Rooms {
     return room;
   }
 
-  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, jumpStop: r.jumpStop, expires: r.expires, op: r.op, tom: r.tom, rec: r.rec, who: r.who, command: r.command, game: serializeGame(r.game) }; }
+  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, jumpStop: r.jumpStop, expires: r.expires, op: r.op, tom: r.tom, rec: r.rec, who: r.who, sides: r.sides, command: r.command, game: serializeGame(r.game) }; }
 
   private load() {
     if (!this.file) return;
@@ -235,7 +245,7 @@ export class Rooms {
         code, game: parseGame(r.game), host: typeof r.host === 'number' ? r.host : null, players: new Set(),
         paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
         acc: 0, emptySince: Date.now(), dirty: false, autoAt: null, jumpTo: null, jumpStop: r.jumpStop !== false, recorded: r.recorded === true, expires: typeof r.expires === 'number' ? r.expires : Date.now() + DEFAULT_KEEP_H * 3600_000,
-        eyes: new Map(), ...(typeof r.op === 'number' ? { op: r.op } : {}), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [],
+        eyes: new Map(), ...(typeof r.op === 'number' ? { op: r.op } : {}), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [], sides: parseSides(r.sides),
         command: oldCommand(r.command, r.game?.ai),
       };
     } catch (e) {
@@ -399,10 +409,23 @@ export class Rooms {
     this.broadcast(room);
   }
 
+  /**
+   * Pool jääb mängijale mängu lõpuni, et ta ei saaks teise poole rollis vastase plaani ja üksusi näha.
+   * Vabad on admini konto, lõppenud mäng ja TOM enne kella käivitumist (siis pole veel midagi näidatud).
+   */
+  private lockSide(room: Room, account: Account, role: Role) {
+    if (role.kind !== 'side' || account.admin || room.game.over) return;
+    const open = room.tom?.phase === 'wait', mine = room.sides[account.id];
+    if (!open && mine && mine !== role.side) throw new Error('sideLocked');
+    if (room.op !== undefined) this.opts.claimSide?.(room.op, account, role.side, !open);
+    if (mine !== role.side) { room.sides[account.id] = role.side; room.dirty = true; }
+  }
+
   private addPlayer(ws: WebSocket, account: Account, room: Room, role: Role): Player {
-    this.leave(ws);
-    // arvuti juhitavale poolele mängijad ei tule
+    // arvuti juhitavale poolele mängijad ei tule (kontroll enne lukku, et ebaõnnestunud katse poolt ei lukustaks)
     if (role.kind === 'side' && room.game.ai.includes(role.side)) throw new Error('aiSide');
+    this.lockSide(room, account, role);
+    this.leave(ws);
     const p: Player = { ws, account, role, cmd: new Set(), seen: 0, last: '' };
     room.players.add(p);
     // liituja saab oma õigused koos mängu andmetega
@@ -433,10 +456,10 @@ export class Rooms {
       paused: ai !== 'both', speed: ai === 'both' ? WATCH_SPEED : 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
       expires: expiry(keepH), eyes: new Map(), ...(fromOp ? { op: Number(from.op) } : {}),
       // ilma inimmängijata ei ole kellelegi lahtimõtlemise aega vaja
-      tom: tom && ai !== 'both' ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder() : null, who: [], command: null,
+      tom: tom && ai !== 'both' ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder() : null, who: [], sides: {}, command: null,
     };
-    this.rooms.set(code, room);
     const p = this.addPlayer(ws, account, room, role);
+    this.rooms.set(code, room);
     for (const s of sides) this.planEnemy(room, s);
     // operatsiooni puhul ei tohi looja vastase plaani näha, seega saab ta ainult oma poole osa
     if (fromOp) this.sendJoined(room, p); else this.send(ws, { t: 'created', code, role, cmd: [...p.cmd] });
@@ -508,7 +531,7 @@ export class Rooms {
     const code = this.newCode(), game = gameAt(replay, at, sides);
     const room: Room = {
       code, game, host: account.id, players: new Set(), paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
-      expires: expiry(keepH), eyes: new Map(), tom: null, rec: this.opts.replay ? newRecorder() : null, who: [], command: null,
+      expires: expiry(keepH), eyes: new Map(), tom: null, rec: this.opts.replay ? newRecorder() : null, who: [], sides: {}, command: null,
     };
     for (const s of sides) if (replay.command?.[s]) this.setCommand(room, s, replay.command[s]!); else this.planEnemy(room, s);
     const p = this.addPlayer(ws, account, room, role);
@@ -637,6 +660,8 @@ export class Rooms {
       tom.plan = drawn.plan;
       room.game = { ...createGame(drawn.scenario, ai), vision };
     }
+    // kell käivitus ja olukord avaneb: nüüdsest on ka valmis mängu pool lukus
+    if (opening) for (const p of room.players) try { this.lockSide(room, p.account, p.role); } catch { /* sama mängija on mujal teisel poolel; siin jääb tema pool samaks */ }
     if (opening) for (const side of ['b', 'r'] as Side[]) notePlan(tom.log, room.game.scenario, { t: 0, phase: tom.phase, side, by: '' }, [{ k: 'start' }]);
     if (tom.phase === 'play') {
       const { vision, ai } = room.game;
@@ -682,6 +707,7 @@ export class Rooms {
     try {
       this.opts.onOver?.(g.scenario.name, { winner: g.over.winner, reason: g.over.reason, minutes: Math.round(g.t / 60), ai: g.ai, players, who: room.who, ...(room.tom ? { tom: room.tom.used } : {}), summary: viewAll(g, g.eventN).summary }, room.code);
     } catch (e) { console.error('Tulemuse salvestamine ebaõnnestus:', (e as Error).message); }
+    if (room.op !== undefined) this.opts.releaseSides?.(room.op, room.sides);
     if (room.tom) { room.tom.phase = 'done'; this.sendTom(room); }
     this.save(true);
   }

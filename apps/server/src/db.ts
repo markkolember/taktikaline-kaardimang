@@ -175,6 +175,19 @@ export class Db {
         PRAGMA user_version = 10;
         COMMIT;`);
     }
+    // kumma poole eest mängija valmis mängus on: teise poole plaani talle siis enam ei anta (reeglid: ops.ts)
+    if (v < 11) {
+      this.sql.exec(`
+        BEGIN;
+        CREATE TABLE op_players (
+          op INTEGER NOT NULL REFERENCES ops(id) ON DELETE CASCADE,
+          user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          side TEXT NOT NULL CHECK (side IN ('b','r')),
+          PRIMARY KEY (op, user)
+        );
+        PRAGMA user_version = 11;
+        COMMIT;`);
+    }
   }
 
   close() { this.sql.close(); }
@@ -376,6 +389,13 @@ export class Db {
   opSide(op: number, side: string): { data: string; part: string; updated: number; by: string } | null {
     return (this.sql.prepare('SELECT data, part, updated, by_user AS by FROM op_sides WHERE op = ? AND side = ?').get(op, side) as any) ?? null;
   }
+  /** Mängija pool valmis mängus (null, kui ta pole seda veel avanud). */
+  opPlayer(op: number, user: number): 'b' | 'r' | null {
+    return (this.sql.prepare('SELECT side FROM op_players WHERE op = ? AND user = ?').get(op, user) as any)?.side ?? null;
+  }
+  setOpPlayer(op: number, user: number, side: string) { this.sql.prepare('INSERT OR IGNORE INTO op_players (op, user, side) VALUES (?, ?, ?)').run(op, user, side); }
+  /** Vabastab poole valiku: ühel mängijal või (ilma `user`-ita) kõigil. */
+  freeOpPlayer(op: number, user?: number) { this.sql.prepare('DELETE FROM op_players WHERE op = ? AND (? IS NULL OR user = ?)').run(op, user ?? null, user ?? null); }
   saveOpSide(op: number, side: string, data: string, part: string, by: string) {
     // versiooninumber peab alati kasvama, ka siis, kui salvestatakse kaks korda samal millisekundil
     const updated = Math.max(Date.now(), (this.opSide(op, side)?.updated ?? 0) + 1);
