@@ -492,3 +492,12 @@ body.hide-left.pins-left.duo #left .lcol { max-height: 100%; }
 #left .sec .dropb.on { color: var(--acc); }
 .sec > .drop { padding: 2px 8px 8px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .sec > .drop h4 { margin: 8px 0 4px; }
+/* Laiad tabelid kaardi kohal: tuletoetuse maatriks ja FPV/ISR plaan */
+#sheet { position: fixed; left: 2vw; right: 2vw; bottom: 2vh; max-height: 72vh; z-index: 30; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+#sheet header { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); } #sheet header button { margin-left: auto; width: auto; }
+#sheet .scroll { overflow: auto; padding: 8px 10px; }
+#sheet table { border-collapse: collapse; width: 100%; font-size: 12px; } #sheet th, #sheet td { border: 1px solid var(--line); padding: 3px; vertical-align: top; text-align: left; }
+#sheet th { color: var(--acc); } #sheet textarea { width: 100%; min-width: 90px; font-size: 12px; } #sheet select { width: 100%; } #sheet tr.up td { color: var(--dim); }
+#sheet .scroll > button { width: auto; }
+/* alamridadel on kitsas: nupud päises väiksemad, et pealkiri ei murduks tähtede kaupa */
+#left .kids .sec .pinb, #left .kids .sec .dropb { width: 22px; } .kids .sec header .info { margin: 0; }

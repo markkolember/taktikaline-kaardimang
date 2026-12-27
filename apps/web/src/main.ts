@@ -49,6 +49,7 @@ import {
   hhmm, triggerText, weatherText, type Tiers,
 } from './orderbook';
 import { estMarks, middle, upMarks, upMenuHtml } from './upmap';
+import { sheetHtml, type SheetKind } from './sheets';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
 import { arrangeGroup, arrangedText, frontMark, placeStructure, structureHtml, structureShown } from './group';
@@ -322,7 +323,9 @@ function planSections(col?: Side): Section[] {
   const has = (k: BriefTier, id: PointId | 'all') => hasPoint(p.briefs[k], id) || ((id === 'time' || id === 'all') && phaseLines(p, k, solo).length > 0);
   const cp = (id: PointId | 'all') => copyBarHtml(id, { mine: canOwn && hasPoint(p.briefs[adm], id) || canOwn && !solo && has(adm, id), copy: has(tr.edit, id) || has(tr.read, id),
     paste: tr.canEdit && !!clip && (hasPoint(clip.brief, id) || ((id === 'time' || id === 'all') && clip.lines.length > 0)) });
-  const point = (id: PointId, body: string, tools = '', kids?: Section[]): Section => ({ id, title: t(`sec_${id}`), body: `${cp(id)}${tools && `<div class="tools">${tools}</div>`}${body}`, kids });
+  /** Rea tööriistad on kolmnurga taga; lahtimõtlemise ajal kaarti ei muudeta ja ribasid ei ole. */
+  const drop = (x: string) => (x && !think ? { label: t('dropOpen'), html: `<div class="tools">${x}</div>` } : undefined);
+  const point = (id: PointId, body: string, tools = '', kids?: Section[]): Section => ({ id, title: t(`sec_${id}`), body: `${cp(id)}${body}`, kids, drop: drop(tools) });
   // TOM: kõigepealt etapp ja valmisolek; lahtimõtlemise ajal ainult olukord ja ülesanne, sest kaarti see etapp ei muuda
   const s = inTom() ? session!.tom! : null;
   const tom: Section[] = s && (!col || col === mainCol()) ? [{ id: 'tom', title: t('tomTitle'), body: tomSectionHtml(s, session!.role.kind === 'side' ? session!.side : null, session!.isHost, !!currentUser()?.admin) }] : [];
@@ -338,23 +341,29 @@ function planSections(col?: Side): Section[] {
   const layer = (k: 'foeLikely' | 'foeDanger') => `<label class="chk"><input type="checkbox" data-an="${k}" ${settings.analysis.includes(k) ? 'checked' : ''}> ${esc(t('an_title'))}: ${esc(t(`an_${k}`))}</label>`;
   const passable = `<label class="chk"><input type="checkbox" data-ter ${settings.showTerrain ? 'checked' : ''}> ${esc(t('trafic'))}</label>`;
   const add = (side: Side, label: Key) => { const aff = side === 'b' ? 'F' : 'H'; return `<button data-add="${aff}" class="${tool === 'symbol' && gal.aff === aff ? 'on' : ''}">${symbolSvg(sidcFor('inf', aff, '-'), 12)}<span>${esc(t(label))}</span></button>`; };
-  const tools = (x: string) => when(`<div class="tools">${x}</div>`);
-  const kid = (id: string, title: Key, body: string): Section => ({ id, title: t(title), body });
+  const kid = (id: string, title: Key, body: string, tools = ''): Section => ({ id, title: t(title), body, drop: drop(tools) });
+  const sign = (g: GraphicType, label: Key, lab: Key, extra = '') => `<button data-draw="${g}" data-lab="${esc(t(lab) + extra)}" class="${tool === `g:${g}` && !drawFoe && drawLabel === t(lab) + extra ? 'on' : ''}"><span>${esc(t(label))}${label === 'g_firepos' ? esc(extra) : ''}</span></button>`;
+  const plain = (...g: GraphicType[]) => g.map((k) => sign(k, `g_${k}` as Key, 'noLabel')).join('');
+  const sheetButton = (k: SheetKind) => `<button data-sheet="${k}" class="${sheet === k ? 'on' : ''}"><span>${esc(t(k === 'fires' ? 'sheetFires' : 'sheetDrones'))}</span></button>`;
+  const fireTools = [' 81', ' 120', ' 155'].map((c) => sign('firepos', 'g_firepos', 'abTp', c)).join('') + sign('firepos', 'mkRocket', 'abTp', ' RS') + plain('tgt', 'tgtline', 'tgtarea') + sheetButton('fires');
+  const droneTools = sign('firepos', 'mkFpvPos', 'abTp', ' FPV') + sign('firepos', 'mkIsrPos', 'abTp', ' ISR') + sign('fireline', 'g_fireline', 'abTaj') + sheetButton('drones');
   const sit = planSit();
-  const env = point('env', when(passable) + environmentHtml(p, tr), when(btn('aArea', t('area'), false, ICON.area, !tr.canWeather) + lookButton()));
+  const env = point('env', when(passable) + environmentHtml(p, tr), btn('aArea', t('area'), false, ICON.area, !tr.canWeather) + lookButton());
   const situation = point('sit', '', '', [
-    kid('foe', 'sec_foe', tools(add(foe, 'addFoe')) + textFields(p, tr, 'enemy') + sit.foe),
-    kid('coa', 'sec_coa', tools(foeArrows('labCoa')) + layer('foeLikely') + textFields(p, tr, 'enemyCoa')),
-    kid('dng', 'sec_dng', tools(foeArrows('labDng')) + layer('foeDanger') + textFields(p, tr, 'enemyDng')),
-    kid('ours', 'sec_ours', textFields(p, tr, 'own', 'attach') + sit.ours),
+    kid('foe', 'sec_foe', textFields(p, tr, 'enemy') + sit.foe, add(foe, 'addFoe')),
+    kid('coa', 'sec_coa', layer('foeLikely') + textFields(p, tr, 'enemyCoa'), foeArrows('labCoa')),
+    kid('dng', 'sec_dng', layer('foeDanger') + textFields(p, tr, 'enemyDng'), foeArrows('labDng')),
+    kid('ours', 'sec_ours', textFields(p, tr, 'own', 'attach') + sit.ours, add(own, 'addOwn')),
   ]);
-  const up = point('up', pointHtml(p, 'up', tr), when(draw('objective')));
+  const up = point('up', pointHtml(p, 'up', tr), draw('objective'));
+  const rows = (list: string[]) => (list.length ? list.map((x) => `<p class="small">${x}</p>`).join('') : '');
   const battle = point('bat', textFields(p, tr, 'intent', 'info'), '', [
-    kid('troops', 'sec_troops', tasksHtml(p, tr, units)),
-    kid('pos', 'sec_pos', `<div class="tools">${draw('boundary', 'area')}${add(own, 'addOwn')}${btn('fWorks', `${t('worksGroup')} ▸`, fly === 'works')}${lookButton()}</div>${passable}${textFields(p, tr, 'reserve')}`),
-    kid('man', 'sec_man', `<div class="tools">${draw('attack', 'axis', 'supatk', 'reserve', 'flank')}${btn('tRoute', t('route'), tool === 'route', ICON.route)}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}</div>${textFields(p, tr, 'concept')}`),
+    kid('troops', 'sec_troops', tasksHtml(p, tr, units), add(own, 'addOwn') + btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')),
+    kid('pos', 'sec_pos', `${passable}${textFields(p, tr, 'reserve')}`, `${draw('boundary', 'area')}${add(own, 'addOwn')}${btn('fWorks', `${t('worksGroup')} ▸`, fly === 'works')}${lookButton()}`),
+    kid('man', 'sec_man', textFields(p, tr, 'concept'), `${draw('attack', 'axis', 'supatk', 'reserve', 'flank')}${btn('tRoute', t('route'), tool === 'route', ICON.route)}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}`),
     point('time', coordinationHtml(p, tr), draw('phase')),
-    point('fire', firesHtml(p, tr, units, placing)),
+    point('fire', `<div class="tools">${sheetButton('fires')}</div>${firesHtml(p, tr, units, placing)}`, fireTools),
+    kid('drones', 'sec_drones', `<div class="tools">${sheetButton('drones')}</div>${rows((p.briefs[tr.edit]?.drones ?? []).map((d) => `<b>${d.kind.toUpperCase()}</b> ${esc([d.task, d.pos, d.time].filter(Boolean).join(' · ') || '–')}`))}`, droneTools),
   ]);
   const sol = solutionHtml(p, own, tr, canOwn, units, think ? {} : {
     sPos: mark('trench', 'g_trench') + mark('strongpoint', 'g_strongpoint'), sHeavy: mark('bunker', 'g_bunker'), sKill: mark('area', 'solveKill', t('solveKillAbbr')),
@@ -364,11 +373,11 @@ function planSections(col?: Side): Section[] {
   return [
     roleSection(), ...tom,
     { id: 'ord', title: t('sec_ord'), body: who + cp('all') + text.higher, drop: { label: t('upOpen'), html: upMenuHtml({
-      marks: upMarks(p, own), estimate: estMarks(p, own), edit: !think && tr.canEdit && (solo || tr.edit === adm), canEstimate: !think && canOwn, estShown: settings.estMap,
-      active: drawUp || drawEst ? { g: tool.slice(2), foe: drawEst } : null, name: (g) => graphicName(g), esc }) } },
-    { id: 'sol', title: t('sec_sol'), body: `<p class="small">${esc(t('solTime').replace('{a}', String(p.tom.thinkMin)).replace('{b}', String(p.tom.planMin)))}</p>${isAdm ? who : ''}`, kids: [kid('make', 'sec_make', sol.make), kid('tell', 'sec_tell', sol.tell)] },
+      side: own, marks: upMarks(p, own), estimate: estMarks(p, own), edit: !think && tr.canEdit && (solo || tr.edit === adm), canEstimate: !think && canOwn, estShown: settings.estMap,
+      active: drawUp || drawEst ? { g: tool.slice(2), foe: drawEst } : null, units: orgNodes().filter((n) => n.side === own).map((n) => n.name), name: (g) => graphicName(g), esc }) } },
+    { id: 'sol', title: t('sec_sol'), body: `<p class="small">${esc(t('solTime').replace('{a}', String(p.tom.thinkMin)).replace('{b}', String(p.tom.planMin)))}</p>${isAdm ? who : ''}`, kids: [kid('make', 'sec_make', sol.make, mark('trench', 'g_trench') + mark('strongpoint', 'g_strongpoint') + mark('bunker', 'g_bunker') + mark('area', 'solveKill', t('solveKillAbbr')) + mark('wire', 'g_wire') + mark('minefield', 'g_minefield') + mark('atditch', 'g_atditch')), kid('tell', 'sec_tell', sol.tell)] },
     { id: 'own', title: t('sec_own'), body: `${who}${when(editBar())}${text.own}`,
-      kids: think ? [env, situation, up] : [env, situation, up, battle, point('sup', pointHtml(p, 'sup', tr)), point('sig', pointHtml(p, 'sig', tr))] },
+      kids: think ? [env, situation, up] : [env, situation, up, battle, point('sup', pointHtml(p, 'sup', tr), sign('point', 'mkAid', 'abAid') + sign('point', 'mkAmmo', 'abAmmo') + sign('point', 'mkSupply', 'abSupply') + sign('point', 'mkEvac', 'abEvac')), point('sig', pointHtml(p, 'sig', tr), sign('point', 'mkCp', 'abCp') + sign('point', 'mkSig', 'abSig') + sign('point', 'mkOp', 'abOp'))] },
   ];
 }
 
@@ -398,6 +407,10 @@ const drawShowMenus = () => renderShowMenus($('map'), settings, session instance
 // kaardikihi linnukesed käsu punktide sees: analüüs ja maastiku läbitavus
 $('left').addEventListener('change', (e) => {
   const x = e.target as HTMLInputElement, k = x.dataset.an as AnalysisKey | undefined;
+  if (x.dataset.upresp) {
+    const id = x.dataset.upresp, v = x.value.trim().slice(0, 60);
+    return store.change((p) => { const f = p.features.find((y) => y.id === id); if (f?.kind === 'graphic' && canEdit(p, f.layer)) { if (v) f.resp = v; else delete f.resp; } });
+  }
   if (k) settings.analysis = x.checked ? [...settings.analysis, k] : settings.analysis.filter((y) => y !== k);
   else if (x.dataset.upfoe !== undefined) { settings.estMap = x.checked; saveSettings(settings); renderPlanMap(); return renderLeft(); }
   else if (x.dataset.ter !== undefined) settings.showTerrain = x.checked; else return;
@@ -750,6 +763,7 @@ function renderLeft() {
   renderQuick();
   renderSide();
   renderWho();
+  renderSheet();
   if (mode === 'play') { const b = document.getElementById('gPause'); if (b) b.onclick = () => session?.control({ paused: !state?.paused }); return; }
   // planeerimise nupud (avatud osades)
   const on = (id: string, fn: () => void) => { for (const b of document.querySelectorAll<HTMLElement>(`[id="${id}"]`)) b.onclick = fn; };
@@ -771,6 +785,28 @@ function renderLeft() {
     on('tomPause', () => net.control({ paused: !s.paused }));
   }
   on('aArea', setArea);
+}
+
+// --- Tuletoetuse maatriks ja FPV/ISR plaan laia tabelina (sheets.ts) ---
+let sheet: SheetKind | null = null;
+function renderSheet() {
+  let el = document.getElementById('sheet');
+  if (!sheet || mode !== 'plan') { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'sheet';
+    document.body.appendChild(el);
+    el.addEventListener('change', (e) => applyField(e.target as HTMLInputElement, tiers().edit, (fn) => store.change(fn)));
+    el.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (!b) return;
+      if (b.dataset.close !== undefined) { sheet = null; return renderLeft(); }
+      // uus tuleülesanne vajab sihtkohta kaardil: tabel läheb eest ära
+      if (b.dataset.b === 'ftAdd') { sheet = null; placing = 'new'; tool = 'select'; return renderLeft(); }
+      if (b.dataset.b) applyButton(b.dataset.b, b.dataset.id ?? '', tiers().edit, (fn) => store.change(fn));
+    });
+  }
+  morph(el, sheetHtml(sheet, store.plan, tiers(), sideUnits(store.plan, planSide())));
 }
 
 /** Käsunupud rühmade kaupa: sama loend on vasakus menüüs ja üksuse enda menüüs kaardil. */
@@ -909,6 +945,7 @@ $('left').addEventListener('click', (e) => {
   // tingmärgi valik avaneb kohe õige poolega; telefonis läheb menüü eest ära, et valik ja kaart oleksid korraga näha
   if (b.dataset.add) { gal.aff = b.dataset.add as Aff; setTool('symbol'); if (isNarrow()) togglePanel('left', false); return; }
   if (b.dataset.foe) { setTool(`g:${b.dataset.foe as GraphicType}`); drawFoe = true; drawLabel = b.dataset.lab ?? ''; if (isNarrow()) togglePanel('left', false); return renderLeft(); }
+  if (b.dataset.sheet) { sheet = sheet === b.dataset.sheet ? null : b.dataset.sheet as SheetKind; return renderLeft(); }
   if (b.dataset.upg) {
     const foe = b.dataset.upf === '1';
     setTool(`g:${b.dataset.upg as GraphicType}`); drawUp = !foe; drawEst = drawFoe = foe; drawLabel = b.dataset.lab ?? '';
@@ -1970,7 +2007,7 @@ function renderTerrainOverlay() {
 }
 
 // ---------------------------------------------------------------- hiir ja klaviatuur
-const HIT_LAYERS = ['sym', 'g-label', 'g-line', 'g-dash', 'g-fill'];
+const HIT_LAYERS = ['sym', 'g-icon', 'g-label', 'g-line', 'g-dash', 'g-fill'];
 function hit(e: MapMouseEvent, layers = HIT_LAYERS): string | null {
   const box: [[number, number], [number, number]] = [[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]];
   const fs = map.queryRenderedFeatures(box, { layers: layers.filter((l) => map.getLayer(l)) });
@@ -3082,7 +3119,7 @@ function renderGame() {
   for (const g of scn.graphics ?? []) if (v.all || (g.est ?? g.color) === v.side || g.color === 'k') known.set(g.id, g);
   for (const g of v.works) known.set(g.id, g);
   const drawings = [...known.values()].filter((g) => g.pts.length && shows(g.gtype, g.color, v.side)).flatMap((g) =>
-    graphicToGeoJSON({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, ...(g.est ? { est: g.est } : {}), label: g.label, coords: g.pts.map((p) => ll(p[0], p[1])) }));
+    graphicToGeoJSON({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.resp ? { resp: g.resp } : {}), label: g.label, coords: g.pts.map((p) => ll(p[0], p[1])) }));
   const mine: Side[] = v.all && session.role.kind === 'admin' ? ['b', 'r'] : [v.side];
   const targets = settings.show.tasks ? fireMarks(mine.flatMap((x) => firesOf(scn, x)).filter((x) => !v.fired.includes(x.id)).map((x) => ({ name: x.name, to: ll(x.to[0], x.to[1]) }))) : [];
   setData(map, 'graphics', [...drawings, ...objs, ...targets, ...(settings.show.tasks ? missionMarks(v.units.flatMap((u) => (u.mission && !u.mission.done ? [{ kind: u.mission.kind, to: ll(...u.mission.to) }] : []))) : [])]);

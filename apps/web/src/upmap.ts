@@ -17,12 +17,14 @@ export const estMarks = (p: Plan, side: Side): GraphicFeature[] => p.features.fi
 export const middle = (c: LngLat[]): LngLat => c.reduce<LngLat>((a, p) => [a[0] + p[0] / c.length, a[1] + p[1] / c.length], [0, 0]);
 
 export interface UpMenu {
-  marks: GraphicFeature[]; estimate: GraphicFeature[];
+  side: Side; marks: GraphicFeature[]; estimate: GraphicFeature[];
   /** Kas see kasutaja tohib muuta kõrgema ülema käsku ja oma poole analüüsi. */
   edit: boolean; canEstimate: boolean;
   estShown: boolean;
   /** Käimasolev joonistamine selles menüüs. */
   active: { g: string; foe: boolean } | null;
+  /** Oma poole struktuuri üksused, mida saab vastutajaks valida; kirjutada võib ka muu nime (näiteks naaber). */
+  units: string[];
   name: (g: GraphicType) => string;
   esc: (s: unknown) => string;
 }
@@ -35,10 +37,13 @@ export function upMenuHtml(m: UpMenu): string {
   const list = (marks: GraphicFeature[], foe: boolean, can: boolean) => marks.map((f) => {
     const kind = f.gtype === 'objective' ? t('upObj') : f.gtype === 'area' ? t(foe ? 'upFoeArea' : 'upArea') : m.name(f.gtype);
     const name = !f.label ? kind : f.label.startsWith(kind) ? f.label : `${kind}: ${f.label}`;
-    return `<div class="srow"><button data-upgo="${esc(f.id)}"><span class="u"><b>${esc(name)}</b></span></button>${can ? `<button data-updel="${esc(f.id)}" class="act" aria-label="${esc(t('del'))}">✕</button>` : ''}</div>`;
+    const row = `<div class="srow"><button data-upgo="${esc(f.id)}"><span class="u"><b>${esc(name)}</b>${f.resp && !can ? `<small>${esc(t('upResp'))}: ${esc(f.resp)}</small>` : ''}</span></button>${can ? `<button data-updel="${esc(f.id)}" class="act" aria-label="${esc(t('del'))}">✕</button>` : ''}</div>`;
+    // vastutusala juures kohe, kes selle sees vastutab
+    return row + (can && !foe && f.gtype === 'area' ? `<label class="f">${esc(t('upResp'))}<input data-upresp="${esc(f.id)}" list="upUnits-${m.side}" maxlength="60" value="${esc(f.resp ?? '')}" placeholder="${esc(t('upRespPh'))}"></label>` : '');
   }).join('');
   const own = m.edit ? `<div class="tools">${tool('area', t('upArea'), false, t('upArea'))}${tool('objective', t('upObj'), false)}${tool('boundary', t('g_boundary'), false)}${tool('phase', t('g_phase'), false)}${tool('text', t('g_text'), false)}</div>` : '';
   const foe = m.canEstimate ? `<div class="tools">${tool('area', t('upFoeArea'), true)}${ENEMY_ARROWS.map(([g, k]) => tool(g, t(k), true)).join('')}${tool('text', t('g_text'), true)}</div>` : '';
-  return `${head('ordMap', 'sec_ordMap')}${own}${list(m.marks, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}
+  const units = `<datalist id="upUnits-${m.side}">${m.units.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
+  return `${head('ordMap', 'sec_ordMap')}${units}${own}${list(m.marks, false, m.edit) || (m.edit ? '' : `<p class="small">${esc(t('upNone'))}</p>`)}
     ${head('ordFoe', 'sec_ordFoe')}<label class="chk"><input type="checkbox" data-upfoe ${m.estShown ? 'checked' : ''}> ${esc(t('upFoeShow'))}</label>${foe}${list(m.estimate, true, m.canEstimate)}`;
 }

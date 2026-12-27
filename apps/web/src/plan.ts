@@ -50,19 +50,23 @@ export interface SymbolFeature {
   game?: UnitType | 'none';
 }
 
-type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'reserve' | 'flank' | 'area' | 'objective' | 'text';
+type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'reserve' | 'flank' | 'area' | 'objective' | 'text'
+  /** Kaugtule tulepositsioon ja sihtmärgid, punktmärk lühendiga ning tule alustamise joon. */
+  | 'firepos' | 'tgt' | 'tgtline' | 'tgtarea' | 'point' | 'fireline';
 /** Kaitserajatised: mõjutavad mängus varjet ja liikumist (mängumootori works.ts). */
 export type WorkGraphic = 'trench' | 'bunker' | 'strongpoint' | 'wire' | 'atditch' | 'minefield';
 /** Tegevuse tingmärgi võti failist tasks.ts (algab "t_"). */
 export type GraphicType = BaseGraphic | WorkGraphic | `t_${string}`;
-export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text'];
+export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text', 'firepos', 'tgt', 'tgtline', 'tgtarea', 'point', 'fireline'];
 export const WORK_GRAPHICS: WorkGraphic[] = ['trench', 'bunker', 'strongpoint', 'wire', 'atditch', 'minefield'];
-const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield'];
+const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield', 'tgtarea'];
+const POINTS: GraphicType[] = ['text', 'bunker', 'firepos', 'tgt', 'point'];
+export const isPoint = (g: GraphicType) => POINTS.includes(g);
 export const isArea = (g: GraphicType) => AREAS.includes(g);
 /** Mitu punkti on vaja vähemalt. */
-export const minPoints = (g: GraphicType) => (g === 'text' || g === 'bunker' ? 1 : isArea(g) ? 3 : 2);
+export const minPoints = (g: GraphicType) => (isPoint(g) ? 1 : isArea(g) ? 3 : 2);
 /** Joonis on valmis kohe, kui nii palju punkte on pandud (muidu lõpetab topeltklõps või Enter). */
-export const maxPoints = (g: GraphicType) => (g === 'text' || g === 'bunker' ? 1 : isTask(g) ? 2 : Infinity);
+export const maxPoints = (g: GraphicType) => (isPoint(g) ? 1 : isTask(g) ? 2 : Infinity);
 /** Mis nimega liiki näidatakse: joonised i18n võtmega g_<liik>, tegevused failist tasks.ts. */
 export const GRAPHIC_KEYS = new Set<string>([...GRAPHIC_TYPES, ...WORK_GRAPHICS, ...TASKS.map((x) => x.key)]);
 
@@ -76,6 +80,8 @@ export interface GraphicFeature {
   est?: Side;
   /** Kõrgema ülema käsuga ülevalt määratud märk (menüü B1, upmap.ts). */
   up?: true;
+  /** Kes vastutusala sees vastutab (üksuse nimi vaba tekstina). */
+  resp?: string;
   label: string;
   coords: LngLat[];
 }
@@ -268,7 +274,7 @@ export function validatePlan(raw: any): Plan {
       features.push({
         id: String(f.id), kind: 'graphic', layer, gtype: f.gtype, color: ['b', 'r', 'k'].includes(f.color) ? f.color : 'k',
         ...(['b', 'r'].includes(f.est) && ['b', 'r'].includes(f.color) && f.est !== f.color ? { est: f.est } : {}),
-        ...(f.up === true ? { up: true } : {}), label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
+        ...(f.up === true ? { up: true } : {}), ...(typeof f.resp === 'string' && f.resp ? { resp: f.resp.slice(0, 60) } : {}), label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
       });
     }
   }
