@@ -36,7 +36,7 @@ const H: Record<string, Txt> = {
   'sec.file': { et: 'Plaani salvestamine, avamine, eksport ja import failina.', en: 'Save, open, export and import plans.' },
   'sec.config': { et: 'Vaate seaded: 3D, tingmärkide suurus ja mis suumil mida koondatakse.', en: 'Map and view settings.' },
   'sec.game': { et: 'Mängu seaded ja mängud: mänguala, ilm, raskusaste, nähtavus ning mängu loomine ja jagamine.', en: 'Game settings and games.' },
-  tools: { et: 'Tööriistad: vali ja nihuta, lisa tingmärk, marsruut, kustuta, võta tagasi. Valitud tööriist on kollane.', en: 'Tools. The active tool is yellow.' },
+  'sec.tools': { et: 'Tööriistad: vali ja nihuta, lisa tingmärk, marsruut, kustuta, võta tagasi. Valitud tööriist on kollane.', en: 'Tools. The active tool is yellow.' },
   // --- kaart ja kihid
   basemap: { et: 'Aluskaart on alumine pilt: ortofoto, Eesti kaart, topograafiline, põhikaart jne. Korraga võib olla mitu; ülemise läbipaistvust muutes paistab alumine läbi.', en: 'The base map. You can stack several and change their transparency.' },
   analysis: { et: 'Analüüsi arvutab mäng ise reeglite järgi, välist tehisaru ei kasutata. Tõenäoline manööver on vastase kiireim tee eesmärgile; ohtlikem on tee, mida meie üksused ei näe ega oota. Arvesse läheb ainult see vastane, kellest sinu pool teab.', en: 'The game computes this itself by rules; no external AI is used. The likely manoeuvre is the enemy\'s fastest way to the objective; the most dangerous one avoids what our units see and expect. Only enemies your side knows about are used.' },
