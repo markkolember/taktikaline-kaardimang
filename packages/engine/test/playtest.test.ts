@@ -35,6 +35,27 @@ describe('eesmärgi võtmine', () => {
     }
   });
 
+  it('vallutamise missiooni täitnud üksused otsivad varjes vastase üles, taandunud üksused jäävad paigale', () => {
+    const g = createGame(scenario([u('c1', 'b', 'cv90', 1940, 2000), u('c2', 'b', 'cv90', 1940, 2060), u('j1', 'r', 'inf', 2126, 2000), u('j2', 'r', 'inf', 2125, 2040)], { terrain: woods() }));
+    g.control.o = 'b';
+    for (const x of g.units) x.mission = { kind: x.side === 'r' ? 'seize' : 'withdraw', to: x.side === 'r' ? [2000, 2000] : [x.x, x.y], done: true };
+    for (const x of g.units) x.mode = x.side === 'r' ? 'defend' : 'manual';
+    expect(visibleTo(g, 'r').size).toBe(0);
+    let shots = 0;
+    run(g, 600, () => { shots += g.shots.length; });
+    expect(codes(g, 'contact').length).toBeGreaterThan(0);
+    expect(shots).toBeGreaterThan(0);
+    for (const x of g.units) if (x.side === 'b') expect(x.x).toBe(1940);
+  });
+
+  it('eesmärgi võtnud missiooniga üksus enam ringi ei liigu', () => {
+    const g = createGame(scenario([u('j1', 'b', 'inf', 2020, 2000), far]));
+    Object.assign(g.units[0], { mission: { kind: 'seize', to: [2000, 2000], done: true }, mode: 'defend' });
+    run(g, 120);
+    expect(g.control.o).toBe('b');
+    expect(g.units[0].x).toBe(2020);
+  });
+
   it('ülekaal peab kestma ja olema sama suur kui kaitstud positsiooni ründamisel', () => {
     const own = (n: number, need = 3) => {
       const g = createGame(scenario([...crowd('inf', n, 1950, 2000, 10).map((x) => ({ ...x, roe: 'hold' as const })), u('va', 'r', 'inf', 2050, 2000, { roe: 'hold' })], { odds: { need, effect: 100 } }));
@@ -125,6 +146,19 @@ describe('ajahüpe ja ettekanded', () => {
     expect(stops.length).toBeGreaterThan(0);
     // 15 minutit, kuni kaks liiki uudist (tuli, kaotus) iga 5 minuti kohta
     expect(stops.length).toBeLessThanOrEqual(2 * Math.ceil(until / HALT_GAP));
+  });
+
+  it('mitme üksuse korraga tule alla sattumine on hüppe jaoks üks uudis', () => {
+    const g = createGame(scenario([...crowd('inf', 6, 500, 1000, 200), far])), stops: number[] = [], until = 900;
+    // iga 20 s järel satub tule alla järgmine jagu
+    while (g.t < until && stops.length < 50) {
+      const next = g.t - (g.t % 20) + 20, x = g.units[(next / 20) % 6];
+      g.rounds.push({ x: x.x + 80, y: x.y, at: g.t + 0.5, side: 'r', from: 'x', shell: 'he', r: 70, dmg: 0.01 });
+      while (!jump(g, next, ['b']));
+      if (g.t < next) stops.push(g.t);
+    }
+    expect(codes(g, 'underFire').length).toBeGreaterThan(5);
+    expect(stops.length).toBe(1);
   });
 
   it('hävimine ja eesmärgi vahetus peatavad hüppe alati, teise üksuse uudis samuti', () => {

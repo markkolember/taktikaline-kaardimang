@@ -181,7 +181,8 @@ export function applyOrder(g: GameState, side: Side, order: Order, byAi = false)
   if (!u || u.side !== side || g.over) return false;
   if (!byAi) u.manualUntil = g.t + 300;
   // uus liikumise või käitumise käsk lõpetab missiooni; tempo ja tulereegleid saab missiooni ajal muuta
-  if (o.kind === 'mode' || o.kind === 'stop' || o.kind === 'move' || o.kind === 'mount' || o.kind === 'fire') delete u.mission;
+  // (täidetud missioon jääb kehtima, kui üksus tegutseb kohal ise edasi)
+  if (!(byAi && u.mission?.done) && (o.kind === 'mode' || o.kind === 'stop' || o.kind === 'move' || o.kind === 'mount' || o.kind === 'fire')) delete u.mission;
   switch (o.kind) {
     case 'mission': {
       const to: Pt = [clamp(o.to[0], 0, g.scenario.width), clamp(o.to[1], 0, g.scenario.height)];
@@ -365,19 +366,22 @@ export const JUMP_MINUTES = [15, 60, 120, 180];
 const STOP_JUMP: EventCode[] = ['contact', 'underFire', 'losses', 'vehicleHit', 'damage', 'lost', 'captured', 'mines', 'firePlan', 'firePlanFail', 'noRoute', 'over'];
 /** Need peatavad hüppe iga kord. */
 const STOP_ALWAYS: EventCode[] = ['lost', 'captured', 'over'];
-/** Sama üksuse sama liiki uudis ei peata hüpet uuesti nii kaua (s). */
+/** Sama liiki uudis samalt poolelt ei peata hüpet uuesti nii kaua (s), ükskõik millise üksuse kohta see on. */
 export const HALT_GAP = 300;
 
-/** Sama uudise tunnus: tule alla sattumine ja kaotusteta tabamus on üks uudis, langenud või viga saanud masin teine. Uut liiki vastane on alati uus uudis. */
+/** Uudise liik: tule alla sattumine ja kaotusteta tabamus on üks liik, langenud või viga saanud masin teine. Iga vastase tüüp on omaette uudis. */
 function newsKey(e: GameEvent): string {
   const kind = e.code === 'underFire' || (e.code === 'damage' && !e.p.lost) ? 'fire' : e.code === 'losses' || e.code === 'vehicleHit' || e.code === 'damage' ? 'loss' : e.code;
-  return [e.to ?? '', kind, e.p.unit ?? '', e.p.name ?? '', e.code === 'contact' ? e.p.type : ''].join('|');
+  const what = kind === 'fire' || kind === 'loss' ? '' : kind === 'contact' ? e.p.type : `${e.p.unit ?? ''}/${e.p.name ?? ''}`;
+  return [e.to ?? '', kind, what].join('|');
 }
 
 /** Kas sündmuste `after` järel tulnud ettekannete seas on midagi, mille peale hüpe peatub. Jätab peatumise põhjused meelde. */
 function halts(g: GameState, after: number, sides: Side[]): boolean {
   const news = g.events.filter((e) => e.n > after && STOP_JUMP.includes(e.code) && (!e.to || sides.includes(e.to)));
   const fresh = news.filter((e) => STOP_ALWAYS.includes(e.code) || g.t - (g.halted?.[newsKey(e)] ?? -Infinity) >= HALT_GAP);
+  // kestev tuli ja juba nähtud liiki vastane on uus uudis alles pärast vaikset vahet; kaotused peatavad iga HALT_GAP järel
+  for (const e of news) if (g.halted && !fresh.includes(e) && !newsKey(e).includes('|loss|')) g.halted[newsKey(e)] = g.t;
   if (!fresh.length) return false;
   g.halted = Object.fromEntries(Object.entries(g.halted ?? {}).filter(([, t]) => g.t - t < HALT_GAP));
   for (const e of fresh) g.halted[newsKey(e)] = g.t;
