@@ -143,8 +143,34 @@ describe('ajajoon', () => {
     const lines = timeLines([line, g('phase', AREA, { color: 'r', when: 'H+10' })], 600);
     expect(lines.map((l) => l.side)).toEqual(['b', 'r']);
     const html = timelineHtml({ sc: { startMin: 600, month: 6, bbox: [25, 58, 26, 59] }, durationMin: 30, sides: ['b'], open: true, width: 800, briefs: {}, lines, unitName: () => '' });
-    expect(html).toMatch(/class="bar far line"[^>]*>[^<]*D\+3/);
+    expect(html).toMatch(/class="bar line"[^>]*>[^<]*D\+3/);
     expect(html).not.toContain('H+10');
+  });
+});
+
+describe('mitme päeva Timeline', () => {
+  const sc = { startMin: 600, month: 12, bbox: [25, 58, 26, 59] as [number, number, number, number] };
+  const html = (whens: string[]) => timelineHtml({ sc, durationMin: 30, sides: ['b'], open: true, width: 800, briefs: {}, unitName: () => '',
+    lines: timeLines(whens.map((when, i) => g('phase', [[25, 58.5], [25.02, 58.5]], { id: `l${i}`, label: `J${i}`, when })), 600, '2026-12-24') });
+  const lefts = (h: string) => [...h.matchAll(/class="tl-line" style="left:([\d.]+)%"/g)].map((x) => +x[1]);
+
+  it('näitab päevi ja paneb sündmused õigele päevale, mitte serva', () => {
+    const h = html(['D+1', 'D+3 271500DET26']);
+    for (const d of ['D+0', 'D+1', 'D+2', 'D+3']) expect(h).toContain(`>${d}</span>`);
+    expect(h).not.toContain('bar far');
+    // neli päeva: D+1 kell 10 ja D+3 kell 15
+    expect(lefts(h)[0]).toBeCloseTo(((1440 + 600) / 5760) * 100, 1);
+    expect(lefts(h)[1]).toBeCloseTo(((3 * 1440 + 900) / 5760) * 100, 1);
+  });
+
+  it('D-päevast varasem aeg jääb D-päevast ette', () => {
+    expect(html(['D-1'])).toContain('>D-1</span>');
+  });
+
+  it('ühe päeva vaade on endine', () => {
+    const h = html(['10:15']);
+    expect(h).not.toContain('tick day');
+    expect(h).toContain('>10:15</span>');
   });
 });
 

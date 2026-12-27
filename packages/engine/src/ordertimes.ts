@@ -88,8 +88,8 @@ function parseDtg(s: string): { day: number; min: number } | null {
   return at.getUTCDate() === +x[1] ? { day: at.getTime() / 864e5, min: +x[2] * 60 + +x[3] } : null;
 }
 
-/** Minutid D-päeva keskööst; enne D-päeva negatiivne. */
-function mapTime(when: string, start: number, date?: string): number | null {
+/** Kaardi aja asukoht Timeline’is: minutid alguspäeva (D-päeva) keskööst, enne D-päeva negatiivne. `null`, kui aega ei leitud. */
+export function lineTime(when: string, start: number, date?: string): number | null {
   const dtg = parseDtg(when);
   if (dtg) {
     const d = D_DAY.exec(when);
@@ -98,12 +98,6 @@ function mapTime(when: string, start: number, date?: string): number | null {
   const d = D_ONLY.exec(when);
   if (d) return signed(d[1], d[2]) * 1440 + (d[3] ? +d[3] * 60 + +d[4] : start);
   return eventsInText(when, start)[0]?.start ?? null;
-}
-
-/** Kaardi aja asukoht Timeline’il minutites alguspäeva keskööst. `null`, kui aega ei leitud. */
-export function lineTime(when: string, start: number, date?: string): number | null {
-  const t = mapTime(when, start, date);
-  return t === null ? null : Math.max(0, t);
 }
 
 /** Aeg kaardile: kui D-päev on teada, näidatakse nii D+n kui ajarühma; muidu ainult sisestatut. */
@@ -115,6 +109,6 @@ export function whenText(when: string, start: number, date?: string): string {
     return D_DAY.test(when) ? when : `${n ? `D${n > 0 ? '+' : ''}${n}` : 'D'} ${when}`;
   }
   if (!D_ONLY.test(when)) return when;
-  const t = mapTime(when, start, date)!, at = new Date((dayNo(date) + Math.floor(t / 1440)) * 864e5), min = ((t % 1440) + 1440) % 1440;
+  const t = lineTime(when, start, date)!, at = new Date((dayNo(date) + Math.floor(t / 1440)) * 864e5), min = ((t % 1440) + 1440) % 1440;
   return `${when.trim()} ${two(at.getUTCDate())}${two(Math.floor(min / 60))}${two(min % 60)}${MONTHS[at.getUTCMonth()]}${two(at.getUTCFullYear() % 100)}`;
 }

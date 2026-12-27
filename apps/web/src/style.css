@@ -112,6 +112,7 @@ blockquote { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--blue)
 .tl-track { position: relative; min-height: 18px; background: #10181c; border-radius: 3px; overflow: hidden; }
 .lane { position: relative; height: 18px; }
 .tick { position: absolute; top: 1px; padding-left: 3px; border-left: 1px solid rgba(128,128,128,.8); color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; line-height: 16px; }
+.tick.day { border-left: 2px solid #fff; font-weight: 700; }
 .bar { position: absolute; top: 1px; height: 16px; line-height: 16px; padding: 0 4px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #0b1216; background: #9fb8c4; }
 .own .bar, .side-b .bar { background: var(--blue); } .set .bar { background: var(--acc); } .side-r .bar { background: var(--red); } .tl-row.side-b > b { color: var(--blue); } .tl-row.side-r > b { color: var(--red); } .fire .bar { background: #ff9d2e; }
 .tl-box { position: relative; }
