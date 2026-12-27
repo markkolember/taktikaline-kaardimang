@@ -74,6 +74,8 @@ export interface GraphicFeature {
   color: 'b' | 'r' | 'k';
   /** Kelle hinnang vastase tegevusest see on: teise poole värviga joonis, mida näeb ainult hindaja. */
   est?: Side;
+  /** Kõrgema ülema käsuga ülevalt määratud märk (menüü B1, upmap.ts). */
+  up?: true;
   label: string;
   coords: LngLat[];
 }
@@ -266,7 +268,7 @@ export function validatePlan(raw: any): Plan {
       features.push({
         id: String(f.id), kind: 'graphic', layer, gtype: f.gtype, color: ['b', 'r', 'k'].includes(f.color) ? f.color : 'k',
         ...(['b', 'r'].includes(f.est) && ['b', 'r'].includes(f.color) && f.est !== f.color ? { est: f.est } : {}),
-        label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
+        ...(f.up === true ? { up: true } : {}), label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
       });
     }
   }

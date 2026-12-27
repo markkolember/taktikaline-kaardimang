@@ -4,6 +4,8 @@ import { isArea } from './plan';
 import { task } from './tasks';
 
 export const COLORS = { b: '#1d6fe0', r: '#e0261d', k: '#111111' } as const;
+/** Poole oma arvamus vastase kohta (joonisel on `est`): sama värv heledalt. */
+export const EST_COLORS = { b: '#5ba8ff', r: '#ff6f66', k: '#111111' } as const;
 
 type M = [number, number];
 
@@ -66,7 +68,7 @@ function crosses(c: LngLat[], base: Record<string, unknown>): Feature[] {
 
 /** Teeb taktikalisest joonisest kaardi jaoks GeoJSON-objektid: jooned, pinnad ja sildid. */
 export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[] {
-  const color = COLORS[g.color];
+  const color = (g.est ? EST_COLORS : COLORS)[g.color];
   const base = { fid: g.id, color, sel: selected ? 1 : 0 };
   const c = g.coords;
   if (!c.length) return [];
