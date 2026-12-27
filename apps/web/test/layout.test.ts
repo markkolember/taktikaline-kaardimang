@@ -53,7 +53,10 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   }, 120_000);
 
-  afterAll(async () => { await browser?.close(); server?.kill(); rmSync(data, { recursive: true, force: true }); });
+  afterAll(async () => { await browser?.close();
+    // server salvestab peatudes veel mängud: kaust kustutatakse alles pärast seda
+    if (server && server.exitCode === null) { const gone = new Promise((ok) => server.once('exit', ok)); server.kill(); await gone; }
+    rmSync(data, { recursive: true, force: true }); });
 
   it.each(SIZES)('välja A nupud ja nende kirjad ei kattu, ekraan %i x %i', async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
@@ -155,4 +158,28 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);
+
+  // Markko 2026-12-27: linnuke avalik või privaatne; teise avaja saab koopia nimega, kasutaja ja ajaga.
+  it('avalik plaan avaneb teisele kasutajale tema koopiana', async () => {
+    const owner = await browser.newContext(), a = owner.request;
+    await a.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
+    const data = { ...presetPlan('defend', blankTerrain()), name: 'Ühine' };
+    const { plan } = await (await a.post(`${base}/api/plans/save`, { data: { name: 'Ühine', data, shared: true } })).json();
+    const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 }, reducedMotion: 'reduce' });
+    expect((await ctx.request.post(`${base}/api/register`, { data: { username: 'teine', password: 'pikkparool1' } })).ok()).toBe(true);
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })));
+    const page = await ctx.newPage();
+    await page.goto(base);
+    await page.click('#saveNow'); await page.click('#fSrvList'); await page.click('[data-pp]');
+    await page.waitForSelector('#saveNow.saved');
+    expect(await page.inputValue('#planName')).toMatch(/^Ühine teine \d{8} \d{4}$/);
+    expect(await page.locator('#fShared').isChecked()).toBe(false);
+    // linnuke teeb avatud plaani avalikuks ja jääb alles ka pärast uuesti laadimist
+    await page.click('#fShared'); await expect.poll(async () => (await (await a.get(`${base}/api/plans`)).json()).publics.length).toBe(1);
+    await page.waitForFunction(() => localStorage.getItem('tkm-plan-shared') === '1');
+    await page.reload(); await page.click('#saveNow');
+    expect(await page.locator('#fShared').isChecked()).toBe(true);
+    expect((await (await a.get(`${base}/api/plans`)).json()).plans.find((p: { id: number }) => p.id === plan.id)).toEqual(plan);
+    await owner.close(); await ctx.close();
+  }, 60_000);
 });

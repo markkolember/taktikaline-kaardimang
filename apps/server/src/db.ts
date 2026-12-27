@@ -20,7 +20,9 @@ export interface User {
 }
 
 export interface OpMeta { id: number; name: string; updated: number; tom?: boolean }
-export interface PlanMeta { id: number; name: string; updated: number; size: number }
+export interface PlanMeta { id: number; name: string; updated: number; size: number; /** Avalik: teised kasutajad näevad ja saavad endale koopia teha. */ shared: boolean }
+/** Teise kasutaja avalik plaan; `copy` on sinu koopia samast salvestusest, kui see on alles. */
+export interface PublicPlan { id: number; name: string; updated: number; by: string; copy: number | null }
 
 export interface Alert { id: number; t: number; text: string; by: number | null }
 
@@ -188,6 +190,16 @@ export class Db {
         PRAGMA user_version = 11;
         COMMIT;`);
     }
+    // avalik või privaatne plaan; koopia puhul ka see, millisest plaanist ja millisest salvestusest see tehti
+    if (v < 12) {
+      this.sql.exec(`
+        BEGIN;
+        ALTER TABLE plans ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE plans ADD COLUMN src INTEGER;
+        ALTER TABLE plans ADD COLUMN src_rev INTEGER;
+        PRAGMA user_version = 12;
+        COMMIT;`);
+    }
   }
 
   close() { this.sql.close(); }
@@ -333,20 +345,32 @@ export class Db {
 
   // ------------------------------------------------------------ plaanid (konto kaupa)
   plans(owner: number): PlanMeta[] {
-    return this.sql.prepare('SELECT id, name, updated, LENGTH(data) AS size FROM plans WHERE owner = ? ORDER BY updated DESC').all(owner) as unknown as PlanMeta[];
+    return (this.sql.prepare('SELECT id, name, updated, LENGTH(data) AS size, shared FROM plans WHERE owner = ? ORDER BY updated DESC').all(owner) as any[]).map((r) => ({ ...r, shared: !!r.shared }));
   }
   plan(owner: number, id: number): (PlanMeta & { data: string }) | null {
-    return (this.sql.prepare('SELECT id, name, updated, LENGTH(data) AS size, data FROM plans WHERE owner = ? AND id = ?').get(owner, id) as any) ?? null;
+    const r = this.sql.prepare('SELECT id, name, updated, LENGTH(data) AS size, shared, data FROM plans WHERE owner = ? AND id = ?').get(owner, id) as any;
+    return r ? { ...r, shared: !!r.shared } : null;
   }
   planCount(owner: number) { return (this.sql.prepare('SELECT COUNT(*) AS n FROM plans WHERE owner = ?').get(owner) as { n: number }).n; }
   /** Uus plaan (id puudub) või olemasoleva ülekirjutamine. Tagastab null, kui sellist plaani pole. */
-  savePlan(owner: number, id: number | null, name: string, data: string): PlanMeta | null {
+  savePlan(owner: number, id: number | null, name: string, data: string, x: { shared?: boolean; src?: number; srcRev?: number } = {}): PlanMeta | null {
     const now = Date.now();
     if (id == null) {
-      const r = this.sql.prepare('INSERT INTO plans (owner, name, data, updated) VALUES (?, ?, ?, ?)').run(owner, name, data, now);
+      const r = this.sql.prepare('INSERT INTO plans (owner, name, data, updated, shared, src, src_rev) VALUES (?, ?, ?, ?, ?, ?, ?)').run(owner, name, data, now, x.shared ? 1 : 0, x.src ?? null, x.srcRev ?? null);
       id = Number(r.lastInsertRowid);
     } else if (!this.sql.prepare('UPDATE plans SET name = ?, data = ?, updated = ? WHERE owner = ? AND id = ?').run(name, data, now, owner, id).changes) return null;
-    return { id, name, updated: now, size: data.length };
+    return { id, name, updated: now, size: data.length, shared: this.plan(owner, id)!.shared };
+  }
+  /** Avalikuks või privaatseks. Sisu ja salvestamise aeg ei muutu. */
+  sharePlan(owner: number, id: number, shared: boolean) { return this.sql.prepare('UPDATE plans SET shared = ? WHERE owner = ? AND id = ?').run(shared ? 1 : 0, owner, id).changes > 0; }
+  /** Teiste avalikud plaanid koos omaniku nimega. */
+  publicPlans(user: number): PublicPlan[] {
+    return this.sql.prepare(`SELECT p.id, p.name, p.updated, u.username AS by,
+        (SELECT MAX(c.id) FROM plans c WHERE c.owner = ? AND c.src = p.id AND c.src_rev = p.updated) AS copy
+      FROM plans p JOIN users u ON u.id = p.owner WHERE p.shared = 1 AND p.owner <> ? ORDER BY p.updated DESC LIMIT 200`).all(user, user) as unknown as PublicPlan[];
+  }
+  publicPlan(id: number): { id: number; name: string; updated: number; data: string } | null {
+    return (this.sql.prepare('SELECT id, name, updated, data FROM plans WHERE id = ? AND shared = 1').get(id) as any) ?? null;
   }
   deletePlan(owner: number, id: number) { return this.sql.prepare('DELETE FROM plans WHERE owner = ? AND id = ?').run(owner, id).changes > 0; }
 

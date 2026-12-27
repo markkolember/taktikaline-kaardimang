@@ -25,6 +25,17 @@ const TACTICS_MAX = 100;
 /** Ühe plaani suurim maht (JSON) ja plaanide arv konto kohta. */
 const PLAN_MAX = 2 * 1024 * 1024, PLANS_PER_USER = 200;
 
+// --- Avaliku plaani koopia nimi: algne nimi, avaja kasutajanimi ja aeg (aasta, kuu, päev, kellaaeg Eesti aja järgi) ---
+
+/** Kasutajanimi võib olla e-posti aadress: teistele näidatakse ainult osa enne @-märki. */
+export const shortName = (username: string) => username.split('@')[0];
+export function copyName(name: string, username: string, now: Date): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Tallinn', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map((x) => [x.type, x.value]));
+  const tail = ` ${shortName(username).slice(0, 30)} ${p.year}${p.month}${p.day} ${p.hour}${p.minute}`;
+  // koopia koopiast ei kogu nimesid järjest: eelmise avaja nimi ja aeg asendatakse
+  return name.replace(/ \S+ \d{8} \d{4}$/, '').slice(0, 80 - tail.length).trimEnd() + tail;
+}
+
 /** Nii kaua pärast mängu aegumist küsitakse adminilt kustutamise kohta, ja nii palju antakse mängule vajadusel aega juurde. */
 const ASK_AFTER = 7 * 24 * 3600_000, EXTEND = 30 * 24 * 3600_000;
 
@@ -395,7 +406,7 @@ export class Api {
       }
 
       // ------------------------------------------------ plaanid: iga kasutaja näeb ainult oma plaane
-      if (route === 'GET /api/plans') return send(200, { plans: this.db.plans(need().id) });
+      if (route === 'GET /api/plans') { const u = need(); return send(200, { plans: this.db.plans(u.id), publics: this.db.publicPlans(u.id).map((p) => ({ ...p, by: shortName(p.by) })) }); }
       if (route === 'POST /api/plans/get') {
         const b = await body(req);
         const p = this.db.plan(need().id, Number(b.id));
@@ -413,9 +424,31 @@ export class Api {
         if (id == null && this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
         // `rev` on salvestus, mille pealt muudeti: teises arvutis vahepeal salvestatut üle ei kirjutata
         if (id != null && Number.isInteger(b.rev) && (this.db.plan(u.id, id)?.updated ?? b.rev) !== b.rev) throw new HttpError(409, 'baseChanged');
-        const meta = this.db.savePlan(u.id, id, name, data);
+        // mängust avatud plaanis on ka see, mida teine pool näha ei tohi: seda avalikuks teha ei saa
+        const open = id == null ? b.shared === true : !!this.db.plan(u.id, id)?.shared;
+        if (open && b.data.op) throw new HttpError(400, 'opPlanPublic');
+        const meta = this.db.savePlan(u.id, id, name, data, { shared: open });
         if (!meta) throw new HttpError(404, 'noPlan');
         return send(200, { plan: meta });
+      }
+      if (route === 'POST /api/plans/share') {
+        const u = need(), b = await body(req), p = this.db.plan(u.id, Number(b.id));
+        if (!p) throw new HttpError(404, 'noPlan');
+        if (b.shared === true && JSON.parse(p.data).op) throw new HttpError(400, 'opPlanPublic');
+        this.db.sharePlan(u.id, p.id, b.shared === true);
+        return send(200, { ok: true });
+      }
+      // teise kasutaja avaliku plaani avamine: avaja saab oma koopia ja algne plaan ei muutu. Kui koopia samast salvestusest
+      // on juba olemas, avatakse see; `fresh` teeb ikka uue
+      if (route === 'POST /api/plans/copy') {
+        const u = need(), b = await body(req), src = this.db.publicPlan(Number(b.id));
+        if (!src) throw new HttpError(404, 'noPlan');
+        const had = b.fresh === true ? null : this.db.publicPlans(u.id).find((p) => p.id === src.id)?.copy, old = had ? this.db.plan(u.id, had) : null;
+        if (old) return send(200, { plan: { ...old, data: JSON.parse(old.data) }, created: false });
+        if (this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
+        const { op: _op, ...data } = JSON.parse(src.data), name = copyName(src.name, u.username, new Date());
+        const meta = this.db.savePlan(u.id, null, name, JSON.stringify({ ...data, name }), { src: src.id, srcRev: src.updated })!;
+        return send(200, { plan: { ...meta, data: { ...data, name } }, created: true });
       }
       if (route === 'POST /api/plans/delete') {
         const b = await body(req);
