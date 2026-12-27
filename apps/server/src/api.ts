@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { ORG_KINDS, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay } from '@tkm/engine';
+import { ORG_KINDS, coverReplay, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
@@ -133,7 +133,7 @@ export class Api {
   replayFor(u: { id: number; admin: boolean }, code: string): Replay | null {
     try {
       const { head, parts } = this.replayFile(u, code), h = JSON.parse(head);
-      return { scenario: parseScenario(h.scenario), ai: h.ai ?? [], command: h.command, frames: parts.flatMap((x) => JSON.parse(x)), over: null };
+      return { scenario: parseScenario(h.scenario), ai: h.ai ?? [], command: h.command, frames: parts.flatMap((x) => JSON.parse(x)), over: null, hide: h.hide };
     } catch { return null; }
   }
 
@@ -472,7 +472,16 @@ export class Api {
       }
       // järelarutelu: mõlema poole vaated, seega alles pärast mängu lõppu ja ainult osalejatele ning adminile
       if (route === 'POST /api/aar') {
-        const { r, head, parts } = this.replayFile(need(), String((await body(req)).code ?? ''));
+        const u = need(), file = this.replayFile(u, String((await body(req)).code ?? '')), { r } = file;
+        let { head, parts } = file;
+        // teise inimese salvestatud plaani järgi mänginud arvuti: mängija saab ainult selle, mida ta lahingus nägi
+        const h = JSON.parse(head), hide: Side[] = u.admin ? [] : h.hide ?? [];
+        if (hide.length) {
+          let x = { scenario: parseScenario(h.scenario), command: h.command, plan: h.plan, frames: parts.flatMap((p) => JSON.parse(p)) } as Parameters<typeof coverReplay>[0];
+          for (const s of hide) x = coverReplay(x, s);
+          head = JSON.stringify({ ...h, scenario: serializeScenario(x.scenario), command: x.command, plan: x.plan });
+          parts = [JSON.stringify(x.frames)];
+        }
         const { who: _who, summary: _summary, ...info } = r.data;
         // jupid on JSON-massiivid: need liidetakse üheks ilma lahti lugemata
         const json = `{"name":${JSON.stringify(r.name)},"ended":${r.ended},"info":${JSON.stringify(info)},"head":${head},"frames":[${parts.map((x) => x.slice(1, -1)).join()}]}`;

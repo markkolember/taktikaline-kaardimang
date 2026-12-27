@@ -35,7 +35,7 @@ export function planForSide(data: any, side: Side) {
 }
 
 /** Mäng operatsioonist. `tom` on olemas, kui operatsioon on TOM-i olukord: siis kirjutavad pooled plaani alles mängutoas. */
-export interface OpGame { scenario: Scenario; tom?: { set: TomSettings; plan: any } }
+export interface OpGame { scenario: Scenario; /** Pooled, mille plaani on salvestanud mängija. */ planned?: Side[]; tom?: { set: TomSettings; plan: any } }
 
 export class Ops {
   constructor(private db: Db, private org: () => OrgNode[]) {}
@@ -137,13 +137,14 @@ export class Ops {
   game(id: number, admin: boolean): OpGame {
     const op = this.find(id, admin), plan = JSON.parse(op.data), set = parseTom(plan.tom);
     let sc = parseScenario(JSON.parse(op.scenario));
+    const planned: Side[] = [];
     if (!set.on) for (const s of ['b', 'r'] as Side[]) {
       const p = this.db.opSide(id, s);
-      if (p) sc = mergeSide(sc, s, parseSidePart(JSON.parse(p.part)));
+      if (p) { sc = mergeSide(sc, s, parseSidePart(JSON.parse(p.part))); planned.push(s); }
     }
     if (!sc.units.some((u) => u.side === 'b') || !sc.units.some((u) => u.side === 'r')) fail('needUnits');
     // iga mäng saab uue juhusliku alguse
     const scenario = { ...sc, seed: Math.floor(Math.random() * 2 ** 31) };
-    return set.on ? { scenario, tom: { set, plan } } : { scenario };
+    return set.on ? { scenario, tom: { set, plan } } : { scenario, planned };
   }
 }

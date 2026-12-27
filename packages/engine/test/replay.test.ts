@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   heardBy, noteOrder, notePlan, planActs, planAt, replayOrders, sunTimes, viewAll, type PlanStep, type SidePart,
-  applyOrder, clampMove, gameAt, frameGap, endGame, serializeGame, parseGame, damageOf, createGame, emptyBrief, fireOutcome, flatTerrain, frameAt, limitPart, newRecorder, parseTom, planOutcome, record, replayView, step, trails, viewFor,
+  applyOrder, clampMove, coverReplay, gameAt, frameGap, endGame, serializeGame, parseGame, damageOf, createGame, emptyBrief, fireOutcome, flatTerrain, frameAt, limitPart, newRecorder, parseTom, planOutcome, record, replayView, step, trails, viewFor,
   type GameState, type Recorder, type Replay, type Scenario,
 } from '../src/index.js';
 
@@ -21,6 +21,21 @@ function play(g: GameState, sec: number, rec: Recorder) { record(rec, g); for (l
 const replay = (g: GameState, rec: Recorder): Replay => JSON.parse(JSON.stringify({ scenario: { ...g.scenario, weather: g.weather, terrain: null }, ai: [], frames: rec.frames, over: g.over }));
 
 describe('järelarutelu salvestis', () => {
+  // peidetud plaan: poole enda vaade jääb samaks, aga nägemata vastast ei ole salvestises üldse
+  it('peidetud plaaniga salvestis näitab ainult seda, mida pool ise nägi', () => {
+    const g = createGame(scenario()), rec = newRecorder();
+    play(g, 1200, rec);
+    const r = replay(g, rec), c = { ...r, ...coverReplay(r, 'r') };
+    expect(r.frames.some((f) => f.sb.includes('r1'))).toBe(true);
+    r.frames.forEach((f, i) => {
+      const brief = (x: Replay, who: 'b' | 'all') => replayView(x, i, who).units.map((u) => [u.id, u.x, u.y, u.name]);
+      expect(brief(c, 'b')).toEqual(brief(r, 'b'));
+      expect(c.frames[i].u.some((u) => u[0] === 'r1')).toBe(f.sb.includes('r1'));
+    });
+    expect(JSON.stringify(c)).not.toContain('Punane jagu');
+    expect(c.scenario.units.map((u) => u.id)).toEqual(['b1', 'm']);
+    expect(planOutcome(c, 'b')).toEqual(planOutcome(r, 'b'));
+  });
   it('kummagi poole vaade on sama, mida pool mängu ajal nägi', () => {
     const g = createGame(scenario()), rec = newRecorder();
     const live: Record<number, { b: string[]; r: string[] }> = {};

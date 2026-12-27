@@ -61,6 +61,8 @@ interface Room {
   who: number[];
   /** Kumma poole eest konto selles mängus on. Lahingu ajal teist poolt võtta ei saa. */
   sides: Record<number, Side>;
+  /** Pooled, mida juhib arvuti teise inimese salvestatud plaani järgi: mängija seda plaani ka pärast lõppu ei näe. */
+  hide: Side[];
   /** Admin-kontode enda valitud vaade (konto järgi, et see jääks ühenduse katkemisel alles). */
   eyes: Map<number, Eye>;
   /** Valmis mäng, millest see tuba tehti: selle järgi leiavad pooled üksteist ilma koodita. */
@@ -224,7 +226,7 @@ export class Rooms {
     return room;
   }
 
-  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, jumpStop: r.jumpStop, expires: r.expires, op: r.op, tom: r.tom, rec: r.rec, who: r.who, sides: r.sides, command: r.command, game: serializeGame(r.game) }; }
+  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, jumpStop: r.jumpStop, expires: r.expires, op: r.op, tom: r.tom, rec: r.rec, who: r.who, sides: r.sides, hide: r.hide, command: r.command, game: serializeGame(r.game) }; }
 
   private load() {
     if (!this.file) return;
@@ -245,7 +247,7 @@ export class Rooms {
         code, game: parseGame(r.game), host: typeof r.host === 'number' ? r.host : null, players: new Set(),
         paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
         acc: 0, emptySince: Date.now(), dirty: false, autoAt: null, jumpTo: null, jumpStop: r.jumpStop !== false, recorded: r.recorded === true, expires: typeof r.expires === 'number' ? r.expires : Date.now() + DEFAULT_KEEP_H * 3600_000,
-        eyes: new Map(), ...(typeof r.op === 'number' ? { op: r.op } : {}), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [], sides: parseSides(r.sides),
+        eyes: new Map(), ...(typeof r.op === 'number' ? { op: r.op } : {}), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [], sides: parseSides(r.sides), hide: Array.isArray(r.hide) ? r.hide.filter((s: unknown) => s === 'b' || s === 'r') : [],
         command: oldCommand(r.command, r.game?.ai),
       };
     } catch (e) {
@@ -456,7 +458,7 @@ export class Rooms {
       paused: ai !== 'both', speed: ai === 'both' ? WATCH_SPEED : 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
       expires: expiry(keepH), eyes: new Map(), ...(fromOp ? { op: Number(from.op) } : {}),
       // ilma inimmängijata ei ole kellelegi lahtimõtlemise aega vaja
-      tom: tom && ai !== 'both' ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder() : null, who: [], sides: {}, command: null,
+      tom: tom && ai !== 'both' ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder() : null, who: [], sides: {}, hide: sides.filter((s) => loaded.planned?.includes(s)), command: null,
     };
     const p = this.addPlayer(ws, account, room, role);
     this.rooms.set(code, room);
@@ -527,11 +529,13 @@ export class Rooms {
   private createFromReplay(ws: WebSocket, account: Account, from: string, at: number, role: Role, ai?: AiSide, keepH?: number) {
     const sides = aiSides(ai, role), replay = this.opts.loadReplay?.(account, from);
     if (!replay?.frames.length) throw new Error('noAar');
+    // peidetud plaaniga poolt juhib ka uues mängus arvuti, muidu saaks selle plaani kätte teise poole rollis
+    if (!account.admin && replay.hide?.some((s) => !sides.includes(s))) throw new Error('planHidden');
     if (!Number.isFinite(at) || at < 0 || at > replay.frames.at(-1)!.t) throw new Error('badMessage');
     const code = this.newCode(), game = gameAt(replay, at, sides);
     const room: Room = {
       code, game, host: account.id, players: new Set(), paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
-      expires: expiry(keepH), eyes: new Map(), tom: null, rec: this.opts.replay ? newRecorder() : null, who: [], sides: {}, command: null,
+      expires: expiry(keepH), eyes: new Map(), tom: null, rec: this.opts.replay ? newRecorder() : null, who: [], sides: {}, hide: sides.filter((s) => replay.hide?.includes(s)), command: null,
     };
     for (const s of sides) if (replay.command?.[s]) this.setCommand(room, s, replay.command[s]!); else this.planEnemy(room, s);
     const p = this.addPlayer(ws, account, room, role);
@@ -691,7 +695,7 @@ export class Rooms {
     if (rec.frames.length < REPLAY_CHUNK && !rec.done) return;
     const put = (n: number, x: unknown) => store.put(room.code, n, deflateRawSync(JSON.stringify(x)));
     try {
-      if (!rec.chunks) put(0, { scenario: serializeScenario({ ...room.game.scenario, weather: room.game.weather }), ai: room.game.ai, command: room.game.command, ...(room.tom?.log.length ? { plan: room.tom.log } : {}) });
+      if (!rec.chunks) put(0, { scenario: serializeScenario({ ...room.game.scenario, weather: room.game.weather }), ai: room.game.ai, ...(room.hide.length ? { hide: room.hide } : {}), command: room.game.command, ...(room.tom?.log.length ? { plan: room.tom.log } : {}) });
       put(++rec.chunks, rec.frames);
       rec.frames = [];
       if (rec.done) { store.trim(room.code, rec.chunks); room.rec = null; if (room.tom) room.tom.log = []; }
@@ -768,7 +772,7 @@ export class Rooms {
       const k = side + (eye ? eye.vision : '') + (p.account.admin ? 'a' : '') + ' ' + p.seen + JSON.stringify(advice);
       let msg = views.get(k);
       if (!msg) {
-        const view = eye?.vision === 'all' ? viewAll(room.game, p.seen, side) : viewFor(room.game, side, p.seen, eye?.vision);
+        const view = eye?.vision === 'all' ? viewAll(room.game, p.seen, side) : viewFor(room.game, side, p.seen, eye?.vision, !p.account.admin && room.hide.some((s) => s !== side));
         msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(eye ? { eye } : {}), ...(p.account.admin ? { odds: parseOdds(room.game.scenario.odds) } : {}), ...(advice.length ? { advice } : {}), ...(room.jumpTo !== null ? { jumping: true } : {}), ...(room.jumpStop ? {} : { jumpThrough: true }) });
         views.set(k, msg);
       }
