@@ -11,16 +11,17 @@ export interface Section { id: string; title: string; body: string; /** Alammen�
 const PIN = '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 1l5 5-2 .6-2.6 2.6.2 3.3-1.2 1.2L6.2 10.5 2 15l-1-1 4.5-4.2L2.3 6.6l1.2-1.2 3.3.2L9.4 3z" fill="currentColor"/></svg>';
 
 /** Kas selle osa sees on m천ni kinnitatud alammen체체: siis peab ka osa ise lahti olema. */
-const holdsPin = (s: Section, pins: string[]): boolean => (s.kids ?? []).some((k) => pins.includes(k.id) || holdsPin(k, pins));
-export const anyPin = (list: Section[], pins: string[]) => list.some((s) => pins.includes(s.id) || holdsPin(s, pins));
+const holdsPin = (s: Section, pins: string[], pre: string): boolean => (s.kids ?? []).some((k) => pins.includes(pre + k.id) || holdsPin(k, pins, pre));
+export const anyPin = (list: Section[], pins: string[], pre = '') => list.some((s) => pins.includes(pre + s.id) || holdsPin(s, pins, pre));
 
-export function sectionsHtml(list: Section[], ui: Settings['ui'], labels: { pin: string }, esc: (s: unknown) => string): string {
+/** `pre` eristab m채ngu juhi teise (punase) men체체 osade olekut: samad osad avanevad kummaski men체체s eraldi. */
+export function sectionsHtml(list: Section[], ui: Settings['ui'], labels: { pin: string }, esc: (s: unknown) => string, pre = ''): string {
   return list.map((s) => {
-    const pin = ui.pins.includes(s.id), holds = !pin && holdsPin(s, ui.pins), open = pin || holds || ui.open.includes(s.id);
+    const key = pre + s.id, pin = ui.pins.includes(key), holds = !pin && holdsPin(s, ui.pins, pre), open = pin || holds || ui.open.includes(key);
     return `<section class="sec${open ? ' open' : ''}${pin ? ' pin' : ''}${holds ? ' haspin' : ''}" data-s="${s.id}"><header>
-      <button class="sh" data-sec="${s.id}" aria-expanded="${open}">${codeHtml(sectionCode(s.id))}<span>${esc(s.title)}${s.note && !open ? `<small${s.noteSide ? ` class="t-${s.noteSide}"` : ''}>${esc(s.note)}</small>` : ''}</span></button>${info(`sec.${s.id}`, s.title)}
-      <button class="pinb${pin ? ' on' : ''}" data-pin="${s.id}" aria-pressed="${pin}" title="${esc(labels.pin)}" aria-label="${esc(labels.pin)}">${PIN}</button></header>
-      ${open ? `<div class="sb">${s.body}${s.kids?.length ? `<div class="kids">${sectionsHtml(s.kids, ui, labels, esc)}</div>` : ''}</div>` : ''}</section>`;
+      <button class="sh" data-sec="${key}" aria-expanded="${open}">${codeHtml(sectionCode(s.id))}<span>${esc(s.title)}${s.note && !open ? `<small${s.noteSide ? ` class="t-${s.noteSide}"` : ''}>${esc(s.note)}</small>` : ''}</span></button>${info(`sec.${s.id}`, s.title)}
+      <button class="pinb${pin ? ' on' : ''}" data-pin="${key}" aria-pressed="${pin}" title="${esc(labels.pin)}" aria-label="${esc(labels.pin)}">${PIN}</button></header>
+      ${open ? `<div class="sb">${s.body}${s.kids?.length ? `<div class="kids">${sectionsHtml(s.kids, ui, labels, esc, pre)}</div>` : ''}</div>` : ''}</section>`;
   }).join('');
 }
 
