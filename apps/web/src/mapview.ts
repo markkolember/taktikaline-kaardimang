@@ -2,6 +2,7 @@ import maplibregl, { type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Feature } from 'geojson';
 import { COLORS } from './geometry';
+import { pointImage } from './pointmarks';
 import type { Settings } from './settings';
 import type { SymbolImage } from './symbols';
 import { BASEMAPS, OVERLAYS } from './maplayers';
@@ -111,6 +112,8 @@ function addOverlayLayers(map: MLMap) {
   map.addLayer({ id: 'g-sel', type: 'line', source: 'graphics', filter: ['all', ['==', ['get', 'role'], 'line'], ['==', ['get', 'sel'], 1]], paint: { 'line-color': '#f2b631', 'line-width': ['+', ['get', 'width'], 6], 'line-opacity': 0.7 } });
   map.addLayer({ id: 'g-line', type: 'line', source: 'graphics', filter: ['all', ['==', ['get', 'role'], 'line'], ['==', ['get', 'dash'], 0]], paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'] } });
   map.addLayer({ id: 'g-dash', type: 'line', source: 'graphics', filter: ['all', ['==', ['get', 'role'], 'line'], ['==', ['get', 'dash'], 1]], paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-dasharray': [3, 2] } });
+  map.on('styleimagemissing', (e) => { const img = pointImage(e.id); if (img && !map.hasImage(e.id)) map.addImage(e.id, img, { pixelRatio: 2 }); });
+  map.addLayer({ id: 'g-icon', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'icon'], layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addLayer({
     id: 'g-label', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'label'],
     layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-allow-overlap': true },

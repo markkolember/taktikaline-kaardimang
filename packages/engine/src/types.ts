@@ -130,6 +130,8 @@ export interface Graphic {
   est?: Side;
   /** Kõrgema ülema käsuga ülevalt määratud märk. */
   up?: true;
+  /** Kes vastutusala sees vastutab. */
+  resp?: string;
   label: string;
   pts: Pt[];
 }
@@ -186,6 +188,8 @@ export interface FireTask {
   trigger: FireTrigger;
   /** Kõrgema üksuse ülesanne, millest see on kopeeritud: siis kehtib ainult koopia, et sama tuld ei lastaks kaks korda. */
   of?: string;
+  /** Mille peale tuli on (tulemaatriksi veerg). */
+  on?: string;
   what: string;
   why: string;
   end: string;
@@ -194,12 +198,18 @@ export interface FireTask {
 export interface TimelineItem { id: string; start: number; end: number; text: string; who: string; indirect: boolean }
 /** Üksuse ülesanne käsus: mida, millega, miks ja lõppeesmärk. */
 export interface UnitTask { unit: string; what: string; with: string; why: string; end: string }
+/** Droonide plaani väljad: ülesanne, positsioon, kanal, aeg, tule alustamise joon, keda ja mille peale teavitada, sagedus, striimi sagedus ja kõrgused. */
+export const DRONE_FIELDS = ['task', 'pos', 'channel', 'time', 'line', 'notify', 'about', 'freq', 'stream', 'alt'] as const;
+export type DroneField = (typeof DRONE_FIELDS)[number];
+export type DroneTask = { id: string; kind: 'fpv' | 'isr' } & Record<DroneField, string>;
 /** Käsk punktide 0–5 järgi (väljad ja punktid failis brief.ts) ning poole enda lahenduskäik. */
 export interface Brief {
   text: Partial<Record<BriefText, string>>;
   tasks: UnitTask[];
   fires: FireTask[];
   timeline: TimelineItem[];
+  /** FPV ja ISR droonide plaan: kõik väljad on vaba tekst. */
+  drones?: DroneTask[];
 }
 /** Käsu kiht: admini antud siniste (ab) ja punaste (ar) käsk ning poolte enda plaan (b, r). */
 export type BriefTier = 'ab' | 'ar' | 'b' | 'r';

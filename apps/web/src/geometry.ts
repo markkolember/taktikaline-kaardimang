@@ -1,6 +1,7 @@
 import type { Feature, Geometry } from 'geojson';
 import type { GraphicFeature, LngLat } from './plan';
 import { isArea } from './plan';
+import { pointIconId } from './pointmarks';
 import { task } from './tasks';
 
 export const COLORS = { b: '#1d6fe0', r: '#e0261d', k: '#111111' } as const;
@@ -82,6 +83,7 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
       ...(g.label ? [f({ type: 'Point', coordinates: B.from([0, -r * 2]) }, { ...base, role: 'label', text: g.label, size: 12 })] : []),
     ];
   }
+  if (g.gtype === 'firepos' || g.gtype === 'tgt' || g.gtype === 'point') return [f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'icon', icon: pointIconId(g.gtype, color, selected, g.label) })];
   if (c.length < 2) return [f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'vertex' })];
 
   const tk = task(g.gtype);
@@ -101,15 +103,25 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
     const out = [
       ...(g.gtype === 'strongpoint' ? teeth([...ring], 14, base) : []),
       f({ type: 'Polygon', coordinates: [ring] }, { ...base, role: 'fill', opacity: g.gtype === 'minefield' ? 0.18 : 0.08 }),
-      f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 2.5, dash: g.gtype === 'area' ? 1 : 0 }),
+      f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 2.5, dash: g.gtype === 'area' || g.gtype === 'tgtarea' ? 1 : 0 }),
     ];
     const prefix = g.gtype === 'objective' ? 'OBJ ' : g.gtype === 'minefield' ? 'M ' : '';
-    out.push(f({ type: 'Point', coordinates: centroid(c) }, { ...base, role: 'label', text: (prefix + g.label).trim() || (g.gtype === 'minefield' ? 'M' : ''), size: 14 }));
+    out.push(f({ type: 'Point', coordinates: centroid(c) }, { ...base, role: 'label', text: [(prefix + g.label).trim(), g.resp].filter(Boolean).join('\n') || (g.gtype === 'minefield' ? 'M' : ''), size: 14 }));
     return out;
   }
 
   const P = proj(c[0]);
   const m = c.map(P.to);
+  // joonsihtmärk: joon risti otstega; tule alustamise joon: paks katkendjoon
+  if (g.gtype === 'tgtline' || g.gtype === 'fireline') {
+    const out = [f({ type: 'LineString', coordinates: c }, { ...base, role: 'line', width: 3, dash: g.gtype === 'fireline' ? 1 : 0 })];
+    if (g.gtype === 'tgtline') for (const [a, b] of [[m[0], m[1]], [m[m.length - 1], m[m.length - 2]]] as [M, M][]) {
+      const d = norm(a, b), s = Math.max(12, polyLen(m) * 0.05);
+      out.push(f({ type: 'LineString', coordinates: [[a[0] - d[1] * s, a[1] + d[0] * s] as M, [a[0] + d[1] * s, a[1] - d[0] * s] as M].map(P.from) }, { ...base, role: 'line', width: 3, dash: 0 }));
+    }
+    if (g.label) out.push(f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'label', text: g.label, size: 13 }));
+    return out;
+  }
   if (g.gtype === 'boundary' || g.gtype === 'phase') {
     const out = [f({ type: 'LineString', coordinates: c }, { ...base, role: 'line', width: g.gtype === 'boundary' ? 3 : 2.5, dash: g.gtype === 'phase' ? 1 : 0 })];
     const text = g.gtype === 'phase' ? `PL ${g.label}`.trim() : g.label;
