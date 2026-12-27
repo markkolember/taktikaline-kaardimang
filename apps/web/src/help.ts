@@ -10,6 +10,8 @@ type Txt = { et: string; en: string };
 const H: Record<string, Txt> = {
   // --- vasak: käsk ja selle punktid
   'sec.ord': { et: 'Kõrgema ülema viie punkti käsk või eelkäsk (WARNO), mille alusel sa planeerid. Ühises mängus kirjutab selle admin kummalegi poolele eraldi.', en: 'The higher commander’s five-point order or warning order you plan from.' },
+  'sec.ordMap': { et: 'Ülevalt määratud vastutusalad, objektid ja jooned. Joonistab see, kes kirjutab kõrgema ülema käsku; vastane neid ei näe.', en: 'Areas of responsibility, objectives and lines set from above. Drawn by whoever writes the higher order; the enemy never sees them.' },
+  'sec.ordFoe': { et: 'Sinu enda arvamus, mida vastane võiks teha: eraldi kile ülevalt määratud märkide peal, heledas värvis. Siia kuuluvad ka D1.2 ja D1.3 all joonistatud nooled. Teine pool seda ei näe.', en: 'Your own estimate of what the enemy may do, a separate light-coloured overlay. The other side never sees it.' },
   'sec.own': { et: 'Minu käsk alluvatele punktide 0–5 järgi. Iga punkti taga on selle etapi tööriistad. Tee enne lahenduskäik (C).', en: 'Your order to subordinates, points 0–5. Each point holds the tools for that step.' },
   'sec.adm': { et: 'Admin: mida mängijad ja sina näed, korrektuurid pausi ajal ja hetke olukorra salvestamine.', en: 'Admin: visibility, corrections while paused and saving the situation.' },
   'sec.env': { et: 'Keskkond: ilm, valgus, maastik ja muu, mis mõjutab kõiki pooli (nähtavus, liikumine, side).', en: 'Environment: weather, light, terrain and anything else that affects all sides.' },

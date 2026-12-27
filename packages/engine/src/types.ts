@@ -128,6 +128,8 @@ export interface Graphic {
   color: Side | 'k';
   /** Poole hinnang vastasest (joonis vastase värviga): teada ainult hindajale ja mängu ei mõjuta. */
   est?: Side;
+  /** Kõrgema ülema käsuga ülevalt määratud märk. */
+  up?: true;
   label: string;
   pts: Pt[];
 }

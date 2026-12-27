@@ -207,3 +207,11 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect((await call('/api/weather', { lon: 0, lat: 0 }, a)).data.error).toBe('noWeather');
   });
 });
+
+describe('planForSide: vastase analüüs', () => {
+  it('admini kihis olev poole hinnang läheb ainult hindajale', () => {
+    const d = { layers: [{ id: 'l', name: 'Plaan', owner: 'a' }], features: [{ id: 'e', kind: 'graphic', layer: 'l', color: 'r', est: 'b' }], briefs: {} };
+    expect(planForSide(d, 'b').features).toHaveLength(1);
+    expect(planForSide(d, 'r').features).toHaveLength(0);
+  });
+});

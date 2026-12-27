@@ -44,6 +44,8 @@ export interface Settings {
   /** Olukorra analüüsi kihid (analysis.ts). */
   analysis: AnalysisKey[];
   showTerrain: boolean;
+  /** Kas planeerimisel näidatakse oma vastase analüüsi kilet (menüü B2). */
+  estMap: boolean;
   /** 3D-vaade: maapind kõrguste järgi ja kui mitu korda kõrgusi võimendatakse. */
   relief: boolean;
   exag: number;
@@ -73,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   opacity: {},
   analysis: [],
   showTerrain: false,
+  estMap: true,
   relief: false,
   exag: 2,
   buildings3d: true,

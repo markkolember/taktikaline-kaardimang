@@ -486,3 +486,9 @@ body.hide-left.pins-left.duo #left .lcol { max-height: 100%; }
 @container map (max-width: 620px) { .maplibregl-ctrl-top-right .placefind { position: absolute; top: 39px; right: 40px; } .placefind .layerpop { right: 0; width: min(270px, calc(100cqw - 64px)); } }
 /* lahti olev kihtide või otsingu aken on menüüde S1 ja S2 peal */
 .maplibregl-ctrl-top-right:has(.layerpop:not([hidden])) { z-index: 7; }
+
+/* B päise kolmnurk ja selle menüü (ülevalt määratud märgid) */
+#left .sec .dropb { flex: none; width: 28px; border: 0; background: transparent; color: var(--dim); justify-content: center; padding: 0; }
+#left .sec .dropb.on { color: var(--acc); }
+.sec > .drop { padding: 2px 8px 8px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.sec > .drop h4 { margin: 8px 0 4px; }

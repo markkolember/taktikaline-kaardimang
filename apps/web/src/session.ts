@@ -96,7 +96,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
   const units = gameUnits(plan).map(toUnit), reserve = gameUnits(plan, true).map(toUnit);
   if (!partial && (!units.some((u) => u.side === 'b') || !units.some((u) => u.side === 'r'))) throw new Error('needUnits');
   const objectives = plan.features
-    .filter((f) => f.kind === 'graphic' && f.gtype === 'objective' && f.coords.length >= 3)
+    .filter((f) => f.kind === 'graphic' && f.gtype === 'objective' && !f.up && f.coords.length >= 3)
     .map((f) => {
       const g = f as Extract<typeof f, { kind: 'graphic' }>;
       const c = g.coords.reduce((a, p) => [a[0] + p[0] / g.coords.length, a[1] + p[1] / g.coords.length], [0, 0]);
@@ -104,8 +104,8 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
       return { id: g.id, name: g.label || 'OBJ', x, y, value: 10 };
     });
   const graphics = plan.features
-    .filter((f): f is GraphicFeature => f.kind === 'graphic' && f.gtype !== 'objective')
-    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
+    .filter((f): f is GraphicFeature => f.kind === 'graphic' && (f.gtype !== 'objective' || !!f.up))
+    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.up ? { up: true as const } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: decodeTerrain(plan.area.terrain), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin, ...(plan.arms ? { arms: plan.arms } : {}), ...(plan.odds ? { odds: plan.odds } : {}),
