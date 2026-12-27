@@ -27,7 +27,7 @@ export interface AppOptions {
   dataDir: string | ':memory:';
   /** Kokku ehitatud veebiäpi kaust. */
   webDir: string;
-  rooms?: Omit<RoomsOptions, 'dataDir' | 'org' | 'loadOp' | 'onOver' | 'store' | 'replay' | 'redCommander'>;
+  rooms?: Omit<RoomsOptions, 'dataDir' | 'org' | 'loadOp' | 'onOver' | 'store' | 'replay' | 'loadReplay' | 'redCommander'>;
   /** Kohalik Ollama (vaikimisi OLLAMA_URL või http://127.0.0.1:11434). */
   ollama?: OllamaOptions;
   /** Enda kaartide kaust (MBTiles), vt maps.ts. */
@@ -58,6 +58,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     loadOp: (id, admin) => api.ops.game(id, admin), onOver: (name, data, code) => db.addResult(name, data, code),
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
     snaps: { put: (...a) => db.addSnap(...a), get: (...a) => db.snap(...a) },
+    loadReplay: (account, code) => api.replayFor(account, code),
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
   api.openGames = () => rooms.open();
   api.onOrgChange = () => rooms.refreshCommands();

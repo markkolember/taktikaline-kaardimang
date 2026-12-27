@@ -3,13 +3,17 @@ import type { AiLevel, Attach, Eye, Fix, Order, Vision, Role, Side, SideView, To
 import type { ScenarioFile } from '@tkm/engine';
 
 /** Brauser -> server. Roll valitakse pärast sisselogimist (pool + struktuuri sõlm või admin). */
+/** Kumba poolt juhib arvuti; `both` on arvuti mäng arvuti vastu, mida vaatab admin. */
+export type AiSide = Side | 'both';
 export type ClientMsg =
   /** `keepH` on aegumistähtaeg tundides: selle möödudes kustutatakse mäng ja tulemus. `ai` on pool, mida juhib serveris arvuti (puudub = mõlemal poolel on mängijad), `level` selle raskusaste. */
-  | { t: 'create'; scenario: ScenarioFile; role: Role; ai?: Side; keepH?: number; level?: AiLevel }
+  | { t: 'create'; scenario: ScenarioFile; role: Role; ai?: AiSide; keepH?: number; level?: AiLevel }
   /** Mäng ühisest operatsioonist: stsenaariumi paneb kokku server, vastuseks tuleb 'joined'. */
-  | { t: 'create'; op: number; role: Role; ai?: Side; keepH?: number; level?: AiLevel }
+  | { t: 'create'; op: number; role: Role; ai?: AiSide; keepH?: number; level?: AiLevel }
   /** Mäng salvestatud olukorrast: tekib uus mäng uue koodiga, salvestatud olukord jääb alles. */
   | { t: 'create'; snap: number; role: Role; keepH?: number }
+  /** Uuesti mängimine lõppenud mängu salvestise hetkest `at` (sekundites). Vastus on 'joined'. */
+  | { t: 'create'; replay: string; at: number; role: Role; ai?: AiSide; keepH?: number }
   | { t: 'join'; code: string; role: Role }
   | { t: 'order'; order: Order }
   /** TOM: poole plaani mustand (`data` kaardi jaoks, `part` mängu jaoks). Saadetakse iga muudatuse järel, seega on serveris alati viimane seis. */
@@ -26,7 +30,7 @@ export type ClientMsg =
   | { t: 'control'; paused?: boolean; speed?: number; vision?: Vision; end?: boolean; /** Ajahüpe minutites. */ jump?: number; /** Kas hüpe peatub olulise sündmuse peale. */ jumpStop?: boolean; /** Admini enda vaade. */ eye?: Eye; /** TOM: admin alustab järgmist etappi enne aja lõppu. */ next?: boolean };
 
 /** Mitu mängijat on kummalgi poolel ja mitu admini jälgib. */
-export interface Peers { b: number; r: number; a: number; ai?: Side }
+export interface Peers { b: number; r: number; a: number; ai?: AiSide }
 
 /** TOM-i hetkeseis ühele mängijale. `left` on sekundites, `write` ütleb, kas see mängija kirjutab oma poole plaani. */
 export interface TomStatus {

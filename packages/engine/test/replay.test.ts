@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   endGame, heardBy, noteOrder, notePlan, planActs, planAt, replayOrders, sunTimes, viewAll, type PlanStep, type SidePart,
-  applyOrder, clampMove, damageOf, createGame, emptyBrief, fireOutcome, flatTerrain, frameAt, limitPart, newRecorder, parseTom, planOutcome, record, replayView, step, trails, viewFor,
+  applyOrder, clampMove, gameAt, serializeGame, parseGame, damageOf, createGame, emptyBrief, fireOutcome, flatTerrain, frameAt, limitPart, newRecorder, parseTom, planOutcome, record, replayView, step, trails, viewFor,
   type GameState, type Recorder, type Replay, type Scenario,
 } from '../src/index.js';
 
@@ -180,5 +180,27 @@ describe('oma tegevuse analüüs', () => {
     expect(Math.abs(s(1).rise! - 530)).toBeLessThan(12); expect(Math.abs(s(1).set! - 960)).toBeLessThan(12);
     expect(Math.abs(s(6).rise! - 247)).toBeLessThan(12); expect(Math.abs(s(6).set! - 1348)).toBeLessThan(12);
     expect(s(12).dawn!).toBeLessThan(s(12).rise!);
+  });
+
+  it('salvestise hetkest saab uuesti mängida: kohad, tugevus ja punktid on samad ning läbitud marsruuti ei korrata', () => {
+    const g = createGame(scenario()), rec = newRecorder(g.scenario);
+    play(g, 600, rec);
+    const r = { ...replay(g, rec), scenario: g.scenario }, f = r.frames[frameAt(r, 400)], again = gameAt(r, 400, ['r']);
+    expect(again.t).toBe(f.t);
+    expect(again.ai).toEqual(['r']);
+    expect(again.units.map((u) => [u.id, u.x, u.y, u.hp, u.ammo])).toEqual(f.u.map((u) => [u[0], u[1], u[2], u[3], u[5]]));
+    expect(again.units.find((u) => u.id === 'b1')!.route).toEqual([[1500, 1500]]);
+    expect([again.score.b, again.score.r]).toEqual(f.p);
+    // jaguneb, mängib edasi ja elab üle salvestamise
+    const copy = parseGame(JSON.parse(JSON.stringify(serializeGame(again))));
+    for (let i = 0; i < 200; i++) step(copy);
+    expect(copy.t).toBeGreaterThan(f.t);
+    // kohale jõudnud üksus uuesti teele ei lähe
+    const late: Replay = { ...r, frames: [...r.frames, { ...r.frames.at(-1)!, t: 700, u: f.u.map((u) => (u[0] === 'b1' ? [u[0], 1490, 1500, 60, 0, 40, 0, 0] : u)) as typeof f.u }] };
+    const b1 = gameAt(late, 700, []).units.find((u) => u.id === 'b1')!;
+    expect([b1.route, b1.hp, b1.ammo]).toEqual([[], 60, 40]);
+    // hävinud üksus on kaotuste seas
+    const lost = gameAt({ ...late, frames: late.frames.map((x) => (x.t === 700 ? { ...x, u: x.u.filter((u) => u[0] !== 'r1') } : x)) }, 700, []);
+    expect([lost.units.some((u) => u.id === 'r1'), lost.dead.map((d) => d.id)]).toEqual([false, ['r1']]);
   });
 });

@@ -75,6 +75,7 @@ Klaviatuur: `Ctrl+Z` võta tagasi, `Ctrl+Y` tee uuesti, `Delete` kustuta valitud
 - **Korrektuurid:** admin peatab mängu, liigutab üksust, muudab selle jõudu või võtab selle välja ja jätkab. TOM-is alustab nupp järgmise etapi enne aja lõppu.
 - **Valmis mängud:** aknas **Mängud…** saab admin lisada vaikimisi mänge (kaitse, rünnak, paiknemine, rännak, viivitus; `apps/web/src/presets.ts`) või enda plaani. Osaleja valib „Mängi arvuti vastu“ (teist poolt juhib arvuti admini plaaniga) või „Mängi teise poolega“. Kui teine pool juba ootab, liitutakse sama mänguga ilma koodita.
 - **Salvestamine:** alguspunkt on valmis mäng (`ops`), hetke olukord on nimega salvestis (`snaps`, andmebaasi versioon 10), mille saab uue mänguna avada nii mitu korda, kui vaja. Pooleli ja lõppenud mäng salvestuvad ise; lõppenud mängu taasesitus on järelarutelus.
+- **Arvuti arvuti vastu:** osas **K** saab admin valida mängu, kus mõlemat poolt juhib arvuti. Mäng algab kohe 5× kiirusega, kiirust saab muuta ja mängu peatada.
 - **Olukord:** vasakul punktides D1.1 ja D1.4 avanevad vastase ja omade positsioonid. Sealt pannakse struktuuri kasutamata üksusi kaardile või võetakse üksus reservi. Reserv mängus ei osale. Üksuse, pooljao või lahingpaari saab ajutiselt teisele allutada (`packages/engine/src/attach.ts`).
 
 ### Mida siit näeb
@@ -118,6 +119,8 @@ Plaani kirjutab poole kõrgeim kohalolev ülem, teised näevad tema tööd. Admi
 Esitus hõlmab kogu mängu: TOM-i **planeerimise käiku** sammhaaval (kes, millal ja mida muutis) ning lahingut koos iga mängija antud **käskudega**. Lahingu saab enne aega lõpetada (**Mäng → Lõpeta lahing ja ava järelarutelu**), TOM-is teise mängija vastu ainult admin.
 
 Pärast lahingu lõppu avaneb **Järelarutelu** lõpuaknast või tulemuste loendist (paremal **M → Mängitud mängud ja taasesitus**). Lahingut saab ajajoonel edasi ja tagasi kerida ning vaadata kolme moodi: mõlemad pooled, nagu tegelikult oli, või ainult see, mida üks pool sel hetkel nägi. Plaanitud marsruut on katkendjoon, tegelik teekond pidev. Vasakul on iga üksuse kohta plaan ja tegelikkus: millal jõudis kohale, suurim kõrvalekalle, millal hävis. **Kahjud** loetleb mõlema poole tabamused: aeg, põhjus, kaotus, ründaja (kui see on teada) ja kaevumise tase.
+
+**Uuesti mängimine:** keri salvestis sobivale hetkele ja vajuta osas **M** nuppu **Mängi uuesti alates …**. Tekib uus mäng uue koodiga, mis algab pausil: üksuste kohad, kaotused, laskemoon, kaevumine ja punktid on nagu tol hetkel (`gameAt` failis `packages/engine/src/replay.ts`). Õhus olnud mürsud, droonid ja vastase varem nähtud kohad algavad tühjalt. Alustada saab see, kes tohib salvestist vaadata.
 
 Salvestatakse kõik serveris peetud mängud (kaader iga 10 mänguaja sekundi järel, pikas mängus harvem). Vaadata saavad ainult selles mängus osalenud ja admin ning alles pärast mängu lõppu.
 

@@ -1211,8 +1211,31 @@ function renderGames(body: HTMLElement) {
 }
 /** Mängitud mängud ja uus mäng salvestatud olukorrast. */
 function renderReplays(body: HTMLElement) {
-  body.innerHTML = `<div class="col"><button id="fRes">${esc(t('replayBtn'))}</button><button id="fSnaps" ${session ? 'disabled' : ''}>${esc(t('snaps'))}</button></div>`;
+  const again = session instanceof ReplaySession ? session : null, admin = currentRole()?.kind === 'admin';
+  if (again && playMode === 'aa' && !admin) playMode = 'ah';
+  body.innerHTML = `${again ? `<h4>${esc(t('againT'))}</h4><p class="small">${esc(t('againH'))}</p>
+    <div class="chips pm" role="group">${PLAY_MODES.filter((k) => k !== 'hha' && (admin || k !== 'aa')).map((k) => `<button data-am="${k}" class="${(playMode === 'hha' ? 'hh' : playMode) === k ? 'on' : ''}">${esc(t(`pm_${k}`))}</button>`).join('')}</div>
+    ${admin && playMode === 'ah' ? `<label for="amSide">${esc(t('mySide'))}</label><select id="amSide"><option value="b">${esc(t('sideB'))}</option><option value="r" ${againSide === 'r' ? 'selected' : ''}>${esc(t('sideR'))}</option></select>` : ''}
+    <button id="amGo" class="on wide">${esc(t('againGo').replace('{t}', clockAt(state?.view.t ?? 0)))}</button>` : ''}<div class="col"><button id="fRes">${esc(t('replayBtn'))}</button><button id="fSnaps" ${session ? 'disabled' : ''}>${esc(t('snaps'))}</button></div>`;
   bindFiles();
+  if (!again) return;
+  body.querySelectorAll<HTMLElement>('[data-am]').forEach((b) => (b.onclick = () => { playMode = b.dataset.am as typeof playMode; renderRight(); }));
+  document.getElementById('amSide')?.addEventListener('change', (e) => { againSide = (e.target as HTMLSelectElement).value as Side; });
+  $('amGo').onclick = () => void playAgain(again);
+}
+/** Kumba poolt admin uuesti mängides juhib. */
+let againSide: Side = 'b';
+/** Uus mäng järelarutelu praegusest hetkest: algab pausil samade kohtade, kaotuste ja laskemoonaga. */
+async function playAgain(from: ReplaySession) {
+  const role = currentRole();
+  if (!role) return showLobby();
+  const at = state?.view.t ?? 0, me = role.kind === 'side' ? role.side : againSide;
+  let next: NetSession;
+  try { next = await NetSession.hostReplay(from.game, at, role, playMode === 'aa' ? 'both' : playMode === 'ah' ? otherSide(me) : undefined, keepH); } catch (e) { return toast(netError(e)); }
+  quitGame();
+  session = next;
+  enterGame();
+  toast(t('againDone').replace('{t}', clockAt(at)));
 }
 /** Plaani failid, pilt ja printimine. */
 function renderFile(body: HTMLElement) {
@@ -1408,8 +1431,8 @@ function renderConfig(body: HTMLElement) {
 
 /** Mängu alustaja valitud vastase raskusaste; null = plaanis olev. */
 let aiPick: AiLevel | null = null;
-/** Mängijate valik: arvuti vastu, inimese vastu või inimese vastu nii, et arvuti juhib mängijata üksusi. */
-const PLAY_MODES = ['ah', 'hh', 'hha'] as const;
+/** Mängijate valik: arvuti arvuti vastu (vaatab ainult admin), arvuti vastu, inimese vastu või inimese vastu nii, et arvuti juhib mängijata üksusi. */
+const PLAY_MODES = ['aa', 'ah', 'hh', 'hha'] as const;
 let playMode: (typeof PLAY_MODES)[number] = 'ah';
 /** Kas mängu seadeid tohib muuta: ühises operatsioonis ainult admin. */
 const rulesLock = () => !tiers().canWeather;
@@ -1465,16 +1488,18 @@ function renderTomSet(body: HTMLElement) {
 /** K. Mängijate valik ja mängu alustamine; mängu ajal mängukood, mängijad, skoor ja lõpetamine. */
 function renderPlayers(body: HTMLElement) {
   if (!session) {
-    const p = store.plan, ai = playMode === 'ah', level = aiPick ?? p.aiLevel;
+    const admin = currentRole()?.kind === 'admin';
+    if (playMode === 'aa' && !admin) playMode = 'ah';
+    const p = store.plan, watch = playMode === 'aa', ai = watch || playMode === 'ah', level = aiPick ?? p.aiLevel;
     body.innerHTML = `
-      <div class="chips pm" role="group">${PLAY_MODES.map((k) => `<button data-pm="${k}" class="${playMode === k ? 'on' : ''}" aria-pressed="${playMode === k}">${esc(t(`pm_${k}`))}</button>`).join('')}</div>
+      <div class="chips pm" role="group">${PLAY_MODES.filter((k) => admin || k !== 'aa').map((k) => `<button data-pm="${k}" class="${playMode === k ? 'on' : ''}" aria-pressed="${playMode === k}">${esc(t(`pm_${k}`))}</button>`).join('')}</div>
       <p class="small">${esc(t(`pmH_${playMode}`))}</p>
-      <label>${esc(t('mySide'))}</label>
-      ${currentRole()?.kind === 'admin'
+      ${watch ? '' : `<label>${esc(t('mySide'))}</label>`}
+      ${watch ? '' : admin
         ? `<select id="gSide"><option value="b">${esc(t('sideB'))} (${esc(t('aff_F'))})</option><option value="r">${esc(t('sideR'))} (${esc(t('aff_H'))})</option></select>`
         : `<p class="role-now">${esc(roleLabel())}</p>`}
       ${ai || playMode === 'hha' ? `<label for="gLevel">${esc(t('aiLevel'))}</label><select id="gLevel">${AI_LEVELS.map((k) => `<option value="${k}" ${k === level ? 'selected' : ''}>${esc(t(`ai_${k}`))}</option>`).join('')}</select><p class="small">${esc(t(`aiHelp_${level}`))}</p>` : ''}
-      <button id="${ai ? 'gAI' : 'gHost'}" class="on wide">${esc(t(p.tom.on ? (ai ? 'tomVsAI' : 'tomHost') : 'startGame'))}</button>
+      <button id="${ai ? 'gAI' : 'gHost'}" class="on wide">${esc(t(p.tom.on && !watch ? (ai ? 'tomVsAI' : 'tomHost') : 'startGame'))}</button>
       ${ai ? '' : `<label for="gCode">${esc(t('joinCode'))}</label><div class="row"><input id="gCode" maxlength="6" value="${esc(sessionStorage.getItem('tkm-code') ?? '')}" style="text-transform:uppercase"><button id="gJoin" style="flex:none">${esc(t('join'))}</button></div>`}
       <label for="gKeep">${esc(t('keep'))}</label><select id="gKeep">${[2, 24, 168, 720, 2160].map((h) => `<option value="${h}" ${h === keepH ? 'selected' : ''}>${esc(t(`keep_${h}` as Key))}</option>`).join('')}</select>
       <p class="small">${esc(t('keepHelp'))}</p>`;
@@ -1488,7 +1513,7 @@ function renderPlayers(body: HTMLElement) {
       renderRight();
     });
     $<HTMLSelectElement>('gKeep').onchange = (e) => { keepH = +(e.target as HTMLSelectElement).value; };
-    on('gAI', () => startGame('ai', side()));
+    on('gAI', () => startGame(watch ? 'watch' : 'ai', side()));
     on('gHost', () => {
       // arvuti abi on mängu seade: seda muudab ainult see, kes tohib mängu reegleid muuta
       const help = playMode === 'hha';
@@ -1501,7 +1526,7 @@ function renderPlayers(body: HTMLElement) {
   const v = state?.view;
   const net = session instanceof NetSession ? session : null;
   morph(body, `
-    ${net ? `<h3>${esc(t('joinCode'))}</h3><div class="code">${esc(net.code)}</div><p class="small">${esc(peers.ai ? t('aiPlays') : (session.role.kind === 'admin' ? peers.b + peers.r > 0 : peerConnected()) ? t('peerJoined') : t('waiting'))}</p>
+    ${net ? `<h3>${esc(t('joinCode'))}</h3><div class="code">${esc(net.code)}</div><p class="small">${esc(peers.ai === 'both' ? t('aiBoth') : peers.ai ? t('aiPlays') : (session.role.kind === 'admin' ? peers.b + peers.r > 0 : peerConnected()) ? t('peerJoined') : t('waiting'))}</p>
       <p class="small">${esc(t('players'))}: <span style="color:var(--blue)">${esc(t('sideB'))} ${peers.b}</span> · <span style="color:var(--red)">${esc(t('sideR'))} ${peers.r}</span>${peers.a ? ` · ${esc(t('roleAdmin'))} ${peers.a}` : ''}</p>` : ''}
     ${session instanceof ReplaySession ? '' : `<p class="small">${esc(roleLabel(session.role))}</p>`}
     <div class="score"><div class="b">${esc(t('sideB'))} ${v?.score.b ?? 0}</div><div class="r">${esc(t('sideR'))} ${v?.score.r ?? 0}</div></div>
@@ -2176,7 +2201,7 @@ async function showOps() {
   const adm = currentRole()?.kind === 'admin', p = store.plan;
   const orgText = (o: OpMeta) => esc(t(o.org === 'same' ? 'gmOrgSame' : o.org === 'other' ? 'gmOrgOther' : 'gmOrgNone'));
   const card = (o: OpMeta) => `<div class="card game${o.id === p.op?.id ? ' cur' : ''}"><b>${esc(o.name)}</b> ${o.tom ? '<span class="tag">TOM</span> ' : ''}${adm ? `<span class="tag${o.shared ? '' : ' off'}">${esc(t(o.shared ? 'gmShared' : 'gmDraft'))}</span> ` : ''}<span class="small">${esc(dateText(o.updated))}</span>
-    ${open.filter((g) => g.op === o.id).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>`).join('')}
+    ${open.filter((g) => g.op === o.id).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' || g.ai === 'both' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' || g.ai === 'both' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>`).join('')}
     ${o.about ? `<p class="about">${esc(o.about)}</p>` : ''}
     <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}<button data-ta="${o.id}" ${session ? 'disabled' : ''}>${esc(t(o.tom ? 'tomVsAI' : 'opVsAI'))}</button><button data-th="${o.id}" ${session ? 'disabled' : ''}>${esc(t(o.tom ? 'tomHost' : 'opWith'))}</button>
       ${adm ? `<button data-gs="${o.id}" data-on="${o.shared ? '' : '1'}">${esc(t(o.shared ? 'gmUnshare' : 'gmShare'))}</button>` : ''}</div>
@@ -2359,21 +2384,22 @@ async function readArea(bbox: [number, number, number, number]) {
 const commander = (role: Role, side: Side): Role => (role.kind === 'admin' ? { kind: 'side', side, node: orgNodes().find((n) => n.side === side && !n.parent)?.id ?? side } : role);
 
 /** Mängu alustamine valitud rollis. Arvutivastase vastu mängides valib admin poole ise. */
-async function startGame(kind: 'ai' | 'host', side: Side) {
+async function startGame(kind: 'ai' | 'host' | 'watch', side: Side) {
   const role = currentRole();
   if (!role) return showLobby();
   // TOM käib alati serveris oleva olukorra järgi, sest server hoiab olukorda kuni kella käivitumiseni peidus
-  if (store.plan.tom.on && !store.plan.op && !(await saveOp(true))) return;
+  if (store.plan.tom.on && kind !== 'watch' && !store.plan.op && !(await saveOp(true))) return;
   if (store.plan.op) {
     // ühine operatsioon: enne salvestatakse oma osa, stsenaariumi paneb kokku server
     if (canSaveOp(store.plan) && !(await saveOp(false))) return;
-    return startOp(store.plan.op.id, kind, side, store.plan.tom.on);
+    return startOp(store.plan.op.id, kind, side, store.plan.tom.on && kind !== 'watch');
   }
   if (store.plan.weatherMode === 'real') await fetchWeather();
   let scn;
   try { scn = scenarioFromPlan(store.plan); } catch (e) { return toast(t((e as Error).message as Key)); }
   try {
     if (kind === 'host') session = await NetSession.host(scn, role, undefined, keepH);
+    else if (kind === 'watch') session = await NetSession.host(scn, role, 'both', keepH, aiPick ?? undefined);
     else {
       try {
         session = await NetSession.host(scn, role, otherSide(side), keepH, aiPick ?? undefined);
@@ -2387,11 +2413,11 @@ async function startGame(kind: 'ai' | 'host', side: Side) {
   enterGame();
 }
 /** Mäng serveris olevast operatsioonist. */
-async function startOp(op: number, kind: 'ai' | 'host', side: Side, tom: boolean) {
+async function startOp(op: number, kind: 'ai' | 'host' | 'watch', side: Side, tom: boolean) {
   const role = currentRole();
   if (!role) return showLobby();
   const as = kind === 'ai' && tom ? commander(role, side) : role;
-  try { session = await NetSession.hostOp(op, as, kind === 'ai' ? otherSide(side) : undefined, keepH, aiPick ?? undefined); } catch (e) { return toast(netError(e)); }
+  try { session = await NetSession.hostOp(op, as, kind === 'watch' ? 'both' : kind === 'ai' ? otherSide(side) : undefined, keepH, aiPick ?? undefined); } catch (e) { return toast(netError(e)); }
   if (as !== role) { session.control({ eye: { vision: 'all', side } }); toast(t('adminPlays')); }
   enterGame();
 }
@@ -2595,8 +2621,9 @@ function refreshPanels() {
   panelsStale = false;
   if (mode !== 'play') return;
   renderLeft();
-  const body = document.getElementById('rb_players');
+  const body = document.getElementById('rb_players'), again = document.getElementById('amGo');
   if (body) renderPlayers(body);
+  if (again) again.textContent = t('againGo').replace('{t}', clockAt(state?.view.t ?? 0));
 }
 
 function enterPlay() {

@@ -10,7 +10,9 @@ export interface StateMsg { view: SideView; paused: boolean; speed: number; jump
 
 /** Ühine liides: mäng arvutivastase vastu (brauseris) ja võrgumäng (serveris) näevad välja ühtemoodi. */
 /** `ai` on pool, mida juhib arvuti. */
-export interface Peers { b: number; r: number; a: number; ai?: Side }
+/** Kumba poolt juhib arvuti; `both` on arvuti mäng arvuti vastu. */
+export type AiSide = Side | 'both';
+export interface Peers { b: number; r: number; a: number; ai?: AiSide }
 
 /** TOM-i seis serverist; `at` on kohaliku kella hetk, millal see tuli (kell käib vahepeal brauseris edasi). */
 export interface TomStatus {
@@ -221,14 +223,14 @@ export class NetSession implements Session {
   }
 
   /** Loob uue mängu ja tagastab koodi, mille teine mängija sisestab. `ai` on pool, mida juhib arvuti. */
-  static host(scenario: Scenario, role: Role, ai?: Side, keepH?: number, level?: AiLevel): Promise<NetSession> {
+  static host(scenario: Scenario, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
     s.isHost = true; s.scenario = scenario; s.setRole(role);
     return s.open({ t: 'create', scenario: serializeScenario(scenario), role, ai, keepH, level }, 'created');
   }
 
   /** Mäng ühisest operatsioonist: stsenaariumi paneb kokku server ja saadab ainult selle poole osa. */
-  static hostOp(op: number, role: Role, ai?: Side, keepH?: number, level?: AiLevel): Promise<NetSession> {
+  static hostOp(op: number, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
     s.setRole(role);
     return s.open({ t: 'create', op, role, ai, keepH, level }, 'joined');
@@ -239,6 +241,13 @@ export class NetSession implements Session {
     const s = new NetSession(NetSession.url());
     s.setRole(role);
     return s.open({ t: 'create', snap, role, keepH }, 'joined');
+  }
+
+  /** Uus mäng lõppenud mängu salvestise hetkest `at` (sekundites). */
+  static hostReplay(replay: string, at: number, role: Role, ai?: AiSide, keepH?: number): Promise<NetSession> {
+    const s = new NetSession(NetSession.url());
+    s.setRole(role);
+    return s.open({ t: 'create', replay, at, role, ai, keepH }, 'joined');
   }
 
   static join(code: string, role: Role): Promise<NetSession> {

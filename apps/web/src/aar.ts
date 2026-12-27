@@ -39,7 +39,7 @@ export class ReplaySession implements Session {
   private outcomes: Partial<Record<Side, { units: UnitOutcome[]; fires: FireOutcome[] }>> = {};
   readonly seen: ReturnType<typeof firstSeen>;
 
-  constructor(readonly replay: Replay, readonly name: string) {
+  constructor(readonly replay: Replay, readonly name: string, readonly game: string) {
     this.seen = firstSeen(replay);
     this.timer = window.setInterval(() => this.tick(), 100);
   }
@@ -129,7 +129,7 @@ export class ReplaySession implements Session {
 /** Laeb salvestise serverist. Server annab selle ainult osalejale või adminile ja alles pärast mängu lõppu. */
 export async function loadReplay(code: string): Promise<ReplaySession> {
   const r = await api<any>('/api/aar', { code });
-  return new ReplaySession({ scenario: parseScenario(r.head.scenario), ai: r.head.ai ?? [], command: r.head.command, frames: r.frames, plan: r.head.plan ?? [], over: { winner: r.info.winner ?? null, reason: r.info.reason } }, r.name);
+  return new ReplaySession({ scenario: parseScenario(r.head.scenario), ai: r.head.ai ?? [], command: r.head.command, frames: r.frames, plan: r.head.plan ?? [], over: { winner: r.info.winner ?? null, reason: r.info.reason } }, r.name, code);
 }
 
 // --- Menüü: vaataja, võrdlus plaaniga ja pöördepunktid ---

@@ -79,6 +79,35 @@ describe('kahe arvuti mäng', () => {
     await a.wait((m) => m.t === 'cmd' && m.cmd[0] === 'b1');
     a.ws.close();
   });
+  it('arvuti arvuti vastu: admin vaatab, mäng käib kohe ja mõlemat poolt juhib arvuti; mängija seda alustada ei saa', async () => {
+    const boss = client('boss'), a = client('alice');
+    await Promise.all([boss.open, a.open]);
+    boss.send({ t: 'create', scenario: serializeScenario(scenario), role: { kind: 'admin' }, ai: 'both' });
+    const made = (await boss.wait((m) => m.t === 'created')) as Extract<ServerMsg, { t: 'created' }>;
+    const st = (await boss.wait((m) => m.t === 'state' && m.view.t > 5)) as Extract<ServerMsg, { t: 'state' }>;
+    expect([st.paused, st.speed]).toEqual([false, 5]);
+    const moving = (await boss.wait((m) => m.t === 'state' && (['b', 'r'] as const).every((s) => m.view.units.some((u) => u.side === s && u.path?.length)))) as Extract<ServerMsg, { t: 'state' }>;
+    expect(moving.view.over).toBeFalsy();
+    a.send({ t: 'join', code: made.code, role: blueSquad });
+    await a.wait((m) => m.t === 'error' && m.message === 'aiSide');
+    a.send({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad, ai: 'both' });
+    await a.wait((m) => m.t === 'error' && m.message === 'badMessage');
+    boss.ws.close(); a.ws.close();
+  });
+  it('uuesti mängimine salvestise hetkest: ainult see, kes salvestist avada tohib', async () => {
+    const replay = { scenario, ai: ['r' as const], frames: [{ t: 0, m: scenario.units.map((u) => ({ id: u.id, side: u.side, type: u.type, name: u.name, strength: 8 })), u: scenario.units.map((u) => [u.id, u.x + 500, u.y, 80, 0, 50, 0, 0]), sb: [], sr: [], c: {}, p: [0, 0], k: [], b: [], s: [], e: [], f: [], wb: [], wr: [] }], over: null };
+    const r = new Rooms({ tickMs: 5, sendEvery: 1, org, loadReplay: (acc, code) => (code === 'X' && acc.id === ALICE.id ? replay as any : null) });
+    const say = (acc: typeof ALICE, m: object) => { const out: any[] = []; r.handle({ readyState: WebSocket.OPEN, send: (d: string) => out.push(JSON.parse(d)) } as unknown as WebSocket, JSON.stringify(m), acc); return out; };
+    const out = say(ALICE, { t: 'create', replay: 'X', at: 0, role: blueSquad, ai: 'r' });
+    const st = out.find((m) => m.t === 'state');
+    expect(st.paused).toBe(true);
+    // mängija näeb ainult oma poolt, ka stsenaariumis
+    expect(st.view.units.map((u: any) => [u.id, u.x, u.hp])).toEqual([['b1', 800, 80], ['b2', 900, 80]]);
+    expect(out.find((m) => m.t === 'joined').scenario.units.map((u: any) => u.id)).toEqual(['b1', 'b2']);
+    expect(say(BOB, { t: 'create', replay: 'X', at: 0, role: redBn }).at(-1)).toMatchObject({ t: 'error', message: 'noAar' });
+    expect(say(ALICE, { t: 'create', replay: 'X', at: 1e9, role: blueSquad }).at(-1)).toMatchObject({ t: 'error', message: 'badMessage' });
+    r.close();
+  });
   it('missioon lahingpaarile: paar eraldub, mängija juhib mõlemat osa ja vigast käsku ei võeta', async () => {
     const a = client('alice');
     await a.open;
