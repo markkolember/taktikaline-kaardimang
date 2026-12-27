@@ -511,3 +511,13 @@ body.hide-left.pins-left.duo #left .lcol { max-height: 100%; }
 .whenbox { grid-column: 1 / -1; display: flex; gap: 4px; align-items: flex-end; } .whenbox label { flex: 1; min-width: 0; } #left .whenbox button { width: auto; flex: none; }
 .tl-box .bar.line { border-style: dashed; border-width: 2px; }
 .tl-track i.tl-line { position: absolute; top: 0; bottom: 0; border-left: 2px dashed #111; pointer-events: none; }
+/* „Alusta mängu“ aken, liitumiskood ja mängude loend */
+dialog.newgame .ng-h { display: flex; align-items: center; gap: 8px; margin: 16px 0 6px; font-size: 15px; }
+.ng-h span { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--acc); color: #14181c; font-weight: 700; display: grid; place-items: center; font-size: 13px; }
+.ng-now { border-left: 3px solid var(--acc); padding: 4px 10px; margin: 6px 0; } .ng-now .small { display: block; }
+.ng-list { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.ng-rows { max-height: 300px; overflow: auto; } .ng-tools { margin: 8px 0; } .ng-tools select { width: auto; } .ng-makers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; } .ng-makers .chk { margin: 0; }
+.ng-str, .ng-game { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); } .ng-str .acts { margin: 0; } .ng-game > div { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; } .ng-game button { flex: none; }
+.ng-go { position: sticky; bottom: -16px; display: flex; gap: 8px; padding: 10px 0 16px; margin-top: 12px; background: var(--panel); } .ng-go #ngGo { flex: 1; }
+.codeacts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 6px 0; } dialog.codebox { text-align: center; } dialog.codebox .code { font-size: 44px; margin: 14px 0; }
+button.mini { font-size: 11px; padding: 2px 8px; }

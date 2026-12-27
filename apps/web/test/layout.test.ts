@@ -147,7 +147,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     // mängu alustamine salvestatud algseisust: serveris ei muutu midagi ja muudatused on pärast mängu mustandis alles
     await rename('Proov'); await page.waitForSelector('#saveNow.dirty');
     await page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
-    await page.locator('#gAI, #gHost').first().click();
+    await page.click('#gStart'); await page.click('#ngGo');
     await ask.locator('[data-ask="asis"]').click();
     await page.waitForSelector('#gQuit');
     expect(await ops()).toEqual(two);
@@ -248,4 +248,64 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(count).toBeGreaterThan(0); expect(errors).toEqual([]);
     await a.ctx.close(); await b.ctx.close();
   }, 120_000);
+
+  // Markko 2026-12-27: mäng algab ühest aknast (nimi, tähtaeg, avalik või privaatne, plaan, struktuur) ja kood on nähtaval.
+  it.each([[1400, 850], [390, 844]])('„Alusta mängu“ aken ja koodiga liitumine, ekraan %i x %i', async (width, height) => {
+    const errors: string[] = [], plan = { ...presetPlan('defend', blankTerrain()), name: `Kaitse ${width}` };
+    const open = async (user: string, side: 'b' | 'r', hash = '', p?: object) => {
+      const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+      // admin loob kontod: ise registreerida saab ühelt aadressilt tunnis ainult viis
+      await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
+      expect((await ctx.request.post(`${base}/api/admin/users`, { data: { username: user } })).ok()).toBe(true);
+      await ctx.request.post(`${base}/api/login`, { data: { username: user, password: user } });
+      await ctx.request.post(`${base}/api/password/keep`, { data: {} });
+      await ctx.addInitScript(([s, p]: [string, string | null]) => {
+        if (localStorage.getItem('tkm-role')) return;
+        localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: s, node: s }));
+        if (p) localStorage.setItem('tkm-plan', p);
+      }, [side, p ? JSON.stringify(p) : null]);
+      const page = await ctx.newPage();
+      page.on('pageerror', (e: Error) => errors.push(e.message));
+      await page.goto(base + hash);
+      return { ctx, page };
+    };
+    // teise kasutaja avalik plaan on loendis looja nimega ja looja saab peita
+    const c = await open(`looja${width}`, 'b');
+    await c.ctx.request.post(`${base}/api/plans/save`, { data: { name: `Teise plaan ${width}`, data: plan, shared: true } });
+    const a = await open(`ann${width}`, 'b', '', plan), dlg = a.page.locator('dialog.newgame');
+    await a.page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
+    await a.page.click('#gStart');
+    expect(await dlg.locator('.ng-h').allTextContents()).toEqual(['1Mäng', '2Plaan', '3Struktuuriüksused', '4Mängijad']);
+    // aken ega ükski selle rida ei ulatu üle ääre
+    await dlg.locator('#ngPlans summary').click(); await dlg.locator('#ngStrs summary').click();
+    expect(await dlg.evaluate((d: HTMLElement) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    const row = dlg.locator('#ngPlans tr', { hasText: `Teise plaan ${width}` }), maker = dlg.locator(`#ngPlans [data-maker="looja${width}"]`);
+    await row.waitFor(); await maker.uncheck(); await expect.poll(() => row.count()).toBe(0);
+    await maker.check(); await row.waitFor();
+    // selgitus avaneb akna peal
+    await dlg.locator('h2 [data-info]').click(); expect(await dlg.locator('.infopop').isVisible()).toBe(true); await dlg.locator('h2 [data-info]').click();
+
+    await dlg.locator('#ngName').fill(`Reede ${width}`); await dlg.locator('[data-ngpub="1"]').click(); await dlg.locator('[data-pm="hh"]').click();
+    expect(await dlg.locator('#ngName').inputValue()).toBe(`Reede ${width}`);
+    expect(await dlg.locator('#ngSave').isChecked()).toBe(true);
+    await dlg.locator('#ngGo').click();
+    const code = (await a.page.locator('dialog.codebox .code').textContent())!;
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    const link = await a.page.locator('dialog.codebox [data-copy*="#join="]').getAttribute('data-copy');
+    // plaan jäi nimega alles, mängu nimi seda ei muutnud
+    const mine = (await (await a.ctx.request.get(`${base}/api/plans`)).json()).plans;
+    expect(mine.map((p: { name: string }) => p.name)).toEqual([`Kaitse ${width}`]);
+
+    // teine mängija avab lingi, kinnitab poole ja on mängus
+    const b = await open(`bob${width}`, 'r', link!.slice(link!.indexOf('#')));
+    await b.page.locator('dialog [data-ask="go"]').click();
+    await b.page.waitForSelector('#gQuit', { state: 'attached' });
+    expect(await b.page.locator('#rb_players .code').textContent()).toBe(code);
+    // kolmas näeb avalikku mängu loendis ja lahter „Liitu koodiga“ on kohe olemas
+    await c.page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
+    await c.page.locator('.ng-game', { hasText: `Reede ${width}` }).waitFor();
+    expect(await c.page.locator('#gCode').isVisible()).toBe(true);
+    expect(errors).toEqual([]);
+    await Promise.all([a, b, c].map((x) => x.ctx.close()));
+  }, 90_000);
 });

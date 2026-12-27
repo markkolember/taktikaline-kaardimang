@@ -193,6 +193,10 @@ export class Db {
         PRAGMA user_version = 11;
         COMMIT;`);
     }
+    // struktuurimallidel on looja ja linnuke „Avalik“; varasemad mallid jäävad ilma omanikuta ja neid näeb admin nagu enne
+    if (!(this.sql.prepare('PRAGMA table_info(org_templates)').all() as { name: string }[]).some((c) => c.name === 'owner')) {
+      this.sql.exec('ALTER TABLE org_templates ADD COLUMN shared INTEGER NOT NULL DEFAULT 0; ALTER TABLE org_templates ADD COLUMN owner INTEGER REFERENCES users(id) ON DELETE CASCADE;');
+    }
     // mustandid serveris. Need tabelid on eraldi ja ei sõltu versiooninumbrist, seega võivad teised muudatused tulla enne või pärast
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS drafts (owner INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL, link TEXT, updated INTEGER NOT NULL);
@@ -345,27 +349,26 @@ export class Db {
   }
 
   // ------------------------------------------------------------ struktuurimallid
-  orgTemplates(): { id: number; name: string; units: number }[] {
-    return (this.sql.prepare('SELECT id, name, nodes FROM org_templates ORDER BY name').all() as any[])
-      .map((r) => ({ id: r.id, name: r.name, units: (JSON.parse(r.nodes) as OrgNode[]).filter((n) => n.kind !== 'pos').length }));
+  /** Kasutajale nähtavad mallid: enda omad, teiste avalikud ja adminile ka vanad ilma omanikuta mallid. */
+  orgTemplates(user: { id: number; admin: boolean }): { id: number; name: string; units: number; updated: number; shared: boolean; mine: boolean; by: string | null }[] {
+    return (this.sql.prepare(`SELECT o.id, o.name, o.nodes, o.updated, o.shared, o.owner, u.username AS by FROM org_templates o LEFT JOIN users u ON u.id = o.owner
+        WHERE o.owner = ? OR o.shared = 1 OR (o.owner IS NULL AND ?) ORDER BY o.name`).all(user.id, user.admin ? 1 : 0) as any[])
+      .map((r) => ({ id: r.id, name: r.name, units: (JSON.parse(r.nodes) as OrgNode[]).filter((n) => n.kind !== 'pos').length, updated: r.updated, shared: !!r.shared, mine: r.owner === user.id || (r.owner === null && user.admin), by: r.by }));
   }
+  /** Mitu malli kontol juba on. */
+  orgTemplateCount(owner: number): number { return (this.sql.prepare('SELECT COUNT(*) AS n FROM org_templates WHERE owner = ?').get(owner) as { n: number }).n; }
   /** Salvestab ühe poole praeguse struktuuri mallina. */
-  saveOrgTemplate(name: string, side: Side) {
-    const nodes = this.org().filter((n) => n.side === side);
-    this.sql.prepare('INSERT INTO org_templates (name, nodes, updated) VALUES (?, ?, ?)').run(name, JSON.stringify(orgToSide(nodes, 'b')), Date.now());
-  }
-  /** Salvestab malli otse sõlmedest (redaktorist). id = olemasoleva malli ülekirjutamine. Sõlmed on juba kontrollitud. */
-  putOrgTemplate(id: number | null, name: string, nodes: OrgNode[]): boolean {
+  saveOrgTemplate(owner: number, name: string, side: Side) { this.putOrgTemplate(owner, null, name, this.org().filter((n) => n.side === side)); }
+  /** Salvestab malli otse sõlmedest (redaktorist). id = olemasoleva malli ülekirjutamine. Sõlmed ja õigus on juba kontrollitud. */
+  putOrgTemplate(owner: number, id: number | null, name: string, nodes: OrgNode[]): boolean {
     const data = JSON.stringify(orgToSide(nodes, 'b'));
-    if (id == null) { this.sql.prepare('INSERT INTO org_templates (name, nodes, updated) VALUES (?, ?, ?)').run(name, data, Date.now()); return true; }
+    if (id == null) { this.sql.prepare('INSERT INTO org_templates (name, nodes, updated, owner) VALUES (?, ?, ?, ?)').run(name, data, Date.now(), owner); return true; }
     return this.sql.prepare('UPDATE org_templates SET name = ?, nodes = ?, updated = ? WHERE id = ?').run(name, data, Date.now(), id).changes > 0;
   }
-  orgTemplateName(id: number): string | null {
-    return (this.sql.prepare('SELECT name FROM org_templates WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? null;
-  }
-  orgTemplate(id: number): OrgNode[] | null {
-    const r = this.sql.prepare('SELECT nodes FROM org_templates WHERE id = ?').get(id) as { nodes: string } | undefined;
-    return r ? JSON.parse(r.nodes) : null;
+  shareOrgTemplate(id: number, shared: boolean) { this.sql.prepare('UPDATE org_templates SET shared = ? WHERE id = ?').run(shared ? 1 : 0, id); }
+  orgTemplate(id: number): { name: string; nodes: OrgNode[] } | null {
+    const r = this.sql.prepare('SELECT name, nodes FROM org_templates WHERE id = ?').get(id) as { name: string; nodes: string } | undefined;
+    return r ? { name: r.name, nodes: JSON.parse(r.nodes) } : null;
   }
   deleteOrgTemplate(id: number) { return this.sql.prepare('DELETE FROM org_templates WHERE id = ?').run(id).changes > 0; }
 

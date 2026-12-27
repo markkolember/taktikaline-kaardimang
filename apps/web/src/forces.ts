@@ -13,7 +13,7 @@ import { uid, type GraphicFeature, type GraphicType, type LngLat, type Plan, typ
 
 export interface ForcePick { key: ForceKey; side: Side; size: ForceSize; coy: number; /** Tüüpskeem (schemes.ts); tühi = lihtne rivi. */ scheme?: SchemeKey | '' }
 export const forcePick: ForcePick = { key: 'motor', side: 'r', size: 'coy', coy: 1 };
-export interface SavedTemplate { id: number; name: string; units: number }
+export interface SavedTemplate { id: number; name: string; units: number; updated: number; shared: boolean; mine: boolean; /** Looja nimi; vanadel mallidel puudub. */ by: string | null }
 
 const opt = (v: string | number, label: string, on: boolean) => `<option value="${v}" ${on ? 'selected' : ''}>${label}</option>`;
 
@@ -35,7 +35,7 @@ export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan:
     ${o.admin ? `<button id="fcTplEdit" style="width:100%">${esc(t('tplEditBuiltin'))}</button><button id="fcOrg" ${dis} style="width:100%">${esc(t('forceOrg').replace('{s}', t(forcePick.side === 'b' ? 'sideB' : 'sideR')))}</button>
       <p class="small">${esc(t('forceOrgHelp'))}</p>
       <h4>${esc(t('myTemplates'))}${info('tpl')}</h4>
-      ${(o.saved ?? []).map((x) => `<div class="item tpl"><span style="flex:1">${esc(x.name)} <small>(${x.units})</small></span><button data-tpledit="${x.id}" data-name="${esc(x.name)}">${esc(t('tplEdit'))}</button><button data-tpl="${x.id}" ${dis}>${esc(t('useBtn'))}</button><button data-tpldel="${x.id}" ${dis} aria-label="${esc(t('del'))}">✕</button></div>`).join('') || `<p class="small">${esc(t('noTemplates'))}</p>`}
+      ${(o.saved ?? []).filter((x) => x.mine).map((x) => `<div class="item tpl"><span style="flex:1">${esc(x.name)} <small>(${x.units})</small></span><button data-tpledit="${x.id}" data-name="${esc(x.name)}">${esc(t('tplEdit'))}</button><button data-tpl="${x.id}" ${dis}>${esc(t('useBtn'))}</button><button data-tpldel="${x.id}" ${dis} aria-label="${esc(t('del'))}">✕</button></div>`).join('') || `<p class="small">${esc(t('noTemplates'))}</p>`}
       <div class="row"><input id="fcName" maxlength="60" placeholder="${esc(t('label'))}" ${dis}><button id="fcSave" ${dis} style="flex:none">${esc(t('saveTemplate'))}</button></div>` : ''}`;
 }
 

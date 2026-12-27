@@ -63,6 +63,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     loadReplay: (account, code) => api.replayFor(account, code),
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
   api.openGames = () => rooms.open();
+  api.joinGames = (user) => rooms.list(user);
   api.onOrgChange = () => rooms.refreshCommands();
   const WEB = opts.webDir;
 
