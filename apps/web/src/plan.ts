@@ -1,6 +1,6 @@
 import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseDate, parseTom, parseWeather,
-  parseDoctrine, parseTactics, type Scenario,
+  parseDoctrine, parseMils, parseTactics, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
   DEFAULT_DIG_MIN, parseArms, parseOdds, type Odds, parseDigMin, parseDrones, parseMission, type MissionKind, type DigLevel, type DroneKit, type TerrainFile,
 } from '@tkm/engine';
@@ -39,6 +39,9 @@ export interface SymbolFeature {
   org?: string;
   /** Ajutiselt kellegi teise alla antud (struktuurisõlm). */
   att?: string;
+  /** Vaatlussuund ja kaitsesuund tuhandikes (0 = põhi). */
+  watch?: number;
+  front?: number;
   /** Reservis: ei ole kaardil ega osale mängus. */
   reserve?: boolean;
   /** Taktikalehe element, kuhu üksus kuulub. */
@@ -250,6 +253,7 @@ export function validatePlan(raw: any): Plan {
         ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}),
         ...(parseDrones(f.drones) ? { drones: parseDrones(f.drones) } : {}),
         ...(parseMission(f.task) ? { task: parseMission(f.task) } : {}),
+        ...(parseMils(f.watch) !== undefined ? { watch: parseMils(f.watch) } : {}), ...(parseMils(f.front) !== undefined ? { front: parseMils(f.front) } : {}),
         ...(typeof f.el === 'string' && f.el ? { el: f.el.slice(0, 24) } : {}),
         ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
         ...(typeof f.att === 'string' && f.att ? { att: f.att.slice(0, 64) } : {}), ...(f.reserve === true ? { reserve: true } : {}),

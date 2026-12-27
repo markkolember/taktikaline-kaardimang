@@ -108,7 +108,7 @@ export function mergeSide(sc: Scenario, side: Side, part: SidePart): Scenario {
       const p = by.get(u.id);
       if (!p) return u;
       const [x, y] = inside([p.x, p.y]);
-      return { ...u, x, y, route: p.route.map(inside), roe: p.roe, dig: p.dig, task: p.task, att: p.att };
+      return { ...u, x, y, route: p.route.map(inside), roe: p.roe, dig: p.dig, task: p.task, att: p.att, watch: p.watch, front: p.front };
     })
     : [...by.values()];
   const out = (u: UnitPlan) => { const g = given.find((x) => x.id === u.id); return !!g && (empty ? spare.includes(g) : off(g)); }, own = all.filter((u) => !out(u));

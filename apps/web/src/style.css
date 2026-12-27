@@ -218,7 +218,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 .score div { flex: 1; text-align: center; padding: 6px; border-radius: 6px; background: var(--panel2); font-weight: 700; }
 .score .b { color: var(--blue); } .score .r { color: var(--red); }
 
-#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--acc); border-radius: 8px; padding: 8px 14px; display: none; z-index: 50; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--acc); border-radius: 8px; padding: 8px 14px; display: none; pointer-events: none; z-index: 50; }
 #banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); z-index: 20; }
 #banner > div { background: var(--panel); border: 1px solid var(--acc); border-radius: 12px; padding: 24px 28px; text-align: center; max-width: 420px; }
 #banner h2 { color: var(--acc); font-size: 30px; margin: 0 0 8px; }
@@ -474,3 +474,6 @@ body.hide-left.pins-left.duo #left .lcol { max-height: 100%; }
 /* ülariba: nime silt on näha ka telefonis; kitsal ekraanil lüheneb pealkiri ja nimeväli, nupud ei lähe üksteise peale */
 #top .pn { display: block; flex: none; margin: 0; white-space: nowrap; }
 #top .tabs { flex: none; } #top h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #top #planName { flex: 0 1 260px; min-width: 110px; }
+/* mängijate valik: struktuuriüksus kummalegi poolele */
+.strs { display: grid; gap: 8px; margin: 8px 0; } .str { border-left: 3px solid var(--blue); padding-left: 8px; } .str.t-r { border-color: var(--red); }
+.str label { margin: 0 0 3px; } .str label b { color: var(--blue); } .str.t-r label b { color: var(--red); } .str .row { margin-top: 4px; } .str select { color: var(--ink); }

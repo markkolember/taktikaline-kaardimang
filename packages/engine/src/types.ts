@@ -82,6 +82,9 @@ export interface UnitPlan {
   id: string;
   /** Plaanis antud missioon: kehtib marsruudi lõpp-punktis. */
   task?: MissionKind;
+  /** Vaatlussuund ja kaitsesuund mängu alguses, tuhandikes (0 = põhi). Puudub = suund eesmärgi poole. */
+  watch?: number;
+  front?: number;
   /** Taktikalehe element (kolonni osa), kuhu üksus kuulub (tactics.ts). */
   el?: string;
   side: Side;

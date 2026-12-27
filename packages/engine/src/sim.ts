@@ -1,5 +1,5 @@
 import type { UnitType, Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mission, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
-import { firstLook, lookAt, postSoldier, stepFormation, type Post } from './formation.js';
+import { firstLook, lookAt, milsRad, postSoldier, stepFormation, type Post } from './formation.js';
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
@@ -103,7 +103,9 @@ export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
       firing: false,
       attackedBy: [],
       home: [u.x, u.y],
-      watch: firstLook(u, scenario.objectives, scenario.width, scenario.height),
+      // plaanis antud suunad: vaatlussuund, selle puudumisel kaitsesuund; soomuk pöörab tugevama esikülje kaitsesuunda
+      watch: u.watch ?? u.front ?? firstLook(u, scenario.objectives, scenario.width, scenario.height),
+      ...(u.front !== undefined && UNITS[u.type].armored ? { face: milsRad(u.front) - Math.PI / 2 } : {}),
       digTo: u.dig ?? 1,
       dug: u.dugIn && UNITS[u.type].dismounted ? u.dig ?? 1 : 0,
       ...(u.drones ? { drones: { ...u.drones } } : {}),

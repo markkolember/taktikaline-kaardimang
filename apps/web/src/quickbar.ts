@@ -6,6 +6,7 @@
  * ORDERS (orders.ts), planeerimisel tööriistadest, tegevustest (tasks.ts) ja joonistest. Mida nupp teeb,
  * otsustab main.ts: data-o = käsk üksusele, data-qg = joonistamise tööriist, data-q = muu tegevus.
  */
+import type { Side } from '@tkm/engine';
 import type { GraphicType } from './plan';
 import { TASKS, taskSvg } from './tasks';
 import { ORDERS, ORDER_GROUPS, keyLabel, orderEnabled, type OrderContext } from './orders';
@@ -33,14 +34,23 @@ export function quickPlayHtml(c: OrderContext, s: { paused: boolean; canPause: b
 /** Vastase löögid teise poole värviga: pealöök topelt nooleotsaga, kõrvallöök ühekordsega ja varulöök punktiiriga. */
 export const ENEMY_ARROWS: [GraphicType, Key][] = [['axis', 'foe_axis'], ['supatk', 'foe_supatk'], ['reserve', 'foe_reserve']];
 
+/** Aktiivsed üksused planeerimisel: keda saab aktiveerida ja mida nendega teha (group.ts). */
+export interface PlanGroup { n: number; sides: Side[]; multi: boolean; aim: 'watch' | 'front' | null }
+function groupButtons(g: PlanGroup | undefined, esc: Esc): string {
+  if (!g?.sides.length) return '';
+  const act = (id: string, k: Key, on = false) => button(`data-g="${id}"`, esc(t(k)), { on, off: !g.n });
+  return group(esc(t('grpActive').replace('{n}', String(g.n))), g.sides.map((s) => button(`data-g="all-${s}"`, esc(t(s === 'b' ? 'grpAllB' : 'grpAllR')))).join('') + button('data-g="multi"', esc(t('multi')), { on: g.multi })
+    + act('line', 'grpLine') + act('march', 'grpMarch') + act('watch', 'grpWatch', g.aim === 'watch') + act('front', 'grpFront', g.aim === 'front') + act('reserve', 'sitToRes') + act('none', 'grpNone'));
+}
+
 /** Planeerimisel. `edit` = kaarti tohib muuta (TOM-i lahtimõtlemise etapis ja vaatajal ei tohi); `ready` = TOM-i valmisoleku nupp. */
-export function quickPlanHtml(s: { tool: string; foe: boolean; edit: boolean; look: boolean; ready?: { on: boolean; label: string } }, esc: Esc): string {
+export function quickPlanHtml(s: { tool: string; foe: boolean; edit: boolean; look: boolean; ready?: { on: boolean; label: string }; group?: PlanGroup }, esc: Esc): string {
   const act = (id: string, k: Key, tool = '') => button(`data-q="${id}"`, esc(t(k)), { on: !!tool && s.tool === tool });
   const draw = (...list: GraphicType[]) => list.map((g) => button(`data-qg="${g}"`, esc(t(`g_${g}` as Key)), { on: s.tool === `g:${g}` && !s.foe })).join('');
   const look = button('data-q="look"', esc(t('look')), { on: s.look });
   const tom = s.ready ? group('TOM', button('data-q="ready"', esc(s.ready.label), { on: s.ready.on })) : '';
   if (!s.edit) return tom + group(esc(t('quickView')), look);
-  return tom
+  return tom + groupButtons(s.group, esc)
     + group(esc(t('og_move')), act('select', 'select', 'select') + act('route', 'route', 'route') + draw('attack', 'axis', 'supatk', 'reserve', 'flank'))
     + group(esc(t('foeArrows')), ENEMY_ARROWS.map(([g, k]) => button(`data-qf="${g}"`, esc(t(k)), { on: s.tool === `g:${g}` && s.foe, title: esc(t('foeArrowsH')), icon: '<i class="foe"></i>' })).join(''))
     + group(esc(t('tasksGroup')), TASKS.map((k) => {
