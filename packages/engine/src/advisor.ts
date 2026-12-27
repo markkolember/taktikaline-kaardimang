@@ -6,6 +6,7 @@
  */
 import type { Contact, GameState, Side, Unit } from './types.js';
 import { UNITS } from './units.js';
+import { specOf } from './arms.js';
 import { Terrain, terrainAt } from './terrain.js';
 import { dist } from './sim.js';
 import { DRONE_RANGE, canFly } from './drones.js';
@@ -52,10 +53,10 @@ export function advise(g: GameState, side: Side, mine: Set<string>): Advice[] {
   const fresh = known.filter((c) => g.t - c.t < 300), guns = known.filter((c) => UNITS[c.type].indirect), ter = g.scenario.terrain;
 
   for (const u of own) {
-    const spec = UNITS[u.type], foe = near(u, fresh), mins = u.fight ? Math.floor((g.t - u.fight.from) / 60) : 0, still = !u.path.length && !u.route.length;
+    const spec = specOf(g.scenario, u.type), foe = near(u, fresh), mins = u.fight ? Math.floor((g.t - u.fight.from) / 60) : 0, still = !u.path.length && !u.route.length;
     if (u.hp < 40 && u.fight && still) add('pullBack', true, u, { hp: Math.round(u.hp) });
     if (u.fight && g.t - u.fight.from >= LONG_FIGHT && !spec.indirect) {
-      const gun = guns.map((c) => ({ c, d: dist(u, c) })).filter((x) => x.d <= UNITS[x.c.type].range * 1.3).sort((a, b) => a.d - b.d)[0];
+      const gun = guns.map((c) => ({ c, d: dist(u, c) })).filter((x) => x.d <= specOf(g.scenario, x.c.type).range * 1.3).sort((a, b) => a.d - b.d)[0];
       if (gun) add('gunsKnown', true, u, { min: mins, type: gun.c.type, dist: round(gun.d), dir: compass(u, gun.c), ago: Math.round((g.t - gun.c.t) / 60) });
       else add('gunsMaybe', true, u, { min: mins });
     }

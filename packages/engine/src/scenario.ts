@@ -2,6 +2,7 @@ import type { GameState, Graphic, Scenario, Side, TerrainFile, Unit, UnitLook, U
 import { DOCTRINES, MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
+import { parseArms } from './arms.js';
 import { DEFAULT_MONTH, parseDate, DEFAULT_START_MIN } from './light.js';
 import { UNIT_DEFAULTS } from './sim.js';
 import { parseMission } from './mission.js';
@@ -101,6 +102,7 @@ export function parseScenario(raw: unknown): Scenario {
     terrain: decodeTerrain(t),
     durationMin: isNum(f.durationMin) ? Math.max(1, Math.min(1440, f.durationMin)) : 30,
     digMin: parseDigMin(f.digMin),
+    ...(parseArms(f.arms) ? { arms: parseArms(f.arms) } : {}),
     seed: isNum(f.seed) ? f.seed >>> 0 : 1,
     startMin: isNum(f.startMin) ? Math.max(0, Math.min(1439, Math.round(f.startMin!))) : DEFAULT_START_MIN,
     ...(date ? { date } : {}),

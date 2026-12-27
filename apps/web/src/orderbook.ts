@@ -1,5 +1,5 @@
 import {
-  BRIEF_TEXTS, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefMax, pointFilled, Terrain, UNITS, clockMin, decodeTerrain, emptyBrief, lightAt, parseWeather, sunTimes,
+  BRIEF_TEXTS, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefMax, pointFilled, Terrain, UNITS, specOf, clockMin, decodeTerrain, emptyBrief, lightAt, parseWeather, sunTimes,
   type Brief, type BriefText, type BriefTier, type FireTask, type PointId, type Side, type TimelineItem, type Weather, type WeatherMode,
 } from '@tkm/engine';
 import { lang, t, type Key } from './i18n';
@@ -146,7 +146,7 @@ export function firesHtml(p: Plan, tr: Tiers, units: UnitName[], placing: string
   const dis = tr.canEdit ? '' : 'disabled', list = p.briefs[tr.edit]?.fires ?? [], up = p.briefs[tr.read]?.fires ?? [];
   const mortars = units.filter((u) => u.type && UNITS[u.type as 'mor'].indirect);
   const card = (f: FireTask) => {
-    const id = esc(f.id), g = f.trigger, u = units.find((x) => x.id === f.unit), spec = u?.type ? UNITS[u.type as 'mor'] : null;
+    const id = esc(f.id), g = f.trigger, u = units.find((x) => x.id === f.unit), spec = u?.type ? specOf(p, u.type as 'mor') : null;
     const d = u ? metres(u.pos, f.to) : 0, bad = !u ? t('fireNoUnit') : spec && (d > spec.range || d < spec.minRange) ? t('fireRange').replace('{d}', String(Math.round(d / 10) * 10)).replace('{a}', String(spec.minRange)).replace('{b}', String(spec.range)) : '';
     const text = (k: 'what' | 'why' | 'end', label: Key) => `<label class="f">${esc(t(label))}<input data-ft="${id}" data-k="${k}" value="${esc(f[k])}" ${dis}></label>`;
     return `<div class="card"><div class="row"><input data-ft="${id}" data-k="name" value="${esc(f.name)}" aria-label="${esc(t('label'))}" ${dis}><button data-b="ftDel" data-id="${id}" aria-label="${esc(t('del'))}" ${dis}>✕</button></div>
