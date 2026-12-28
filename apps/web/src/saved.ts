@@ -38,6 +38,13 @@ export function markSaved(kind: 'op' | 'plan', p: Plan, id: number, at: number) 
   keep();
 }
 
+/** Muudab ainult pealkirja, mida server on juba muutnud: salvestatud plaan ei muutu sellest „muudetuks“. */
+export function retitle(p: Plan, planId: number | null, change: (p: Plan) => void) {
+  const base = baseOf(p, planId), same = !!base && base.sig === signature(p);
+  change(p);
+  if (same) { base.sig = signature(p); keep(); }
+}
+
 /** Salvestatud seis, mille pealt töötatakse. `planId` on avatud oma plaan; avatud mäng on sellest eespool. */
 export function baseOf(p: Plan, planId: number | null): Base | null {
   if (p.op) return bases.op?.id === p.op.id && bases.op.as === p.op.as ? bases.op : null;

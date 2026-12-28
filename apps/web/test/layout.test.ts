@@ -259,6 +259,31 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 60_000);
 
+  // Nime vahetus ühes aknas, plaan lahti teises: vana nimi ei tohi pealkirja tagasi tulla.
+  it('pärast kasutajanime vahetamist saab ka teises aknas lahti olev plaan uue pealkirja', async () => {
+    const stale = 'Algseis vananimi 20261227 1200', fresh = 'Algseis uuemnimi 20261227 1200', admin = await browser.newContext();
+    await admin.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
+    await admin.request.post(`${base}/api/admin/users`, { data: { username: 'vananimi' } }); await admin.close();
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' }), post = (p: string, data: object) => ctx.request.post(base + p, { data });
+    await post('/api/login', { username: 'vananimi', password: 'vananimi' }); await post('/api/password/keep', {});
+    await post('/api/plans/save', { name: stale, data: { ...presetPlan('defend', blankTerrain()), name: stale } });
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    await page.click('#saveNow'); await page.click('#fSrvList'); await page.locator('dialog table button').first().click();
+    await page.waitForFunction((n: string) => (document.querySelector('#planName') as HTMLInputElement).value === n, stale);
+    expect((await post('/api/account', { username: 'uuemnimi', email: '', password: 'vananimi' })).ok()).toBe(true);
+    // lahti jäänud aken salvestab muudatuse: server ja aken saavad mõlemad uue nime
+    await page.waitForSelector('#saveNow.saved');
+    await page.evaluate(() => { const w = document.querySelector('#planName') as HTMLInputElement; w.value += ' öö'; w.dispatchEvent(new Event('change')); });
+    await page.waitForFunction((n: string) => (document.querySelector('#planName') as HTMLInputElement).value === n, `${fresh} öö`, { timeout: 15_000 });
+    expect(await page.evaluate(() => localStorage.getItem('tkm-plan'))).not.toContain('vananimi');
+    expect(JSON.stringify(await (await ctx.request.get(`${base}/api/draft`)).json())).not.toContain('vananimi');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 60_000);
+
   // Markko 2026-12-27: linnuke avalik või privaatne; teise avaja saab koopia nimega, kasutaja ja ajaga.
   it('avalik plaan avaneb teisele kasutajale tema koopiana', async () => {
     const owner = await browser.newContext(), a = owner.request;
@@ -603,9 +628,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
 
   // Markko 2026-12-28: mänguala saab teha ka kahe klõpsuga ja valmis ala kaardil muuta nagu vastutusala.
   it('mänguala kahe klõpsuga, nurgast lohistamine, välja jäänud üksused ja tagasivõtmine', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
-    // oma kasutaja: teiste testide mustandid serveris ei sega
-    expect((await ctx.request.post(`${base}/api/register`, { data: { username: 'alategija', password: 'pikkparool1' } })).ok()).toBe(true);
+    // oma kasutaja: teiste testide mustandid serveris ei sega. Admin loob selle, sest ise saab ühelt aadressilt teha tunnis ainult viis kontot
+    const ctx = await fresh('alategija', 1400, 900);
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));

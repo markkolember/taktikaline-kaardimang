@@ -130,6 +130,39 @@ describe('kasutajanime ja e-posti vahetamine', () => {
     expect(JSON.parse(seen[0]).users.find((u: any) => u.id === me.id)).toMatchObject({ username: NEW, email: null, hasEmail: true });
   });
 
+  it('teises aknas lahti jäänud plaan ei too vana nime tagasi', async () => {
+    const mine = await login(NEW), db = app.db, me = db.userByName(NEW)!, stale = 'Algseis eraisik 20261227 1200', fresh = 'Algseis mang.konto 20261227 1200';
+    const data = { version: 1, name: stale, layers: [], features: [{ name: 'eraisik' }], op: { id: 1, as: 'a', name: stale } };
+    const cur = (await call('/api/draft', undefined, mine)).data.draft;
+    expect((await call('/api/draft/save', { rev: cur.rev, data }, mine)).data.fixed).toBe(true);
+    expect(JSON.parse(db.draft(me.id)!.data)).toEqual({ ...data, name: fresh, op: { ...data.op, name: fresh } });
+    await call('/api/draft/keep', { data }, mine);
+    const { op: _op, ...own } = data;
+    const saved = (await call('/api/plans/save', { name: stale, data: own }, mine)).data.plan;
+    expect(saved.name).toBe(fresh); expect(db.plan(me.id, saved.id)!.data).not.toContain(stale);
+    expect((await call('/api/titles', { name: stale, op: 'Kaitse' }, mine)).data).toEqual({ name: fresh, op: 'Kaitse' });
+    expect((await call('/api/titles', { name: stale })).status).toBe(401);
+    // ka teise kasutaja aken ja uus mäng: nime näevad teisedki
+    const his = await login('teine');
+    expect((await call('/api/titles', { name: stale }, his)).data.name).toBe(fresh);
+    const { flatTerrain, serializeScenario } = await import('@tkm/engine');
+    const ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: mine } }), known = new Set((app.rooms as any).rooms.keys());
+    await new Promise((r) => ws.on('open', r));
+    ws.send(JSON.stringify({ t: 'create', role: { kind: 'admin' }, name: stale, scenario: serializeScenario({
+      id: 's', name: stale, bbox: [24, 59, 24.09, 59.027], width: 5000, height: 3000, terrain: flatTerrain(5000, 3000, 25), durationMin: 2, seed: 1, objectives: [],
+      units: [{ id: 'b1', side: 'b', type: 'inf', name: 'S', x: 300, y: 300, route: [] }, { id: 'r1', side: 'r', type: 'inf', name: 'P', x: 4700, y: 2700, route: [] }],
+    } as any) }));
+    const made = () => [...(app.rooms as any).rooms.values()].find((x: any) => !known.has(x.code));
+    for (let i = 0; i < 300 && !made(); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(made().game.scenario.name).toBe(fresh);
+    ws.close();
+    // vana nime ennast andmebaasis alles ei ole, ainult räsi. Kui keegi teine selle nime võtab, jääb tema nimi alles
+    expect(JSON.stringify(db.sql.prepare('SELECT * FROM old_names').all())).not.toContain('eraisik');
+    const other = db.createUser('eraisik', 'x', null);
+    expect((await call('/api/titles', { name: stale }, mine)).data.name).toBe(stale);
+    db.sql.prepare('DELETE FROM users WHERE id = ?').run(other.id);
+  });
+
   it('häireparool ja vaikeparool töötavad pärast nimevahetust', async () => {
     const admin = await login(NEW);
     await call('/api/admin/users', { username: 'vananimi' }, admin);

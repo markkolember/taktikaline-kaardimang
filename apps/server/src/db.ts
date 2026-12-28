@@ -3,7 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { CHILD_KINDS, defaultOrg, parseKit, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
-import { renameGame, renameJson, renameTitle } from './rename.js';
+import { sha256 } from './auth.js';
+import { freshTitles, renameGame, renameJson, renameTitle, short } from './rename.js';
 
 export interface User {
   id: number;
@@ -214,6 +215,8 @@ export class Db {
         PRAGMA user_version = 12;
         COMMIT;`);
     }
+    // endised kasutajanimed räsina: nime ennast (sageli isiklik e-posti aadress) alles ei hoita
+    this.sql.exec('CREATE TABLE IF NOT EXISTS old_names (hash TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE)');
     // uus e-posti aadress, mis ootab kinnitamist (kuni lingi avamiseni kehtib vana). Ilma versiooninumbrita,
     // et see ei sõltuks järjekorrast, milles teised skeemi muudatused serverisse jõuavad.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS email_change (
@@ -314,6 +317,7 @@ export class Db {
     try {
       // parool ei muutu, seega ei ole see enam sama mis kasutajanimi
       this.sql.prepare('UPDATE users SET username = ?, pw_default = 0 WHERE id = ?').run(name, id);
+      this.sql.prepare('INSERT OR REPLACE INTO old_names (hash, user) VALUES (?, ?)').run(sha256(short(old)), id);
       this.sql.prepare('UPDATE op_sides SET by_user = ? WHERE by_user = ?').run(name, old);
       this.sql.prepare('UPDATE alerts SET text = REPLACE(text, ?, ?) WHERE by_user = ?').run(`(${old}, `, `(${name}, `, id);
       // tekstid, milles nimi võib olla. Plaanidest ainult enda omad ja mängude tulemustest need, kus ta ise mängis; muutmise aeg jääb samaks, et koopiad oma algse plaaniga seotuks jääksid.
@@ -338,6 +342,14 @@ export class Db {
       }
       this.sql.exec('COMMIT');
     } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
+  }
+  /** Asendab brauserist tulnud pealkirjades endised kasutajanimed praegustega. Nimi, mida keegi praegu kasutab, jääb alles. Tagastab, kas midagi muutus. */
+  freshNames(x: unknown): boolean {
+    return freshTitles(x, (word) => {
+      const r = this.sql.prepare('SELECT username FROM users JOIN old_names ON users.id = old_names.user WHERE hash = ?').get(sha256(word)) as { username: string } | undefined;
+      if (!r || this.sql.prepare("SELECT 1 FROM users WHERE username = ? OR substr(username, 1, ?) = ?").get(word, word.length + 1, `${word}@`)) return null;
+      return short(r.username);
+    });
   }
   /** Logib konto kõigist seadmetest välja. */
   bumpTokens(id: number) { this.sql.prepare('UPDATE users SET tv = tv + 1 WHERE id = ?').run(id); }

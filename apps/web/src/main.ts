@@ -59,7 +59,7 @@ import { timelineHtml } from './timeline';
 import { areaWaitHtml, arrangeGroup, arrangedText, frontMark, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown, waitsArea } from './group';
 import { copyText, formHtml as newGameHtml, gamesHtml, joinCodeHtml, loadView, saveView, type Draft as GameDraft, type JoinGame, type PlanRow } from './newgame';
 import { DraftSync, type Link } from './draft';
-import { baseOf, getBases, markSaved, nextName, saveState, setBases } from './saved';
+import { baseOf, getBases, markSaved, retitle, nextName, saveState, setBases } from './saved';
 import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
@@ -2715,7 +2715,7 @@ const draftLink = (): Link => ({ planId: serverPlanId, planRev, shared: planShar
 /** Ootab salvestust, aga mitte kauem kui 4 sekundit: aeglane ühendus ei tohi kasutajat kinni hoida. */
 const soon = (p: Promise<boolean>) => Promise.race([p, new Promise<false>((r) => setTimeout(() => r(false), 4000))]);
 const drafts = new DraftSync({
-  plan: () => store.plan, link: draftLink, busy: () => store.temp || inTom(), changed: () => renderSaved(),
+  plan: () => store.plan, link: draftLink, busy: () => store.temp || inTom(), changed: () => renderSaved(), renamed: () => void freshTitle(),
   take: (p, l) => {
     setBases(l?.bases);
     setServerPlan(l?.planId ?? null, l?.planRev ?? null, l?.shared ?? false);
@@ -2848,6 +2848,18 @@ onSettingsSave((s) => {
   clearTimeout(prefsTimer);
   prefsTimer = window.setTimeout(() => { if (!currentUser()?.guest && prefsUser === currentUser()?.id) api('/api/prefs', { prefs: s }).catch(() => { /* järgmine muudatus proovib uuesti */ }); }, 4000);
 });
+/** Kasutajanime vahetamise järel võib siin aknas lahti oleva plaani pealkirjas olla vana nimi: server annab praeguse. */
+async function freshTitle() {
+  const { name, op } = store.plan, was = op?.name ?? '';
+  if (store.temp || ![name, was].some((x) => / \d{8} \d{4}/.test(x))) return;
+  try {
+    const r = await api<{ name: string; op: string }>('/api/titles', { name, op: was }), p = store.plan;
+    // vahepeal avati või muudeti midagi muud
+    if (store.temp || p.name !== name || (p.op?.name ?? '') !== was || (r.name === name && r.op === was)) return;
+    store.live((x) => retitle(x, serverPlanId, () => { x.name = r.name; if (x.op) x.op.name = r.op; }));
+    renderTop();
+  } catch { /* järgmine salvestus proovib uuesti */ }
+}
 /** Pärast sisselogimist või rolli vahetust. */
 async function afterRole() {
   const u = currentUser();
@@ -2866,6 +2878,7 @@ async function afterRole() {
     prefsUser = u.id;
     await drafts.start(u.id);
   }
+  await freshTitle();
   await checkOpRole();
   void askExpired();
 }
