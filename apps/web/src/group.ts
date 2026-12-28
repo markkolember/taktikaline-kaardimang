@@ -132,6 +132,31 @@ export function frontMark(pos: LngLat, mils: number, metresPerPx: number, color:
   return { type: 'Feature', geometry: { type: 'LineString', coordinates: [at(-0.75, 24), ...[-0.6, -0.3, 0, 0.3, 0.6].map((d) => at(d, 32)), at(0.75, 24)] }, properties: { color, solid: 4 } };
 }
 
+// --- Mitme üksuse valik ja ühine sihtkoht ---
+
+/** Rühm ja kompanii, millesse üksus kuulub, koos kõigi sama rühma või kompanii üksustega. Ainult need, kus on kaaslasi. */
+export function matesOf(units: { id: string; org?: string }[], org: OrgNode[], id: string): { node: OrgNode; ids: string[] }[] {
+  const up = chain(org, units.find((u) => u.id === id)?.org), out: { node: OrgNode; ids: string[] }[] = [];
+  for (const kind of ['plt', 'coy'] as const) {
+    const node = org.find((n) => n.kind === kind && up.includes(n.id));
+    if (!node) continue;
+    const ids = units.filter((u) => chain(org, u.org).includes(node.id)).map((u) => u.id);
+    if (ids.length > 1) out.push({ node, ids });
+  }
+  return out;
+}
+
+/**
+ * Liikumise sihtkoht igale üksusele: kogu grupp nihkub ühepalju ja hoiab paigutust, keskpunkt läheb klõpsatud kohta.
+ * Mänguala servas peatub terve grupp koos, et äärmised üksused ei jääks teistele otsa.
+ */
+export function keepShape<T extends { x: number; y: number }>(list: T[], to: Pt, area?: { width: number; height: number }): [T, Pt][] {
+  const mean = (v: number[]) => v.reduce((n, x) => n + x, 0) / v.length;
+  const shift = (v: number[], goal: number, size?: number) => (size === undefined ? goal - mean(v) : Math.max(Math.min(0, -Math.min(...v)), Math.min(Math.max(0, size - Math.max(...v)), goal - mean(v))));
+  const dx = shift(list.map((u) => u.x), to[0], area?.width), dy = shift(list.map((u) => u.y), to[1], area?.height);
+  return list.map((u) => [u, [u.x + dx, u.y + dy]]);
+}
+
 // --- Nupud ---
 
 /** Sinised ja punased mängijate valikus: struktuuriüksus ja nupp, mis teeb kogu poole aktiivseks. */

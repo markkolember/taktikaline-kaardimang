@@ -24,9 +24,10 @@ export const quickFrame = (open: boolean, body: string, esc: Esc) =>
   <div class="qwrap"><div class="qrow" id="quickRow">${body}</div></div>`;
 
 /** Mängu ajal: kes on valitud ja kõik talle sobivad käsud. */
-export function quickPlayHtml(c: OrderContext, s: { paused: boolean; canPause: boolean }, esc: Esc): string {
+export function quickPlayHtml(c: OrderContext, s: { paused: boolean; canPause: boolean; multi: boolean; pick: boolean }, esc: Esc): string {
   const n = c.units.length, who = n > 1 ? t('selectedN').replace('{n}', String(n)) : n ? c.units[0].name : t('quickNone');
-  return group(esc(who), button('data-q="pause"', esc(t(s.paused ? 'resume' : 'pause')), { on: !s.paused, off: !s.canPause }) + button('data-q="all"', esc(t('selectAll'))))
+  return group(esc(who), button('data-q="pause"', esc(t(s.paused ? 'resume' : 'pause')), { on: !s.paused, off: !s.canPause }) + button('data-q="all"', esc(t('selectAll')))
+    + button('data-q="pick"', esc(t('pickArea')), { on: s.pick, title: esc(t('pickAreaH')) }) + button('data-q="multi"', esc(t('multi')), { on: s.multi, title: esc(t('multiH')) }))
     + ORDER_GROUPS.map((g) => group(esc(t(g.label)), ORDERS.filter((o) => o.group === g.id && (o.visible?.(c) ?? true)).map((o) =>
       button(`data-o="${o.id}"`, esc(o.label(c)), { on: !!o.active?.(c), off: !orderEnabled(o, c), key: esc(keyLabel(o.key)) })).join(''))).join('');
 }
@@ -35,11 +36,11 @@ export function quickPlayHtml(c: OrderContext, s: { paused: boolean; canPause: b
 export const ENEMY_ARROWS: [GraphicType, Key][] = [['axis', 'foe_axis'], ['supatk', 'foe_supatk'], ['reserve', 'foe_reserve']];
 
 /** Aktiivsed üksused planeerimisel: keda saab aktiveerida ja mida nendega teha (group.ts). */
-export interface PlanGroup { n: number; sides: Side[]; multi: boolean; aim: 'watch' | 'front' | null }
+export interface PlanGroup { n: number; sides: Side[]; multi: boolean; pick: boolean; aim: 'watch' | 'front' | null }
 function groupButtons(g: PlanGroup | undefined, esc: Esc): string {
   if (!g?.sides.length) return '';
   const act = (id: string, k: Key, on = false) => button(`data-g="${id}"`, esc(t(k)), { on, off: !g.n });
-  return group(esc(t('grpActive').replace('{n}', String(g.n))), g.sides.map((s) => button(`data-g="all-${s}"`, esc(t(s === 'b' ? 'grpAllB' : 'grpAllR')))).join('') + button('data-g="multi"', esc(t('multi')), { on: g.multi })
+  return group(esc(t('grpActive').replace('{n}', String(g.n))), g.sides.map((s) => button(`data-g="all-${s}"`, esc(t(s === 'b' ? 'grpAllB' : 'grpAllR')))).join('') + button('data-g="pick"', esc(t('pickArea')), { on: g.pick, title: esc(t('pickAreaH')) }) + button('data-g="multi"', esc(t('multi')), { on: g.multi, title: esc(t('multiH')) })
     + act('line', 'grpLine') + act('march', 'grpMarch') + act('watch', 'grpWatch', g.aim === 'watch') + act('front', 'grpFront', g.aim === 'front') + act('reserve', 'sitToRes') + act('none', 'grpNone'));
 }
 
