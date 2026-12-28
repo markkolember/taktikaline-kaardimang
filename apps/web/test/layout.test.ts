@@ -96,6 +96,78 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 60_000);
 
+  // Markko 2026-12-28: lihtne mängujuhend küsimärgi taga ülaservas. Küsimärk ei tohi ülariba nuppe katta ja „Näita“ peab õige koha päriselt nähtavale tooma.
+  it.each([[1500, 900], [1100, 700], [950, 700], [390, 844], [320, 640]])('mängujuhend: küsimärk ei kata midagi ja „Näita“ avab õige koha, ekraan %i x %i', async (width, height) => {
+    const errors: string[] = [];
+    const topbar = (page: any) => page.evaluate(() => {
+      const top = document.querySelector('#top')!, q = document.querySelector('#helpBtn')!.getBoundingClientRect(), box = top.getBoundingClientRect(), out: string[] = [];
+      if (q.left < box.right - 1) out.push('küsimärk katab ülariba');
+      if (q.right > innerWidth || q.left < 0 || q.width < 34) out.push('küsimärk ei ole tervenisti näha');
+      const items = [...top.children].map((e) => ({ id: e.id || e.className, r: e.getBoundingClientRect() })).filter((x) => x.r.width);
+      items.forEach((a, i) => { for (const b of items.slice(i + 1)) if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1) out.push(`„${a.id}“ ja „${b.id}“ kattuvad`); });
+      top.scrollLeft = 1e5; // ka viimane väli peab olema kättesaadav
+      if (items.length && [...top.children].at(-1)!.getBoundingClientRect().right > box.right + 1) out.push('ülariba lõpp ei ole kättesaadav');
+      top.scrollLeft = 0;
+      return out;
+    });
+    /** Vajutab läbi kõik „Näita“ nupud; iga koht peab olema ekraanil näha, mitte ainult lehel olemas. */
+    const walk = async (page: any, ids: string[]) => {
+      expect(await topbar(page)).toEqual([]);
+      await page.click('#helpBtn');
+      const dlg = page.locator('dialog.guide');
+      expect(await dlg.evaluate((d: HTMLElement) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth)).toBe(true);
+      expect(await dlg.locator('[data-show]').evaluateAll((l: HTMLElement[]) => l.map((b) => b.dataset.show))).toEqual(ids);
+      await dlg.locator('[data-x]').click();
+      for (const id of ids) {
+        await page.click('#helpBtn'); await dlg.locator(`[data-show="${id}"]`).click();
+        await expect.poll(() => dlg.count()).toBe(0);
+        await page.waitForSelector('#spot', { state: 'attached' });
+        const seen = () => page.evaluate(() => {
+          const el = [...document.querySelectorAll<HTMLElement>(document.querySelector('#spot')!.textContent!.split('{')[0])].find((x) => x.offsetParent);
+          if (!el) return 'puudub';
+          const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 14));
+          return hit && el.contains(hit) ? 'näha' : `kaetud: ${hit?.id || hit?.className}`;
+        });
+        await expect.poll(seen, { message: `samm ${id}`, timeout: 2000 }).toBe('näha');
+      }
+    };
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
+    // igal laiusel oma admin: ühine mustand serveris läheks teiste testidega vastuollu
+    const name = `juhend${width}`, { users } = await (await ctx.request.post(`${base}/api/admin/users`, { data: { username: name } })).json();
+    await ctx.request.patch(`${base}/api/admin/users/${users.find((u: { username: string }) => u.username === name).id}`, { data: { admin: true } });
+    await ctx.request.post(`${base}/api/login`, { data: { username: name, password: name } });
+    await ctx.request.post(`${base}/api/password/keep`, { data: {} });
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Juhend' }));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('#saveNow', { state: 'attached' });
+    await walk(page, ['side', 'area', 'units', 'order', 'save', 'start', 'review']);
+
+    // mängu ajal on enne mängu tehtavate sammude asemel selgitus ja lahingu samm on esile tõstetud
+    await page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
+    await page.locator('#gStart.on').evaluate((e: HTMLElement) => e.click());
+    await page.locator('[data-pm="hh"]').click(); await page.click('#ngGo');
+    const code = (await page.locator('dialog.codebox .code').textContent())!;
+    await page.locator('dialog.codebox [data-x]').click(); await page.waitForSelector('#gQuit', { state: 'attached' });
+    await walk(page, ['order', 'battle']);
+    await page.click('#helpBtn');
+    expect(await page.locator('dialog.guide li.now').getAttribute('data-step')).toBe('battle');
+
+    // koodiga liitunud külaline: ainult tema sammud
+    const g = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }), guest = await g.newPage();
+    guest.on('pageerror', (e: Error) => errors.push(e.message));
+    await guest.goto(base); await guest.click('#aCode');
+    await guest.fill('#cCode', code); await guest.fill('#cName', `Mari ${width}`); await guest.click('#codeForm [type="submit"]');
+    await guest.click('#gate [data-side="r"]'); await guest.locator('#gate [data-node]').nth(1).click(); await guest.click('#lGo');
+    await guest.waitForSelector('#gQuit', { state: 'attached' });
+    await walk(guest, ['side', 'order', 'battle', 'log', 'leave']);
+    expect(errors).toEqual([]);
+    await g.close(); await ctx.close();
+  }, 90_000);
+
   // Markko 2026-12-27: kui algne seadistus on paika pandud, ei tohi seda miski ise üle salvestada.
   it('algseisu kirjutab üle ainult kinnitus: mängu alustamine ja poole vahetus küsivad, uus plaan hoiatab', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 }, reducedMotion: 'reduce' });

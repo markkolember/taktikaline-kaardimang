@@ -1,0 +1,88 @@
+/**
+ * KIHT: FRONTEND. Lühike mängujuhend ülariba küsimärgi taga: sammud järjest ja iga sammu juures nupp „Näita“, mis avab menüüs õige koha.
+ * Nuppude ja osade nimed tulevad sõnastikust ({k:võti}) ning tähised labels.ts-ist ({s:osa}), et juhend ei jääks nimede muutudes vanaks.
+ * Siin on tekstid ja see, millal samm on kättesaadav; menüü avab main.ts.
+ */
+import { lang, t, type Key } from './i18n';
+import { codeHtml, sectionCode } from './labels';
+
+/** plan = oma plaan, wait/tom = TOM enne lahingut, play = lahing, replay = järelarutelu. `areaLock`: mänguala määrab mängu juht. */
+export interface GuideCtx { at: 'plan' | 'wait' | 'tom' | 'play' | 'replay'; guest: boolean; areaLock: boolean }
+/** Koht menüüs: mis osad avada ja mida esile tõsta (CSS valija menüü sees). */
+export interface Where { side: 'left' | 'right'; open: string[]; find: string }
+type Txt = { et: string; en: string };
+interface Step { id: string; title: Txt; text: Txt; /** Koht või põhjus, miks seda praegu avada ei saa. */ go: (c: GuideCtx) => Where | Txt }
+
+const sec = (side: Where['side'], id: string, ...open: string[]): Where => ({ side, open: [id, ...open], find: `.sec[data-s="${id}"]` });
+const BEFORE: Txt = { et: 'Seda tehakse enne mängu algust.', en: 'This is done before the game starts.' };
+const CLOCK: Txt = { et: 'Avaneb, kui mängu looja kella käivitab.', en: 'Opens when the creator starts the clock.' };
+const LATER: Txt = { et: 'Avaneb, kui lahing käib.', en: 'Opens when the battle is on.' };
+const OVER: Txt = { et: 'Lahing on läbi, praegu vaatad salvestust.', en: 'The battle is over; you are watching the recording.' };
+
+const command = (c: GuideCtx) => (c.at === 'play' ? sec('left', 'run', 'own', 'bat', 'orders', 'units') : c.at === 'replay' ? OVER : LATER);
+const order = (c: GuideCtx) => (c.at === 'wait' ? CLOCK : c.at === 'plan' || c.at === 'tom' ? sec('left', 'ord') : sec('left', 'brief'));
+const BATTLE: Step = {
+  id: 'battle', go: command, title: { et: 'Juhi lahingut', en: 'Command the battle' },
+  text: {
+    et: 'Klõpsa oma üksusel kaardil või vali see osas {s:units}. Siis klõpsa kaardil sihtkohta. Teised käsud on osas {s:orders} ja kaardi all. {k:pause}, {k:resume} ja kiirus on osas {s:run}; neid saab muuta mängu looja.',
+    en: 'Click your unit on the map or pick it in {s:units}. Then click the destination on the map. Other orders are in {s:orders} and below the map. {k:pause}, {k:resume} and speed are in {s:run}; the creator of the game controls them.',
+  },
+};
+
+const STEPS: Step[] = [
+  { id: 'side', title: { et: 'Vali pool', en: 'Choose a side' }, go: (c) => (c.at === 'plan' ? sec('left', 'role') : BEFORE), text: {
+    et: 'Osas {s:role} vali {k:playOwn} või {k:playFoe} ning oma ametikoht ja üksus. Adminil on ka {k:playAdmin}, kes näeb mõlemat poolt.',
+    en: 'In {s:role} choose {k:playOwn} or {k:playFoe}, then your position and unit. An admin also has {k:playAdmin}, who sees both sides.' } },
+  { id: 'area', title: { et: 'Määra mänguala', en: 'Set the game area' }, go: (c) => (c.at !== 'plan' ? BEFORE : c.areaLock ? { et: 'Selles mängus määrab mänguala mängu juht.', en: 'The game master sets the area of this game.' } : { side: 'right', open: ['setup', 'area'], find: '#gArea' }), text: {
+    et: 'Liiguta ja suumi kaart mängu kohale (kuni 12 x 12 km). Siis vajuta osas {s:area} nuppu {k:setArea}. Ilma mängualata üksused kaardile ei tule.',
+    en: 'Move and zoom the map to the place of the game (up to 12 x 12 km). Then press {k:setArea} in {s:area}. Without a game area no units appear on the map.' } },
+  { id: 'units', title: { et: 'Pane üksused kaardile', en: 'Put units on the map' }, go: (c) => (c.at === 'plan' ? { side: 'right', open: ['players'], find: '.strs' } : BEFORE), text: {
+    et: 'Osas {s:players} ava loend {k:strPick} ja vali üksus. Jaod ilmuvad mänguala serva. Lohista need kaardil õigesse kohta.',
+    en: 'In {s:players} open the list {k:strPick} and choose a unit. Its squads appear at the edge of the game area. Drag them to the right place.' } },
+  { id: 'order', title: { et: 'Kirjuta käsk ja joonista plaan', en: 'Write the order and draw the plan' }, go: order, text: {
+    et: 'Loe või kirjuta {s:ord}. Mõtle ülesanne läbi: {s:sol}. Siis kirjuta {s:own}. Joonistamise tööriistad avab kolmnurk rea lõpus. Lahingu ajal saab käsku ainult lugeda.',
+    en: 'Read or write {s:ord}. Think the task through: {s:sol}. Then write {s:own}. The triangle at the end of a row opens its drawing tools. During the battle the order is read-only.' } },
+  { id: 'save', title: { et: 'Salvesta plaan nimega', en: 'Save the plan with a name' }, go: (c) => (c.at === 'plan' ? sec('right', 'games') : { et: 'Käiv mäng salvestub ise.', en: 'A running game saves itself.' }), text: {
+    et: 'Kirjuta üleval lahtrisse {k:planNameL} nimi ja vajuta osas {s:games} nuppu {k:srvSave}. Kui muudad valmis mängu, on nupu nimi {k:opUpdate}. Mustand salvestub ise.',
+    en: 'Type the {k:planNameL} in the top bar and press {k:srvSave} in {s:games}. If you are editing a ready game, the button is {k:opUpdate}. The draft saves itself.' } },
+  { id: 'start', title: { et: 'Alusta mängu või liitu koodiga', en: 'Start a game or join with a code' }, go: (c) => (c.at === 'plan' ? sec('right', 'players') : BEFORE), text: {
+    et: 'Vajuta osas {s:players} nuppu {k:startGame}. Kui mängid teise inimese vastu, saada talle kood, mis pärast alustamist ilmub. Teise mängu minekuks kirjuta kood lahtrisse {k:ngJoinCode} ja vajuta {k:join}.',
+    en: 'Press {k:startGame} in {s:players}. To play another person, send them the code shown after starting. To enter someone else’s game, type its code under {k:ngJoinCode} and press {k:join}.' } },
+  BATTLE,
+  { id: 'review', title: { et: 'Vaata mäng üle', en: 'Review the game' }, go: (c) => (c.at === 'plan' ? { side: 'right', open: ['replay'], find: '#fRes' } : c.at === 'replay' ? sec('left', 'aar') : { et: 'Avaneb, kui mäng on läbi.', en: 'Opens when the game is over.' }), text: {
+    et: 'Vajuta osas {s:replay} nuppu {k:replayBtn} ja vali mängu juures {k:aarTitle}. Sealt saad mängu ka uuesti alustada.',
+    en: 'Press {k:replayBtn} in {s:replay} and choose {k:aarTitle} next to the game. You can also play it again from there.' } },
+];
+
+/** Koodiga liitunud külalisel ei ole plaane ega salvestusi: ainult see, mida ta päriselt teha saab. */
+const GUEST: Step[] = [
+  { id: 'side', title: { et: 'Vaata, kes sa oled', en: 'See who you are' }, go: (c) => (c.at === 'wait' ? CLOCK : sec('left', 'role')), text: {
+    et: 'Poole ja üksuse valisid liitumisel. Need on kirjas osas {s:role}. Mängu ajal poolt vahetada ei saa.', en: 'You chose your side and unit when joining. They are shown in {s:role}. You cannot change side during the game.' } },
+  { id: 'order', title: { et: 'Loe käsk läbi', en: 'Read the order' }, go: order, text: {
+    et: 'Osas B on käsk, mille järgi sinu pool tegutseb.', en: 'Part B holds the order your side follows.' } },
+  BATTLE,
+  { id: 'log', title: { et: 'Jälgi, mis juhtub', en: 'Follow what happens' }, go: (c) => (c.at === 'play' ? sec('left', 'log', 'rep') : LATER), text: {
+    et: 'Osas {s:log} on kirjas, mida üksused nägid ja mis juhtus. Klõps ettekandel viib kaardil selle kohta.', en: '{s:log} lists what your units saw and what happened. Click a report to go there on the map.' } },
+  { id: 'leave', title: { et: 'Lahku mängust', en: 'Leave the game' }, go: (c) => (c.at === 'wait' ? CLOCK : { side: 'right', open: ['players'], find: '#gQuit' }), text: {
+    et: 'Kui mäng on läbi, vajuta osas {s:players} nuppu {k:gsLeave}.', en: 'When the game is over, press {k:gsLeave} in {s:players}.' } },
+];
+
+const say = (x: Txt) => (lang() === 'en' ? x.en : x.et);
+const stepsOf = (c: GuideCtx) => (c.guest ? GUEST : STEPS);
+/** Samm, mille juures mängija praegu on (planeerimisel ei saa seda kindlalt öelda). */
+const nowStep = (c: GuideCtx) => ({ plan: '', wait: '', tom: 'order', play: 'battle', replay: 'review' })[c.at];
+
+export const guideWhere = (id: string, c: GuideCtx): Where | null => {
+  const g = stepsOf(c).find((s) => s.id === id)?.go(c);
+  return g && 'side' in g ? g : null;
+};
+
+export function guideHtml(c: GuideCtx, esc: (s: unknown) => string): string {
+  const fill = (s: string) => esc(s).replace(/\{([ks]):(\w+)\}/g, (_, kind: string, k: string) =>
+    kind === 'k' ? `<b>„${esc(t(k as Key))}“</b>` : `<span class="gsec">${codeHtml(sectionCode(k))}<b>${esc(t(`sec_${k}` as Key))}</b></span>`);
+  return `<h2>${esc(t('guideT'))}</h2><ol class="steps">${stepsOf(c).map((s, i) => {
+    const g = s.go(c), now = nowStep(c) === s.id;
+    return `<li data-step="${s.id}" class="${now ? 'now' : ''}" ${now ? 'aria-current="step"' : ''}><span class="n">${i + 1}</span><div><h3>${esc(say(s.title))}</h3><p>${fill(say(s.text))}</p>${
+      'side' in g ? '' : `<p class="small">${esc(say(g))}</p>`}</div>${'side' in g ? `<button data-show="${s.id}" aria-label="${esc(`${t('guideShow')}: ${say(s.title)}`)}">${esc(t('guideShow'))}</button>` : ''}</li>`;
+  }).join('')}</ol><div class="row"><button data-x class="on">${esc(t('close'))}</button></div>`;
+}

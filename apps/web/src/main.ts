@@ -1,4 +1,5 @@
 import { info, initHelp } from './help';
+import { guideHtml, guideWhere, type GuideCtx, type Where } from './guide';
 import { initMgrsGrid } from './mgrsgrid';
 import { kitTableHtml } from './kitview';
 import { ENEMY_ARROWS } from './quickbar';
@@ -249,6 +250,7 @@ function renderTop() {
     <button id="logoutBtn">${esc(t('logout'))}</button>` : ''}
     <label for="langSel" class="small" style="margin:0">${esc(t('lang'))}</label>
     <select id="langSel">${LANGS.map((l) => `<option value="${l.code}" ${l.code === lang() ? 'selected' : ''}>${l.name}</option>`).join('')}</select>`;
+  $('helpBtn').title = t('guideT'); $('helpBtn').setAttribute('aria-label', t('guideT'));
   $('clockBtn').onclick = () => { realClock = !realClock; try { localStorage.setItem('tkm-clock', realClock ? 'real' : 'game'); } catch { /* */ } renderClock(); };
   $('mPlan').onclick = () => { if (mode === 'play') quitGame(); };
   $('mPlay').onclick = () => { joinAt = 0; openSec('players'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); };
@@ -258,6 +260,51 @@ function renderTop() {
   $<HTMLSelectElement>('langSel').onchange = (e) => { setLang((e.target as HTMLSelectElement).value); renderAll(); };
   document.getElementById('roleBtn')?.addEventListener('click', async () => { if (!store.plan.op || await settle('role')) showLobby(); });
   document.getElementById('logoutBtn')?.addEventListener('click', async () => { quitGame(); if (currentUser()?.guest) return; await soon(drafts.flush()); logout(); });
+}
+
+// --- Mängujuhend küsimärgi taga (guide.ts). Küsimärk on ülariba kõrval omaette, et see oleks alati näha ega kataks midagi ---
+const guideCtx = (): GuideCtx => ({
+  at: session instanceof ReplaySession ? 'replay' : inTom() ? (session!.tom!.phase === 'wait' ? 'wait' : 'tom') : session ? 'play' : 'plan',
+  guest: !!currentUser()?.guest, areaLock: rulesLock(),
+});
+/** Viimati näidatud samm: juhendit uuesti avades jätkub lugemine sealt. */
+let guideAt = '';
+function openGuide() {
+  if (document.querySelector('dialog.guide[open]')) return;
+  const dlg = dialog('');
+  dlg.classList.add('guide');
+  // mängu klahvikäsud (tühik = paus jt) ei tohi juhendit lugedes tööle minna
+  dlg.addEventListener('keydown', (e) => e.stopPropagation());
+  const draw = () => {
+    dlg.innerHTML = guideHtml(guideCtx(), esc);
+    dlg.querySelector<HTMLElement>('[data-x]')!.onclick = () => dlg.close();
+    dlg.querySelectorAll<HTMLElement>('[data-show]').forEach((b) => (b.onclick = () => {
+      const w = guideWhere(b.dataset.show!, guideCtx());
+      // mäng võis vahepeal alata või lõppeda: siis näidatakse uut seisu
+      if (!w) return draw();
+      guideAt = b.dataset.show!;
+      dlg.close(); showPlace(w);
+    }));
+  };
+  draw();
+  (dlg.querySelector('li.now') ?? dlg.querySelector(`[data-step="${guideAt}"]`))?.scrollIntoView({ block: 'nearest' });
+}
+$('helpBtn').onclick = openGuide;
+/** Avab menüüs õige koha ja tõstab selle hetkeks esile. Esiletõst on eraldi stiilireeglina, sest menüüd joonistatakse mängu ajal pidevalt uuesti. */
+function showPlace(w: Where) {
+  openSec(...w.open);
+  togglePanel(w.side, true);
+  if (w.side === 'left') { if (twoMenus() && colShut('b') && colShut('r')) toggleCol('b'); renderLeft(); } else renderRight();
+  // menüü liugub enne kohale
+  setTimeout(() => {
+    const el = [...document.querySelectorAll<HTMLElement>(`#${w.side} ${w.find}`)].find((x) => x.offsetParent);
+    el?.scrollIntoView({ block: 'start', inline: 'nearest' });
+    document.getElementById('spot')?.remove();
+    const mark = document.createElement('style');
+    mark.id = 'spot'; mark.textContent = `#${w.side} ${w.find} { outline: 3px solid var(--acc); outline-offset: -3px; }`;
+    document.head.append(mark);
+    setTimeout(() => mark.remove(), 3000);
+  }, 260);
 }
 
 // ---------------------------------------------------------------- vasak serv: tegevusmenüü
