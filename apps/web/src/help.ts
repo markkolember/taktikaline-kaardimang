@@ -49,7 +49,6 @@ const H: Record<string, Txt> = {
   exag: { et: 'Kõrguste võimendus: mitu korda kõrgusi suurendatakse, et Eesti madal reljeef paremini paistaks. 1× on tegelik.', en: 'Height exaggeration. 1× is real.' },
   buildings3d: { et: 'Hooned kõrgusega 3D-s. Kasutab serveris olevat Maa-ameti 3D hoonete faili, selle puudumisel OpenStreetMapi.', en: 'Buildings in 3D.' },
   showTerrain: { et: 'Näitab värvidega, kuidas mäng maastikku loeb: mets, asula, vesi, soo, teed.', en: 'Shows how the game reads the terrain.' },
-  assist: { et: 'Abiline: mängu ajal väikesed vihjed, mida võiks teha (näiteks kaevu sisse või varjestu).', en: 'Hints during the game.' },
   symbolSize: { et: 'Tingmärkide suurus pikslites kõigil suumidel.', en: 'Symbol size in pixels.' },
   levels: { et: 'Koondamine suumi järgi: kaugemalt vaates liidetakse väiksemad üksused suuremaks märgiks. Arv on mehi tasemel ja „alates suumist“ millal tase eraldi paistab.', en: 'Aggregation by zoom.' },
   // --- struktuuri redaktor ja varustus

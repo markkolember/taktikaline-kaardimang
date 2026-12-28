@@ -78,6 +78,8 @@ const GUEST: Step[] = [
     et: 'Kui mäng on läbi, vajuta osas {s:players} nuppu {k:gsLeave}.', en: 'When the game is over, press {k:gsLeave} in {s:players}.' } },
 ];
 
+/** Juhendi alguses: kust saab teada, mida just praegu teha. */
+const HELPER: Txt = { et: 'Kui sa ei tea, mida järgmisena teha, vajuta ülal nuppu {k:assist}. Enne mängu näitab see ka, mis on alustamiseks veel tegemata.', en: 'If you do not know what to do next, press {k:assist} at the top. Before the game it also lists what is still missing to start.' };
 const say = (x: Txt) => (lang() === 'en' ? x.en : x.et);
 const stepsOf = (c: GuideCtx) => (c.guest ? GUEST : STEPS);
 /** Samm, mille juures mängija praegu on (planeerimisel ei saa seda kindlalt öelda). */
@@ -91,7 +93,7 @@ export const guideWhere = (id: string, c: GuideCtx): Where | null => {
 export function guideHtml(c: GuideCtx, esc: (s: unknown) => string): string {
   const fill = (s: string) => esc(s).replace(/\{([ks]):(\w+)\}/g, (_, kind: string, k: string) =>
     kind === 'k' ? `<b>„${esc(t(k as Key))}“</b>` : `<span class="gsec">${codeHtml(sectionCode(k))}<b>${esc(t(`sec_${k}` as Key))}</b></span>`);
-  return `<h2>${esc(t('guideT'))}</h2><ol class="steps">${stepsOf(c).map((s, i) => {
+  return `<h2>${esc(t('guideT'))}</h2><p>${fill(say(HELPER))}</p><ol class="steps">${stepsOf(c).map((s, i) => {
     const g = s.go(c), now = nowStep(c) === s.id;
     return `<li data-step="${s.id}" class="${now ? 'now' : ''}" ${now ? 'aria-current="step"' : ''}><span class="n">${i + 1}</span><div><h3>${esc(say(s.title))}</h3>${say(s.text).split('\n').map((x) => `<p>${fill(x)}</p>`).join('')}${
       'side' in g ? '' : `<p class="small">${esc(say(g))}</p>`}</div>${'side' in g ? `<button data-show="${s.id}" aria-label="${esc(`${t('guideShow')}: ${say(s.title)}`)}">${esc(t('guideShow'))}</button>` : ''}</li>`;

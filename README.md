@@ -226,6 +226,6 @@ npm run typecheck
 ## Taktikalehed, abiline, 3D ja enda kaardid
 
 - **Taktikalehed** (admin, paremal P): kolonni ja lahingurivi redaktor, vt `docs/vastane.md`.
-- **Abiline**: vihjed mängu ajal (`packages/engine/src/advisor.ts`). Reeglid serveris, välist teenust ei ole. Abiline kasutab ainult seda, mida mängija pool teab.
+- **Abiline**: avaneb ja sulgub ülariba nupust ning ütleb, millega järgmisena tegeleda. Planeerimisel loeb ta üles, mis on mängu alustamiseks tegemata (samad tingimused, mis mängu käivitavad: `startNeeds` failis `apps/web/src/session.ts`), ja siis soovitused; sammud on failis `apps/web/src/nextstep.ts`. Lahingu vihjed arvutab server (`packages/engine/src/advisor.ts`). Reeglid, välist teenust ei ole. Abiline kasutab ainult seda, mida mängija pool teab.
 - **3D-kaart**: nupp 3D kaardi ääres. Ülesmäge liigutakse mängus aeglasemalt.
 - **Enda kaardid**: MBTiles failid kaustas `MAPS_DIR` (vaikimisi andmekausta kõrval `kaardimang-kaardid`), väljaspool koodi ja andmete varukoopiat. Ruute saab sisselogitud kasutaja või koodiga liitunud külaline. GeoTIFF-ist teeb faili `tools/kaart-import.sh korgus|kaart <fail.tif>` (võrguta konteineris). Kõrgusmudel, mille nimi algab `korgus`, asendab avalikke kõrgusi.

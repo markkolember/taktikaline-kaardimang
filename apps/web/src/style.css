@@ -23,6 +23,10 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 /* küsimärk on ülaribast eraldi: kui riba ei mahu ära, keritakse riba ja küsimärk jääb selle kõrvale, mitte nuppude peale */
 #topbar { flex: none; display: flex; align-items: center; background: var(--panel); border-bottom: 1px solid var(--line); }
 #helpBtn { flex: none; width: 36px; height: 36px; margin: 0 8px; padding: 0; border-radius: 50%; border-color: var(--acc); color: var(--acc); font-size: 18px; font-weight: 700; }
+/* Abilise nupp küsimärgi kõrval; punkt = kinnisel Abilisel on lahingus tähtis vihje */
+#assistBtn { position: relative; flex: none; display: flex; align-items: center; gap: 5px; height: 36px; margin-left: 8px; border-color: var(--acc); white-space: nowrap; } #assistBtn i { font-style: normal; }
+#assistBtn.new::after { content: ''; position: absolute; right: -4px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--red); border: 2px solid var(--panel); }
+#mPlay.notyet { opacity: .6; border-style: dashed; }
 #top { flex: 1; display: flex; align-items: center; gap: 10px; padding: 6px 10px; overflow-x: auto; }
 #top h1 { font-size: 17px; margin: 0 8px 0 0; white-space: nowrap; }
 #top .tabs { display: flex; gap: 4px; }
@@ -403,11 +407,17 @@ dialog.enemy { min-width: 0; } .enemy .enc { display: grid; grid-template-column
 @media (max-width: 760px) { .tactic .cols, .tactic .cols.half { grid-template-columns: minmax(0, 1fr); } .tactic .styles { flex-wrap: wrap; } .styles button { flex-basis: 100%; } .rd button { min-height: 36px; } }
 
 /* abilise vihjed */
-#advice { flex: 0 1 440px; min-width: 0; overflow-y: auto; border-left: 1px solid var(--line); padding-left: 10px; }
+#advice { order: 1; flex: 0 1 440px; min-width: 0; overflow-y: auto; border-left: 1px solid var(--line); padding-left: 10px; }
 #advice header { display: flex; align-items: center; justify-content: space-between; font-size: 12px; } #advice header button { border: 0; background: none; padding: 0 8px; min-height: 0; }
 .adv { display: flex; gap: 6px; align-items: center; border-left: 3px solid var(--acc); padding-left: 8px; margin: 2px 0 6px; } .adv.warn { border-color: #e2604f; } .adv .tx { flex: 1; height: auto; min-height: 0; border: 0; background: none; text-align: left; white-space: normal; padding: 2px 0; font-size: 13px; color: var(--ink); opacity: 1; } .adv [data-ok] { flex: none; min-height: 28px; padding: 2px 8px; }
+/* planeerimisel on ribal ainult Abiline: vasakul järgmine samm, paremal mis on tegemata; kõrgus ei sõltu sisust */
+#battle.plan { height: 104px; } #battle.plan #advice { flex: 1; display: grid; grid-template: auto auto / minmax(0, 1fr) minmax(0, 1.2fr); align-content: start; gap: 0 14px; border-left: 0; padding-left: 0; }
+#battle.plan #advice header { grid-column: 1 / -1; } #advice .next .tx { font-weight: 600; } #advice .adv [data-go]:not(.tx) { flex: none; min-height: 28px; padding: 2px 8px; }
+#advice .todo { font-size: 13px; } #advice .todo b.ok { color: #7bd88f; } #advice .todo ol { margin: 2px 0; padding-left: 20px; } #advice .todo li button { border: 0; background: none; padding: 1px 0; min-height: 0; text-align: left; text-decoration: underline; } #advice .todo > button { min-height: 28px; padding: 2px 10px; margin-left: 10px; }
 /* telefonis on vihje ettekannete all, üks korraga */
-@media (max-width: 900px) { #battle { flex-direction: column; gap: 4px; height: 126px; } #radio { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); } #radio .rtally { gap: 8px; font-size: 11px; } #battle.open { height: min(210px, 32vh); } #advice { flex: none; display: flex; flex-direction: row-reverse; align-items: center; height: 46px; border-left: 0; border-top: 1px solid var(--line); padding: 2px 0 0; } #advice header b { display: none; } #advice .adv { flex: 1; min-width: 0; margin: 0; } #advice .adv .tx { max-height: 40px; overflow-y: auto; } #advice .adv:nth-of-type(n+2) { display: none; } }
+@media (max-width: 900px) { #battle { flex-direction: column; gap: 4px; height: 126px; } #radio { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); } #radio .rtally { gap: 8px; font-size: 11px; } #battle.open { height: min(210px, 32vh); } #advice { flex: none; display: flex; flex-direction: row-reverse; align-items: center; height: 46px; border-left: 0; border-top: 1px solid var(--line); padding: 2px 0 0; } #advice header b { display: none; } #advice .adv { flex: 1; min-width: 0; margin: 0; } #advice .adv .tx { max-height: 40px; overflow-y: auto; } #advice .adv:nth-of-type(n+2) { display: none; }
+  #battle.plan { height: 172px; } #battle.plan #advice { flex: 1; display: block; height: auto; border-top: 0; } #battle.plan #advice header b { display: inline; } #battle.plan #advice .adv { margin: 2px 0 6px; } #battle.plan #advice .adv .tx { max-height: none; } #battle.plan #advice .adv:nth-of-type(n+2) { display: flex; } #advice .todo li button { min-height: 32px; } #advice .adv:not(.next) [data-go]:not(.tx), #battle:not(.plan) #advice .adv [data-go]:not(.tx) { display: none; }
+  #assistBtn { width: 36px; padding: 0; justify-content: center; margin-left: 4px; } #assistBtn span { display: none; } #helpBtn { margin: 0 4px; } }
 /* kaardikihtide nupp suuminuppudest vasakul; aken avaneb nupu alla */
 .maplibregl-ctrl-top-right { display: flex; flex-direction: row-reverse; align-items: flex-start; z-index: 5; }
 .maplibregl-ctrl-top-right .maplibregl-ctrl { clear: none; }
@@ -574,3 +584,5 @@ button.mini { font-size: 11px; padding: 2px 8px; }
 .rolepick button { flex: 1; min-height: 44px; }
 /* telefonis on silt „Oled“ kohe kella ja selle nuppude järel (need on samuti order: -1), et seda ei peaks ülaribal otsima */
 @media (max-width: 900px) { #top .role { order: -1; } }
+/* päris väikeses telefonis jääb kell Abilise ja küsimärgi kõrval kerimata tervenisti näha */
+@media (max-width: 360px) { #top { padding: 4px 3px; } #clockBtn { padding: 6px 5px; gap: 4px; } #clockBtn small { font-size: 11px; } #assistBtn, #helpBtn { width: 34px; margin: 0 2px; } }

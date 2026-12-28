@@ -80,6 +80,16 @@ export function gameUnits(plan: Plan, reserve = false): { f: SymbolFeature; type
   return out;
 }
 
+/** Mis on mängu alustamiseks veel puudu. Sama kontroll otsustab, kas mäng käivitub, ja ütleb Abilisele (nextstep.ts), mis on tegemata. */
+export type StartNeed = 'area' | 'unitsB' | 'unitsR';
+export function startNeeds(plan: Plan): StartNeed[] {
+  const sides: [Side, StartNeed][] = [['b', 'unitsB'], ['r', 'unitsR']], aff = (s: Side) => (s === 'b' ? 'F' : 'H');
+  // ilma mängualata loevad ka juba valitud üksused: need lähevad kaardile kohe, kui ala on olemas
+  if (!plan.area) return ['area', ...sides.filter(([s]) => !plan.structure?.[s] && !plan.features.some((f) => f.kind === 'symbol' && f.aff === aff(s) && !f.reserve && gameTypeOf(f))).map((x) => x[1])];
+  const on = gameUnits(plan);
+  return sides.filter(([s]) => !on.some((x) => x.f.aff === aff(s))).map((x) => x[1]);
+}
+
 /** Ehitab plaanist mängu stsenaariumi. `partial` lubab, et ühel poolel üksusi veel pole (ühine operatsioon). */
 export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
   if (!plan.area) throw new Error('needArea');
@@ -98,7 +108,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     };
   };
   const units = gameUnits(plan).map(toUnit), reserve = gameUnits(plan, true).map(toUnit);
-  if (!partial && (!units.some((u) => u.side === 'b') || !units.some((u) => u.side === 'r'))) throw new Error('needUnits');
+  if (!partial && startNeeds(plan).length) throw new Error('needUnits');
   const objectives = plan.features
     .filter((f) => f.kind === 'graphic' && f.gtype === 'objective' && !f.up && f.coords.length >= 3)
     .map((f) => {
