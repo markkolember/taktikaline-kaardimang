@@ -366,7 +366,7 @@ export function step(g: GameState, dt = TICK) {
 export const SPEEDS = [1, 1.5, 2, 3, 5, 10, 30];
 export const JUMP_MINUTES = [15, 60, 120, 180];
 /** Ettekanded, mille peale ajahüpe peatub, et mängija saaks reageerida. */
-const STOP_JUMP: EventCode[] = ['contact', 'underFire', 'losses', 'vehicleHit', 'damage', 'lost', 'captured', 'mines', 'firePlan', 'firePlanFail', 'noRoute', 'over'];
+const STOP_JUMP: EventCode[] = ['contact', 'underFire', 'losses', 'vehicleHit', 'damage', 'lost', 'captured', 'mines', 'fallBack', 'firePlan', 'firePlanFail', 'noRoute', 'over'];
 /** Need peatavad hüppe iga kord. */
 const STOP_ALWAYS: EventCode[] = ['lost', 'captured', 'over'];
 /** Sama liiki uudis samalt poolelt ei peata hüpet uuesti nii kaua (s), ükskõik millise üksuse kohta see on. */

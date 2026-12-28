@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CAPTURE_TIME, CLOSE_SPOT, CONTROL_RADIUS, HALT_GAP, Terrain, createGame, flatTerrain, jump, men, parseGame, serializeGame, step, visibleTo,
+  CAPTURE_TIME, CLOSE_SPOT, CONTROL_RADIUS, HALT_GAP, Terrain, applyOrder, createGame, flatTerrain, jump, men, parseGame, serializeGame, step, visibleTo,
   type GameState, type Scenario, type Side, type UnitPlan,
 } from '../src/index.js';
 
@@ -185,5 +185,35 @@ describe('ajahüpe ja ettekanded', () => {
     expect(said(pasi, 50)).toEqual([['losses', 1]]);
     expect(said(pasi, 25)).toEqual([['vehicleHit', 1]]);
     expect(said(jagu, 75)).toEqual([['losses', 6]]);
+  });
+});
+
+// Mänguproov 28.12.2026: nõrgaks jäänud jaod läksid ära ja ülem ei saanud teada, miks.
+describe('omal algatusel taandumine', () => {
+  const start = (extra: { hp?: number; ammo?: number }) => {
+    const g = createGame(scenario([u('j1', 'b', 'inf', 1000, 1000), far]));
+    Object.assign(g.units[0], { x: 2000, y: 2000, mission: { kind: 'defend', to: [2000, 2000] }, ...extra });
+    return g;
+  };
+  it('üksus kannab taandumisest ja selle põhjusest ette üks kord, ainult oma poolele', () => {
+    for (const [extra, why] of [[{ hp: 25 }, 'hp'], [{ ammo: 5 }, 'ammo']] as const) {
+      const g = start(extra);
+      run(g, 60);
+      expect(g.units[0].path.length).toBeGreaterThan(0);
+      const said = codes(g, 'fallBack');
+      expect(said.map((e) => [e.to, e.p.unit, e.p.why])).toEqual([['b', 'j1', why]]);
+      expect(said[0].p.left).toBe(men(g.units[0]));
+    }
+  });
+  it('kui üksus läheb pärast uut kaitsekäsku jälle ära, tuleb uus ettekanne; terve üksus jääb kohale', () => {
+    const g = start({ hp: 25 });
+    run(g, 90);
+    applyOrder(g, 'b', { kind: 'mission', unitId: 'j1', mission: 'defend', to: [g.units[0].x, g.units[0].y] });
+    run(g, 60);
+    expect(codes(g, 'fallBack').length).toBe(2);
+    const ok = start({});
+    run(ok, 90);
+    expect(codes(ok, 'fallBack')).toEqual([]);
+    expect(near(ok.units[0], { x: 2000, y: 2000 })).toBeLessThan(5);
   });
 });

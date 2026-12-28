@@ -65,7 +65,7 @@ import { DirRing, type RingKind, type RingState } from './dirring';
 import { copyText, formHtml as newGameHtml, gamesHtml, joinCodeHtml, loadView, saveView, type Draft as GameDraft, type JoinGame, type PlanRow } from './newgame';
 import { DraftSync, type Link } from './draft';
 import { baseOf, getBases, markSaved, retitle, nextName, saveState, setBases } from './saved';
-import { estimateHtml, estimated, foeAff, foeReal, realHtml } from './estimate';
+import { estimateHtml, estimated, foeAff, foeReal, ownAff, realHtml } from './estimate';
 import { canChange, canEdit, canPlace, canSetUp, sideNow, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
@@ -431,6 +431,8 @@ function twoMenusHtml(): string {
 function activateCol(s: Side) {
   if (mode !== 'plan' || s === briefSide || !twoMenus()) return;
   briefSide = s; placing = null;
+  // lahti olev tingmärkide aken läheb kaasa
+  if (tool === 'symbol') { gal.aff = drawEstSym ? foeAff(s) : ownAff(s); setTimeout(renderFlyout); }
   setTimeout(() => { renderLeft(); renderPlanMap(); renderTimeline(); });
 }
 for (const ev of ['focusin', 'click', 'input', 'change']) $('left').addEventListener(ev, (e) => {
@@ -742,6 +744,19 @@ function pickMission(name: string) {
   toast(t('trAim').replace('{m}', t(`ms_${missionAim}`).toLowerCase()));
   if (isNarrow()) togglePanel('left', false);
 }
+/** Mängus: missioon valitud üksustele antud kohta. */
+function playMission(kind: MissionKind, to: Pt) {
+  for (const [u, p] of spread(selectedUnits(), to)) give({ kind: 'mission', unitId: u.id, mission: kind, to: p });
+}
+/** Missioon paremklõpsu kohta: sihtkohta teist korda ei klõpsata. */
+function missionHere(name: string, ll: LngLat) {
+  const m = MISSION_KINDS.find((k) => k === name);
+  if (!m) return;
+  missionAim = null;
+  if (mode === 'play') { aim = 'move'; playMission(m, toLocal(session!.scenario.bbox, ...ll)); } else planMission(m, ll, false);
+  toast(t('msGiven').replace('{m}', t(`ms_${m}`).toLowerCase()));
+  renderLeft();
+}
 /** Missiooni sihtkoht iga üksuse jaoks: rühm hoiab oma paigutust, aga mitte laiemalt kui 150 m keskpunktist. */
 function spread<T extends { x: number; y: number }>(list: T[], to: Pt): [T, Pt][] {
   const cx = list.reduce((n, u) => n + u.x, 0) / list.length, cy = list.reduce((n, u) => n + u.y, 0) / list.length;
@@ -856,6 +871,8 @@ function replaySections(s: ReplaySession): Section[] {
 }
 
 // --- Tööriista valik: samad funktsioonid on vasakul menüül ja kiirmenüül ---
+/** Tingmärkide aken avaneb selle poole märkidega, kelle plaani tehakse, või antud poolega. */
+function openSymbols(aff: Aff = ownAff(planSide())) { gal.aff = aff; setTool('symbol'); }
 function setTool(x: Tool) {
   closeUnitMenu(); picker.cancel();
   const had = tool === 'force';
@@ -914,6 +931,7 @@ $('quick').addEventListener('click', (e) => {
   if (b.dataset.qs) return activateCol(b.dataset.qs as Side);
   if (b.dataset.qf) return tool === `g:${b.dataset.qf}` && drawFoe ? setTool('select') : foeTool(b.dataset.qf as GraphicType);
   if (b.dataset.qg) { const g: Tool = `g:${b.dataset.qg as GraphicType}`; return setTool(tool === g && !drawFoe ? 'select' : g); }
+  if (q === 'symbol' && tool !== q) return openSymbols();
   if (q === 'select' || q === 'symbol' || q === 'delete') return setTool(tool === q ? 'select' : q);
   if (q === 'route') return tool === 'route' ? setTool('select') : routeTool();
   if (q === 'undo') store.undo();
@@ -1002,20 +1020,24 @@ function stage(): Key {
   if (inTom() && session!.tom!.phase === 'think') return 'stThink';
   return !store.plan.area ? 'stArea' : movable().length ? 'stPlan' : 'stPlace';
 }
+/** Paremklõpsu koht kaardil, kui menüü ei avanenud oma üksuse märgil: sinna läheb menüüst valitud missioon. */
+let menuTo: LngLat | null = null;
 /** `fid` = null: menüü aktiivsetele üksustele või, kui neid pole, etapi üldised tegevused. */
 function openUnitMenu(fid: string | null, x: number, y: number) {
   closeUnitMenu();
   if (mode === 'play') {
     if (!session || !state || session instanceof ReplaySession) return;
     const ids = fid ? membersOf(fid).filter((id) => session!.cmd.has(id)) : [];
-    if (fid && !ids.length) return;
+    // võõral märgil käib menüü valitud üksuste kohta ja see koht on missiooni siht
+    if (fid && !ids.length) { if (!selectedUnits().length) return; fid = null; }
     if (!ids.every((id) => gameSet.has(id))) selectUnits(ids, false);
   } else if (fid && mergedMembers.has(fid)) {
-    const ids = movable().filter((f) => membersOf(fid).includes(f.id)).map((f) => f.id), was = activeIds();
+    const all = membersOf(fid), ids = movable().filter((f) => all.includes(f.id)).map((f) => f.id), was = activeIds();
     if (!ids.length) return;
     if (!ids.every((id) => was.includes(id))) setActive(ids);
   } else if (fid && !store.find(fid)) return;
   menuFor = fid;
+  menuTo = fid ? null : map.unproject([x, y]).toArray() as LngLat;
   const el = document.createElement('div');
   el.id = 'unitMenu';
   $('map').appendChild(el);
@@ -1030,7 +1052,7 @@ function fillUnitMenu() {
     const units = selectedUnits();
     const over = !!state?.view.over, top = stageRow(t(stage()), esc) + (over ? '' : matesHtml() + battleRow(orderContext(), esc));
     if (!units.length) el.innerHTML = emptyMenu(t(stage()), over ? [] : [['all', 'selectAll'], ['pick', 'pickArea'], ['look', 'look'], ...(canPause() ? [['pause', state?.paused ? 'resume' : 'pause'] as [string, Key]] : [])], esc);
-    else el.innerHTML = unitMenuFrame(units.length > 1 ? t('selectedN').replace('{n}', String(units.length)) : units[0].name, over ? 'admin' : menuTab, playUnitMenu(over ? 'admin' : menuTab, orderContext(), esc), esc, top);
+    else el.innerHTML = unitMenuFrame(units.length > 1 ? t('selectedN').replace('{n}', String(units.length)) : units[0].name, over ? 'admin' : menuTab, playUnitMenu(over ? 'admin' : menuTab, orderContext(), esc, !!menuTo), esc, top);
   } else {
     const ids = activeIds(), f = menuFor || ids.length ? store.find(selected) : undefined, st = stageRow(t(stage()), esc);
     if (!f) {
@@ -1038,10 +1060,10 @@ function fillUnitMenu() {
       el.innerHTML = emptyMenu(t(stage()), store.locked ? [['look', 'look']] : [...(store.plan.area ? [] : [['setarea', 'setArea'] as [string, Key]]), ...sides.map((x): [string, Key] => [`all-${x}`, x === 'b' ? 'grpAllB' : 'grpAllR']),
         ...(sides.length ? [['pick', 'pickArea'] as [string, Key]] : []), ['symbol', 'addSymbol'], ['undo', 'undo'], ['redo', 'redo'], ...(store.plan.area ? [['look', 'look'] as [string, Key]] : [])], esc);
     } else if (ids.length > 1) {
-      el.innerHTML = planGroupMenu(t('selectedN').replace('{n}', String(ids.length)), st + matesHtml() + groupRow(ids.length, esc), { mission: plannedSel().length > 0, route: movable().some((x) => ids.includes(x.id) && x.route.length > 0) }, esc);
+      el.innerHTML = planGroupMenu(t('selectedN').replace('{n}', String(ids.length)), st + matesHtml() + groupRow(ids.length, esc), { mission: plannedSel().length > 0, route: movable().some((x) => ids.includes(x.id) && x.route.length > 0), here: !!menuTo }, esc);
     } else if (f.kind === 'graphic') el.innerHTML = graphicMenu(graphicTitle(f.gtype, f), { can: canChange(store.plan, f) && !store.locked, name: f.label, color: f.color, bend: canBend(f) }, esc);
     else el.innerHTML = unitMenuFrame([f.designation, f.app6 ? app6Name(f.app6) : nameOf(entry(f.key))].filter(Boolean).join(' '), menuTab,
-      planUnitMenu(menuTab, { can: canPlace(store.plan, f) && !store.locked, side: planSide(), name: f.designation, mission: plannedSel().length > 0, route: f.route.length > 0 }, esc), esc, realHtml(f, sideNow(store.plan), esc) + (menuTab === 'plan' ? estimateHtml(store.plan, f, orgNodes(), canPlace(store.plan, f) && !store.locked, esc) : '') + st + matesHtml() + groupRow(ids.length, esc));
+      planUnitMenu(menuTab, { can: canPlace(store.plan, f) && !store.locked, side: planSide(), name: f.designation, mission: plannedSel().length > 0, route: f.route.length > 0, here: !!menuTo }, esc), esc, realHtml(f, sideNow(store.plan), esc) + (menuTab === 'plan' ? estimateHtml(store.plan, f, orgNodes(), canPlace(store.plan, f) && !store.locked, esc) : '') + st + matesHtml() + groupRow(ids.length, esc));
   }
   // nimi läheb kaardile kohe kirjutamise ajal; tagasi võetakse see ühe sammuga
   const inp = el.querySelector<HTMLInputElement>('#umName');
@@ -1096,7 +1118,7 @@ function unitMenuClick(b: HTMLButtonElement) {
   }
   closeUnitMenu();
   if (d.o) return runOrder(d.o);
-  if (d.ms !== undefined) return pickMission(d.ms);
+  if (d.ms !== undefined) return menuTo ? missionHere(d.ms, menuTo) : pickMission(d.ms);
   if (d.g) return groupAct(d.g);
   if (d.qf) return foeTool(d.qf as GraphicType);
   if (d.qg) return setTool(`g:${d.qg as GraphicType}`);
@@ -1108,7 +1130,7 @@ function unitMenuClick(b: HTMLButtonElement) {
     case 'pick': return armPick();
     case 'pause': return void session?.control({ paused: !state?.paused });
     case 'setarea': return void setArea();
-    case 'symbol': return setTool('symbol');
+    case 'symbol': return openSymbols();
     case 'undo': return void store.undo();
     case 'redo': return void store.redo();
     case 'unselect': return selectUnits([], false);
@@ -1169,7 +1191,7 @@ $('left').addEventListener('click', (e) => {
   if (b.dataset.b === 'weather') return void fetchWeather();
   if (b.dataset.cp) return copyOrder(b.dataset.cp as 'mine', b.dataset.pt as PointId | 'all');
   // tingmärgi valik avaneb kohe õige poolega; telefonis läheb menüü eest ära, et valik ja kaart oleksid korraga näha
-  if (b.dataset.add) { gal.aff = b.dataset.add as Aff; setTool('symbol'); if (isNarrow()) togglePanel('left', false); return; }
+  if (b.dataset.add) { openSymbols(b.dataset.add as Aff); if (isNarrow()) togglePanel('left', false); return; }
   if (b.dataset.foe) { if (isNarrow()) togglePanel('left', false); return foeTool(b.dataset.foe as GraphicType, b.dataset.lab); }
   if (b.dataset.whendraw !== undefined) {
     const when = b.parentElement!.querySelector<HTMLInputElement>('[data-whenin]')!.value.trim();
@@ -1182,8 +1204,8 @@ $('left').addEventListener('click', (e) => {
   }
   if (b.dataset.estsym !== undefined) {
     // kohe on valitud jalavägi, et klõps kaardil märgi paneks; muu märgi saab galeriist
-    gal.aff = foeAff(planSide()); gal.tab = 'main'; gal.key = 'inf';
-    setTool('symbol'); drawEstSym = true;
+    gal.tab = 'main'; gal.key = 'inf';
+    openSymbols(foeAff(planSide())); drawEstSym = true;
     if (!settings.estMap) { settings.estMap = true; saveSettings(settings); renderPlanMap(); }
     if (isNarrow()) togglePanel('left', false);
     return renderLeft();
@@ -1990,7 +2012,7 @@ const clockAt = (sec: number) => hhmm(clockMin(session!.scenario, sec));
 /** Üks ettekanne nimekirjas. Kui sellel on asukoht, viib klõps kaardi sinna. */
 const reportRow = (e: GameEvent) => {
   const text = `<time>${clockAt(e.t)}</time> ${esc(reportText(e))}`;
-  const lv = reportLevel(e), level = lv === 'info' ? '' : lv;
+  const lv = reportLevel(e, state?.view.all && session?.role.kind === 'admin' ? null : state?.view.side ?? null), level = lv === 'info' ? '' : lv;
   const side = state?.view.all && e.to ? ` side-${e.to}` : '';
   return e.at ? `<button class="rep ${level}${side}" data-ev="${e.n}">${text}</button>` : `<p class="rep ${level}${side}">${text}</p>`;
 };
@@ -1999,12 +2021,15 @@ function gotoReport(n: number) {
   if (e?.at && session) map.easeTo({ center: toLngLat(session.scenario.bbox, e.at[0], e.at[1]), zoom: Math.max(map.getZoom(), 14) });
 }
 
-/** Viimased ettekanded kaardi nurgas nagu raadiosõnumid. */
+/** Ettekanded ja abilise vihjed on ribal kaardi all, mitte kaardi peal: seal kataksid need üksusi ja võtaksid nende klõpsud endale. */
 let logOpen = false;
 function renderRadio() {
+  const open = isNarrow() ? logOpen : settings.ui.log !== false, bar = $('battle');
+  bar.hidden = !(mode === 'play' && session && state);
+  bar.classList.toggle('open', open);
   renderAdvisor();
   // telefonis on logi kinni (näha on viimane sündmus ja kaotused), kuni mängija selle avab
-  renderEventLog($('map'), mode === 'play' && session && state ? { view: state.view, reports, open: isNarrow() ? logOpen : settings.ui.log !== false } : null, reportRow, {
+  renderEventLog(bar, mode === 'play' && session && state ? { view: state.view, reports, open } : null, reportRow, {
     open: () => { if (isNarrow()) logOpen = !logOpen; else { settings.ui.log = settings.ui.log === false; saveSettings(settings); } renderRadio(); },
     pick: gotoReport,
   }, esc);
@@ -3922,7 +3947,7 @@ function playClick(e: MapMouseEvent, ll: LngLat) {
     return;
   }
   if (missionAim && sel.length) {
-    for (const [u, p] of spread(sel, to)) give({ kind: 'mission', unitId: u.id, mission: missionAim, to: p });
+    playMission(missionAim, to);
     missionAim = null;
     return renderLeft();
   }
@@ -4245,7 +4270,6 @@ function renderLook() {
   if (look && id) look.unit = id;
   const o = lookout();
   let box = document.getElementById('lookbox');
-  document.body.classList.toggle('looking', !!o);
   document.getElementById('mbLook')?.classList.toggle('on', !!o);
   fog?.hide(!!o);
   if (!o) {

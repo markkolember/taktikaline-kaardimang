@@ -10,6 +10,7 @@ import { ECHELONS, type Aff } from './symbols';
 import { echelonName } from './rood';
 
 type Esc = (s: unknown) => string;
+export const ownAff = (side: Side): Aff => (side === 'b' ? 'F' : 'H');
 export const foeAff = (side: Side): Aff => (side === 'b' ? 'H' : 'F');
 
 // --- Reegel: valitud pool ei muuda teise poole päris üksusi ega plaani ---

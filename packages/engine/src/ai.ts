@@ -2,7 +2,7 @@ import type { AiLevel, Contact, GameState, Objective, Order, Pt, Side, Unit } fr
 import { callForFire } from './fires.js';
 import { UNITS, speedsOn } from './units.js';
 import { specOf } from './arms.js';
-import { CONTROL_RADIUS, PINNED, applyOrder, dist, random } from './sim.js';
+import { CONTROL_RADIUS, PINNED, applyOrder, dist, men, random, say } from './sim.js';
 import { droneAI } from './drones.js';
 import { runColumns } from './column.js';
 import { commitSecond, followPoint, holdPosts, linePoint, ride, staffFor, wingPoint } from './doctrine.js';
@@ -81,7 +81,8 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
         const to = passable(g, u, home.x, home.y) ? u.home : coverNear(g, u, home.x, home.y, 60);
         if (dist(u, { x: to[0], y: to[1] }) > SPACING / 2) {
           order({ kind: 'pace', unitId: u.id, pace: 'normal' });
-          order({ kind: 'move', unitId: u.id, to });
+          // ülem peab teadma, miks üksus oma kohalt lahkub
+          if (order({ kind: 'move', unitId: u.id, to })) say(g, u, 'fallBack', 60, { why: u.hp < 30 ? 'hp' : 'ammo', left: men(u), of: u.strength! });
         }
       }
       continue;
