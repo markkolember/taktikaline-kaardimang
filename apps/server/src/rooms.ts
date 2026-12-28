@@ -11,6 +11,7 @@ import type { AiSide, ClientMsg, NewGame, Peers, ServerMsg } from './protocol.js
 import { Limiter } from './auth.js';
 import { gameName } from './names.js';
 import type { OpGame } from './ops.js';
+import { renameIn, renameTitle } from './rename.js';
 import { nextPhase, newTom, openScenario, parseTomState, planFor, saveDraft, lockPlan, tomStatus, writerOf, type Tom } from './tom.js';
 
 /** Sisseloginud mängija, kelle server WebSocketi ühendusel tuvastas. */
@@ -196,6 +197,17 @@ export class Rooms {
     this.closed = true;
     clearInterval(this.timer);
     if (this.saveTimer) clearInterval(this.saveTimer);
+  }
+
+  /** Mängija vahetas kasutajanime: pooleli mängude käskude ja plaani sammude juures asendatakse see samuti. */
+  rename(old: string, name: string) {
+    for (const room of this.rooms.values()) {
+      if (renameIn({ log: room.tom?.log, plan: room.tom?.plan, rec: room.rec, names: room.names }, old, name)) room.dirty = true;
+      const sc = room.game.scenario, title = renameTitle(sc.name, old, name);
+      if (title !== sc.name) { sc.name = title; room.dirty = true; }
+      if (room.tom) this.sendTom(room);
+    }
+    this.save();
   }
 
   /** Salvestab kohe (näiteks enne teenuse peatamist). */
