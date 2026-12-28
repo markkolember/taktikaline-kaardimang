@@ -20,8 +20,28 @@ const tools = (label: string, body: string) => (body ? `<div class="grp">${label
 const act = (id: string, label: Key, esc: Esc, off = false, cls = '') => `<button data-um="${id}" class="${cls}" ${off ? 'disabled' : ''}><span>${esc(t(label))}</span></button>`;
 const missions = (esc: Esc) => tools(esc(t('mission')), MISSION_KINDS.map((m) => `<button data-ms="${m}" title="${esc(t(`msH_${m}`))}"><span>${esc(t(`ms_${m}`))}</span></button>`).join(''));
 
-export const unitMenuFrame = (title: string, tab: MenuTab, body: string, esc: Esc) => `<header><b>${esc(title)}</b><button data-um="close" aria-label="${esc(t('close'))}">✕</button></header>
+export const unitMenuFrame = (title: string, tab: MenuTab, body: string, esc: Esc, top = '') => `<header><b>${esc(title)}</b><button data-um="close" aria-label="${esc(t('close'))}">✕</button></header>${top}
   <div class="tabs" role="tablist">${MENU_TABS.map((k) => `<button role="tab" aria-selected="${k === tab}" data-umt="${k}" class="${k === tab ? 'on' : ''}">${esc(t(`um_${k}`))}</button>`).join('')}</div>${body}`;
+
+/** Terve rühma, kompanii või kõigi oma üksuste valimine ühe klõpsuga (data-mates = järjekorranumber). */
+export const matesRow = (list: { name: string; n: number; on: boolean }[], esc: Esc) => (list.length ? `<div class="mates"><small>${esc(t('matesPick'))}</small>${list.map((x, i) =>
+  `<button data-mates="${i}" class="${x.on ? 'on' : ''}">${esc(x.name)} (${x.n})</button>`).join('')}</div>` : '');
+
+/** Mängu etapp menüü päise all: selle järgi on valitud ka menüü nupud. */
+export const stageRow = (stage: string, esc: Esc) => `<small class="stage">${esc(stage)}</small>`;
+
+/** Planeerimisel aktiivsete üksuste tegevused: rivistus, suund ja reserv (data-g nagu kiirribal). */
+export const groupRow = (n: number, esc: Esc) => (n ? tools(esc(t('mqGroup')), ([...(n > 1 ? [['line', 'grpLine'], ['march', 'grpMarch']] : []), ['watch', 'grpWatch'], ['front', 'grpFront'], ['reserve', 'sitToRes'], ['none', 'grpNone']] as [string, Key][])
+  .map(([id, k]) => `<button data-g="${id}"><span>${esc(t(k))}</span></button>`).join('')) : '');
+/** Lahingus kõige sagedasemad käsud: liikumine, vaatlus ja tuli. */
+const BATTLE = ['waypoint', 'look', 'stop', 'roe-free', 'roe-return', 'roe-hold', 'fire-he', 'fire-smoke', 'smoke'];
+export const battleRow = (c: OrderContext, esc: Esc) => tools(esc(t('mqBattle')), BATTLE.flatMap((id) => ORDERS.filter((o) => o.id === id && (o.visible?.(c) ?? true))).map((o) =>
+  `<button data-o="${o.id}" class="${o.active?.(c) ? 'on' : ''}" title="${esc(keyLabel(o.key))}" ${orderEnabled(o, c) ? '' : 'disabled'}><span>${esc(o.label(c))}</span></button>`).join(''));
+/** Mitu aktiivset üksust planeerimisel. */
+export const planGroupMenu = (title: string, top: string, can: { mission: boolean; route: boolean }, esc: Esc) => `<header><b>${esc(title)}</b><button data-um="close" aria-label="${esc(t('close'))}">✕</button></header>${top}
+  ${can.mission ? missions(esc) : ''}${can.route ? tools(esc(t('og_move')), act('noroute', 'um_noroute', esc)) : ''}`;
+/** Paremklõps tühjal kohal, kui ühtegi üksust pole valitud: etapile vastavad üldised tegevused. */
+export const emptyMenu = (stage: string, list: [id: string, label: Key][], esc: Esc) => `<header><b>${esc(stage)}</b><button data-um="close" aria-label="${esc(t('close'))}">✕</button></header><div class="tools">${list.map(([id, k]) => act(id, k, esc)).join('')}</div>`;
 
 /** Nime kirjutamine otse kaardil: üksuse tähis või joonise nimi. */
 const nameRow = (value: string, can: boolean, esc: Esc) => `<label class="umname">${esc(t('label'))}<input id="umName" maxlength="60" value="${esc(value)}" placeholder="${esc(t('um_namePh'))}" ${can ? '' : 'disabled'}></label>`;

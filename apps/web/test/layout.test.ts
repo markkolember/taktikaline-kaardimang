@@ -316,6 +316,31 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 60_000);
 
+  // Nime vahetus ühes aknas, plaan lahti teises: vana nimi ei tohi pealkirja tagasi tulla.
+  it('pärast kasutajanime vahetamist saab ka teises aknas lahti olev plaan uue pealkirja', async () => {
+    const stale = 'Algseis vananimi 20261227 1200', fresh = 'Algseis uuemnimi 20261227 1200', admin = await browser.newContext();
+    await admin.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
+    await admin.request.post(`${base}/api/admin/users`, { data: { username: 'vananimi' } }); await admin.close();
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' }), post = (p: string, data: object) => ctx.request.post(base + p, { data });
+    await post('/api/login', { username: 'vananimi', password: 'vananimi' }); await post('/api/password/keep', {});
+    await post('/api/plans/save', { name: stale, data: { ...presetPlan('defend', blankTerrain()), name: stale } });
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    await page.click('#saveNow'); await page.click('#fSrvList'); await page.locator('dialog table button').first().click();
+    await page.waitForFunction((n: string) => (document.querySelector('#planName') as HTMLInputElement).value === n, stale);
+    expect((await post('/api/account', { username: 'uuemnimi', email: '', password: 'vananimi' })).ok()).toBe(true);
+    // lahti jäänud aken salvestab muudatuse: server ja aken saavad mõlemad uue nime
+    await page.waitForSelector('#saveNow.saved');
+    await page.evaluate(() => { const w = document.querySelector('#planName') as HTMLInputElement; w.value += ' öö'; w.dispatchEvent(new Event('change')); });
+    await page.waitForFunction((n: string) => (document.querySelector('#planName') as HTMLInputElement).value === n, `${fresh} öö`, { timeout: 15_000 });
+    expect(await page.evaluate(() => localStorage.getItem('tkm-plan'))).not.toContain('vananimi');
+    expect(JSON.stringify(await (await ctx.request.get(`${base}/api/draft`)).json())).not.toContain('vananimi');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 60_000);
+
   // Markko 2026-12-27: linnuke avalik või privaatne; teise avaja saab koopia nimega, kasutaja ja ajaga.
   it('avalik plaan avaneb teisele kasutajale tema koopiana', async () => {
     const owner = await browser.newContext(), a = owner.request;
@@ -405,6 +430,194 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(count).toBeGreaterThan(0); expect(errors).toEqual([]);
     await a.ctx.close(); await b.ctx.close();
   }, 120_000);
+
+  // Markko 2026-12-28: kaks kompaniid peab saama korraga aktiveerida ja liigutada, mitte rühmhaaval.
+  it.each([false, true])('mitu üksust korraga: kontuur, ristkülik, klõps, ring, menüü ja ühine liikumine (puuteekraan: %s)', async (hasTouch) => {
+    const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 }, reducedMotion: 'reduce', hasTouch });
+    await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
+    // oma kasutaja: teise testi mustand ei tule vahele
+    const user = `grupp${hasTouch ? 2 : 1}`;
+    expect((await ctx.request.post(`${base}/api/admin/users`, { data: { username: user } })).ok()).toBe(true);
+    await ctx.request.post(`${base}/api/login`, { data: { username: user, password: user } });
+    await ctx.request.post(`${base}/api/password/keep`, { data: {} });
+    const plan = { ...presetPlan('attack', blankTerrain()), name: 'Kaks kompaniid' };
+    // teine kompanii: esimese koopia lõuna pool
+    plan.features.push(...plan.features.flatMap((f) => (f.kind === 'symbol' && f.aff === 'F' && f.org ? [{ ...f, id: `${f.id}x`, org: f.org.replace(/^b\.1/, 'b.2'), pos: [f.pos[0], f.pos[1] - 0.012] as [number, number] }] : [])));
+    const blue = plan.features.flatMap((f) => (f.kind === 'symbol' && f.aff === 'F' ? [f.id] : []));
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-role')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));
+      localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify(plan));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    const cdp = await ctx.newCDPSession(page);
+    type P = [number, number];
+    /** Vedamine läbi punktide hiirega või sõrmega. `hold`: sõrm on enne paigal, siis tekib kaardi nihutamise asemel kontuur. */
+    const path = async (pts: P[], hold = false, button: 'left' | 'middle' = 'left') => {
+      const steps = pts.slice(1).flatMap((b, i) => [0.05, 0.4, 0.7, 1].map((k): P => [pts[i][0] + (b[0] - pts[i][0]) * k, pts[i][1] + (b[1] - pts[i][1]) * k]));
+      if (hasTouch) {
+        const send = (type: string, p?: P) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] });
+        await send('touchStart', pts[0]); if (hold) await page.waitForTimeout(450); for (const p of steps) await send('touchMove', p); await send('touchEnd');
+      } else {
+        await page.mouse.move(...pts[0]); await page.mouse.down({ button }); for (const p of steps) await page.mouse.move(...p); await page.mouse.up({ button });
+      }
+      await page.waitForTimeout(400);
+    };
+    const drag = (a: P, b: P) => path([a, b]);
+    const click = async (p: P, ctrl = false) => { if (hasTouch) await page.touchscreen.tap(...p); else { if (ctrl) await page.keyboard.down('Control'); await page.mouse.click(...p); if (ctrl) await page.keyboard.up('Control'); } await page.waitForTimeout(400); };
+    /** Paremklõps või pikk vajutus. */
+    const menu = async (p: P) => {
+      if (hasTouch) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p[0], y: p[1] }] }); await page.waitForTimeout(700); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForTimeout(800); } else await page.mouse.click(...p, { button: 'right' });
+      await page.waitForSelector('#unitMenu');
+    };
+    /** Kaardil olevad märgid: id, kas valitud, koht ekraanil ja kaardil. */
+    const marks = () => page.evaluate(async () => {
+      const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(), d = await m.getSource('symbols').getData();
+      return d.features.filter((f: any) => f.properties.icon).map((f: any) => { const q = m.project(f.geometry.coordinates); return { id: f.properties.fid as string, sel: !!f.properties.sel, at: [q.x + r.left, q.y + r.top], ll: f.geometry.coordinates }; });
+    }) as Promise<{ id: string; sel: boolean; at: P; ll: P }[]>;
+    const picked = async () => (await marks()).filter((x) => x.sel).map((x) => x.id).sort();
+    const centre = () => page.evaluate(() => (window as any).tkm.map.getCenter().toArray().map((x: number) => x.toFixed(6)).join());
+    /** Raam kõigi antud märkide ümber. */
+    const round = (list: { at: P }[]): [P, P] => [[Math.min(...list.map((x) => x.at[0])) - 14, Math.min(...list.map((x) => x.at[1])) - 14], [Math.max(...list.map((x) => x.at[0])) + 14, Math.max(...list.map((x) => x.at[1])) + 14]];
+    const outline = (list: { at: P }[]) => { const [[x, y], [x2, y2]] = round(list); return path([[x, y], [x2, y], [x2, y2], [x, y2], [x, y + 4]], true); };
+    /** Ringi nupu lohistamine. */
+    const pull = async (kind: 'move' | 'look', by: P) => { const b = (await page.locator(`#dirring [data-dir="${kind}"]`).boundingBox())!, a: P = [b.x + b.width / 2, b.y + b.height / 2]; await path([a, [a[0] + by[0], a[1] + by[1]]]); };
+    const own = (list: { id: string; at: P; ll: P }[]) => list.filter((x) => blue.includes(x.id)).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const show = async () => {
+      await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols') && (window as any).tkm.map.loaded());
+      await page.evaluate(() => { document.body.classList.add('hide-left', 'hide-right'); const m = (window as any).tkm.map; document.querySelector('#maphint')?.remove(); m.resize(); m.jumpTo({ center: [25.043, 58.519], zoom: 12.8 }); });
+      await page.waitForTimeout(800);
+    };
+    await show();
+
+    // planeerimine: kontuur valib mõlemad kompaniid ja kaart jääb paigale
+    const still = await centre(), before = own(await marks());
+    expect(before.length).toBe(blue.length);
+    await outline(before);
+    expect(await picked()).toEqual([...blue].sort());
+    expect(await centre()).toBe(still);
+    // üht lohistades liiguvad kõik ja paigutus jääb samaks
+    await drag(before[0].at, [before[0].at[0] + 90, before[0].at[1] - 20]);
+    const after = own(await marks()), shift = [0, 1].map((i) => after[0].ll[i] - before[0].ll[i]);
+    expect(shift[0]).toBeGreaterThan(0.001);
+    after.forEach((x, k) => [0, 1].forEach((i) => expect(x.ll[i] - before[k].ll[i]).toBeCloseTo(shift[i], 6)));
+    expect(await picked()).toEqual([...blue].sort());
+    expect(await centre()).toBe(still);
+
+    // Markko 2026-12-28: klõps valib ühe, Ctrl (puuteekraanil „Vali mitu“) lisab ja võtab ära nagu enamikus programmides, ka siis, kui käsi nihkub klõpsates piksli võrra
+    const top = await page.evaluate((list: { id: string; at: [number, number] }[]) => {
+      const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect();
+      // ainult märgid, mille keskkoht ei ole teise märgi ega menüü all
+      return list.filter((x) => { if (document.elementFromPoint(...x.at) !== m.getCanvas()) return false; const a = x.at[0] - r.left, b = x.at[1] - r.top; return m.queryRenderedFeatures([[a - 6, b - 6], [a + 6, b + 6]], { layers: ['sym'] }).every((f: any) => f.properties.fid === x.id); }).map((x) => x.id);
+    }, after);
+    const far = after.filter((x) => top.includes(x.id)).slice(0, 3);
+    expect(far.length).toBe(3);
+    await page.locator('#quick [data-g="none"]').click();
+    await click(far[1].at); await click(far[0].at);
+    expect(await picked()).toEqual([far[0].id]);
+    if (hasTouch) await page.locator('#quick [data-g="multi"]').click();
+    for (const x of far.slice(1)) await click(x.at, true);
+    expect(await picked()).toEqual(far.map((x) => x.id).sort());
+    if (!hasTouch) {
+      await page.keyboard.down('Control'); await page.mouse.move(...far[2].at); await page.mouse.down(); await page.mouse.move(far[2].at[0] + 1, far[2].at[1]); await page.mouse.up(); await page.keyboard.up('Control');
+      await page.waitForTimeout(400);
+    } else await click(far[2].at);
+    expect(await picked()).toEqual(far.slice(0, 2).map((x) => x.id).sort());
+
+    if (hasTouch) await page.locator('#quick [data-g="multi"]').click();
+
+    // ring: ühine marsruut ja vaatlussuund kõigile aktiivsetele
+    const plans = () => page.evaluate((ids: string[]) => (window as any).tkm.store.plan.features.filter((f: any) => ids.includes(f.id)).map((f: any) => ({ watch: f.watch, route: f.route.at(-1) ?? null, pos: f.pos })), far.slice(0, 2).map((x) => x.id)) as Promise<{ watch?: number; route: P | null; pos: P }[]>;
+    await pull('move', [150, 0]); await pull('look', [0, -200]);
+    const two = await plans(), go = two.map((x) => [x.route![0] - x.pos[0], x.route![1] - x.pos[1]]);
+    expect(go[0][0]).toBeGreaterThan(0.001); expect(go[1][0]).toBeCloseTo(go[0][0], 6); expect(go[1][1]).toBeCloseTo(go[0][1], 6);
+    expect(two[0].watch).toBeDefined(); expect(two[1].watch).toBe(two[0].watch);
+    // paremklõps tühjal kohal: aktiivsete üksuste menüü, planeerimise tegevused
+    const [corner, end] = round(after);
+    await menu([corner[0] - 40, corner[1]]);
+    expect(await page.locator('#unitMenu [data-g="line"]').count()).toBe(1);
+    expect(await page.locator('#unitMenu [data-o]').count()).toBe(0);
+    await page.locator('#unitMenu [data-g="none"]').click();
+
+    // ristkülik kahe klõpsuga
+    await click(corner); await click(end);
+    expect(await picked()).toEqual([...blue].sort());
+    // kaarti liigutab keskmine nupp ja tühik koos vasakuga, puuteekraanil sõrm; valik ei muutu
+    const spot: P = [corner[0] - 40, corner[1]], to: P = [spot[0] + 30, spot[1] + 20];
+    if (hasTouch) { await path([spot, to]); expect(await centre()).not.toBe(still); } else {
+      await path([spot, to], false, 'middle'); expect(await centre()).not.toBe(still);
+      await page.keyboard.down('Space'); await path([to, spot]); await page.keyboard.up('Space');
+    }
+    expect(await picked()).toEqual([...blue].sort());
+    await show();
+    await page.locator('#quick [data-g="none"]').click();
+
+    // üksuse menüüst terve kompanii
+    await menu(far[0].at);
+    await page.locator('#unitMenu [data-mates]', { hasText: 'kompanii' }).click();
+    expect((await picked()).length).toBe(blue.length / 2);
+
+    // tuleülesande sihtmärk: sealt vedades liigub sihtmärk, mitte ei teki kontuuri, ja Ctrl-klõps ei kaota üksuste valikut
+    const aim: P = [800, 600], fire = () => page.evaluate(() => (window as any).tkm.store.plan.briefs.b.fires[0].to[0]) as Promise<number>;
+    await page.evaluate(([x, y]: [number, number]) => {
+      const k = (window as any).tkm, r = k.map.getCanvas().getBoundingClientRect();
+      k.store.change((p: any) => { p.briefs.b ??= { ...structuredClone(p.briefs.ab), fires: [] }; p.briefs.b.fires = [{ id: 'siht', name: 'T1', unit: '', to: k.map.unproject([x - r.left, y - r.top]).toArray(), shell: 'he', rounds: 6, trigger: { kind: 'manual' }, what: '', why: '', end: '' }]; });
+    }, aim);
+    if (!hasTouch) { await click(aim, true); expect((await picked()).length).toBe(blue.length / 2); await page.keyboard.press('Escape'); }
+    const target = await fire();
+    await click(aim); await path([aim, [aim[0] + 60, aim[1]]]);
+    expect(await fire()).toBeGreaterThan(target + 0.001);
+    expect(await picked()).toEqual([]);
+    await page.evaluate(() => (window as any).tkm.store.change((p: any) => { p.briefs.b.fires = []; }));
+    await show();
+
+    // jaod peidus: rühma koondmärk teeb aktiivseks ja liigutab kogu rühma
+    await page.evaluate(() => { const k = (window as any).tkm; k.settings.show.sqd = false; k.renderAll(); });
+    const plt = (await marks()).find((x) => x.id.startsWith('grp:b.'))!;
+    await click(plt.at);
+    expect(await picked()).toEqual([plt.id]);
+    await drag(plt.at, [plt.at[0] + 60, plt.at[1]]);
+    const moved = (await marks()).find((x) => x.id === plt.id)!;
+    expect(moved.at[0] - plt.at[0]).toBeGreaterThan(50);
+    await page.evaluate(() => { const k = (window as any).tkm; k.settings.show.sqd = true; k.renderAll(); });
+
+    // mäng: kontuur, klõps sihtkohta ja kõik saavad käsu sama paigutusega
+    await page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
+    await page.click('#gStart'); await page.click('#ngGo');
+    await page.waitForSelector('#gQuit', { state: 'attached' });
+    await show();
+    const start = own(await marks()), place = await centre();
+    expect(start.length).toBe(blue.length);
+    await outline(start);
+    expect((await picked()).filter((id) => blue.includes(id))).toEqual([...blue].sort());
+    expect(await centre()).toBe(place);
+    const wide = Math.max(...start.map((x) => x.at[1])) - Math.min(...start.map((x) => x.at[1]));
+    const mid = [0, 1].map((i) => start.reduce((n, x) => n + x.at[i], 0) / start.length);
+    await click([mid[0] + 330, mid[1] + 40]);
+    // sihtkohad on sama laialt kui üksused ise, mitte kokku surutud
+    const goals = () => page.evaluate(async () => {
+      const m = (window as any).tkm.map, d = await m.getSource('routes').getData();
+      return d.features.filter((f: any) => f.geometry.type === 'LineString').map((f: any) => m.project(f.geometry.coordinates.at(-1)).y);
+    }) as Promise<number[]>;
+    await expect.poll(async () => (await goals()).length, { timeout: 10_000 }).toBeGreaterThanOrEqual(blue.length);
+    const ends = await goals();
+    expect(Math.max(...ends) - Math.min(...ends)).toBeGreaterThan(wide * 0.9);
+    // lahingu menüüs on käsud; tühik koos vedamisega ei muuda pausi, tühik üksi muudab
+    await menu([round(start)[0][0] - 40, round(start)[0][1]]);
+    expect(await page.locator('#unitMenu [data-o="look"]').count()).toBeGreaterThan(0);
+    expect(await page.locator('#unitMenu [data-g]').count()).toBe(0);
+    await page.keyboard.press('Escape');
+    if (!hasTouch) {
+      const paused = () => page.evaluate(() => document.querySelector('#quick [data-q="pause"]')!.className), was = await paused(), a = round(start)[0];
+      await page.keyboard.down('Space'); await path([[a[0] - 40, a[1]], [a[0] - 60, a[1]]]); await page.keyboard.up('Space');
+      await page.waitForTimeout(300); expect(await paused()).toBe(was); expect(await centre()).not.toBe(place);
+      await page.keyboard.press('Space'); await expect.poll(paused).not.toBe(was);
+    }
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
 
   // Markko 2026-12-27: mäng algab ühest aknast (nimi, tähtaeg, avalik või privaatne, plaan, struktuur) ja kood on nähtaval.
   it.each([[1400, 850], [390, 844]])('„Alusta mängu“ aken ja koodiga liitumine, ekraan %i x %i', async (width, height) => {
@@ -660,10 +873,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
 
   // Markko 2026-12-28: mänguala saab teha ka kahe klõpsuga ja valmis ala kaardil muuta nagu vastutusala.
   it('mänguala kahe klõpsuga, nurgast lohistamine, välja jäänud üksused ja tagasivõtmine', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
-    // oma kasutaja: teiste testide mustandid serveris ei sega
-    // (ise registreerida saab ühelt aadressilt tunnis ainult viis kontot ja need kulutavad teised testid ära)
-    await ownAdmin(ctx, 'alategija');
+    // oma kasutaja: teiste testide mustandid serveris ei sega. Admin loob selle, sest ise saab ühelt aadressilt teha tunnis ainult viis kontot
+    const ctx = await fresh('alategija', 1400, 900);
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));

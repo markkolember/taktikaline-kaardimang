@@ -40,6 +40,8 @@ export interface DraftHost {
   take(p: Plan, l: Link | null): void;
   ask(mine: Plan, server: Plan, at: number): Promise<'mine' | 'server' | null>;
   changed(): void;
+  /** Server leidis pealkirjast kellegi endise kasutajanime ja salvestas praeguse: redaktoris tuleb sama teha. */
+  renamed(): void;
 }
 
 export class DraftSync {
@@ -124,10 +126,11 @@ export class DraftSync {
     // maastik on plaani suurim osa ja muutub harva: sama maastikku uuesti ei saadeta
     const area = p.area ? JSON.stringify(p.area) : null, same = !!area && area === this.area && rev !== null;
     try {
-      const r = await api<{ rev: number }>('/api/draft/save', { rev, link, keep, sameArea: same, data: same ? { ...p, area: null } : p });
+      const r = await api<{ rev: number; fixed?: boolean }>('/api/draft/save', { rev, link, keep, sameArea: same, data: same ? { ...p, area: null } : p });
       this.area = area;
       this.setTag(r.rev, mark);
       this.set('ok');
+      if (r.fixed) this.host.renamed();
       return true;
     } catch (e) {
       this.keep ||= keep;

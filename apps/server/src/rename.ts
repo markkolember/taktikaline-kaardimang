@@ -5,7 +5,7 @@
 import { shortName } from './names.js';
 
 /** Nimi salvestuse pealkirjas (vt names.ts): e-posti kujul nimest ainult osa enne @-märki. */
-const short = (username: string) => shortName(username).slice(0, 30);
+export const short = (username: string) => shortName(username).slice(0, 30);
 const STAMP = String.raw`\d{8} \d{4}`;
 
 /** Plaani koopia nimi „Algseis ann 20261227 1734“, ka siis, kui see on mängu nime sees. Sama sõna mujal nimes jääb alles. */
@@ -42,6 +42,21 @@ export function renameIn(x: any, old: string, name: string): boolean {
     if (Array.isArray(x.names)) x.names.forEach((n: unknown, i: number) => { if (n === old) { x.names[i] = name; hit = true; } });
   }
   for (const v of Object.values(x)) if (v && typeof v === 'object' && renameIn(v, old, name)) hit = true;
+  return hit;
+}
+
+/**
+ * Brauserist tulnud andmed: teises aknas lahti jäänud plaanil võib pealkirjas veel vana nimi olla. Vaatab läbi kõik `name` väljad
+ * ja küsib iga ajatempli ees oleva sõna kohta, kas see on kellegi endine nimi (`now` annab siis praeguse). Tagastab, kas midagi muutus.
+ */
+export function freshTitles(x: any, now: (word: string) => string | null): boolean {
+  if (!x || typeof x !== 'object') return false;
+  let hit = false;
+  if (typeof x.name === 'string' && new RegExp(` ${STAMP}`).test(x.name)) {
+    const n = x.name.replace(new RegExp(` (\\S{1,30})(?= ${STAMP}(?!\\d))`, 'g'), (all: string, word: string) => { const w = now(word); return w === null ? all : ` ${w}`; });
+    if (n !== x.name) { x.name = n; hit = true; }
+  }
+  for (const v of Object.values(x)) if (v && typeof v === 'object' && freshTitles(v, now)) hit = true;
   return hit;
 }
 
