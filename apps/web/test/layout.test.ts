@@ -662,7 +662,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   it('mänguala kahe klõpsuga, nurgast lohistamine, välja jäänud üksused ja tagasivõtmine', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
     // oma kasutaja: teiste testide mustandid serveris ei sega
-    expect((await ctx.request.post(`${base}/api/register`, { data: { username: 'alategija', password: 'pikkparool1' } })).ok()).toBe(true);
+    // (ise registreerida saab ühelt aadressilt tunnis ainult viis kontot ja need kulutavad teised testid ära)
+    await ownAdmin(ctx, 'alategija');
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));
