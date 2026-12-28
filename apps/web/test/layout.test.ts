@@ -329,4 +329,55 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await Promise.all([a, b, c].map((x) => x.ctx.close()));
   }, 90_000);
+
+  // Markko 2026-12-28: struktuuriüksus oli valitud, aga kaardil polnud ühtegi üksust ja miski ei öelnud, miks (mänguala puudus).
+  it.each([[1280, 900], [390, 844]])('valitud struktuuriüksus ilma mängualata: selgitus ja nupp jäävad näha, nupp toob üksused kaardile, ekraan %i x %i', async (width, height) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
+    await ctx.request.post(`${base}/api/password/keep`, { data: {} });
+    const empty = { ...presetPlan('defend', blankTerrain()), name: 'Alata', features: [], area: null };
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' }));
+      localStorage.setItem('tkm-plan', p);
+      // kaart on alguses liiga kaugel: ala ei mahu lubatud suurusesse
+      localStorage.setItem('tkm-view', JSON.stringify([25.04, 58.52, 9]));
+    }, JSON.stringify(empty));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    await page.waitForSelector('#saveNow', { state: 'attached' });
+    const units = () => page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).features.filter((f: any) => f.kind === 'symbol' && !f.reserve).map((f: any) => f.aff).sort().join(''));
+    const choose = (sel: string, name: string) => page.locator(sel).evaluate((e: HTMLSelectElement, n: string) => {
+      e.value = [...e.options].find((o) => o.textContent!.trim() === n)!.value; e.dispatchEvent(new Event('change', { bubbles: true }));
+    }, name);
+    if (!(await page.locator('[data-str="b"]').count())) await page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
+    await page.waitForSelector('[data-str="b"]', { state: 'attached' });
+    expect(await page.locator('.areawait').count()).toBe(0);
+
+    // osa K: selgitus on valiku all ka siis, kui lühike teade on ammu kadunud
+    await choose('[data-str="b"]', '1. kompanii');
+    await page.waitForTimeout(4000);
+    const wait = page.locator('#right .areawait');
+    expect(await wait.count()).toBe(1);
+    expect(await wait.evaluate((e: HTMLElement) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    expect(await units()).toBe('');
+    // liiga suur ala: põhjus jääb nupu juurde kirja, mitte ainult lühikesse teatesse
+    await wait.locator('[data-strarea]').evaluate((e: HTMLElement) => e.click());
+    await page.waitForTimeout(4000);
+    expect(await wait.textContent()).toContain('Ala on liiga suur');
+    await page.evaluate((k: string) => localStorage.setItem(k, JSON.stringify([25.04, 58.52, 13])), 'tkm-view');
+    await page.reload();
+    await page.waitForSelector('#right .areawait', { state: 'attached' });
+
+    // sama „Alusta mängu“ aknas: ka punase valik ootab, üks nupp toob mõlemad kaardile
+    await page.locator('#gStart.on').evaluate((e: HTMLElement) => e.click());
+    await choose('[data-ngstr="r"]', '2. rühm');
+    await page.locator('dialog .areawait [data-strarea]').click();
+    await expect.poll(units, { timeout: 40_000 }).toMatch(/^F+H+$/);
+    await expect.poll(() => page.locator('.areawait').count()).toBe(0);
+    expect(await page.locator('[data-ngstr="b"]').evaluate((e: HTMLSelectElement) => e.selectedOptions[0].textContent!.trim())).toBe('1. kompanii');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
 });

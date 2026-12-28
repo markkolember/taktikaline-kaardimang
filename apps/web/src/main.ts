@@ -53,7 +53,7 @@ import { sheetHtml, type SheetKind } from './sheets';
 import { timeLines } from './timelines';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
-import { arrangeGroup, arrangedText, frontMark, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown } from './group';
+import { areaWaitHtml, arrangeGroup, arrangedText, frontMark, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown, waitsArea } from './group';
 import { copyText, formHtml as newGameHtml, gamesHtml, joinCodeHtml, loadView, saveView, type Draft as GameDraft, type JoinGame, type PlanRow } from './newgame';
 import { DraftSync, type Link } from './draft';
 import { baseOf, getBases, markSaved, nextName, saveState, setBases } from './saved';
@@ -177,6 +177,8 @@ function toast(text: string) {
   const el = $('toast');
   el.textContent = text;
   el.style.display = 'block';
+  // avatud akna (dialog) kohale: muidu jääks teade akna taha peitu
+  if (el.showPopover) { el.popover = 'manual'; if (el.matches(':popover-open')) el.hidePopover(); el.showPopover(); }
   clearTimeout((toast as any).t);
   (toast as any).t = setTimeout(() => (el.style.display = 'none'), 3500);
 }
@@ -501,8 +503,8 @@ function pickStructure(s: Side, node: string) {
   // valik jääb aknasse ka siis, kui üksusi kohe kaardile panna ei saa
   const keep = (p: Plan) => { p.structure = { ...p.structure, [s]: node || undefined }; };
   if (!node) return store.change(keep);
-  // ilma mängualata oodatakse: üksused lähevad kaardile, kui ala on määratud (readArea)
-  if (!store.plan.area) { store.change(keep); return toast(t('strWait')); }
+  // ilma mängualata oodatakse: valiku all on püsiv selgitus ja mänguala nupp (areaWaitHtml), üksused paneb kaardile readArea
+  if (!store.plan.area) return store.change(keep);
   const got: { r: ReturnType<typeof placeStructure> } = { r: 'empty' };
   store.change((p) => { keep(p); got.r = placeStructure(p, orgNodes(), s, node, { add: mayAdd(s), move: (f) => canPlace(p, f) }); });
   const done = got.r;
@@ -1642,7 +1644,7 @@ function renderArea(body: HTMLElement) {
     <div class="row"><div><label for="gStart">${esc(t('startTime'))}</label><input type="time" id="gStart" ${dis} value="${hhmm(p.startMin)}"></div>
     <div><label for="gDate">${esc(t('gameDate'))}</label><input type="date" id="gDate" min="1900-01-01" max="2099-12-31" ${dis} value="${gameDate(p)}"></div></div>
     <label for="gDur">${esc(t('duration'))}</label><input type="number" id="gDur" min="1" max="1440" ${dis} value="${p.durationMin}"><p class="small">${esc(t('durationH'))}</p>`;
-  $('gArea').onclick = setArea;
+  $('gArea').onclick = () => void setArea();
   document.getElementById('gScan')?.addEventListener('click', () => void readArea(store.plan.area!.bbox));
   $<HTMLInputElement>('gDur').onchange = (e) => store.change((pl) => (pl.durationMin = Math.max(1, Math.min(1440, +(e.target as HTMLInputElement).value || 30))));
   $<HTMLInputElement>('gStart').onchange = (e) => {
@@ -1688,7 +1690,8 @@ function renderPlayers(body: HTMLElement) {
       <button id="gStart" class="on wide">${esc(t('startGame'))}</button>
       <label for="gCode">${esc(t('ngJoinCode'))}${info('joincode', t('ngJoinCode'))}</label><div class="row"><input id="gCode" maxlength="6" autocomplete="off" value="${esc(sessionStorage.getItem('tkm-code') ?? '')}" style="text-transform:uppercase"><button id="gJoin" style="flex:none">${esc(t('join'))}</button></div>
       <div id="gOpen">${openGamesHtml()}</div>
-      ${structureHtml(store.plan, orgNodes(), { sides: ['b', 'r'].filter((s) => mayAdd(s as Side) || movable(s as Side).length) as Side[], can: !store.locked, active: act }, esc)}`;
+      ${structureHtml(store.plan, orgNodes(), { sides: ['b', 'r'].filter((s) => mayAdd(s as Side) || movable(s as Side).length) as Side[], can: !store.locked, active: act, area: areaState() }, esc)}`;
+    body.querySelector<HTMLElement>('[data-strarea]')?.addEventListener('click', () => void setArea(true));
     body.querySelectorAll<HTMLSelectElement>('[data-str]').forEach((x) => (x.onchange = () => pickStructure(x.dataset.str as Side, x.value)));
     body.querySelectorAll<HTMLElement>('[data-stredge]').forEach((x) => (x.onclick = () => pickStructure(x.dataset.stredge as Side, structureShown(store.plan, orgNodes(), x.dataset.stredge as Side))));
     body.querySelectorAll<HTMLElement>('[data-stract]').forEach((x) => (x.onclick = () => groupAct(`all-${x.dataset.stract}`)));
@@ -2772,18 +2775,23 @@ function exportPng() {
   map.triggerRepaint();
 }
 
-async function setArea() {
+/** Miks mänguala määramine viimati ebaõnnestus: näidatakse nupu juures, kuni ala on määratud. */
+let areaNote = '';
+const areaState = () => ({ busy: !!busy, lock: rulesLock(), note: areaNote });
+/** `place`: nupp oli struktuuriüksuse valiku all, seega lähevad valitud üksused kaardile ka siis, kui seal juba midagi on. */
+async function setArea(place = false) {
   // kallutatud vaate servad ulatuvad silmapiirini: ala võetakse pealtvaates
   if (map.getPitch() > 1 || map.getBearing()) map.jumpTo({ pitch: 0, bearing: 0 });
   const b = map.getBounds();
   const bbox: [number, number, number, number] = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   const w = (bbox[2] - bbox[0]) * 111320 * Math.cos((((bbox[1] + bbox[3]) / 2) * Math.PI) / 180), h = (bbox[3] - bbox[1]) * 110540;
-  if (w > MAX_AREA_M || h > MAX_AREA_M) return toast(t('areaTooBig'));
-  await readArea(bbox);
+  if (w > MAX_AREA_M || h > MAX_AREA_M) { areaNote = t('areaTooBig'); renderRight(); return toast(areaNote); }
+  areaNote = '';
+  await readArea(bbox, place);
 }
 
 /** Loeb ala maastiku, teed ja kõrgused; üksused ja joonised jäävad alles. */
-async function readArea(bbox: [number, number, number, number]) {
+async function readArea(bbox: [number, number, number, number], place = false) {
   busy = t('scanning'); renderTop(); renderRight();
   const res = await scanTerrain(bbox);
   busy = ''; renderTop();
@@ -2791,7 +2799,7 @@ async function readArea(bbox: [number, number, number, number]) {
   store.change((p) => (p.area = { bbox, terrain: res.encoded }));
   toast(!res.ok ? t('scanFailed') : res.elevOk ? t('areaReady') : t('noElev'));
   // enne mänguala määramist valitud struktuuriüksused lähevad nüüd kaardi serva
-  if (first) for (const s of ['b', 'r'] as Side[]) if (store.plan.structure?.[s] && !movable(s).length) pickStructure(s, store.plan.structure[s]!);
+  if (first) for (const s of ['b', 'r'] as Side[]) if (store.plan.structure?.[s] && (place || !movable(s).length)) pickStructure(s, store.plan.structure[s]!);
 }
 
 // ---------------------------------------------------------------- uus mäng ja liitumine (newgame.ts)
@@ -2828,7 +2836,7 @@ async function openNewGame(op?: GameDraft['op']) {
     const lists = [...dlg.querySelectorAll<HTMLDetailsElement>('details[open]')].map((x) => x.id), scroll = dlg.scrollTop, side = document.getElementById('gSide') as HTMLSelectElement | null, was = side?.value;
     const tree = (s: Side) => ({ options: structureOptions(orgNodes(), s), now: structureShown(store.plan, orgNodes(), s), can: !store.locked && mayAdd(s) });
     dlg.innerHTML = newGameHtml({ draft: ng, me, view, plans, structures: templates ?? [], tree: { b: tree('b'), r: tree('r') },
-      plan: { name: store.plan.name, area: !!store.plan.area, saved, units: { b: unitsOn('b'), r: unitsOn('r') } },
+      plan: { name: store.plan.name, area: !!store.plan.area, wait: waitsArea(store.plan, orgNodes()).length ? areaWaitHtml(areaState(), esc) : '', note: areaNote, saved, units: { b: unitsOn('b'), r: unitsOn('r') } },
       start: t(tom && !watch ? (ai ? 'tomVsAI' : 'tomHost') : 'startGame'),
       players: `<div class="chips pm" role="group">${PLAY_MODES.filter((k) => admin || k !== 'aa').map((k) => `<button data-pm="${k}" class="${playMode === k ? 'on' : ''}" aria-pressed="${playMode === k}">${esc(t(`pm_${k}`))}</button>`).join('')}</div>
         <p class="small">${esc(t(`pmH_${playMode}`))}</p>
@@ -2847,6 +2855,7 @@ async function openNewGame(op?: GameDraft['op']) {
     all('[data-ngpub]', 'onclick', (x) => { ng.pub = !!x.dataset.ngpub; draw(); });
     all('#ngSave', 'onchange', (x) => { ng.saveAs = x.checked; ng.saveSet = true; });
     all('#ngArea', 'onclick', async (x) => { x.disabled = true; await setArea(); draw(); });
+    all('[data-strarea]', 'onclick', async (x) => { x.disabled = true; x.textContent = t('scanning'); await setArea(true); savedNow = null; draw(); });
     all('#ngBack', 'onclick', () => { ng.op = undefined; draw(); });
     all('#ngOwn', 'onclick', async () => {
       if (!(await settle('open'))) return;
