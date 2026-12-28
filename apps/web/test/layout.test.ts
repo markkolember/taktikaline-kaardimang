@@ -894,6 +894,22 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const label = () => page.locator('#roleBtn').textContent();
     expect(await label()).toContain('Oled: Punane');
 
+    // Ctrl-klõps, ristkülik (kaks klõpsu) ja kontuur (lohistamine) ümber mõlema võtavad ainult oma poole päris üksuse
+    const picked = async () => (await page.locator('#quick').textContent())!.match(/Aktiivseid: (\d+)/)?.[1];
+    await page.mouse.click(at.x + step, at.y); expect(await picked()).toBe('1');
+    await page.keyboard.down('Control'); await page.mouse.click(at.x, at.y); await page.keyboard.up('Control');
+    expect(Number(await picked())).toBeLessThan(2);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+    const [x0, y0, x1, y1] = [at.x - 70, at.y - 70, at.x + step + 70, at.y + 70];
+    await page.mouse.click(x0, y0); await page.waitForTimeout(500); await page.mouse.click(x1, y1); await page.waitForTimeout(300);
+    expect(await picked()).toBe('1');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+    await page.mouse.move(x0, y0); await page.mouse.down();
+    for (const [x, y] of [[x1, y0], [x1, y1], [x0, y1], [x0, y0 + 10]]) await page.mouse.move(x, y, { steps: 6 });
+    await page.mouse.up(); await page.waitForTimeout(300);
+    expect(await picked()).toBe('1');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+
     // päris üksus: menüü ütleb, mis see on, ja nupud on kinni
     await page.mouse.click(at.x, at.y);
     expect(await page.locator('#unitMenu .estline').textContent()).toContain('Vastase päris üksus');
