@@ -477,6 +477,20 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.locator('#unitMenu [data-mates]', { hasText: 'kompanii' }).click();
     expect((await picked()).length).toBe(blue.length / 2);
 
+    // tuleülesande sihtmärk: sealt vedades liigub sihtmärk, mitte ei teki kontuuri, ja Ctrl-klõps ei kaota üksuste valikut
+    const aim: P = [800, 600], fire = () => page.evaluate(() => (window as any).tkm.store.plan.briefs.b.fires[0].to[0]) as Promise<number>;
+    await page.evaluate(([x, y]: [number, number]) => {
+      const k = (window as any).tkm, r = k.map.getCanvas().getBoundingClientRect();
+      k.store.change((p: any) => { p.briefs.b ??= { ...structuredClone(p.briefs.ab), fires: [] }; p.briefs.b.fires = [{ id: 'siht', name: 'T1', unit: '', to: k.map.unproject([x - r.left, y - r.top]).toArray(), shell: 'he', rounds: 6, trigger: { kind: 'manual' }, what: '', why: '', end: '' }]; });
+    }, aim);
+    if (!hasTouch) { await click(aim, true); expect((await picked()).length).toBe(blue.length / 2); await page.keyboard.press('Escape'); }
+    const target = await fire();
+    await click(aim); await path([aim, [aim[0] + 60, aim[1]]]);
+    expect(await fire()).toBeGreaterThan(target + 0.001);
+    expect(await picked()).toEqual([]);
+    await page.evaluate(() => (window as any).tkm.store.change((p: any) => { p.briefs.b.fires = []; }));
+    await show();
+
     // jaod peidus: rühma koondmärk teeb aktiivseks ja liigutab kogu rühma
     await page.locator('#quick [data-g="none"]').click();
     await page.evaluate(() => { const k = (window as any).tkm; k.settings.show.sqd = false; k.renderAll(); });
