@@ -18,7 +18,7 @@ export type PlanAct =
   | { k: 'route'; name: string; n: number }
   | { k: 'unit'; name: string }
   | { k: 'text'; f: BriefText; text: string }
-  /** Mitu joonist, ülesannet, tuleülesannet või ajagraafiku rida plaanis nüüd on. */
+  /** Mitu joonist, ülesannet, tuleülesannet või Timeline’i rida plaanis nüüd on. */
   | { k: 'graphics' | 'tasks' | 'fires' | 'timeline'; n: number }
   | { k: 'ready' | 'unready' };
 export interface PlanStep {
@@ -51,7 +51,7 @@ export function planActs(base: Scenario, side: Side, was: SidePart = EMPTY, now:
     if (!b) { out.push({ k: 'unit', name: u.name }); continue; }
     if (Math.hypot(u.x - b.x, u.y - b.y) >= 1) out.push({ k: 'move', name: from.name, m: Math.round(Math.hypot(u.x - from.x, u.y - from.y)) });
     if (!same(u.route, b.route)) out.push({ k: 'route', name: from.name, n: u.route.length });
-    if (!same([u.roe ?? 'free', u.dig ?? 0], [b.roe ?? 'free', b.dig ?? 0])) out.push({ k: 'unit', name: from.name });
+    if (!same([u.roe ?? 'free', u.dig ?? 0, u.watch, u.front], [b.roe ?? 'free', b.dig ?? 0, b.watch, b.front])) out.push({ k: 'unit', name: from.name });
   }
   for (const f of BRIEF_TEXTS) if ((now.brief.text[f] ?? '') !== (was.brief.text[f] ?? '')) out.push({ k: 'text', f, text: now.brief.text[f] ?? '' });
   if (!same(now.graphics, was.graphics)) out.push({ k: 'graphics', n: now.graphics.length });

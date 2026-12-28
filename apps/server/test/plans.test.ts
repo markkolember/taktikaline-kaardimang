@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/app.js';
+import { copyName, gameName } from '../src/names.js';
 import { hashPassword } from '../src/auth.js';
 
 const mailer = { enabled: false, send: async () => false };
@@ -48,6 +49,60 @@ describe('plaanid serveris', () => {
     expect((await call('/api/plans/delete', { id }, b)).status).toBe(404);
     expect((await call('/api/plans/delete', { id }, a)).status).toBe(200);
     expect((await call('/api/plans', undefined, a)).data.plans).toEqual([]);
+  });
+
+  it('vahepeal mujal salvestatud plaani ei kirjutata üle', async () => {
+    const a = await login('mangija3');
+    const { id, updated } = (await call('/api/plans/save', { name: 'Algseis', data: plan(1) }, a)).data.plan;
+    expect((await call('/api/plans/save', { id, rev: updated - 1, name: 'Algseis', data: plan(2) }, a)).data.error).toBe('baseChanged');
+    expect((await call('/api/plans/get', { id }, a)).data.plan.data.name).toBe('P1');
+    expect((await call('/api/plans/save', { id, rev: updated, name: 'Algseis', data: plan(2) }, a)).status).toBe(200);
+  });
+
+  it('avalik plaan: teine saab oma koopia, algne ei muutu; privaatset ja mängu plaani teised ei näe', async () => {
+    const a = await login('omanik'), b = await login('avaja@example.com'), save = (x: object) => call('/api/plans/save', x, a);
+    const list = async (who: string) => (await call('/api/plans', undefined, who)).data;
+    const copy = (id: number, who = b, more = {}) => call('/api/plans/copy', { id, ...more }, who);
+    const { id, shared } = (await save({ name: 'Algseis', data: plan(1) })).data.plan;
+    // vaikimisi privaatne
+    expect(shared).toBe(false);
+    expect((await list(b)).publics).toEqual([]);
+    expect((await copy(id)).status).toBe(404);
+    expect((await call('/api/plans/share', { id, shared: true }, b)).status).toBe(404);
+    expect((await call('/api/plans/share', { id, shared: true }, a)).status).toBe(200);
+    expect((await list(b)).publics).toMatchObject([{ id, name: 'Algseis', by: 'omanik', copy: null }]);
+    expect((await list(a)).publics).toEqual([]);
+    // avaja saab oma privaatse koopia, omaniku plaan ja õigused jäävad samaks
+    const c = (await copy(id)).data;
+    expect(c).toMatchObject({ created: true, plan: { shared: false } });
+    expect(c.plan.name).toMatch(/^Algseis avaja \d{8} \d{4}$/);
+    expect(c.plan.data.name).toBe(c.plan.name);
+    expect((await call('/api/plans/save', { id, name: 'x', data: plan(9) }, b)).status).toBe(404);
+    expect((await call('/api/plans/save', { id: c.plan.id, name: c.plan.name, data: plan(9) }, b)).status).toBe(200);
+    expect((await call('/api/plans/get', { id }, a)).data.plan.data.name).toBe('P1');
+    // uuesti avades tuleb sama koopia, kuni omanik uuesti salvestab või avaja küsib uut
+    expect((await copy(id)).data).toMatchObject({ created: false, plan: { id: c.plan.id } });
+    expect((await copy(id, b, { fresh: true })).data.created).toBe(true);
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await save({ id, name: 'Algseis', data: plan(2) })).data.plan.shared).toBe(true);
+    expect((await copy(id)).data).toMatchObject({ created: true });
+    // mängust avatud plaanis on mõlema poole andmed: avalikuks see ei lähe
+    const op = { ...plan(3), op: { id: 1, name: 'Op', as: 'a', rev: null } };
+    expect((await save({ name: 'M', data: op, shared: true })).data.error).toBe('opPlanPublic');
+    expect((await save({ id, name: 'M', data: op })).data.error).toBe('opPlanPublic');
+    const priv = (await save({ name: 'M', data: op })).data.plan;
+    expect((await call('/api/plans/share', { id: priv.id, shared: true }, a)).data.error).toBe('opPlanPublic');
+    await call('/api/plans/share', { id, shared: false }, a);
+    expect((await copy(id)).status).toBe(404);
+  });
+
+  it('koopia nimi: Eesti aeg, pikk nimi ja koopia koopiast', () => {
+    const at = new Date('2026-12-27T15:34:00Z');
+    expect(copyName('Algseis', 'markko', at)).toBe('Algseis markko 20261227 1734');
+    expect(copyName('Algseis ann 20261226 0915', 'markko', at)).toBe('Algseis markko 20261227 1734');
+    expect(gameName('Algseis', ['markko@example.com', 'ann'], at)).toBe('Algseis markko ann 20261227 1734');
+    expect(gameName('A', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], at)).toBe('A a b c d e f +2 20261227 1734');
+    expect(copyName('x'.repeat(80), 'markko', at)).toHaveLength(80);
   });
 
   it('struktuuri import: ainult admin, vigane puu lükatakse tagasi ja vana jääb alles', async () => {

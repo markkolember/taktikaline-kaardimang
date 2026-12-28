@@ -18,7 +18,7 @@ export function planForSide(data: any, side: Side) {
   const open = (l: any) => l.shared === true || l.shared === side, closed = (l: any) => l.shared === foe;
   const shared = new Set((data.layers ?? []).filter(open).map((l: any) => l.id));
   const hidden = new Set((data.layers ?? []).filter(closed).map((l: any) => l.id));
-  const features = (data.features ?? []).filter((f: any) => !hidden.has(f.layer) && (shared.has(f.layer) || (f.kind === 'symbol' ? f.aff !== foeAff : f.color !== foe)));
+  const features = (data.features ?? []).filter((f: any) => !hidden.has(f.layer) && (shared.has(f.layer) || (f.kind === 'symbol' ? (f.est ? f.est === side : f.aff !== foeAff) : (f.est ?? f.color) !== foe)));
   const used = new Set(features.map((f: any) => f.layer));
   return {
     ...data, features,
@@ -26,6 +26,8 @@ export function planForSide(data: any, side: Side) {
     layers: (data.layers ?? []).filter((l: any) => used.has(l.id) || open(l)),
     // taktikalehte näeb ainult admin
     tactics: undefined,
+    // vastase valitud struktuuriüksus ei ole poole teada
+    structure: data.structure?.[side] ? { [side]: data.structure[side] } : undefined,
     // arvuti taktika on poole enda teada
     doctrine: data.doctrine?.[side] ? { [side]: data.doctrine[side] } : undefined,
     briefs: Object.fromEntries(Object.entries(data.briefs ?? {}).filter(([k]) => tiersOf(side).includes(k as 'b'))),
@@ -33,7 +35,7 @@ export function planForSide(data: any, side: Side) {
 }
 
 /** Mäng operatsioonist. `tom` on olemas, kui operatsioon on TOM-i olukord: siis kirjutavad pooled plaani alles mängutoas. */
-export interface OpGame { scenario: Scenario; tom?: { set: TomSettings; plan: any } }
+export interface OpGame { scenario: Scenario; /** Pooled, mille plaani on salvestanud mängija. */ planned?: Side[]; tom?: { set: TomSettings; plan: any } }
 
 export class Ops {
   constructor(private db: Db, private org: () => OrgNode[]) {}
@@ -45,6 +47,31 @@ export class Ops {
     if (write && !commandNode(this.org(), role)) return fail('noCommand');
     return role.side;
   }
+
+  // --- Poole lukustus: kes on ühe poole plaani avanud või selle eest mänginud, ei saa enam teise poole andmeid ---
+
+  /** Kontrollib poolt ja jätab selle meelde (`keep`). Admini kontole piirangut ei ole. */
+  claim(id: number, user: { id: number; admin: boolean }, side: Side, keep = true) {
+    if (user.admin) return;
+    const mine = this.db.opPlayer(id, user.id);
+    if (mine && mine !== side) fail('sideLocked');
+    if (!mine && keep && this.db.op(id)) this.db.setOpPlayer(id, user.id, side);
+  }
+
+  /**
+   * Mäng sai läbi: järelarutelu näitab mõlemat poolt, seega võib järgmisel korral valida ka teise poole.
+   * Kui teisel poolel inimest ei olnud, aga keegi on sellele plaani teinud, jääb lukk alles: muidu saaks plaani kätte tühja mängu kohe lõpetades.
+   */
+  release(id: number, sides: Record<number, Side>) {
+    const played = new Set(Object.values(sides));
+    for (const [user, side] of Object.entries(sides)) {
+      const foe = side === 'b' ? 'r' : 'b';
+      if (played.has(foe) || !this.db.opSide(id, foe)) this.db.freeOpPlayer(id, Number(user));
+    }
+  }
+
+  /** Admin vabastab kõigi mängijate poole valiku. */
+  free(id: number) { if (!this.db.op(id)) fail('noOp'); this.db.freeOpPlayer(id); }
 
   /** Osaleja näeb ainult kätte antud mänge. Admin näeb ka, kas mänguga kaasas olev struktuur on praegu kasutusel. */
   list(admin: boolean) {
@@ -72,7 +99,8 @@ export class Ops {
     return op.org ? JSON.parse(op.org) : fail('noOpOrg');
   }
 
-  get(id: number, admin: boolean, rawRole: unknown) {
+  get(id: number, user: { id: number; admin: boolean }, rawRole: unknown) {
+    const { admin } = user;
     const op = this.find(id, admin);
     const meta = { id: op.id, name: op.name, updated: op.updated };
     const part = (s: Side) => { const p = this.db.opSide(id, s); return p ? { data: JSON.parse(p.data), rev: p.updated, by: p.by } : null; };
@@ -80,40 +108,50 @@ export class Ops {
     // TOM-i olukord avaneb mängijale alles siis, kui kell käivitub
     if (JSON.parse(op.data).tom?.on === true) fail('tomOp');
     const side = this.sideOf(rawRole, false);
+    this.claim(id, user, side);
     return { op: meta, data: planForSide(JSON.parse(op.data), side), sides: { [side]: part(side) } };
   }
 
-  /** Admini algplaani avaldamine. Poolte plaanid jäävad alles. */
-  publish(id: number | null, name: string, data: any, scenario: unknown, about = '') {
+  /**
+   * Admini algplaani avaldamine. Poolte plaanid jäävad alles. `rev` on salvestus, mille pealt admin muutis: vahepeal mujal
+   * salvestatud algseisu üle ei kirjutata. Uus mäng (id puudub) saab mängust `from` kaasa poolte plaanid.
+   */
+  publish(id: number | null, name: string, data: any, scenario: unknown, about = '', o: { rev?: number | null; from?: number | null } = {}) {
     if (!data || data.version !== 1 || !Array.isArray(data.features)) fail('badPlan');
     let sc: Scenario;
     try { sc = parseScenario(scenario); } catch { return fail('badPlan'); }
-    return this.db.saveOp(id, name, JSON.stringify(data), JSON.stringify(serializeScenario(sc)), about) ?? fail('noOp');
+    if (id != null && o.rev != null && (this.db.op(id)?.updated ?? o.rev) !== o.rev) fail('baseChanged');
+    const op = this.db.saveOp(id, name, JSON.stringify(data), JSON.stringify(serializeScenario(sc)), about) ?? fail('noOp');
+    if (id == null && o.from != null) this.db.copyOpSides(o.from, op.id);
+    return op;
   }
 
   /** Poole plaan. `rev` on versioon, mille pealt mängija muutis: teise mängija vahepealset tööd ei kirjutata üle. */
-  saveSide(id: number, rawRole: unknown, data: any, part: unknown, rev: number | null, by: string, admin = false) {
+  saveSide(id: number, rawRole: unknown, data: any, part: unknown, rev: number | null, user: { id: number; username: string; admin: boolean }) {
     const side = this.sideOf(rawRole, true);
-    if (JSON.parse(this.find(id, admin).data).tom?.on === true) fail('tomOp');
+    if (JSON.parse(this.find(id, user.admin).data).tom?.on === true) fail('tomOp');
+    // salvestamine ise poolt ei lukusta: poole vahetusel salvestab leht enne senise poole töö ja see lukustaks vana poole uuesti
+    this.claim(id, user, side, false);
     if (!data || !Array.isArray(data.features) || !Array.isArray(data.layers)) fail('badPlan');
     const cur = this.db.opSide(id, side);
     if ((cur?.updated ?? null) !== (rev ?? null)) fail('opChanged');
     let clean;
     try { clean = parseSidePart(part); } catch { return fail('badPlan'); }
-    return this.db.saveOpSide(id, side, JSON.stringify({ ...data, brief: parseBrief(data.brief) }), JSON.stringify(clean), by);
+    return this.db.saveOpSide(id, side, JSON.stringify({ ...data, brief: parseBrief(data.brief) }), JSON.stringify(clean), user.username);
   }
 
   /** Mängu stsenaarium: admini plaan ja selle peal mõlema poole oma plaan. Käiv mäng on koopia: algseadistust see ei muuda. */
   game(id: number, admin: boolean): OpGame {
     const op = this.find(id, admin), plan = JSON.parse(op.data), set = parseTom(plan.tom);
     let sc = parseScenario(JSON.parse(op.scenario));
+    const planned: Side[] = [];
     if (!set.on) for (const s of ['b', 'r'] as Side[]) {
       const p = this.db.opSide(id, s);
-      if (p) sc = mergeSide(sc, s, parseSidePart(JSON.parse(p.part)));
+      if (p) { sc = mergeSide(sc, s, parseSidePart(JSON.parse(p.part))); planned.push(s); }
     }
     if (!sc.units.some((u) => u.side === 'b') || !sc.units.some((u) => u.side === 'r')) fail('needUnits');
     // iga mäng saab uue juhusliku alguse
     const scenario = { ...sc, seed: Math.floor(Math.random() * 2 ** 31) };
-    return set.on ? { scenario, tom: { set, plan } } : { scenario };
+    return set.on ? { scenario, tom: { set, plan } } : { scenario, planned };
   }
 }

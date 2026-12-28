@@ -8,7 +8,7 @@ import { scenarioFromPlan, type AiSide } from './session';
  * Pool saab admini üksustest muuta ainult oma üksuste asukohta, marsruuti ja tulereegleid.
  */
 export interface OpMeta { id: number; name: string; updated: number; /** Taktikalise otsustusmängu olukord. */ tom?: boolean; about?: string; /** Ainult adminile: kas osalejad näevad mängu ja kas selle struktuur on praegu kasutusel. */ shared?: boolean; org?: 'none' | 'same' | 'other' }
-type Move = Pick<SymbolFeature, 'pos' | 'route' | 'roe' | 'dig' | 'reserve'> & { task: string; att: string };
+type Move = Pick<SymbolFeature, 'pos' | 'route' | 'roe' | 'dig' | 'reserve' | 'watch' | 'front'> & { task: string; att: string };
 export interface SideData { layers: Layer[]; features: Plan['features']; moves?: Record<string, Move>; brief?: unknown }
 interface OpAnswer { op: OpMeta; data: any; sides: Partial<Record<Side, { data: SideData; rev: number; by: string } | null>> }
 
@@ -39,7 +39,7 @@ export async function openOp(id: number): Promise<Plan> {
 }
 
 /** Paneb kokku plaani, mida redaktoris näidatakse: admini kihid ja nende peal poolte omad. Sama kasutab ka TOM. */
-export function composeOp(op: { id: number; name: string }, as: OpLink['as'], data: any, sides: Partial<Record<Side, { data: SideData; rev: number | null } | null>>): Plan {
+export function composeOp(op: { id: number; name: string; updated?: number }, as: OpLink['as'], data: any, sides: Partial<Record<Side, { data: SideData; rev: number | null } | null>>): Plan {
   const r = { op, data, sides };
   const layers: Layer[] = (r.data.layers ?? []).map((l: Layer) => ({ ...l, owner: 'a' }));
   const features = [...(r.data.features ?? [])], briefs = { ...r.data.briefs };
@@ -57,12 +57,12 @@ export function composeOp(op: { id: number; name: string }, as: OpLink['as'], da
   // igal poolel on alati vähemalt üks oma kiht, kuhu joonistada
   if (!layers.some((l) => l.owner === as)) layers.push({ id: `op-${as}`, name: as === 'a' ? 'Admin' : as === 'b' ? 'Sinise plaan' : 'Punase plaan', visible: true, owner: as });
   const activeLayer = layers.find((l) => l.owner === as)!.id;
-  return validatePlan({ ...r.data, layers, features, briefs, activeLayer, name: r.op.name, op: { id: r.op.id, name: r.op.name, as, rev: as === 'a' ? null : r.sides[as]?.rev ?? null } });
+  return validatePlan({ ...r.data, layers, features, briefs, activeLayer, name: r.op.name, op: { id: r.op.id, name: r.op.name, as, rev: as === 'a' ? op.updated ?? null : r.sides[as]?.rev ?? null } });
 }
 
 // --- Salvestamine: admin avaldab algplaani, pool oma osa ---
 
-/** Algplaan läheb serverisse ilma poolte kihtide ja käskudeta. */
+/** Algplaan läheb serverisse ilma poolte kihtide ja käskudeta. Uus mäng avatud mängust saab poolte plaanidest koopia. */
 export async function publishOp(p: Plan, asNew: boolean, about?: string): Promise<OpLink> {
   const layers = p.layers.filter((l) => ownerOf(l) === 'a').map((l) => ({ ...l, owner: 'a' as const })), ids = new Set(layers.map((l) => l.id));
   const { op: _op, ...rest } = p;
@@ -70,8 +70,8 @@ export async function publishOp(p: Plan, asNew: boolean, about?: string): Promis
     ...rest, layers, features: p.features.filter((f) => ids.has(f.layer)), activeLayer: ids.has(p.activeLayer) ? p.activeLayer : layers[0]?.id ?? '',
     briefs: Object.fromEntries(BRIEF_TIERS.filter((k) => k.startsWith('a') && p.briefs[k]).map((k) => [k, p.briefs[k]!])),
   };
-  const r = await api<{ op: OpMeta }>('/api/ops/publish', { id: asNew ? null : p.op?.id ?? null, name: p.name, about, data, scenario: serializeScenario(scenarioFromPlan(data, true)) });
-  return { id: r.op.id, name: r.op.name, as: 'a', rev: null };
+  const r = await api<{ op: OpMeta }>('/api/ops/publish', { id: asNew ? null : p.op?.id ?? null, ...(asNew ? { from: p.op?.id } : { rev: p.op?.rev }), name: p.name, about, data, scenario: serializeScenario(scenarioFromPlan(data, true)) });
+  return { id: r.op.id, name: r.op.name, as: 'a', rev: r.op.updated };
 }
 
 /** Poole osa plaanist: `data` redaktori jaoks ja `part` mängu jaoks. */
@@ -79,7 +79,7 @@ export function sidePayload(p: Plan) {
   const side = p.op!.as as Side;
   const layers = p.layers.filter((l) => l.owner === side), ids = new Set(layers.map((l) => l.id));
   const moves: Record<string, Move> = {};
-  for (const f of p.features) if (f.kind === 'symbol' && !ids.has(f.layer) && canPlace(p, f)) moves[f.id] = { pos: f.pos as LngLat, route: f.route, roe: f.roe, dig: f.dig, task: f.task ?? '', att: f.att ?? '', reserve: !!f.reserve };
+  for (const f of p.features) if (f.kind === 'symbol' && !ids.has(f.layer) && canPlace(p, f)) moves[f.id] = { pos: f.pos as LngLat, route: f.route, roe: f.roe, dig: f.dig, task: f.task ?? '', att: f.att ?? '', reserve: !!f.reserve, watch: f.watch, front: f.front };
   const sc = scenarioFromPlan(p, true);
   return {
     data: { layers, features: p.features.filter((f) => ids.has(f.layer)), moves, brief: p.briefs[side] ?? emptyBrief() },

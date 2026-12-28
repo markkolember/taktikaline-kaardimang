@@ -1,13 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { copyName, shortName } from './names.js';
+import { randomBytes, randomInt } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { ORG_KINDS, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay } from '@tkm/engine';
+import { ORG_KINDS, coverReplay, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
-  Limiter, Sessions, checkPassword, clientIp, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
+  Limiter, Sessions, checkPassword, clientIp, guestName, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
+  type Guest,
 } from './auth.js';
 import { Ops } from './ops.js';
-import type { OpenGame } from './rooms.js';
+import type { GuestGame, JoinGame, OpenGame } from './rooms.js';
 import { WeatherSource } from './weather.js';
 import { MapFiles } from './maps.js';
 import { Ollama } from './ollama.js';
@@ -45,6 +47,7 @@ async function body(req: IncomingMessage, limit = 64 * 1024): Promise<any> {
  */
 export class Api {
   private loginFail = new Limiter(10, 15 * 60_000);
+  private pwFail = new Limiter(10, 15 * 60_000);
   private regLimit = new Limiter(5, 60 * 60_000);
   /** Parooli lingi küsimised: aadressi ja konto kaupa, lisaks kogu serveri päevane ülempiir. */
   private mailIp = new Limiter(10, 60 * 60_000);
@@ -57,7 +60,18 @@ export class Api {
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
   /** Käimasolevad mängud, mille saab valmis mängude loendist valida (rooms.ts). */
   openGames: () => OpenGame[] = () => [];
+  /** Mäng, kuhu külaline selle koodiga pääseb (rooms.ts). */
+  guestGame: (code: string, guest: number | null) => GuestGame | null = () => null;
+  /** Valed koodid: ühelt aadressilt ja kogu serveris. */
+  private guestIp = new Limiter(10, 15 * 60_000);
+  private guestAll = new Limiter(2000, 15 * 60_000);
+  /** Struktuur, millest külaline oma koha valib. Varustust ta ei näe. */
+  private guestAnswer(g: Guest, game: GuestGame) { return { guest: { id: g.id, username: g.username }, game: { code: game.code, name: game.name, ai: game.ai }, nodes: this.db.org().map(({ kit: _kit, ...n }) => n) }; }
+  /** Mängud, millega kasutaja saab liituda ilma koodi küsimata: avalikud ja need, kus ta juba osaleb. */
+  joinGames: (user: number) => JoinGame[] = () => [];
   onOrgChange: () => void = () => {};
+  /** Kutsutakse, kui kasutaja vahetas nime (pooleli mängud ja avatud ühendused saavad uue nime). */
+  onRename: (id: number, old: string, name: string) => void = () => {};
 
   constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly maps = new MapFiles(null), readonly ollama = new Ollama()) {
     this.ops = new Ops(db, () => db.org());
@@ -82,6 +96,35 @@ export class Api {
     void this.mailer.send(u.email, 'Kaardimäng: kinnita konto / confirm account',
       `Tere, ${u.username}!\n\nKinnita oma konto selle lingiga (kehtib 48 tundi):\n${publicUrl()}/#verify=${tok}\n\nKui sa kontot ei loonud, ära tee midagi.\n\nOpen the link above to confirm your account.\n`);
   }
+
+  /** Praegune parool enne konto muutmist: lahti jäetud arvutist ei saa kontot üle võtta. */
+  private async confirmPassword(u: User, raw: unknown) {
+    if (this.pwFail.blocked(`u:${u.id}`)) throw new HttpError(429, 'tooMany');
+    if (await verifyPassword(String(raw ?? ''), u.pass)) { this.pwFail.reset(`u:${u.id}`); return; }
+    this.pwFail.hit(`u:${u.id}`);
+    throw new HttpError(400, 'wrongPassword');
+  }
+
+  /**
+   * Uus e-posti aadress hakkab kehtima alles siis, kui omanik avab sinna saadetud lingi: parooli taastamine käib selle
+   * aadressi kaudu ja kirjaviga annaks konto võõrale. Tagastab, kas kiri läks teele.
+   */
+  private async sendEmailChange(u: User, email: string): Promise<boolean> {
+    if (this.mailUser.blocked(`u:${u.id}`) || this.mailAll.blocked('all')) return false;
+    this.mailUser.hit(`u:${u.id}`); this.mailAll.hit('all');
+    const tok = randomBytes(24).toString('base64url');
+    this.db.setEmailChange(u.id, email, sha256(tok), Date.now() + 48 * 3600_000);
+    return this.mailer.send(email, 'Kaardimäng: kinnita uus e-post / confirm new email',
+      `Tere!\n\nKinnita oma konto uus e-posti aadress selle lingiga (kehtib 48 tundi, vajab sisselogimist):\n${publicUrl()}/#email=${tok}\n\nKui sa seda ei küsinud, ära tee midagi.\n\nOpen the link above and log in to confirm this address.\n`);
+  }
+
+  /** Kontode loend adminile. Teiste e-posti aadresse ei näidata, ainult seda, kas aadress on olemas. */
+  private userList(admin: User) {
+    return this.db.users().map((u) => ({ ...publicUser(u), email: u.id === admin.id ? u.email : null, hasEmail: !!u.email, verified: u.verified }));
+  }
+
+  /** Mallide loend kasutajale; teise looja nimest ainult osa enne @-märki. */
+  private templatesFor(u: User) { return this.db.orgTemplates(u).map((x) => ({ ...x, by: x.by && shortName(x.by) })); }
 
   /**
    * Häire: kõigile teistele kasutajatele kohe ekraanile ja e-postiga (kui aadress on olemas).
@@ -125,6 +168,8 @@ export class Api {
     const r = this.db.resultOf(code);
     if (!r) throw new HttpError(404, 'noAar');
     if (!u.admin && !r.data.who?.includes(u.id)) throw new HttpError(403, 'forbidden');
+    // salvestis näitab mõlemat poolt: mängija saab selle alles siis, kui mängu enam jätkata ei saa
+    if (r.data.running && !u.admin && !this.db.closedGame(code)) throw new HttpError(403, 'aarRunning');
     const [head, ...parts] = this.db.replay(code).map((x) => inflateRawSync(x).toString());
     if (!head) throw new HttpError(404, 'noAar');
     return { r, head, parts };
@@ -133,13 +178,13 @@ export class Api {
   replayFor(u: { id: number; admin: boolean }, code: string): Replay | null {
     try {
       const { head, parts } = this.replayFile(u, code), h = JSON.parse(head);
-      return { scenario: parseScenario(h.scenario), ai: h.ai ?? [], command: h.command, frames: parts.flatMap((x) => JSON.parse(x)), over: null };
+      return { scenario: parseScenario(h.scenario), ai: h.ai ?? [], command: h.command, frames: parts.flatMap((x) => JSON.parse(x)), over: null, hide: h.hide };
     } catch { return null; }
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, path: string) {
-    const send = (status: number, data: unknown, cookie?: string) => {
-      const h: Record<string, string> = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
+    const send = (status: number, data: unknown, cookie?: string | string[]) => {
+      const h: Record<string, string | string[]> = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
       if (cookie) h['set-cookie'] = cookie;
       res.writeHead(status, h).end(JSON.stringify(data));
     };
@@ -149,11 +194,29 @@ export class Api {
       const me = this.sessions.user(req);
       const need = () => { if (!me) throw new HttpError(401, 'login'); return me; };
       const needAdmin = () => { if (!need().admin) throw new HttpError(403, 'adminOnly'); return me!; };
+      // kaardipilt on vajalik ka külalisele
+      const needView = () => { if (!me && !this.sessions.guest(req)) need(); };
       const route = `${method} ${path}`;
       const ip = clientIp(req);
 
       if (route === 'GET /api/config') return send(200, this.config());
       if (route === 'GET /api/me') return send(200, { user: me ? publicUser(me) : null, ...this.config() });
+
+      // ------------------------------------------------ külaline: koodiga ühte mängu ilma kontota. Muud API osad nõuavad kontot
+      if (route === 'GET /api/guest') {
+        const g = me ? null : this.sessions.guest(req), game = g && this.guestGame(g.code, g.id);
+        return send(200, g && game ? this.guestAnswer(g, game) : { guest: null });
+      }
+      if (route === 'POST /api/guest') {
+        if (this.guestIp.blocked(ip) || this.guestAll.blocked('all')) throw new HttpError(429, 'tooMany');
+        const b = await body(req), name = guestName(b.name), code = String(b.code ?? '').trim().toUpperCase(), old = this.sessions.guest(req);
+        if (!name) throw new HttpError(400, 'badGuestName');
+        // samasse mängu tagasi tulles jääb külaline samaks, et ta ei saaks poolt vahetada
+        const same = old?.code === code ? old : null, game = /^[A-Z0-9]{4,6}$/.test(code) ? this.guestGame(code, same?.id ?? null) : null;
+        if (!game) { this.guestIp.hit(ip); this.guestAll.hit('all'); throw new HttpError(404, 'noGame'); }
+        const g = same ?? { id: -randomInt(1, 2 ** 47), username: name, code };
+        return send(200, this.guestAnswer(g, game), this.sessions.guestCookie(req, { ...g, until: game.until }));
+      }
 
       if (route === 'POST /api/register') {
         if (!this.registrationOpen()) throw new HttpError(403, 'regClosed');
@@ -212,7 +275,7 @@ export class Api {
         return send(200, { ok: true });
       }
 
-      if (route === 'POST /api/logout') return send(200, { ok: true }, this.sessions.cookie(req, null));
+      if (route === 'POST /api/logout') return send(200, { ok: true }, [this.sessions.cookie(req, null), this.sessions.guestCookie(req, null)]);
 
       // unustatud parool: kasutajanimi või e-post. Vastus on alati sama, et kontosid ei saaks välja uurida.
       if (route === 'POST /api/forgot') {
@@ -245,7 +308,7 @@ export class Api {
       if (route === 'POST /api/password') {
         const u = need();
         const b = await body(req);
-        if (!(await verifyPassword(String(b.old ?? ''), u.pass))) throw new HttpError(400, 'wrongPassword');
+        await this.confirmPassword(u, b.old);
         const pwErr = checkPassword(b.password);
         if (pwErr) throw new HttpError(400, pwErr);
         this.db.setPassword(u.id, await hashPassword(String(b.password)));
@@ -270,11 +333,34 @@ export class Api {
         return;
       }
 
-      if (route === 'POST /api/email') {
-        const u = need();
-        const email = normEmail((await body(req)).email);
+      // oma konto: kasutajanimi (teistele näha) ja e-post (teistele mitte näha)
+      if (route === 'POST /api/account') {
+        const u = need(), b = await body(req);
+        const username = normUsername(b.username), email = normEmail(b.email);
+        if (!username) throw new HttpError(400, 'badUsername');
         if (email === undefined) throw new HttpError(400, 'badEmail');
+        await this.confirmPassword(u, b.password);
+        if (username !== u.username) {
+          if (this.db.userByName(username)) throw new HttpError(409, 'userExists');
+          this.db.renameUser(u.id, username);
+          this.onRename(u.id, u.username, username);
+        }
+        // `mail`: kinnituskiri läks teele või mitte; puudub, kui kinnitada ei ole vaja
+        let mail: boolean | undefined;
+        if (email !== u.email) {
+          if (email && this.mailReady()) mail = await this.sendEmailChange(u, email);
+          else this.db.setEmail(u.id, email);
+        }
+        return send(200, { user: publicUser(this.db.userById(u.id)!), mail });
+      }
+      // uue aadressi kinnitamine: ainult sama konto alt, link ise kedagi sisse ei logi
+      if (route === 'POST /api/account/email') {
+        const u = need(), b = await body(req);
+        const email = typeof b.token === 'string' && b.token.length < 100 ? this.db.emailChange(u.id, sha256(b.token)) : null;
+        if (!email) throw new HttpError(400, 'badEmailLink');
         this.db.setEmail(u.id, email);
+        if (u.email && this.mailReady()) void this.mailer.send(u.email, 'Kaardimäng: e-post muudeti / email changed',
+          'Tere!\n\nSinu konto e-posti aadress muudeti ja see aadress ei ole enam kontoga seotud. Kui sa seda ise ei teinud, teata kohe mängu adminile.\n\nYour account email was changed. If this was not you, tell the game admin.\n');
         return send(200, { user: publicUser(this.db.userById(u.id)!) });
       }
 
@@ -317,46 +403,57 @@ export class Api {
         return send(200, { nodes: this.db.org() });
       }
 
-      // ------------------------------------------------ struktuurimallid (admin): valmis tüüpstruktuurid ja enda salvestatud
-      if (route === 'GET /api/org/templates') { needAdmin(); return send(200, { templates: this.db.orgTemplates() }); }
+      // ------------------------------------------------ struktuurimallid: valmis tüüpstruktuurid, enda salvestatud ja teiste avalikud
+      if (route === 'GET /api/org/templates') return send(200, { templates: this.templatesFor(need()) });
       if (path.startsWith('/api/org/templates/') && method === 'POST') {
-        needAdmin();
-        const b = await body(req), act = path.slice('/api/org/templates/'.length), side = b.side === 'b' || b.side === 'r' ? b.side : null;
+        const u = need();
+        const b = await body(req, 512 * 1024), act = path.slice('/api/org/templates/'.length), side = b.side === 'b' || b.side === 'r' ? b.side : null;
+        // muuta tohib ainult enda malli, kasutada ka teiste avalikku
+        const all = this.db.orgTemplates(u), seen = (id: number) => (all.some((x) => x.id === id) ? this.db.orgTemplate(id) : null);
+        const own = (id: number) => { if (!all.some((x) => x.id === id && x.mine)) throw new HttpError(404, 'noTemplate'); };
+        if (act === 'share') {
+          own(Number(b.id));
+          this.db.shareOrgTemplate(Number(b.id), b.shared === true);
+          return send(200, { templates: this.templatesFor(u) });
+        }
         if (act === 'delete') {
-          if (!this.db.deleteOrgTemplate(Number(b.id))) throw new HttpError(404, 'noTemplate');
-          return send(200, { templates: this.db.orgTemplates() });
+          own(Number(b.id));
+          this.db.deleteOrgTemplate(Number(b.id));
+          return send(200, { templates: this.templatesFor(u) });
         }
         // malli avamine redaktoris: valmis tüüp (key) või enda salvestatud (id), alati siniste id-dega
         if (act === 'get') {
-          const f = forceOf(b.key), nodes = f ? forceOrg(f, 'b') : this.db.orgTemplate(Number(b.id));
+          const f = forceOf(b.key), saved = f ? null : seen(Number(b.id)), nodes = f ? forceOrg(f, 'b') : saved?.nodes;
           if (!nodes) throw new HttpError(404, 'noTemplate');
-          return send(200, { nodes, name: f ? f.et : this.db.orgTemplateName(Number(b.id)) });
+          return send(200, { nodes, name: f ? f.et : saved!.name });
         }
         // malli salvestamine redaktorist: sõlmed kaasas, id puudub = uus mall, id = olemasoleva muutmine
         if (act === 'put') {
           const name = String(b.name ?? '').trim().slice(0, 60), id = b.id == null ? null : Number(b.id);
           if (!name) throw new HttpError(400, 'noName');
-          if (id == null && this.db.orgTemplates().length >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
+          if (id != null) own(id);
+          if (id == null && this.db.orgTemplateCount(u.id) >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
           let nodes;
           try {
-            const own = orgToSide(validateOrg([...(Array.isArray(b.nodes) ? b.nodes : []).filter((n: any) => n?.side === 'b'), { id: 'r', side: 'r', parent: null, kind: 'bn', name: '-' }]).filter((n) => n.side === 'b'), 'b');
-            nodes = own;
+            const mine = orgToSide(validateOrg([...(Array.isArray(b.nodes) ? b.nodes : []).filter((n: any) => n?.side === 'b'), { id: 'r', side: 'r', parent: null, kind: 'bn', name: '-' }]).filter((n) => n.side === 'b'), 'b');
+            nodes = mine;
           } catch { throw new HttpError(400, 'badOrg'); }
-          if (!this.db.putOrgTemplate(id, name, nodes)) throw new HttpError(404, 'noTemplate');
-          return send(200, { templates: this.db.orgTemplates() });
+          if (!this.db.putOrgTemplate(u.id, id, name, nodes)) throw new HttpError(404, 'noTemplate');
+          return send(200, { templates: this.templatesFor(u) });
         }
         if (!side) throw new HttpError(400, 'badRequest');
         if (act === 'save') {
           const name = String(b.name ?? '').trim().slice(0, 60);
           if (!name) throw new HttpError(400, 'noName');
-          if (this.db.orgTemplates().length >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
-          this.db.saveOrgTemplate(name, side);
-          return send(200, { templates: this.db.orgTemplates() });
+          if (this.db.orgTemplateCount(u.id) >= TEMPLATES_MAX) throw new HttpError(400, 'tooManyTemplates');
+          this.db.saveOrgTemplate(u.id, name, side);
+          return send(200, { templates: this.templatesFor(u) });
         }
         // malli kasutamine asendab ainult ühe poole struktuuri
         if (act === 'apply') {
-          const f = forceOf(b.key), saved = f ? null : this.db.orgTemplate(Number(b.id));
-          const nodes = f ? forceOrg(f, side) : saved && orgToSide(saved, side);
+          needAdmin();
+          const f = forceOf(b.key), saved = f ? null : seen(Number(b.id));
+          const nodes = f ? forceOrg(f, side) : saved && orgToSide(saved.nodes, side);
           if (!nodes) throw new HttpError(404, 'noTemplate');
           try { this.db.replaceOrg(validateOrg([...this.db.org().filter((n) => n.side !== side), ...nodes])); } catch { throw new HttpError(400, 'badOrg'); }
           this.onOrgChange();
@@ -383,9 +480,9 @@ export class Api {
       }
 
       // ------------------------------------------------ enda kaardid serveri kaustast: ainult sisselogitud kasutajale (maps.ts)
-      if (route === 'GET /api/maps') { need(); return send(200, { maps: this.maps.list() }); }
+      if (route === 'GET /api/maps') { needView(); return send(200, { maps: this.maps.list() }); }
       if (path.startsWith('/api/maps/') && method === 'GET') {
-        need();
+        needView();
         const m = /^\/api\/maps\/([^/]+)\/(\d+)\/(\d+)\/(\d+)$/.exec(path), tile = m && this.maps.tile(m[1], +m[2], +m[3], +m[4]);
         // brauser ei tohi kaarti kettale jätta
         res.setHeader('cache-control', 'private, no-store');
@@ -395,7 +492,7 @@ export class Api {
       }
 
       // ------------------------------------------------ plaanid: iga kasutaja näeb ainult oma plaane
-      if (route === 'GET /api/plans') return send(200, { plans: this.db.plans(need().id) });
+      if (route === 'GET /api/plans') { const u = need(); return send(200, { plans: this.db.plans(u.id), publics: this.db.publicPlans(u.id).map((p) => ({ ...p, by: shortName(p.by) })) }); }
       if (route === 'POST /api/plans/get') {
         const b = await body(req);
         const p = this.db.plan(need().id, Number(b.id));
@@ -411,9 +508,33 @@ export class Api {
         if (data.length > PLAN_MAX) throw new HttpError(413, 'tooBig');
         const id = b.id == null ? null : Number(b.id);
         if (id == null && this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
-        const meta = this.db.savePlan(u.id, id, name, data);
+        // `rev` on salvestus, mille pealt muudeti: teises arvutis vahepeal salvestatut üle ei kirjutata
+        if (id != null && Number.isInteger(b.rev) && (this.db.plan(u.id, id)?.updated ?? b.rev) !== b.rev) throw new HttpError(409, 'baseChanged');
+        // mängust avatud plaanis on ka see, mida teine pool näha ei tohi: seda avalikuks teha ei saa
+        const open = id == null ? b.shared === true : !!this.db.plan(u.id, id)?.shared;
+        if (open && b.data.op) throw new HttpError(400, 'opPlanPublic');
+        const meta = this.db.savePlan(u.id, id, name, data, { shared: open });
         if (!meta) throw new HttpError(404, 'noPlan');
         return send(200, { plan: meta });
+      }
+      if (route === 'POST /api/plans/share') {
+        const u = need(), b = await body(req), p = this.db.plan(u.id, Number(b.id));
+        if (!p) throw new HttpError(404, 'noPlan');
+        if (b.shared === true && JSON.parse(p.data).op) throw new HttpError(400, 'opPlanPublic');
+        this.db.sharePlan(u.id, p.id, b.shared === true);
+        return send(200, { ok: true });
+      }
+      // teise kasutaja avaliku plaani avamine: avaja saab oma koopia ja algne plaan ei muutu. Kui koopia samast salvestusest
+      // on juba olemas, avatakse see; `fresh` teeb ikka uue
+      if (route === 'POST /api/plans/copy') {
+        const u = need(), b = await body(req), src = this.db.publicPlan(Number(b.id));
+        if (!src) throw new HttpError(404, 'noPlan');
+        const had = b.fresh === true ? null : this.db.publicPlans(u.id).find((p) => p.id === src.id)?.copy, old = had ? this.db.plan(u.id, had) : null;
+        if (old) return send(200, { plan: { ...old, data: JSON.parse(old.data) }, created: false });
+        if (this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
+        const { op: _op, ...data } = JSON.parse(src.data), name = copyName(src.name, u.username, new Date());
+        const meta = this.db.savePlan(u.id, null, name, JSON.stringify({ ...data, name }), { src: src.id, srcRev: src.updated })!;
+        return send(200, { plan: { ...meta, data: { ...data, name } }, created: true });
       }
       if (route === 'POST /api/plans/delete') {
         const b = await body(req);
@@ -421,29 +542,53 @@ export class Api {
         return send(200, { ok: true });
       }
 
+      // ------------------------------------------------ mustand: iga konto oma pooleli töö, mida teised ei näe
+      if (route === 'GET /api/draft') { const d = this.db.draft(need().id); return send(200, { draft: d && { rev: d.updated, data: JSON.parse(d.data), link: d.link && JSON.parse(d.link) } }); }
+      if (route === 'GET /api/draft/states') return send(200, { states: this.db.draftStates(need().id) });
+      if (route === 'POST /api/draft/state') {
+        const s = this.db.draftState(need().id, Number((await body(req)).id));
+        if (!s) throw new HttpError(404, 'noPlan');
+        return send(200, { state: { data: JSON.parse(s.data), link: s.link && JSON.parse(s.link) } });
+      }
+      if (route === 'POST /api/draft/save' || route === 'POST /api/draft/keep') {
+        const u = need(), b = await body(req, PLAN_MAX + 8192), cur = this.db.draft(u.id);
+        if (!b.data || typeof b.data !== 'object' || b.data.version !== 1 || !Array.isArray(b.data.features)) throw new HttpError(400, 'badPlan');
+        const link = b.link && typeof b.link === 'object' ? JSON.stringify(b.link) : null;
+        if ((link?.length ?? 0) > 4096) throw new HttpError(400, 'badRequest');
+        if (path.endsWith('/keep')) { this.db.keepDraft(u.id, JSON.stringify(b.data), link, Date.now()); return send(200, { ok: true }); }
+        // teises arvutis vahepeal muudetud mustandit üle ei kirjutata
+        if ((cur?.updated ?? null) !== (b.rev ?? null)) throw new HttpError(409, 'draftChanged');
+        const was = cur && JSON.parse(cur.data), data = JSON.stringify(b.sameArea === true && was ? { ...b.data, area: was.area } : b.data);
+        if (data.length > PLAN_MAX) throw new HttpError(413, 'tooBig');
+        const cut = !!was && was.features.length >= 4 && b.data.features.length < was.features.length / 2;
+        return send(200, { rev: this.db.saveDraft(u.id, data, link, b.keep === true || cut) });
+      }
+
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
+      if (route === 'GET /api/games') return send(200, { games: this.joinGames(need().id).map(({ host, ...g }) => ({ ...g, by: shortName((host !== null && this.db.userById(host)?.username) || '') })) });
       if (route === 'GET /api/ops') { const ops = this.ops.list(need().admin), seen = new Set(ops.map((o) => o.id)); return send(200, { ops, open: this.openGames().filter((g) => seen.has(g.op)) }); }
       if (path.startsWith('/api/ops/') && method === 'POST') {
         const u = need();
         const b = await body(req, 2 * PLAN_MAX);
         const act = path.slice('/api/ops/'.length);
-        if (['publish', 'delete', 'meta', 'org'].includes(act)) needAdmin();
+        if (['publish', 'delete', 'meta', 'org', 'free'].includes(act)) needAdmin();
         const name = String(b.name ?? '').trim().slice(0, 80) || 'Operatsioon';
         try {
-          if (act === 'get') return send(200, this.ops.get(Number(b.id), u.admin, b.role));
-          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000)) });
+          if (act === 'get') return send(200, this.ops.get(Number(b.id), u, b.role));
+          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000), { rev: Number.isInteger(b.rev) ? b.rev : null, from: Number.isInteger(b.from) ? b.from : null }) });
           if (act === 'meta') { this.ops.meta(Number(b.id), b); return send(200, { ops: this.ops.list(true) }); }
+          if (act === 'free') { this.ops.free(Number(b.id)); return send(200, { ok: true }); }
           if (act === 'org') {
             const nodes = this.ops.orgOf(Number(b.id));
             try { this.db.replaceOrg(validateOrg(nodes)); } catch { throw new HttpError(400, 'badOrg'); }
             this.onOrgChange();
             return send(200, { nodes: this.db.org() });
           }
-          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u.username, u.admin));
+          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u));
           if (act === 'delete') return this.db.deleteOp(Number(b.id)) ? send(200, { ok: true }) : send(404, { error: 'noOp' });
         } catch (e) {
           const code = (e as Error).message;
-          const status = ({ noOp: 404, noOpOrg: 404, opChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403 } as Record<string, number>)[code];
+          const status = ({ noOp: 404, noOpOrg: 404, opChanged: 409, baseChanged: 409, noCommand: 403, chooseRole: 400, badPlan: 400, tomOp: 403, sideLocked: 403 } as Record<string, number>)[code];
           if (status) throw new HttpError(status, code);
           throw e;
         }
@@ -471,7 +616,16 @@ export class Api {
       }
       // järelarutelu: mõlema poole vaated, seega alles pärast mängu lõppu ja ainult osalejatele ning adminile
       if (route === 'POST /api/aar') {
-        const { r, head, parts } = this.replayFile(need(), String((await body(req)).code ?? ''));
+        const u = need(), file = this.replayFile(u, String((await body(req)).code ?? '')), { r } = file;
+        let { head, parts } = file;
+        // teise inimese salvestatud plaani järgi mänginud arvuti: mängija saab ainult selle, mida ta lahingus nägi
+        const h = JSON.parse(head), hide: Side[] = u.admin ? [] : h.hide ?? [];
+        if (hide.length) {
+          let x = { scenario: parseScenario(h.scenario), command: h.command, plan: h.plan, frames: parts.flatMap((p) => JSON.parse(p)) } as Parameters<typeof coverReplay>[0];
+          for (const s of hide) x = coverReplay(x, s);
+          head = JSON.stringify({ ...h, scenario: serializeScenario(x.scenario), command: x.command, plan: x.plan });
+          parts = [JSON.stringify(x.frames)];
+        }
         const { who: _who, summary: _summary, ...info } = r.data;
         // jupid on JSON-massiivid: need liidetakse üheks ilma lahti lugemata
         const json = `{"name":${JSON.stringify(r.name)},"ended":${r.ended},"info":${JSON.stringify(info)},"head":${head},"frames":[${parts.map((x) => x.slice(1, -1)).join()}]}`;
@@ -488,9 +642,8 @@ export class Api {
 
       // ------------------------------------------------ admin: kasutajad ja seaded
       if (route === 'GET /api/admin') {
-        needAdmin();
         return send(200, {
-          users: this.db.users().map((u) => ({ ...publicUser(u), verified: u.verified })),
+          users: this.userList(needAdmin()),
           registration: this.registrationOpen(), registrationLocked: !!process.env.REGISTRATION,
           mail: this.mailReady(), emailVerify: this.emailVerify(),
         });
@@ -516,7 +669,7 @@ export class Api {
       }
       // variant 2: admin loob konto, parool on sama mis kasutajanimi (esimesel sisselogimisel pakutakse vahetamist)
       if (route === 'POST /api/admin/users') {
-        needAdmin();
+        const a = needAdmin();
         const b = await body(req);
         const username = normUsername(b.username);
         if (!username) throw new HttpError(400, 'badUsername');
@@ -524,7 +677,7 @@ export class Api {
         if (email === undefined) throw new HttpError(400, 'badEmail');
         if (this.db.userByName(username)) throw new HttpError(409, 'userExists');
         this.db.createUser(username, await hashPassword(username), email ?? (normEmail(username) || null), false, { pwDefault: true });
-        return send(200, { users: this.db.users().map((u) => ({ ...publicUser(u), verified: u.verified })) });
+        return send(200, { users: this.userList(a) });
       }
       if (route === 'POST /api/admin/registration') {
         needAdmin();
@@ -552,7 +705,7 @@ export class Api {
         if (b.verified) this.db.verifyEmailById(id);
         // parool tagasi vaikimisi väärtusele (= kasutajanimi)
         if (b.resetPassword) this.db.setDefaultPassword(id, await hashPassword(this.db.userById(id)!.username));
-        return send(200, { users: this.db.users().map((u) => ({ ...publicUser(u), verified: u.verified })) });
+        return send(200, { users: this.userList(a) });
       }
 
       throw new HttpError(404, 'notFound');

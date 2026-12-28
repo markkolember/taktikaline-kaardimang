@@ -1,3 +1,4 @@
+import { parseSched } from './types.js';
 import type { GameState, Graphic, Scenario, Side, TerrainFile, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
 import { DOCTRINES, MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
@@ -43,6 +44,8 @@ const pt = (p: unknown): [number, number] => {
   return [p[0], p[1]];
 };
 
+/** Suund tuhandikes 0–6399; vigane jäetakse välja. */
+export const parseMils = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? ((Math.round(v) % 6400) + 6400) % 6400 : undefined);
 function parseUnit(u: UnitPlan): UnitPlan {
   if (!u || !SIDES.includes(u.side) || !(u.type in UNITS) || !isNum(u.x) || !isNum(u.y)) throw new Error('Vigane üksus');
   return {
@@ -55,6 +58,7 @@ function parseUnit(u: UnitPlan): UnitPlan {
     ...(typeof u.att === 'string' && u.att ? { att: str(u.att, 64) } : {}),
     ...(u.look && typeof u.look === 'object' ? { look: parseLook(u.look) } : {}),
     ...(u.dig === 2 || u.dig === 3 ? { dig: u.dig } : {}),
+    ...(parseMils(u.watch) !== undefined ? { watch: parseMils(u.watch) } : {}), ...(parseMils(u.front) !== undefined ? { front: parseMils(u.front) } : {}),
     ...(parseMission(u.task) ? { task: parseMission(u.task) } : {}),
     ...(u.dugIn === true ? { dugIn: true } : {}),
     ...(parseDrones(u.drones) ? { drones: parseDrones(u.drones) } : {}),
@@ -68,6 +72,7 @@ export const parseDoctrine = (v: any): Scenario['doctrine'] =>
 
 const parseGraphics = (raw: unknown): Graphic[] => (Array.isArray(raw) ? raw : []).slice(0, 300).map((w) => ({
   id: str(w?.id, 64), gtype: str(w?.gtype, 24), color: w?.color === 'b' || w?.color === 'r' ? w.color : 'k', label: str(w?.label, 60),
+  ...(w?.up === true ? { up: true as const } : {}), ...(w?.resp ? { resp: str(w.resp, 60) } : {}), ...(w?.outer ? { outer: str(w.outer, 60) } : {}), ...(parseSched(w?.sched) ? { sched: parseSched(w?.sched) } : {}), ...(w?.when ? { when: str(w.when, 20) } : {}),
   ...((w?.est === 'b' && w?.color === 'r') || (w?.est === 'r' && w?.color === 'b') ? { est: w.est as Side } : {}),
   pts: (Array.isArray(w?.pts) ? w.pts : []).slice(0, 500).map(pt),
 }));

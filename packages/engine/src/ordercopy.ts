@@ -25,7 +25,7 @@ export const pointsOf = (points: CopyOpts['points']) => ORDER_POINTS.filter((x) 
 export function pointFilled(b: Brief | undefined, points: CopyOpts['points']): boolean {
   if (!b) return false;
   return (points === 'all' && !!b.text.order) || pointsOf(points).some((x) => x.texts.some((k) => b.text[k])
-    || ('tasks' in x && b.tasks.length > 0) || ('timeline' in x && b.timeline.length > 0) || ('fires' in x && b.fires.length > 0));
+    || ('tasks' in x && b.tasks.length > 0) || ('timeline' in x && b.timeline.length > 0) || ('fires' in x && (b.fires.length > 0 || !!b.drones?.length)));
 }
 
 // --- Kopeerimine: tagastab uue käsu, lisatud osade arvu ja selle, kas midagi jäi pikkuse tõttu välja ---
@@ -60,6 +60,12 @@ export function copyBrief(from: Brief, to: Brief, o: CopyOpts): { brief: Brief; 
       if (out.timeline.some((y) => y.start === x.start && y.end === x.end && y.text === x.text)) continue;
       if (out.timeline.length >= 200) { cut = true; continue; }
       out.timeline.push({ ...x, id: o.uid() }); added++;
+    }
+    if ('fires' in p) for (const x of from.drones ?? []) {
+      const { id: _id, ...rest } = x;
+      if (out.drones?.some(({ id: _y, ...y }) => Object.entries(y).every(([k, v]) => rest[k as 'pos'] === v))) continue;
+      if ((out.drones?.length ?? 0) >= 60) { cut = true; continue; }
+      (out.drones ??= []).push({ ...rest, id: o.uid() }); added++;
     }
     if ('fires' in p) for (const x of from.fires) {
       if (out.fires.some((y) => y.of === x.id || (y.name === x.name && y.to[0] === x.to[0] && y.to[1] === x.to[1]))) continue;

@@ -1,5 +1,5 @@
 import {
-  parseShell, BRIEF_TEXTS, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefMax, pointFilled, Terrain, UNITS, specOf, clockMin, decodeTerrain, emptyBrief, lightAt, parseWeather, sunTimes,
+  parseShell, BRIEF_TEXTS, DRONE_FIELDS, type DroneField, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefMax, pointFilled, Terrain, UNITS, specOf, clockMin, decodeTerrain, emptyBrief, lightAt, parseWeather, sunTimes,
   type Brief, type BriefText, type BriefTier, type FireTask, type PointId, type Side, type TimelineItem, type Weather, type WeatherMode,
 } from '@tkm/engine';
 import { lang, t, type Key } from './i18n';
@@ -15,7 +15,7 @@ import { uid, type LngLat, type Plan } from './plan';
  * Siin on ainult vormide sisu ja muutmine, kaardi ja menüü ühendab main.ts.
  */
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-export const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(Math.floor(min % 60)).padStart(2, '0')}`;
+export const hhmm = (min: number) => { const m = ((min % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`; };
 
 /** Kelle käsku muudetakse (`edit`) ja kelle oma näidatakse selle kohal lugemiseks (`read`). */
 export interface Tiers { edit: BriefTier; read: BriefTier; canEdit: boolean; canWeather: boolean }
@@ -125,7 +125,7 @@ export function tasksHtml(p: Plan, tr: Tiers, units: UnitName[]) {
 const taskLine = (x: { what: string; with: string; why: string; end: string }) =>
   [x.what, x.with && `${t('task_with')}: ${x.with}`, x.why && `${t('task_why')}: ${x.why}`, x.end && `${t('task_end')}: ${x.end}`].filter(Boolean).join('. ');
 
-// --- Punkt 3.1: ajagraafiku tegevused, etapijooned joonistatakse kaardile ---
+// --- Punkt 3.1: Timeline’i tegevused, etapijooned joonistatakse kaardile ---
 
 export function coordinationHtml(p: Plan, tr: Tiers) {
   const dis = tr.canEdit ? '' : 'disabled', items = [...(p.briefs[tr.edit]?.timeline ?? [])].sort((a, b) => a.start - b.start), up = p.briefs[tr.read]?.timeline ?? [];
@@ -152,7 +152,7 @@ export function firesHtml(p: Plan, tr: Tiers, units: UnitName[], placing: string
   const card = (f: FireTask) => {
     const id = esc(f.id), g = f.trigger, u = units.find((x) => x.id === f.unit), spec = u?.type ? specOf(p, u.type as 'mor') : null;
     const d = u ? metres(u.pos, f.to) : 0, bad = !u ? t('fireNoUnit') : spec && (d > spec.range || d < spec.minRange) ? t('fireRange').replace('{d}', String(Math.round(d / 10) * 10)).replace('{a}', String(spec.minRange)).replace('{b}', String(spec.range)) : '';
-    const text = (k: 'what' | 'why' | 'end', label: Key) => `<label class="f">${esc(t(label))}<input data-ft="${id}" data-k="${k}" value="${esc(f[k])}" ${dis}></label>`;
+    const text = (k: 'what' | 'on' | 'why' | 'end', label: Key) => `<label class="f">${esc(t(label))}<input data-ft="${id}" data-k="${k}" value="${esc(f[k] ?? '')}" ${dis}></label>`;
     return `<div class="card${f.id === sel ? ' cur' : ''}" id="ft-${id}"><div class="row"><input data-ft="${id}" data-k="name" value="${esc(f.name)}" aria-label="${esc(t('label'))}" ${dis}><button data-b="ftDel" data-id="${id}" aria-label="${esc(t('del'))}" ${dis}>✕</button></div>
       <label class="f">${esc(t('fTrigger'))}<select data-ft="${id}" data-k="kind" ${dis}>${(['time', 'enemy', 'manual'] as const).map((k) => opt(k, t(`trig_${k}`), g.kind)).join('')}</select></label>
       ${g.kind === 'time' ? `<label class="f">${esc(t('fAt'))}<input type="time" data-ft="${id}" data-k="at" value="${hhmm(p.startMin + g.at)}" ${dis}></label>` : ''}
@@ -161,7 +161,7 @@ export function firesHtml(p: Plan, tr: Tiers, units: UnitName[], placing: string
       <button data-b="ftPlace" data-id="${id}" class="${placing === f.id ? 'on' : ''}" ${dis}>${esc(t(placing === f.id ? 'fPlaceNow' : 'fPlace'))}</button>
       <div class="two"><label class="f">${esc(t('fWith'))}<select data-ft="${id}" data-k="shell" ${dis}>${opt('he', t('shellHe'), f.shell)}${opt('air', t('shellAir'), f.shell)}${opt('smoke', t('smoke'), f.shell)}</select></label>
       <label class="f">${esc(t('fRounds'))}<input type="number" min="1" max="20" data-ft="${id}" data-k="rounds" value="${f.rounds}" ${dis}></label></div>
-      ${text('what', 'fWhat')}${text('why', 'fWhy')}${text('end', 'fEnd')}${bad ? `<p class="warnp">${esc(bad)}</p>` : ''}</div>`;
+      ${text('what', 'fWhat')}${text('on', 'fOn')}${text('why', 'fWhy')}${text('end', 'fEnd')}${bad ? `<p class="warnp">${esc(bad)}</p>` : ''}</div>`;
   };
   return `<p class="small">${esc(t('firesHelp'))}</p>
     ${up.length ? `<blockquote><b>${esc(t(`tier_${tr.read}`))}</b>${up.map((f) => `<div>${esc(f.name)}: ${esc(triggerText(f, p.startMin))}, ${esc(f.what)}</div>`).join('')}</blockquote>` : ''}
@@ -234,6 +234,10 @@ export function applyField(el: HTMLInputElement, cur: BriefTier, change: (fn: (p
       if (d.k === 'start') { x.start = dayMin(p, m); x.end = x.start + len; } else { x.end = m; while (x.end < x.start) x.end += 1440; }
     }
   });
+  else if (d.dr) change((p) => {
+    const x = briefOf(p, tier).drones?.find((k) => k.id === d.dr);
+    if (x && (DRONE_FIELDS as readonly string[]).includes(d.k!)) x[d.k as 'pos'] = v.slice(0, 300);
+  });
   else if (d.ft) change((p) => {
     const f = briefOf(p, tier).fires.find((k) => k.id === d.ft);
     if (!f) return;
@@ -252,6 +256,8 @@ export function applyField(el: HTMLInputElement, cur: BriefTier, change: (fn: (p
 export function applyButton(b: string, id: string, tier: BriefTier, change: (fn: (p: Plan) => void) => void) {
   if (b === 'tlAdd') change((p) => { const l = briefOf(p, tier).timeline, s = l.length ? Math.max(...l.map((x) => x.end)) : p.startMin; l.push({ id: uid(), start: s, end: s + 15, text: '', who: '', indirect: false }); });
   if (b === 'tlDel') change((p) => { const x = briefOf(p, tier); x.timeline = x.timeline.filter((k) => k.id !== id); });
+  if (b === 'drAdd') change((p) => { (briefOf(p, tier).drones ??= []).push({ id: uid(), kind: id === 'isr' ? 'isr' : 'fpv', ...Object.fromEntries(DRONE_FIELDS.map((k) => [k, ''])) as Record<DroneField, string> }); });
+  if (b === 'drDel') change((p) => { const x = briefOf(p, tier); x.drones = x.drones?.filter((k) => k.id !== id); });
   if (b === 'ftDel') change((p) => { const x = briefOf(p, tier); x.fires = x.fires.filter((k) => k.id !== id); });
 }
 
@@ -264,6 +270,7 @@ export function briefReadHtml(briefs: [BriefTier, Brief | undefined][], name: (i
     // sama järjekord mis planeerimisel: kõrgema ülema käsk, lahenduskäik, minu käsk
     const body = part(t('sec_sol'), texts([...SOLVE_MAKE, ...SOLVE_TELL])) + texts(['order']) + ORDER_POINTS.map((x) => part(t(`sec_${x.id}`), texts(x.texts)
       + ('tasks' in x ? b!.tasks.map((y) => `<p><b>${esc(name(y.unit))}</b><br>${esc(taskLine(y))}</p>`).join('') : '')
+      + ('fires' in x ? (b!.drones ?? []).map((d) => `<p><b>${d.kind.toUpperCase()}</b><br>${DRONE_FIELDS.filter((k) => d[k]).map((k) => `${esc(t(`dr_${k}`))}: ${esc(d[k])}`).join('<br>')}</p>`).join('') : '')
       + ('timeline' in x ? b!.timeline.map((y) => `<p>${hhmm(y.start)}–${hhmm(y.end)} ${esc(y.text)}${y.who ? ` (${esc(y.who)})` : ''}</p>`).join('') : ''))).join('');
     return body ? `<h4>${esc(t(`tier_${k}`))}</h4>${body}` : '';
   }).join('');

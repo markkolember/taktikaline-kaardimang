@@ -1,5 +1,5 @@
 import type { UnitType, Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mission, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
-import { firstLook, lookAt, postSoldier, stepFormation, type Post } from './formation.js';
+import { firstLook, lookAt, milsRad, postSoldier, stepFormation, type Post } from './formation.js';
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
@@ -10,7 +10,7 @@ import { visionFactor } from './light.js';
 import { seeRange, smokeDrift, smokeFactor, startWeather, weatherMove, windSpread } from './weather.js';
 import { firesOf } from './brief.js';
 import { lineOfSight, spotRange, throughSmoke } from './sight.js';
-import { oddsFactor } from './odds.js';
+import { ODDS_DEFAULTS, oddsFactor, strengthOf } from './odds.js';
 import { discover, isWork, knows, obstacleAt, onMines, shelterAt } from './works.js';
 import { trackFights } from './advisor.js';
 import { heightAt } from './elevation.js';
@@ -25,6 +25,8 @@ import { mergeTeams, resolvePart, rootOf, shareOf, splitUnit } from './teams.js'
 export const TICK = 0.5;
 /** Eesmärgi kontrollimise raadius meetrites. */
 export const CONTROL_RADIUS = 150;
+/** Kui kaua (s) peab ülekaal eesmärgil kestma, et see omanikku vahetaks, kuigi vastane on veel kohal. */
+export const CAPTURE_TIME = 180;
 /** Punktid ühe hävitatud vastase üksuse eest. */
 export const KILL_POINTS = 30;
 export const SMOKE_RADIUS = 90;
@@ -33,6 +35,8 @@ export const SMOKE_TIME = 150;
 export const PINNED = 80;
 /** Kui kaua jääb nähtud vastane kaardile viimati nähtud kohta (sekundites). */
 export const CONTACT_TTL = 15 * 60;
+/** Kauem kadunud olnud vastane on uus kontakt: sellest kantakse uuesti ette ja jälgimine algab algusest (s). */
+const TRACK_GAP = 180;
 /** Algkohast nii kaugel saab üksus laskemoona juurde. */
 export const RESUPPLY_RADIUS = 150;
 
@@ -103,7 +107,9 @@ export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
       firing: false,
       attackedBy: [],
       home: [u.x, u.y],
-      watch: firstLook(u, scenario.objectives, scenario.width, scenario.height),
+      // plaanis antud suunad: vaatlussuund, selle puudumisel kaitsesuund; soomuk pöörab tugevama esikülje kaitsesuunda
+      watch: u.watch ?? u.front ?? firstLook(u, scenario.objectives, scenario.width, scenario.height),
+      ...(u.front !== undefined && UNITS[u.type].armored ? { face: milsRad(u.front) - Math.PI / 2 } : {}),
       digTo: u.dig ?? 1,
       dug: u.dugIn && UNITS[u.type].dismounted ? u.dig ?? 1 : 0,
       ...(u.drones ? { drones: { ...u.drones } } : {}),
@@ -175,7 +181,8 @@ export function applyOrder(g: GameState, side: Side, order: Order, byAi = false)
   if (!u || u.side !== side || g.over) return false;
   if (!byAi) u.manualUntil = g.t + 300;
   // uus liikumise või käitumise käsk lõpetab missiooni; tempo ja tulereegleid saab missiooni ajal muuta
-  if (o.kind === 'mode' || o.kind === 'stop' || o.kind === 'move' || o.kind === 'mount' || o.kind === 'fire') delete u.mission;
+  // (täidetud missioon jääb kehtima, kui üksus tegutseb kohal ise edasi)
+  if (!(byAi && u.mission?.done) && (o.kind === 'mode' || o.kind === 'stop' || o.kind === 'move' || o.kind === 'mount' || o.kind === 'fire')) delete u.mission;
   switch (o.kind) {
     case 'mission': {
       const to: Pt = [clamp(o.to[0], 0, g.scenario.width), clamp(o.to[1], 0, g.scenario.height)];
@@ -356,11 +363,34 @@ export function step(g: GameState, dt = TICK) {
 export const SPEEDS = [1, 1.5, 2, 3, 5, 10, 30];
 export const JUMP_MINUTES = [15, 60, 120, 180];
 /** Ettekanded, mille peale ajahüpe peatub, et mängija saaks reageerida. */
-const STOP_JUMP: EventCode[] = ['contact', 'underFire', 'losses', 'damage', 'lost', 'captured', 'mines', 'firePlan', 'firePlanFail', 'noRoute', 'over'];
+const STOP_JUMP: EventCode[] = ['contact', 'underFire', 'losses', 'vehicleHit', 'damage', 'lost', 'captured', 'mines', 'firePlan', 'firePlanFail', 'noRoute', 'over'];
+/** Need peatavad hüppe iga kord. */
+const STOP_ALWAYS: EventCode[] = ['lost', 'captured', 'over'];
+/** Sama liiki uudis samalt poolelt ei peata hüpet uuesti nii kaua (s), ükskõik millise üksuse kohta see on. */
+export const HALT_GAP = 300;
+
+/** Uudise liik: tule alla sattumine ja kaotusteta tabamus on üks liik, langenud või viga saanud masin teine. Iga vastase tüüp on omaette uudis. */
+function newsKey(e: GameEvent): string {
+  const kind = e.code === 'underFire' || (e.code === 'damage' && !e.p.lost) ? 'fire' : e.code === 'losses' || e.code === 'vehicleHit' || e.code === 'damage' ? 'loss' : e.code;
+  const what = kind === 'fire' || kind === 'loss' ? '' : kind === 'contact' ? e.p.type : `${e.p.unit ?? ''}/${e.p.name ?? ''}`;
+  return [e.to ?? '', kind, what].join('|');
+}
+
+/** Kas sündmuste `after` järel tulnud ettekannete seas on midagi, mille peale hüpe peatub. Jätab peatumise põhjused meelde. */
+function halts(g: GameState, after: number, sides: Side[]): boolean {
+  const news = g.events.filter((e) => e.n > after && STOP_JUMP.includes(e.code) && (!e.to || sides.includes(e.to)));
+  const fresh = news.filter((e) => STOP_ALWAYS.includes(e.code) || g.t - (g.halted?.[newsKey(e)] ?? -Infinity) >= HALT_GAP);
+  // kestev tuli ja juba nähtud liiki vastane on uus uudis alles pärast vaikset vahet; kaotused peatavad iga HALT_GAP järel
+  for (const e of news) if (g.halted && !fresh.includes(e) && !newsKey(e).includes('|loss|')) g.halted[newsKey(e)] = g.t;
+  if (!fresh.length) return false;
+  g.halted = Object.fromEntries(Object.entries(g.halted ?? {}).filter(([, t]) => g.t - t < HALT_GAP));
+  for (const e of fresh) g.halted[newsKey(e)] = g.t;
+  return true;
+}
 
 /**
  * Arvutab mängu edasi ajani `until`, kõige rohkem `budgetMs` millisekundit korraga, et server jõuaks ka teisi mänge teenindada.
- * Peatub olulise sündmuse peale, mida mõni antud pooltest näeb. Tagastab true, kui hüpe on lõppenud.
+ * Peatub olulise uue sündmuse peale, mida mõni antud pooltest näeb (sama uudis ei peata kohe uuesti). Tagastab true, kui hüpe on lõppenud.
  * `stop` = false: sündmused hüpet ei peata (mängija lülitas peatumise välja), ainult mängu lõpp.
  * `onStep` kutsutakse iga sammu järel (järelarutelu salvestamiseks).
  */
@@ -371,7 +401,7 @@ export function jump(g: GameState, until: number, sides: Side[], budgetMs = 50, 
     const n = g.eventN;
     step(g);
     onStep?.();
-    if (stop && g.eventN > n && g.events.some((e) => e.n > n && STOP_JUMP.includes(e.code) && (!e.to || sides.includes(e.to)))) return true;
+    if (stop && g.eventN > n && halts(g, n, sides)) return true;
   } while (Date.now() < end);
   return false;
 }
@@ -425,12 +455,12 @@ function updateContacts(g: GameState, vis: Record<Side, Set<string>>) {
     for (const id of vis[side]) {
       const e = g.units.find((x) => x.id === id)!;
       const old = list.find((c) => c.id === id);
-      if (!old || g.t - old.t > 180) {
+      if (!old || g.t - old.t > TRACK_GAP) {
         const own = g.units.filter((x) => x.side === side).sort((a, b) => dist(a, e) - dist(b, e))[0];
         report(g, 'contact', { unit: own.name, type: e.type, dist: Math.round(dist(own, e) / 10) * 10, dir: bearing(own, e) }, side, e);
       }
-      if (old) { old.x = e.x; old.y = e.y; old.t = g.t; }
-      else list.push({ id, type: e.type, x: e.x, y: e.y, t: g.t });
+      if (old) { if (g.t - old.t > TRACK_GAP) old.since = g.t; old.x = e.x; old.y = e.y; old.t = g.t; }
+      else list.push({ id, type: e.type, x: e.x, y: e.y, t: g.t, since: g.t });
     }
     g.contacts[side] = list.filter((c) => g.t - c.t < CONTACT_TTL);
   }
@@ -561,8 +591,11 @@ function applyDamage(g: GameState, dt: number, dmg: Hits, vis: Record<Side, Set<
     noteDamage(g, u, dmg, menBefore, vis[otherSide(u.side)].has(u.id));
     const quiet = g.t - u.hitAt;
     if (quiet > 3) u.supp = Math.max(0, u.supp - (quiet > 10 ? 3 : 1) * dt);
-    for (const lim of [75, 50, 25]) {
-      if (before > lim && u.hp <= lim && u.hp > 0) say(g, u, 'losses', 0, { left: men(u), of: u.strength! });
+    const crossed = [75, 50, 25].filter((lim) => before > lim && u.hp <= lim);
+    if (crossed.length && u.hp > 0) {
+      // kas eelmise piiriga võrreldes on mehi vähem; kui ei ole, sai viga ainult masin
+      if (men(u) < men({ hp: crossed[0] + 25, strength: u.strength })) say(g, u, 'losses', 0, { left: men(u), of: u.strength! });
+      else if (!UNITS[u.type].dismounted) say(g, u, 'vehicleHit', 0, { hp: Math.round(u.hp) });
     }
     // laskemoona saab juurde algkohas, kui on rahulik
     if ((u.ammo < 100 || u.smoke < maxSmoke(u.type, shareOf(u))) && !u.path.length && quiet > 60 && !u.firing
@@ -597,13 +630,26 @@ function applyDamage(g: GameState, dt: number, dmg: Hits, vis: Record<Side, Set<
 /** Mitu meest on üksusest alles. */
 export const men = (u: { hp: number; strength?: number }) => Math.max(0, Math.ceil(((u.strength ?? 0) * u.hp) / 100));
 
+/**
+ * Eesmärk on selle poole käes, kes on seal üksi. Kui kohal on mõlemad, läheb see üle poolele, kelle ülekaal on kestnud CAPTURE_TIME:
+ * vaja on sama ülekaalu mis kaitstud positsiooni ründamisel (odds.ts), aga vähemalt kahekordset, et eesmärk edasi-tagasi ei käiks.
+ */
 function holdObjectives(g: GameState, dt: number) {
+  const need = Math.max(2, (g.scenario.odds ?? ODDS_DEFAULTS).need);
   for (const o of g.scenario.objectives) {
-    const near = (s: Side) => g.units.some((u) => u.side === s && u.type !== 'boat' && dist(u, o) <= CONTROL_RADIUS);
-    const b = near('b'), r = near('r');
+    const at = g.units.filter((u) => u.type !== 'boat' && dist(u, o) <= CONTROL_RADIUS);
+    const b = at.some((u) => u.side === 'b'), r = at.some((u) => u.side === 'r');
     const prev = g.control[o.id];
     if (b && !r) g.control[o.id] = 'b';
     else if (r && !b) g.control[o.id] = 'r';
+    const force = (s: Side) => at.reduce((n, u) => n + (u.side === s ? strengthOf(u) : 0), 0), fb = b && r ? force('b') : 0, fr = b && r ? force('r') : 0;
+    const top: Side | null = fb > 0 && fb >= fr * need ? 'b' : fr > 0 && fr >= fb * need ? 'r' : null;
+    if (!top || top === prev) delete g.press?.[o.id];
+    else {
+      const p = g.press?.[o.id], t = (p?.side === top ? p.t : 0) + dt;
+      (g.press ??= {})[o.id] = { side: top, t };
+      if (t >= CAPTURE_TIME) { g.control[o.id] = top; delete g.press[o.id]; }
+    }
     const now = g.control[o.id];
     if (now && now !== prev) report(g, 'captured', { side: now, name: o.name }, undefined, o);
     if (now) g.score[now] += (o.value / 60) * dt;
@@ -839,14 +885,18 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean, visi
     over: g.over,
     ...(all ? { all: true } : {}),
     ...(vision === 'all' ? { noFog: true } : {}),
-    ...(g.over ? { damage: g.damage } : {}),
+    ...(g.over ? { damage: all ? g.damage : ownDamage(g.damage, side, (id) => g.units.some((u) => u.id === id && u.side === side) || g.dead.some((d) => d.id === id && d.side === side)) } : {}),
     ...(g.over ? { summary: { b: summary(g, 'b'), r: summary(g, 'r') } } : {}),
   };
 }
 
-/** Poole vaade. Pärast mängu lõppu näevad mõlemad kogu kaarti, et lahingut arutada. */
-export function viewFor(g: GameState, side: Side, eventsAfter = 0, vision?: Vision): SideView {
-  return build(g, side, eventsAfter, !!g.over, vision);
+/** Kahjud, mida pool ise sai või tekitas; vastase üksuse nime ja kaevumist ei näidata. */
+export const ownDamage = (list: DamageEntry[], side: Side, mine: (id: string) => boolean): DamageEntry[] =>
+  list.filter((d) => d.side === side || (d.src !== undefined && mine(d.src))).map((d) => (d.side === side ? d : { ...d, name: '', dug: 0 }));
+
+/** Poole vaade. Pärast mängu lõppu näevad mõlemad kogu kaarti, et lahingut arutada; `covered` jätab vastase ka siis udusse. */
+export function viewFor(g: GameState, side: Side, eventsAfter = 0, vision?: Vision, covered = false): SideView {
+  return build(g, side, eventsAfter, !!g.over && !covered, vision);
 }
 
 /** Admini vaade: mõlema poole kõik üksused ja kõik sündmused. `side` on pool, mida admin ise juhib. */

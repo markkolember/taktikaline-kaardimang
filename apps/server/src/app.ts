@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { WebSocketServer } from 'ws';
-import { Rooms, type RoomsOptions } from './rooms.js';
+import { Rooms, type Account, type RoomsOptions } from './rooms.js';
 import { Db } from './db.js';
 import { Sessions, sameOrigin } from './auth.js';
 import { Api } from './api.js';
@@ -55,13 +55,20 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
       const c = await ollama.choose(model, redPrompt(sc, side));
       return c && { ...c, model };
     },
-    loadOp: (id, admin) => api.ops.game(id, admin), onOver: (name, data, code) => db.addResult(name, data, code),
+    loadOp: (id, admin) => api.ops.game(id, admin), claimSide: (...a) => api.ops.claim(...a), releaseSides: (...a) => api.ops.release(...a),
+    onResult: (name, data, code) => db.putResult(name, data, code),
+    usedCode: (code) => !!db.resultOf(code),
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
     snaps: { put: (...a) => db.addSnap(...a), get: (...a) => db.snap(...a) },
     loadReplay: (account, code) => api.replayFor(account, code),
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
   api.openGames = () => rooms.open();
+  api.joinGames = (user) => rooms.list(user);
+  api.guestGame = (code, guest) => rooms.guestGame(code, guest);
   api.onOrgChange = () => rooms.refreshCommands();
+  // avatud mänguühenduste kontod: uus kasutajanimi jõuab ka juba käivasse mängu
+  const online = new Set<Account>();
+  api.onRename = (id, old, name) => { for (const a of online) if (a.id === id) a.username = name; rooms.rename(old, name); };
   const WEB = opts.webDir;
 
   const http = createServer(async (req, res) => {
@@ -89,7 +96,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     }
   });
 
-  // Mänguühendus (/ws) ainult sisseloginud kasutajale ja ainult sama saidi lehelt.
+  // Mänguühendus (/ws) ainult sisseloginud kasutajale või koodiga liitunud külalisele ja ainult sama saidi lehelt.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024,
     // järjestikused seisud on väga sarnased, pakkimine vähendab andmemahtu mitu korda
     perMessageDeflate: { threshold: 256, zlibDeflateOptions: { level: 4, memLevel: 7 } },
@@ -97,15 +104,16 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
   http.on('upgrade', (req, socket, head) => {
     let path = '';
     try { path = new URL(req.url || '/', 'http://x').pathname; } catch { /* */ }
-    const user = path === '/ws' && sameOrigin(req) ? sessions.user(req) : null;
-    if (!user) {
+    const own = path === '/ws' && sameOrigin(req), user = own ? sessions.user(req) : null, guest = own && !user ? sessions.guest(req) : null;
+    if (!user && !guest) {
       socket.end(`HTTP/1.1 ${path === '/ws' ? '401 Unauthorized' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const account = { id: user.id, username: user.username, admin: user.admin };
+      const account = user ? { id: user.id, username: user.username, admin: user.admin } : { id: guest!.id, username: guest!.username, admin: false, guest: guest!.code };
       ws.on('message', (d) => rooms.handle(ws, d.toString(), account));
-      ws.on('close', () => rooms.leave(ws));
+      online.add(account);
+      ws.on('close', () => { online.delete(account); rooms.leave(ws); });
     });
   });
 

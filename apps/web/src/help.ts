@@ -10,13 +10,17 @@ type Txt = { et: string; en: string };
 const H: Record<string, Txt> = {
   // --- vasak: käsk ja selle punktid
   'sec.ord': { et: 'Kõrgema ülema viie punkti käsk või eelkäsk (WARNO), mille alusel sa planeerid. Ühises mängus kirjutab selle admin kummalegi poolele eraldi.', en: 'The higher commander’s five-point order or warning order you plan from.' },
+  'sec.drones': { et: 'FPV ja ISR droonide plaan: positsioonid, kanalid, ajad, tule alustamise joon, teavitamine, sagedused ja kõrgused. Väljad on vaba tekst.', en: 'FPV and ISR drone plan. All fields are free text.' },
+  'sec.ordMap': { et: 'Ülevalt määratud vastutusalad, objektid ja jooned. Joonistab see, kes kirjutab kõrgema ülema käsku; vastane neid ei näe.', en: 'Areas of responsibility, objectives and lines set from above. Drawn by whoever writes the higher order; the enemy never sees them.' },
+  'sec.ordFoe': { et: 'Muu vastase analüüs: alad ja märkused. Siia kuuluvad ka D1.2 ja D1.3 all joonistatu. Teine pool seda ei näe.', en: 'Other enemy estimate: areas and notes. The other side never sees it.' },
   'sec.own': { et: 'Minu käsk alluvatele punktide 0–5 järgi. Iga punkti taga on selle etapi tööriistad. Tee enne lahenduskäik (C).', en: 'Your order to subordinates, points 0–5. Each point holds the tools for that step.' },
   'sec.adm': { et: 'Admin: mida mängijad ja sina näed, korrektuurid pausi ajal ja hetke olukorra salvestamine.', en: 'Admin: visibility, corrections while paused and saving the situation.' },
   'sec.env': { et: 'Keskkond: ilm, valgus, maastik ja muu, mis mõjutab kõiki pooli (nähtavus, liikumine, side).', en: 'Environment: weather, light, terrain and anything else that affects all sides.' },
   'sec.sit': { et: 'Olukord: vastase jõud, asukoht ja tõenäoline tegevus ning omade naaberüksused ja toetus.', en: 'Situation: enemy forces, location and likely action, plus own neighbours and support.' },
   'sec.up': { et: 'Kõrgema ülema tahe: mida ülem tahab saavutada ja miks. Selle järgi otsustad ka siis, kui olukord muutub.', en: 'Higher commander’s intent: what is to be achieved and why.' },
-  'sec.bat': { et: 'Lahinguplaan: ülema kavatsus, ülesanded üksuste kaupa, positsioonid, manööver, ajagraafik ja tuletoetus.', en: 'Battle plan: intent, tasks per unit, positions, manoeuvre, timeline and fires.' },
-  'sec.time': { et: 'Ajagraafik ja etapijooned: millal mis toimub ja millise joone ületamine alustab järgmist etappi.', en: 'Timeline and phase lines: when things happen and which line starts the next phase.' },
+  'sec.bat': { et: 'Lahinguplaan: ülema kavatsus, ülesanded üksuste kaupa, positsioonid, manööver, Timeline ja tuletoetus.', en: 'Battle plan: intent, tasks per unit, positions, manoeuvre, timeline and fires.' },
+  'sec.tl': { et: 'Timeline. Sündmused leitakse käskudest ise: kellaajad (10:30, kell 10.30, 10:30–11:00), H-tunni ajad (H+30, H-15) ja „45 minutit pärast lahingu algust“, lisaks punkti D3.4 tegevused ja kellaajaga tuleülesanded. Klõps sündmusel näitab tervet teksti.', en: 'Timeline. Events are found in the orders by themselves: clock times (10:30, at 1030, 10:30–11:00), H-hour times (H+30, H-15) and “45 minutes after the battle starts”, plus the activities in D3.4 and timed fire tasks. Click an event to see its full text.' },
+  'sec.time': { et: 'Timeline ja etapijooned: millal mis toimub ja millise joone ületamine alustab järgmist etappi.', en: 'Timeline and phase lines: when things happen and which line starts the next phase.' },
   'sec.fire': { et: 'Tuletoetus: kaudtule ülesanded, sihtmärgid ja millal tuli avatakse (kellaaeg, vastane lähedal või käsu peale).', en: 'Fire support: indirect fire tasks, targets and triggers.' },
   'sec.sup': { et: 'Tagamine: laskemoon, toit, vesi, kütus, haavatute evakuatsioon ja remont.', en: 'Sustainment: ammunition, food, water, fuel, casualty evacuation and repair.' },
   'sec.sig': { et: 'Side ja juhtimine: ülema asukoht, asendaja, sidevahendid, kutsungid ja kokkulepitud märguanded.', en: 'Signal and command: commander’s location, deputy, means, call signs and signals.' },
@@ -63,6 +67,11 @@ const H: Record<string, Txt> = {
   kitSum: { et: 'Kõigi selle üksuse alluvate masinad ja relvad kokku liidetud.', en: 'Total of all sub-units.' },
   tpl: { et: 'Tüüpstruktuur on valmis puu (nt motolaskurpataljon), mille saab ühe klõpsuga kasutusele võtta. „Muuda“ avab selle redaktoris; valmis tüüp avaneb koopiana ja originaal jääb alles.', en: 'Template structure. Ready-made types open as a copy.' },
   forces: { et: 'Tüüpüksused: vali tüüp, pool ja suurus ning klõpsa kaardil – rühm või kompanii koos toetusega tuleb kaardile rivisse.', en: 'Place a ready-made unit on the map.' },
+  // --- mängu alustamine, liitumine ja salvestamine
+  guest: { et: 'Mängu looja näeb kuuekohalist koodi pärast alustamist paremal osas K ja saadab selle sulle. Kirjuta kood ja mängijanimi, vali pool ja struktuuriüksus. Külaline näeb ainult seda ühte mängu ja oma poolt: plaane, salvestusi ega teisi mänge ta ei näe. Kood kehtib, kuni mäng lõpeb või aegub.', en: 'The creator sees the six-character code in K after starting and sends it to you. Type the code and a player name, then pick a side and a unit. A guest sees only this one game and their own side. The code works until the game ends or expires.' },
+  newgame: { et: '1. Anna mängule nimi ja tähtaeg ning vali, kas mäng on privaatne või avalik. 2. Vali plaan või tee uus. 3. Vali struktuuriüksused. 4. Vali, kes mängivad, ja vajuta „Alusta mängu“. Mäng kasutab plaanist koopiat: plaan ja struktuuriüksused jäävad alles ka siis, kui mäng aegub või kustutatakse.', en: 'Name and expiry, plan, units, players, then start. The game uses a copy: plans and units stay even if the game is deleted.' },
+  joincode: { et: 'Mängu looja näeb kuuekohalist koodi kohe pärast alustamist ja hiljem paremal osas K. Ta saadab koodi või lingi teisele mängijale. Teine mängija kirjutab koodi lahtrisse „Liitu koodiga“ ja vajutab „Liitu“. Kontota mängija valib sisselogimise lehel „Liitu koodiga“, kirjutab koodi ja mängijanime ning valib poole ja üksuse. Kood kehtib, kuni mäng lõpeb või aegub.', en: 'The creator sees the six-character code after starting and later in K, and sends the code or the link to the other player, who types it under “Join with a code”. Without an account the same choice is on the login page. The code works until the game ends or expires.' },
+  saving: { et: '1. Mustand: salvestub ise serverisse mõni sekund pärast iga muudatust ja kirjutab eelmise üle. 2. Varasemad seisud: alles on viimased 10, umbes iga 10 minuti järel. 3. Nimega plaan: tekib ainult siis, kui sa ise salvestad, ja seda ei kirjutata kunagi ise üle. 4. Mäng: alguse plaan ja kogu kulg salvestuvad ise, iga 10 sekundi järel sama koopia peale.', en: '1. The draft saves itself to the server a few seconds after every change. 2. The last 10 earlier states, about every 10 minutes. 3. A named plan is made only when you save it and is never overwritten by itself. 4. A game saves its starting plan and whole course by itself every 10 seconds.' },
   // --- menüüde osad ja käsu väljad
   'sec.role': { et: 'Kes sa selles mängus oled: pool, ametikoht ja üksus struktuuris. Mängu ajal rolli ei vahetata.', en: 'Who you are: side, post and unit. The role is locked during a game.' },
   'sec.make': { et: 'KOOSTA: mida sa valmis teed – VA tõenäoline manööver, võtmemaastik, ülesanded jagudele, positsioonid, koondtulealad, pioneerikavand, kaudtulekavand ning probleemid ja toetusvajadus.', en: 'PREPARE: what you produce from the order.' },
@@ -150,6 +159,11 @@ const H: Record<string, Txt> = {
   'bt.sC3': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
   'bt.sC4': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
   'bt.sC5': { et: 'Olukorrahinnangu järeldus: fakt, mis sellest järeldub ja mida see minu plaanis muudab.', en: '' },
+  // --- kaardi otsing
+  place: { et: 'Otsib Eesti aadresse, külasid, talusid ja looduskohti (mäed, järved, metsad) Maa- ja Ruumiameti avalikust aadressiotsingust. Valitud koht tähistatakse, tuuakse ekraani keskele ja näha on umbes 10 × 10 km. Tähist näed ainult sina. Teenusele saadetakse ainult otsingutekst.', en: 'Searches Estonian addresses, villages, farms and natural features (hills, lakes, forests) in the Land and Spatial Development Board address service. The chosen place is marked, centred and shown with about 10 × 10 km around it. Only you see the mark. Only the search text is sent to the service.' },
+  'sec.ordFoeU': { et: 'Sinu oletus, kus vastase üksused võiksid olla ja mida teha: heledad tingmärgid ja manöövrinooled. Need ei osale mängus, ei dikteeri vastasele midagi ja teine pool neid ei näe.', en: 'Your guess of where enemy units may be and what they may do. They take no part in the game and the other side never sees them.' },
+  'sec.ordAreas': { et: 'Kõrgema ülema antud alad: TAI (sihtmärgi huviala), NAI (nimetatud huviala, mida jälgida), koordineerimisala ja hävitusala (killzone). Vali tööriist, klõpsa kaardil nurgad ja vajuta Enter. Nime saab muuta paremal.', en: 'Areas given by the higher commander: TAI, NAI, coordination areas and kill zones. Pick a tool, click the corners and press Enter. Rename on the right.' },
+  'sec.ordHard': { et: 'Veetõkked, soo ja raba. Linnuke näitab samu alasid, mille järgi mäng liikumist arvutab. Puuduva ala saad juurde joonistada: vali tööriist, klõpsa nurgad ja vajuta Enter. Käsitsi joonistatud ala on märge kaardil, mängu liikumist see ei muuda.', en: 'Water, swamp and bog. The checkbox shows the same ground the game uses for movement. Hand-drawn areas are map marks only and do not change movement.' },
 };
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -173,7 +187,8 @@ function show(el: HTMLElement) {
   const no = document.createElement('b');
   no.className = 'infono'; no.textContent = el.dataset.head ?? '';
   pop.append(no, document.createTextNode(helpText(key)));
-  document.body.appendChild(pop);
+  // avatud akna sees peab selgitus olema aknas, muidu jääks see akna taha
+  (el.closest('dialog') ?? document.body).appendChild(pop);
   const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
   pop.style.left = `${Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2))}px`;
   pop.style.top = `${r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6}px`;

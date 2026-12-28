@@ -1,6 +1,7 @@
+import { parseSched, type AreaSched } from '@tkm/engine';
 import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseDate, parseTom, parseWeather,
-  parseDoctrine, parseTactics, type Scenario,
+  parseDoctrine, parseMils, parseTactics, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
   DEFAULT_DIG_MIN, parseArms, parseOdds, type Odds, parseDigMin, parseDrones, parseMission, type MissionKind, type DigLevel, type DroneKit, type TerrainFile,
 } from '@tkm/engine';
@@ -39,27 +40,47 @@ export interface SymbolFeature {
   org?: string;
   /** Ajutiselt kellegi teise alla antud (struktuurisõlm). */
   att?: string;
+  /** Vaatlussuund ja kaitsesuund tuhandikes (0 = põhi). */
+  watch?: number;
+  front?: number;
   /** Reservis: ei ole kaardil ega osale mängus. */
   reserve?: boolean;
+  /** Poole oletus vastase üksusest (menüü B2): ainult kaardil, mängus ei osale ja teine pool seda ei näe. */
+  est?: Side;
   /** Taktikalehe element, kuhu üksus kuulub. */
   el?: string;
   /** Millise üksusena märk mängus osaleb ('none' = ainult kaardil). Puudub = kataloogi vaikeväärtus. */
   game?: UnitType | 'none';
 }
 
-type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'reserve' | 'flank' | 'area' | 'objective' | 'text';
+/** Kõrgema ülema kontrollalad (B4): TAI, NAI, koordineerimisala ja hävitusala. */
+export type CtrlGraphic = 'tai' | 'nai' | 'coord' | 'killzone';
+export const CTRL_AREAS: CtrlGraphic[] = ['tai', 'nai', 'coord', 'killzone'];
+export const isCtrl = (g: GraphicType): g is CtrlGraphic => (CTRL_AREAS as GraphicType[]).includes(g);
+/** Nimi kaardil, kui alale oma nime pole antud. */
+export const CTRL_SHORT: Record<CtrlGraphic, string> = { tai: 'TAI', nai: 'NAI', coord: 'KOORD', killzone: 'KZ' };
+/** Käsitsi joonistatud raskesti läbitavad alad (B5): veetõke, soo, raba, muu. */
+export type ObstacleGraphic = 'ob_water' | 'ob_swamp' | 'ob_bog' | 'ob_other';
+export const OB_AREAS: ObstacleGraphic[] = ['ob_water', 'ob_swamp', 'ob_bog', 'ob_other'];
+export const isObstacle = (g: string): g is ObstacleGraphic => (OB_AREAS as string[]).includes(g);
+export const OB_COLORS: Record<ObstacleGraphic, string> = { ob_water: '#1565d8', ob_swamp: '#9a3fa0', ob_bog: '#8a6414', ob_other: '#444444' };
+type BaseGraphic = 'boundary' | 'phase' | 'attack' | 'axis' | 'supatk' | 'reserve' | 'flank' | 'area' | 'objective' | 'text'
+  /** Kaugtule tulepositsioon ja sihtmärgid, punktmärk lühendiga ning tule alustamise joon. */
+  | 'firepos' | 'tgt' | 'tgtline' | 'tgtarea' | 'point' | 'fireline' | CtrlGraphic | ObstacleGraphic;
 /** Kaitserajatised: mõjutavad mängus varjet ja liikumist (mängumootori works.ts). */
 export type WorkGraphic = 'trench' | 'bunker' | 'strongpoint' | 'wire' | 'atditch' | 'minefield';
 /** Tegevuse tingmärgi võti failist tasks.ts (algab "t_"). */
 export type GraphicType = BaseGraphic | WorkGraphic | `t_${string}`;
-export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text'];
+export const GRAPHIC_TYPES: GraphicType[] = ['boundary', 'phase', 'attack', 'axis', 'supatk', 'reserve', 'flank', 'area', 'objective', 'text', 'firepos', 'tgt', 'tgtline', 'tgtarea', 'point', 'fireline', 'tai', 'nai', 'coord', 'killzone', 'ob_water', 'ob_swamp', 'ob_bog', 'ob_other'];
 export const WORK_GRAPHICS: WorkGraphic[] = ['trench', 'bunker', 'strongpoint', 'wire', 'atditch', 'minefield'];
-const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield'];
+const AREAS: GraphicType[] = ['area', 'objective', 'strongpoint', 'minefield', 'tgtarea', 'tai', 'nai', 'coord', 'killzone', 'ob_water', 'ob_swamp', 'ob_bog', 'ob_other'];
+const POINTS: GraphicType[] = ['text', 'bunker', 'firepos', 'tgt', 'point'];
+export const isPoint = (g: GraphicType) => POINTS.includes(g);
 export const isArea = (g: GraphicType) => AREAS.includes(g);
 /** Mitu punkti on vaja vähemalt. */
-export const minPoints = (g: GraphicType) => (g === 'text' || g === 'bunker' ? 1 : isArea(g) ? 3 : 2);
+export const minPoints = (g: GraphicType) => (isPoint(g) ? 1 : isArea(g) ? 3 : 2);
 /** Joonis on valmis kohe, kui nii palju punkte on pandud (muidu lõpetab topeltklõps või Enter). */
-export const maxPoints = (g: GraphicType) => (g === 'text' || g === 'bunker' ? 1 : isTask(g) ? 2 : Infinity);
+export const maxPoints = (g: GraphicType) => (isPoint(g) ? 1 : isTask(g) ? 2 : Infinity);
 /** Mis nimega liiki näidatakse: joonised i18n võtmega g_<liik>, tegevused failist tasks.ts. */
 export const GRAPHIC_KEYS = new Set<string>([...GRAPHIC_TYPES, ...WORK_GRAPHICS, ...TASKS.map((x) => x.key)]);
 
@@ -71,6 +92,16 @@ export interface GraphicFeature {
   color: 'b' | 'r' | 'k';
   /** Kelle hinnang vastase tegevusest see on: teise poole värviga joonis, mida näeb ainult hindaja. */
   est?: Side;
+  /** Kõrgema ülema käsuga ülevalt määratud märk (menüü B1, upmap.ts). */
+  up?: true;
+  /** Kes vastutusala sees vastutab (üksuse nimi vaba tekstina). */
+  resp?: string;
+  /** Kes vastutab teisel pool piiri: alal väljaspool, piirjoonel lõuna või ida pool (`resp` on siis põhja või lääne pool). */
+  outer?: string;
+  /** Vastutusala etapp, ajavahemik ja üleandmine. */
+  sched?: AreaSched;
+  /** Ajajoone aeg (nt D+3, H+2, 14:00): joon läheb selle järgi Timeline’i. */
+  when?: string;
   label: string;
   coords: LngLat[];
 }
@@ -111,6 +142,8 @@ export interface Plan {
   odds?: Odds;
   /** Muudetud relvastuse seaded üksuse liigi kaupa. */
   arms?: Scenario['arms'];
+  /** Mängijate valikus (K) kummalegi poolele valitud struktuuriüksus: jääb alles ka siis, kui üksusi veel kaardil ei ole. */
+  structure?: Partial<Record<Side, string>>;
   /** Mängu algus: kellaaeg minutites keskööst ja kuu 1–12 (määrab valguse). */
   startMin: number;
   month: number;
@@ -155,6 +188,11 @@ export class PlanStore {
   temp = false;
   /** Plaani ainult vaadatakse (kaaslane kirjutab või olukord pole veel avatud). */
   locked = false;
+  /** Millal mustand viimati brauserisse jõudis; `draftFail` = brauser ei võtnud seda vastu (täis või keelatud). */
+  draftAt = 0;
+  draftFail = false;
+  /** Käimasolev muudatus on teise plaani avamine (kuulajatele). */
+  replaced = false;
 
   constructor() {
     this.plan = load() ?? emptyPlan();
@@ -205,13 +243,15 @@ export class PlanStore {
   reset(p: Plan) {
     this.undoStack = []; this.redoStack = [];
     this.plan = p;
+    this.replaced = true;
     this.emit();
+    this.replaced = false;
   }
 
   find(id: string | null) { return id ? this.plan.features.find((f) => f.id === id) ?? null : null; }
 
   private emit() {
-    if (!this.temp) save(this.plan);
+    if (!this.temp) { this.draftFail = !save(this.plan); if (!this.draftFail) this.draftAt = Date.now(); }
     for (const l of this.listeners) l();
   }
 }
@@ -223,8 +263,8 @@ function load(): Plan | null {
     return s ? validatePlan(JSON.parse(s)) : null;
   } catch { return null; }
 }
-function save(p: Plan) {
-  try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* täis või puudub */ }
+function save(p: Plan): boolean {
+  try { localStorage.setItem(KEY, JSON.stringify(p)); return true; } catch { return false; /* täis või puudub */ }
 }
 
 const isLL = (p: unknown): p is LngLat => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
@@ -250,17 +290,19 @@ export function validatePlan(raw: any): Plan {
         ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}),
         ...(parseDrones(f.drones) ? { drones: parseDrones(f.drones) } : {}),
         ...(parseMission(f.task) ? { task: parseMission(f.task) } : {}),
+        ...(parseMils(f.watch) !== undefined ? { watch: parseMils(f.watch) } : {}), ...(parseMils(f.front) !== undefined ? { front: parseMils(f.front) } : {}),
         ...(typeof f.el === 'string' && f.el ? { el: f.el.slice(0, 24) } : {}),
         ...(typeof f.org === 'string' && f.org ? { org: f.org.slice(0, 64) } : {}),
         ...(typeof f.att === 'string' && f.att ? { att: f.att.slice(0, 64) } : {}), ...(f.reserve === true ? { reserve: true } : {}),
         ...(typeof f.app6 === 'string' && /^\d{12}$/.test(f.app6) ? { app6: f.app6 } : {}),
+        ...(['b', 'r'].includes(f.est) ? { est: f.est } : {}),
         ...(f.game === 'none' || (typeof f.game === 'string' && f.game in UNITS) ? { game: f.game } : {}),
       });
     } else if (f.kind === 'graphic' && Array.isArray(f.coords) && f.coords.every(isLL) && GRAPHIC_KEYS.has(f.gtype)) {
       features.push({
         id: String(f.id), kind: 'graphic', layer, gtype: f.gtype, color: ['b', 'r', 'k'].includes(f.color) ? f.color : 'k',
         ...(['b', 'r'].includes(f.est) && ['b', 'r'].includes(f.color) && f.est !== f.color ? { est: f.est } : {}),
-        label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
+        ...(f.up === true ? { up: true } : {}), ...(typeof f.resp === 'string' && f.resp ? { resp: f.resp.slice(0, 60) } : {}), ...(typeof f.outer === 'string' && f.outer ? { outer: f.outer.slice(0, 60) } : {}), ...(parseSched(f.sched) ? { sched: parseSched(f.sched) } : {}), ...(typeof f.when === 'string' && f.when ? { when: f.when.slice(0, 20) } : {}), label: String(f.label ?? '').slice(0, 60), coords: f.coords.slice(0, 500),
       });
     }
   }
@@ -271,6 +313,7 @@ export function validatePlan(raw: any): Plan {
     area: raw.area && Array.isArray(raw.area.bbox) && raw.area.terrain ? raw.area : null,
     durationMin: Number.isFinite(raw.durationMin) ? raw.durationMin : 30,
     digMin: parseDigMin(raw.digMin), ...(raw.odds ? { odds: parseOdds(raw.odds) } : {}), ...(parseArms(raw.arms) ? { arms: parseArms(raw.arms) } : {}),
+    ...(raw.structure && typeof raw.structure === 'object' ? { structure: Object.fromEntries((['b', 'r'] as Side[]).flatMap((s) => (typeof raw.structure[s] === 'string' && raw.structure[s] ? [[s, raw.structure[s].slice(0, 64)]] : []))) } : {}),
     startMin: Number.isFinite(raw.startMin) ? raw.startMin : GAME_DEFAULTS.startMin,
     ...(date ? { date } : {}), month: date ? +date.slice(5, 7) : Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,

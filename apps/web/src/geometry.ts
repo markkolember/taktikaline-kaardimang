@@ -1,9 +1,15 @@
 import type { Feature, Geometry } from 'geojson';
 import type { GraphicFeature, LngLat } from './plan';
-import { isArea } from './plan';
+import { whenText } from '@tkm/engine';
+import { areaNote, phaseName, type SchedCtx } from './sched';
+import { CTRL_SHORT, OB_COLORS, isArea, isCtrl, isObstacle } from './plan';
+import { OB_SHORT } from './hardground';
+import { pointIconId } from './pointmarks';
 import { task } from './tasks';
 
 export const COLORS = { b: '#1d6fe0', r: '#e0261d', k: '#111111' } as const;
+/** Poole oma arvamus vastase kohta (joonisel on `est`): sama värv heledalt. */
+export const EST_COLORS = { b: '#5ba8ff', r: '#ff6f66', k: '#111111' } as const;
 
 type M = [number, number];
 
@@ -64,9 +70,44 @@ function crosses(c: LngLat[], base: Record<string, unknown>): Feature[] {
   return lines.length ? [f({ type: 'MultiLineString', coordinates: lines }, { ...base, role: 'line', width: 2, dash: 0 })] : [];
 }
 
+/** Kiri joone otsas: algab otsast `end`, läheb joonega samas suunas edasi (suunast `from`) ja ei ole kunagi tagurpidi. */
+function endLabel(to: (m: M) => LngLat, from: M, end: M, text: string, base: Record<string, unknown>): Feature {
+  let rot = (-Math.atan2(end[1] - from[1], end[0] - from[0]) * 180) / Math.PI, anchor = 'left';
+  if (rot > 90 || rot < -90) { rot += rot > 0 ? -180 : 180; anchor = 'right'; }
+  return f({ type: 'Point', coordinates: to(end) }, { ...base, role: 'endlabel', text, rot, anchor, size: 13 });
+}
+
+/** Kas joon kulgeb pigem ida-lääne suunas: siis on selle pooled põhi ja lõuna, muidu lääs ja ida. */
+export function isFlat(c: LngLat[]) {
+  const P = proj(c[0]), [x, y] = P.to(c[c.length - 1]);
+  return Math.abs(x) >= Math.abs(y);
+}
+const inside = (p: M, ring: M[]) => ring.slice(1).reduce((n, b, i) => {
+  const a = ring[i];
+  return (a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + ((p[1] - a[1]) / (b[1] - a[1])) * (b[0] - a[0]) ? !n : n;
+}, false);
+/** Piki lõiku korduv nimi; `off` 1 = liikumise suunast paremal, -1 = vasakul. Lõik on alati läänest itta, et kiri poleks tagurpidi. */
+const along2 = (to: (m: M) => LngLat, a: M, b: M, text: string | undefined, off: number, base: Record<string, unknown>): Feature[] =>
+  text ? [f({ type: 'LineString', coordinates: [to(a), to(b)] }, { ...base, role: 'along', text, off, size: 12 })] : [];
+
+/** 45-kraadised viirujooned hulknurga sees. */
+function hatch(ring: M[]): M[][] {
+  // pööratud teljestik: u piki viiru, v risti sellega
+  const r = ring.map(([x, y]): M => [x + y, y - x]), vs = r.map((q) => q[1]);
+  const lo = Math.min(...vs), hi = Math.max(...vs), gap = (hi - lo) / 12, out: M[][] = [];
+  const back = (u: number, v: number): M => [(u - v) / 2, (u + v) / 2];
+  for (let v = lo + gap / 2; gap > 0 && v < hi; v += gap) {
+    const us = r.slice(1).flatMap((b, i) => { const a = r[i]; return (a[1] > v) !== (b[1] > v) ? [a[0] + ((v - a[1]) / (b[1] - a[1])) * (b[0] - a[0])] : []; }).sort((a, b) => a - b);
+    for (let k = 0; k + 1 < us.length; k += 2) out.push([back(us[k], v), back(us[k + 1], v)]);
+  }
+  return out;
+}
+
 /** Teeb taktikalisest joonisest kaardi jaoks GeoJSON-objektid: jooned, pinnad ja sildid. */
-export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[] {
-  const color = COLORS[g.color];
+export function graphicToGeoJSON(g: GraphicFeature, selected = false, ctx: SchedCtx = { start: 600, lines: [] }): Feature[] {
+  // vastutusala piir ja ülevalt antud ajajoon on mustad; värviväli jääb poole omaks, et vastasele joont ei saadetaks
+  const black = !g.est && (g.gtype === 'boundary' || (!!g.up && (g.gtype === 'area' || g.gtype === 'phase')));
+  const color = black ? COLORS.k : (g.est ? EST_COLORS : COLORS)[g.color];
   const base = { fid: g.id, color, sel: selected ? 1 : 0 };
   const c = g.coords;
   if (!c.length) return [];
@@ -80,6 +121,7 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
       ...(g.label ? [f({ type: 'Point', coordinates: B.from([0, -r * 2]) }, { ...base, role: 'label', text: g.label, size: 12 })] : []),
     ];
   }
+  if (g.gtype === 'firepos' || g.gtype === 'tgt' || g.gtype === 'point') return [f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'icon', icon: pointIconId(g.gtype, color, selected, g.label) })];
   if (c.length < 2) return [f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'vertex' })];
 
   const tk = task(g.gtype);
@@ -94,27 +136,87 @@ export function graphicToGeoJSON(g: GraphicFeature, selected = false): Feature[]
     ];
   }
 
+  if (g.gtype === 'area' && g.up && !g.est) {
+    const ring = [...c, c[0]], P = proj(c[0]), m = ring.map(P.to);
+    // kiri jätkab pikimat külge mõlemas otsas
+    let i = 1;
+    for (let k = 2; k < m.length; k++) if (len(m[k - 1], m[k]) > len(m[i - 1], m[i])) i = k;
+    const text = g.label;
+    return [
+      f({ type: 'Polygon', coordinates: [ring] }, { ...base, role: 'fill', opacity: 0.04 }),
+      f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 3, dash: 0 }),
+      // vastutaja sees ja naaber väljas, iga külje kõrval
+      ...m.slice(1).flatMap((b, k) => {
+        const a = m[k], [from, to] = b[0] > a[0] || (b[0] === a[0] && b[1] > a[1]) ? [a, b] : [b, a], d = norm(from, to);
+        // liikumise suunast paremal olev punkt: kas see on ala sees
+        const right = inside([(from[0] + to[0]) / 2 + d[1], (from[1] + to[1]) / 2 - d[0]], m) ? 1 : -1;
+        return [...along2(P.from, from, to, g.resp, right, base), ...along2(P.from, from, to, g.outer, -right, base)];
+      }),
+      ...(areaNote(g, ctx) ? [f({ type: 'Point', coordinates: centroid(c) }, { ...base, role: 'label', text: areaNote(g, ctx), size: 13 })] : []),
+      ...(text ? [endLabel(P.from, m[i - 1], m[i], text, base), endLabel(P.from, m[i], m[i - 1], text, base)] : []),
+    ];
+  }
+
+  // kontrollalad: pidev must piir, nimi keskel; hävitusala on viirutatud
+  if (isCtrl(g.gtype)) {
+    const ring = [...c, c[0]], P = proj(c[0]), line = g.est ? color : COLORS.k;
+    const style = { ...base, color: line };
+    return [
+      f({ type: 'Polygon', coordinates: [ring] }, { ...style, role: 'fill', opacity: 0.04 }),
+      f({ type: 'LineString', coordinates: ring }, { ...style, role: 'line', width: 2.5, dash: 0 }),
+      ...(g.gtype === 'killzone' ? [f({ type: 'MultiLineString', coordinates: hatch(ring.map(P.to)).map((l) => l.map(P.from)) }, { ...style, role: 'line', width: 1, dash: 0 })] : []),
+      f({ type: 'Point', coordinates: centroid(c) }, { ...style, role: 'label', text: g.label || CTRL_SHORT[g.gtype], size: 14 }),
+    ];
+  }
+
+  // raskesti läbitav ala: värviline viirutus, et erineks kõrgema ülema aladest
+  if (isObstacle(g.gtype)) {
+    const ring = [...c, c[0]], P = proj(c[0]), style = { ...base, color: OB_COLORS[g.gtype] };
+    return [
+      f({ type: 'Polygon', coordinates: [ring] }, { ...style, role: 'fill', opacity: 0.18 }),
+      f({ type: 'LineString', coordinates: ring }, { ...style, role: 'line', width: 2.5, dash: 0 }),
+      f({ type: 'MultiLineString', coordinates: hatch(ring.map(P.to)).map((l) => l.map(P.from)) }, { ...style, role: 'line', width: 1.5, dash: 0 }),
+      f({ type: 'Point', coordinates: centroid(c) }, { ...style, role: 'label', text: g.label || OB_SHORT[g.gtype], size: 13 }),
+    ];
+  }
+
   if (isArea(g.gtype)) {
     const ring = [...c, c[0]];
     const out = [
       ...(g.gtype === 'strongpoint' ? teeth([...ring], 14, base) : []),
       f({ type: 'Polygon', coordinates: [ring] }, { ...base, role: 'fill', opacity: g.gtype === 'minefield' ? 0.18 : 0.08 }),
-      f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 2.5, dash: g.gtype === 'area' ? 1 : 0 }),
+      f({ type: 'LineString', coordinates: ring }, { ...base, role: 'line', width: 2.5, dash: g.gtype === 'area' || g.gtype === 'tgtarea' ? 1 : 0 }),
     ];
     const prefix = g.gtype === 'objective' ? 'OBJ ' : g.gtype === 'minefield' ? 'M ' : '';
-    out.push(f({ type: 'Point', coordinates: centroid(c) }, { ...base, role: 'label', text: (prefix + g.label).trim() || (g.gtype === 'minefield' ? 'M' : ''), size: 14 }));
+    out.push(f({ type: 'Point', coordinates: centroid(c) }, { ...base, role: 'label', text: [(prefix + g.label).trim(), g.resp].filter(Boolean).join('\n') || (g.gtype === 'minefield' ? 'M' : ''), size: 14 }));
     return out;
   }
 
   const P = proj(c[0]);
   const m = c.map(P.to);
+  // joonsihtmärk: joon risti otstega; tule alustamise joon: paks katkendjoon
+  if (g.gtype === 'tgtline' || g.gtype === 'fireline') {
+    const out = [f({ type: 'LineString', coordinates: c }, { ...base, role: 'line', width: 3, dash: g.gtype === 'fireline' ? 1 : 0 })];
+    if (g.gtype === 'tgtline') for (const [a, b] of [[m[0], m[1]], [m[m.length - 1], m[m.length - 2]]] as [M, M][]) {
+      const d = norm(a, b), s = Math.max(12, polyLen(m) * 0.05);
+      out.push(f({ type: 'LineString', coordinates: [[a[0] - d[1] * s, a[1] + d[0] * s] as M, [a[0] + d[1] * s, a[1] - d[0] * s] as M].map(P.from) }, { ...base, role: 'line', width: 3, dash: 0 }));
+    }
+    if (g.label) out.push(f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'label', text: g.label, size: 13 }));
+    return out;
+  }
   if (g.gtype === 'boundary' || g.gtype === 'phase') {
     const out = [f({ type: 'LineString', coordinates: c }, { ...base, role: 'line', width: g.gtype === 'boundary' ? 3 : 2.5, dash: g.gtype === 'phase' ? 1 : 0 })];
-    const text = g.gtype === 'phase' ? `PL ${g.label}`.trim() : g.label;
-    if (text) {
-      out.push(f({ type: 'Point', coordinates: c[0] }, { ...base, role: 'label', text, size: 13 }));
-      out.push(f({ type: 'Point', coordinates: c[c.length - 1] }, { ...base, role: 'label', text, size: 13 }));
+    const text = g.gtype !== 'phase' ? g.label : g.when ? [phaseName(g.label), whenText(g.when, ctx.start, ctx.date)].filter(Boolean).join(' ') : `PL ${g.label}`.trim();
+    if (g.gtype === 'boundary' && (g.resp || g.outer)) {
+      // `resp` on põhja (või lääne) pool, `outer` lõuna (või ida) pool
+      const flat = isFlat(c), v: M = [m[m.length - 1][0] - m[0][0], m[m.length - 1][1] - m[0][1]], fwd = (flat ? v[0] : v[1]) >= 0;
+      for (let k = 1; k < m.length; k++) {
+        let [from, to] = fwd ? [m[k - 1], m[k]] : [m[k], m[k - 1]], left = -1;
+        if (to[0] < from[0]) { [from, to] = [to, from]; left = 1; }
+        out.push(...along2(P.from, from, to, g.resp, left, base), ...along2(P.from, from, to, g.outer, -left, base));
+      }
     }
+    if (text) out.push(endLabel(P.from, m[1], m[0], text, base), endLabel(P.from, m[m.length - 2], m[m.length - 1], text, base));
     return out;
   }
 

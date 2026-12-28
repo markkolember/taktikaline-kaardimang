@@ -2,6 +2,7 @@ import maplibregl, { type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Feature } from 'geojson';
 import { COLORS } from './geometry';
+import { pointImage } from './pointmarks';
 import type { Settings } from './settings';
 import type { SymbolImage } from './symbols';
 import { BASEMAPS, OVERLAYS } from './maplayers';
@@ -19,12 +20,27 @@ const offsetOf = (x: string, y: string): any => {
   return ['interpolate', ['linear'], ['coalesce', ['get', x], 0], -4096, at(-4096), 4096, at(4096)];
 };
 
+// --- Algvaade: koht, kus kasutaja viimati oli, esimesel korral kogu Eesti ---
+
+const VIEW_KEY = 'tkm-view';
+const ESTONIA: [number, number, number, number] = [21.7, 57.45, 28.3, 59.75];
+function startView(): Partial<maplibregl.MapOptions> {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY) || 'null');
+    if (Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) && Math.abs(v[0]) <= 180 && Math.abs(v[1]) <= 85) return { center: [v[0], v[1]], zoom: v[2] };
+  } catch { /* localStorage puudub või on vigane */ }
+  return { bounds: ESTONIA, fitBoundsOptions: { padding: 20 } };
+}
+function keepView(map: MLMap) {
+  const c = map.getCenter();
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify([+c.lng.toFixed(5), +c.lat.toFixed(5), +map.getZoom().toFixed(2)])); } catch { /* */ }
+}
+
 export function createMap(container: HTMLElement, s: Settings): MLMap {
   registerLest();
   const map = new maplibregl.Map({
     container,
-    center: [24.05, 59.32],
-    zoom: 13,
+    ...startView(),
     maxZoom: 20,
     hash: false,
     attributionControl: { compact: true },
@@ -46,6 +62,7 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
+  map.on('moveend', () => keepView(map));
   map.on('load', () => {
     addOverlayLayers(map);
     applyBasemap(map, s);
@@ -95,6 +112,21 @@ function addOverlayLayers(map: MLMap) {
   map.addLayer({ id: 'g-sel', type: 'line', source: 'graphics', filter: ['all', ['==', ['get', 'role'], 'line'], ['==', ['get', 'sel'], 1]], paint: { 'line-color': '#f2b631', 'line-width': ['+', ['get', 'width'], 6], 'line-opacity': 0.7 } });
   map.addLayer({ id: 'g-line', type: 'line', source: 'graphics', filter: ['all', ['==', ['get', 'role'], 'line'], ['==', ['get', 'dash'], 0]], paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'] } });
   map.addLayer({ id: 'g-dash', type: 'line', source: 'graphics', filter: ['all', ['==', ['get', 'role'], 'line'], ['==', ['get', 'dash'], 1]], paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], 'line-dasharray': [3, 2] } });
+  map.on('styleimagemissing', (e) => { const img = pointImage(e.id); if (img && !map.hasImage(e.id)) map.addImage(e.id, img, { pixelRatio: 2 }); });
+  map.addLayer({ id: 'g-icon', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'icon'], layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  // vastutaja nimi piki piiri: vahemaa on ekraanil püsiv ja kattuvad kirjad jäetakse ära
+  map.addLayer({
+    id: 'g-along', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'along'],
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 150, 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-keep-upright': false, 'text-max-angle': 30,
+      'text-offset': ['case', ['>', ['get', 'off'], 0], ['literal', [0, 0.9]], ['literal', [0, -0.9]]] },
+    paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
+  });
+  map.addLayer({
+    id: 'g-end', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'endlabel'],
+    layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-rotate': ['get', 'rot'], 'text-anchor': ['get', 'anchor'], 'text-rotation-alignment': 'map', 'text-allow-overlap': true, 'text-max-width': 40,
+      'text-offset': ['case', ['==', ['get', 'anchor'], 'left'], ['literal', [0.4, 0]], ['literal', [-0.4, 0]]] },
+    paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
+  });
   map.addLayer({
     id: 'g-label', type: 'symbol', source: 'graphics', filter: ['==', ['get', 'role'], 'label'],
     layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-allow-overlap': true },
@@ -153,15 +185,16 @@ function addOverlayLayers(map: MLMap) {
     },
     paint: { 'icon-opacity': ['coalesce', ['get', 'op'], 1] },
   });
-  map.addLayer({
-    id: 'sym-hp', type: 'symbol', source: 'symbols', filter: ['has', 'hp'],
-    layout: { 'text-field': ['get', 'hp'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': offsetOf('hx', 'hy'), 'text-allow-overlap': true },
+  // seis märgi all: kattuvatest jääb nähtavale üks, valitud üksuse oma on alati näha (ülemine kiht saab koha enne)
+  for (const sel of [0, 1]) map.addLayer({
+    id: sel ? 'sym-hp-sel' : 'sym-hp', type: 'symbol', source: 'symbols', filter: ['all', ['has', 'hp'], ['==', ['coalesce', ['get', 'keep'], 0], sel]],
+    layout: { 'text-field': ['get', 'hp'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': offsetOf('hx', 'hy'), 'text-padding': 1, 'text-allow-overlap': !!sel },
     paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
 
   // joonistamine ja tippude käepidemed
-  map.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': '#f2b631', 'line-width': 2, 'line-dasharray': [2, 2] } });
-  map.addLayer({ id: 'draft-pt', type: 'circle', source: 'draft', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 4, 'circle-color': '#f2b631' } });
+  map.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': ['coalesce', ['get', 'color'], '#f2b631'], 'line-width': 2, 'line-dasharray': [2, 2] } });
+  map.addLayer({ id: 'draft-pt', type: 'circle', source: 'draft', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 4, 'circle-color': ['coalesce', ['get', 'color'], '#f2b631'] } });
   map.addLayer({ id: 'handles', type: 'circle', source: 'handles', paint: { 'circle-radius': ['case', ['has', 'mi'], 5, 6], 'circle-color': ['case', ['has', 'mi'], '#f2b631', '#fff'], 'circle-stroke-color': ['case', ['has', 'mi'], '#fff', '#f2b631'], 'circle-stroke-width': ['case', ['has', 'mi'], 1.5, 2.5] } });
 }
 

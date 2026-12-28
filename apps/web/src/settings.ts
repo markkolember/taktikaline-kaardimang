@@ -44,6 +44,10 @@ export interface Settings {
   /** Olukorra analüüsi kihid (analysis.ts). */
   analysis: AnalysisKey[];
   showTerrain: boolean;
+  /** Raskesti läbitava maastiku kiht (B5). */
+  showHard: boolean;
+  /** Kas planeerimisel näidatakse oma vastase analüüsi kilet (menüü B2). */
+  estMap: boolean;
   /** 3D-vaade: maapind kõrguste järgi ja kui mitu korda kõrgusi võimendatakse. */
   relief: boolean;
   exag: number;
@@ -57,8 +61,8 @@ export interface Settings {
   assist: boolean;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
-  /** Menüüde olek: avatud ja kinnitatud osad, ajagraafik, kinni lükatud küljemenüüd, kiirmenüü. */
-  ui: { open: string[]; pins: string[]; timeline: boolean; hidden: string[]; quick: boolean; news: number; /** Sündmuste logi on lahti. */ log: boolean };
+  /** Menüüde olek: avatud ja kinnitatud osad, Timeline, kinni lükatud küljemenüüd, kiirmenüü. */
+  ui: { open: string[]; pins: string[]; timeline: boolean; /** Timeline’i sündmused on lahti; suletult on näha ainult kellaajad. */ tlOpen: boolean; hidden: string[]; /** Riba „Lahingutoimingud“: 0 ainult kiri, 1 üks rida, 2 kaks rida. */ quick: 0 | 1 | 2; news: number; /** Sündmuste logi on lahti. */ log: boolean };
 }
 /** Kui menüüde ülesehitus muutub, suurenda seda: siis algavad avatud ja kinnitatud osad kõigil üks kord algusest. */
 const UI_NEWS = 3;
@@ -73,13 +77,15 @@ export const DEFAULT_SETTINGS: Settings = {
   opacity: {},
   analysis: [],
   showTerrain: false,
+  showHard: false,
+  estMap: true,
   relief: false,
   exag: 2,
   buildings3d: true,
   mgrs: false,
   assist: true,
   sound: true,
-  ui: { open: ['role', 'own', 'run', 'troops', 'orders', 'props', 'players'], pins: [], timeline: true, hidden: [], quick: true, news: UI_NEWS, log: true },
+  ui: { open: ['role', 'own', 'run', 'troops', 'orders', 'props', 'players'], pins: [], timeline: true, tlOpen: false, hidden: [], quick: 1, news: UI_NEWS, log: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
     { key: 'pair', abbr: 'LP', label: 'l_pair', size: 2, minZoom: 17.3, enabled: true, echelon: '-' },
@@ -115,7 +121,7 @@ export function parseSettings(s: any): Settings {
       for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
       const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).slice(0, 80) : def), u = s.ui ?? {};
       const ui: Settings['ui'] = {
-        open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : d.ui.open, news: UI_NEWS, pins: u.news === UI_NEWS ? strs(u.pins, d.ui.pins) : [], timeline: u.timeline !== false, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick !== false, log: u.log !== false,
+        open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : d.ui.open, news: UI_NEWS, pins: u.news === UI_NEWS ? strs(u.pins, d.ui.pins) : [], timeline: u.timeline !== false, tlOpen: u.tlOpen === true, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick === false || u.quick === 0 ? 0 : u.quick === 2 ? 2 : 1, log: u.log !== false,
       };
       return { ...d, ...s, overlays, analysis: ANALYSIS_KEYS.filter((k) => Array.isArray(s.analysis) && s.analysis.includes(k)), bases: bases.length ? bases : d.bases, levels, rel, show, showE, who, ui };
     }

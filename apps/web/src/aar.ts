@@ -129,7 +129,7 @@ export class ReplaySession implements Session {
 /** Laeb salvestise serverist. Server annab selle ainult osalejale või adminile ja alles pärast mängu lõppu. */
 export async function loadReplay(code: string): Promise<ReplaySession> {
   const r = await api<any>('/api/aar', { code });
-  return new ReplaySession({ scenario: parseScenario(r.head.scenario), ai: r.head.ai ?? [], command: r.head.command, frames: r.frames, plan: r.head.plan ?? [], over: { winner: r.info.winner ?? null, reason: r.info.reason } }, r.name, code);
+  return new ReplaySession({ scenario: parseScenario(r.head.scenario), ai: r.head.ai ?? [], command: r.head.command, frames: r.frames, plan: r.head.plan ?? [], hide: r.head.hide, over: { winner: r.info.winner ?? null, reason: r.info.reason } }, r.name, code);
 }
 
 // --- Menüü: vaataja, võrdlus plaaniga ja pöördepunktid ---
@@ -137,7 +137,7 @@ export async function loadReplay(code: string): Promise<ReplaySession> {
 const chip = (attr: string, on: boolean, label: string) => `<button ${attr} class="${on ? 'on' : ''}">${esc(label)}</button>`;
 
 export function watchHtml(s: ReplaySession, speed: number): string {
-  return `<div class="chips" role="group" aria-label="${esc(t('aarWho'))}">${(['all', 'b', 'r'] as Who[]).map((w) => chip(`data-who="${w}"`, s.who === w, t(w === 'all' ? 'aarAll' : w === 'b' ? 'sideB' : 'sideR'))).join('')}</div>
+  return `${s.replay.hide?.length ? `<p class="warnp">${esc(t('aarHidden'))}</p>` : ''}<div class="chips" role="group" aria-label="${esc(t('aarWho'))}">${(['all', 'b', 'r'] as Who[]).map((w) => chip(`data-who="${w}"`, s.who === w, t(w === 'all' ? 'aarAll' : w === 'b' ? 'sideB' : 'sideR'))).join('')}</div>
     <p class="small">${esc(t(s.who === 'all' ? 'aarAllHelp' : 'aarSideHelp'))}</p>
     <div class="chips" role="group" aria-label="${esc(t('speed'))}">${AAR_SPEEDS.map((x) => chip(`data-sp="${x}"`, speed === x, `${x}×`)).join('')}</div>
     <label class="chk"><input type="checkbox" data-aar="plan" ${s.show.plan ? 'checked' : ''}> ${esc(t('aarPlanLines'))}</label>

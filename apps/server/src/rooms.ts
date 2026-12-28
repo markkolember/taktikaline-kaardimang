@@ -1,4 +1,5 @@
 import { WebSocket } from 'ws';
+import { randomInt } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
@@ -6,12 +7,15 @@ import {
   parseShell, gameAt, AI_LEVELS, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
   type AiLevel, type Replay, type Command, type Scenario, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
-import type { AiSide, ClientMsg, Peers, ServerMsg } from './protocol.js';
+import type { AiSide, ClientMsg, NewGame, Peers, ServerMsg } from './protocol.js';
+import { Limiter } from './auth.js';
+import { gameName } from './names.js';
 import type { OpGame } from './ops.js';
+import { renameIn, renameTitle } from './rename.js';
 import { nextPhase, newTom, openScenario, parseTomState, planFor, saveDraft, lockPlan, tomStatus, writerOf, type Tom } from './tom.js';
 
 /** Sisseloginud mängija, kelle server WebSocketi ühendusel tuvastas. */
-export interface Account { id: number; username: string; admin: boolean }
+export interface Account { id: number; username: string; admin: boolean; /** Koodiga liitunud külaline: tema ainus mäng. */ guest?: string }
 
 interface Player {
   ws: WebSocket;
@@ -59,8 +63,17 @@ interface Room {
   command: Partial<Record<Side, Command>> | null;
   /** Kõik kontod, kes on mängus osalenud: nemad tohivad järelarutelu avada. */
   who: number[];
+  /** Osalejate kasutajanimed ja lahingu algus: nendest tuleb mängu salvestuse nimi. */
+  names: string[];
+  started?: number;
+  /** Kumma poole eest konto selles mängus on. Lahingu ajal teist poolt võtta ei saa. */
+  sides: Record<number, Side>;
+  /** Pooled, millel on teise inimese salvestatud plaan, aga mida ükski inimene selles mängus ei mängi: mängija seda plaani ka pärast lõppu ei näe. */
+  hide: Side[];
   /** Admin-kontode enda valitud vaade (konto järgi, et see jääks ühenduse katkemisel alles). */
   eyes: Map<number, Eye>;
+  /** Avalik mäng on kõigi liitumise loendis, privaatsega liitutakse koodiga. Puudub, kui looja ei ole valinud (vanemad mängud). */
+  pub?: boolean;
   /** Valmis mäng, millest see tuba tehti: selle järgi leiavad pooled üksteist ilma koodita. */
   op?: number;
 }
@@ -68,6 +81,10 @@ interface Room {
 function oldCommand(c: any, ai?: Side[]): Room['command'] {
   if (!c || typeof c !== 'object') return null;
   return typeof c.coa === 'string' ? { [ai?.[0] ?? 'r']: c } : c;
+}
+/** Salvestatud mängijate pooled. Vanemas salvestuses neid ei ole: siis lukustub pool järgmisel liitumisel. */
+function parseSides(x: any): Room['sides'] {
+  return Object.fromEntries(Object.entries(x && typeof x === 'object' ? x : {}).filter(([k, s]) => Number.isInteger(+k) && (s === 'b' || s === 'r'))) as Room['sides'];
 }
 /** Pooled, mida juhib arvuti. Mängija enda pool see olla ei saa, mõlemat poolt korraga saab arvutile anda ainult admini rollis. */
 function aiSides(ai: AiSide | undefined, role: Role): Side[] {
@@ -78,6 +95,12 @@ function aiSides(ai: AiSide | undefined, role: Role): Side[] {
 /** Kiirus, millega algab arvuti mäng arvuti vastu. */
 const WATCH_SPEED = 5;
 /** Käimasolev mäng valmis mängust, mille saab loendist valida. */
+/** Mäng, millega külaline koodi järgi liitub. */
+export interface GuestGame { code: string; name: string; until: number; ai?: AiSide }
+/** Kõige rohkem osalejaid ühes mängus (külaliste piir). */
+const PLAYERS_MAX = 60;
+/** Mäng liitumise loendis. `host` on looja konto, `mine` = kasutaja on selles mängus juba osalenud. */
+export interface JoinGame { code: string; name: string; host: number | null; b: number; r: number; a: number; ai?: AiSide; started: boolean; expires: number; pub: boolean; mine: boolean }
 export interface OpenGame { op: number; code: string; b: number; r: number; a: number; ai?: AiSide; started: boolean }
 
 /** Nii mitu kaadrit kogutakse, enne kui need andmebaasi kirjutatakse (vähem kirjutamist kettale). */
@@ -117,8 +140,14 @@ export interface RoomsOptions {
   org?: () => OrgNode[];
   /** Operatsiooni stsenaarium andmebaasist. */
   loadOp?: (id: number, admin: boolean) => OpGame;
-  /** Mäng lõppes: tulemus andmebaasi. */
-  onOver?: (name: string, data: object, code: string) => void;
+  /** Valmis mängu poole lukustus (ops.ts): viga, kui mängija on selles mängus juba teisel poolel. */
+  claimSide?: (op: number, account: Account, side: Side, keep: boolean) => void;
+  /** Valmis mängust tehtud mäng sai läbi: mängijad võivad järgmisel korral poolt vahetada. */
+  releaseSides?: (op: number, sides: Record<number, Side>) => void;
+  /** Mängu ainus kirje andmebaasis: tekib lahingu alguses (`running`), seda uuendatakse mängu ajal ja lõpus. */
+  onResult?: (name: string, data: object, code: string) => void;
+  /** Kas selle koodiga mäng on juba salvestatud: uus mäng ei tohi vana salvestust üle kirjutada. */
+  usedCode?: (code: string) => boolean;
   /** Seisvate ja aegunud mängude hoidla andmebaasis. */
   store?: GameStore;
   snaps?: SnapStore;
@@ -146,6 +175,9 @@ export class Rooms {
   /** Kas mõni tuba kustutati pärast viimast salvestust. */
   private removed = false;
 
+  /** Valed koodid konto kaupa. */
+  private wrong = new Limiter(20, 15 * 60_000);
+
   constructor(private opts: RoomsOptions = {}) {
     this.tickMs = opts.tickMs ?? 100;
     this.sendEvery = opts.sendEvery ?? 3;
@@ -165,6 +197,17 @@ export class Rooms {
     this.closed = true;
     clearInterval(this.timer);
     if (this.saveTimer) clearInterval(this.saveTimer);
+  }
+
+  /** Mängija vahetas kasutajanime: pooleli mängude käskude ja plaani sammude juures asendatakse see samuti. */
+  rename(old: string, name: string) {
+    for (const room of this.rooms.values()) {
+      if (renameIn({ log: room.tom?.log, plan: room.tom?.plan, rec: room.rec, names: room.names }, old, name)) room.dirty = true;
+      const sc = room.game.scenario, title = renameTitle(sc.name, old, name);
+      if (title !== sc.name) { sc.name = title; room.dirty = true; }
+      if (room.tom) this.sendTom(room);
+    }
+    this.save();
   }
 
   /** Salvestab kohe (näiteks enne teenuse peatamist). */
@@ -193,6 +236,8 @@ export class Rooms {
   // --- Hoidla: mäng läheb mälust andmebaasi ja tuleb koodi peale tagasi ---
 
   private park(room: Room) {
+    // kaadrid, mis on veel mälus, lähevad enne salvestusse: mäng võib jäädagi lõpetamata
+    if (room.rec?.chunks) this.flush(room);
     for (const p of room.players) { this.send(p.ws, { t: 'error', message: 'gameExpired' }); this.where.delete(p.ws); }
     try {
       this.opts.store?.put(room.code, room.game.scenario.name, room.expires, JSON.stringify(this.dump(room)));
@@ -214,7 +259,7 @@ export class Rooms {
     return room;
   }
 
-  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, jumpStop: r.jumpStop, expires: r.expires, op: r.op, tom: r.tom, rec: r.rec, who: r.who, command: r.command, game: serializeGame(r.game) }; }
+  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, jumpStop: r.jumpStop, expires: r.expires, op: r.op, pub: r.pub, tom: r.tom, rec: r.rec, who: r.who, names: r.names, started: r.started, sides: r.sides, hide: r.hide, command: r.command, game: serializeGame(r.game) }; }
 
   private load() {
     if (!this.file) return;
@@ -235,7 +280,7 @@ export class Rooms {
         code, game: parseGame(r.game), host: typeof r.host === 'number' ? r.host : null, players: new Set(),
         paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
         acc: 0, emptySince: Date.now(), dirty: false, autoAt: null, jumpTo: null, jumpStop: r.jumpStop !== false, recorded: r.recorded === true, expires: typeof r.expires === 'number' ? r.expires : Date.now() + DEFAULT_KEEP_H * 3600_000,
-        eyes: new Map(), ...(typeof r.op === 'number' ? { op: r.op } : {}), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [],
+        eyes: new Map(), ...(typeof r.op === 'number' ? { op: r.op } : {}), ...(typeof r.pub === 'boolean' ? { pub: r.pub } : {}), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [], names: Array.isArray(r.names) ? r.names.map(String) : [], ...(typeof r.started === 'number' ? { started: r.started } : {}), sides: parseSides(r.sides), hide: Array.isArray(r.hide) ? r.hide.filter((s: unknown) => s === 'b' || s === 'r') : [],
         command: oldCommand(r.command, r.game?.ai),
       };
     } catch (e) {
@@ -244,18 +289,34 @@ export class Rooms {
     }
   }
 
-  /** Mängud, mis on tehtud valmis mängust ja mida parajasti mängitakse. */
+  /** Mängud, millega kasutaja saab liituda: avalikud ja need, kus ta juba osaleb. */
+  list(user: number): JoinGame[] {
+    const now = Date.now();
+    return [...this.rooms.values()].filter((r) => !r.game.over && r.expires > now && (r.pub || r.who.includes(user))).map((r) => ({
+      code: r.code, name: r.game.scenario.name, host: r.host, ...this.peers(r), started: r.game.t > 0 || (!!r.tom && r.tom.phase !== 'wait'), expires: r.expires, pub: r.pub === true, mine: r.who.includes(user) }));
+  }
+  /** Mängud, mis on tehtud valmis mängust ja mida parajasti mängitakse. Privaatset ei näidata. */
   open(): OpenGame[] {
-    return [...this.rooms.values()].filter((r) => r.op !== undefined && r.players.size && !r.game.over).map((r) => ({ op: r.op!, code: r.code, ...this.peers(r), started: r.game.t > 0 || (!!r.tom && r.tom.phase !== 'wait') }));
+    return [...this.rooms.values()].filter((r) => r.op !== undefined && r.pub !== false && r.players.size && !r.game.over).map((r) => ({ op: r.op!, code: r.code, ...this.peers(r), started: r.game.t > 0 || (!!r.tom && r.tom.phase !== 'wait') }));
   }
 
   get size() { return this.rooms.size; }
+
+  /** Mäng, kuhu külaline selle koodiga pääseb. Lõppenud mängu uusi külalisi ei võeta, varem osalenu saab tagasi. */
+  guestGame(code: string, guest: number | null): GuestGame | null {
+    let room: Room | undefined;
+    try { room = this.find(code); } catch { return null; }
+    if (!room || room.expires <= Date.now() || (guest === null || !room.who.includes(guest)) && (!!room.game.over || room.who.length >= PLAYERS_MAX)) return null;
+    return { code: room.code, name: room.game.scenario.name, until: room.expires, ...(room.game.ai.length ? { ai: room.game.ai.length > 1 ? 'both' : room.game.ai[0] } : {}) };
+  }
 
   handle(ws: WebSocket, raw: string, account: Account) {
     let m: ClientMsg;
     try { m = JSON.parse(raw); } catch { return this.send(ws, { t: 'error', message: 'badMessage' }); }
     try {
-      if (m.t === 'create') return this.create(ws, account, m, this.checkRole(m.role, account), 'ai' in m ? m.ai : undefined, m.keepH, 'level' in m ? m.level : undefined);
+      // külaline pääseb ainult sellesse mängu, mille koodi ta sisestas, ja ise mängu luua ei saa
+      if (account.guest && (m.t === 'create' || m.t === 'snapshot' || (m.t === 'join' && String(m.code || '').toUpperCase() !== account.guest))) throw new Error('guestOnly');
+      if (m.t === 'create') return this.create(ws, account, m, this.checkRole(m.role, account), 'ai' in m ? m.ai : undefined, m.keepH, 'level' in m ? m.level : undefined, 'help' in m ? m.help === true : undefined, m as NewGame);
       if (m.t === 'join') return this.join(ws, account, String(m.code || '').toUpperCase(), this.checkRole(m.role, account));
       const at = this.where.get(ws);
       if (!at) return this.send(ws, { t: 'error', message: 'notInGame' });
@@ -399,22 +460,41 @@ export class Rooms {
     this.broadcast(room);
   }
 
+  /**
+   * Pool jääb mängijale mängu lõpuni, et ta ei saaks teise poole rollis vastase plaani ja üksusi näha.
+   * Vabad on admini konto, lõppenud mäng ja TOM enne kella käivitumist (siis pole veel midagi näidatud).
+   */
+  private lockSide(room: Room, account: Account, role: Role) {
+    if (role.kind !== 'side' || account.admin || room.game.over) return;
+    const open = room.tom?.phase === 'wait', mine = room.sides[account.id];
+    if (!open && mine && mine !== role.side) throw new Error('sideLocked');
+    if (room.op !== undefined && !account.guest) this.opts.claimSide?.(room.op, account, role.side, !open);
+    if (mine !== role.side) { room.sides[account.id] = role.side; room.dirty = true; }
+  }
+
   private addPlayer(ws: WebSocket, account: Account, room: Room, role: Role): Player {
-    this.leave(ws);
-    // arvuti juhitavale poolele mängijad ei tule
+    // arvuti juhitavale poolele mängijad ei tule (kontroll enne lukku, et ebaõnnestunud katse poolt ei lukustaks)
     if (role.kind === 'side' && room.game.ai.includes(role.side)) throw new Error('aiSide');
+    this.lockSide(room, account, role);
+    this.leave(ws);
     const p: Player = { ws, account, role, cmd: new Set(), seen: 0, last: '' };
     room.players.add(p);
     // liituja saab oma õigused koos mängu andmetega
     for (const x of this.assign(room)) if (x !== p) this.send(x.ws, { t: 'cmd', cmd: [...x.cmd] });
+    // pool, mille salvestatud plaani järgi mängib inimene ise, ei ole enam peidus
+    if (role.kind === 'side' && room.hide.includes(role.side)) { room.hide = room.hide.filter((s) => s !== role.side); if (room.rec?.chunks) this.putHead(room); }
+    const known = room.who.includes(account.id) && room.names.includes(account.username);
     if (!room.who.includes(account.id)) room.who.push(account.id);
+    if (!room.names.includes(account.username)) room.names.push(account.username);
+    // käiva mängu salvestus saab uue osaleja nime kohe
+    if (!known && room.started && !room.game.over) this.saveResult(room);
     this.updateAuto(room);
     room.emptySince = null;
     this.where.set(ws, { room, player: p });
     return p;
   }
 
-  private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number; snap?: number; replay?: string; at?: number }, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel) {
+  private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number; snap?: number; replay?: string; at?: number }, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel, help?: boolean, own: NewGame = {}) {
     if (from.snap !== undefined) return this.createFromSnap(ws, account, Number(from.snap), role, keepH);
     if (from.replay !== undefined) return this.createFromReplay(ws, account, String(from.replay), Number(from.at), role, ai, keepH);
     const fromOp = 'op' in from;
@@ -422,7 +502,12 @@ export class Rooms {
     const loaded: OpGame = fromOp ? this.opts.loadOp!(Number(from.op), account.admin) : { scenario: parseScenario(from.scenario) };
     const { tom } = loaded;
     // mängu looja valitud raskusaste kehtib ainult arvuti juhitavale vastasele
-    const scenario = ai && AI_LEVELS.includes(level!) ? { ...loaded.scenario, aiLevel: level } : loaded.scenario;
+    const base = ai && AI_LEVELS.includes(level!) ? { ...loaded.scenario, aiLevel: level } : loaded.scenario;
+    // admini valik „arvuti aitab“ kehtib ainult selles mängus, valmis mängu algseisu see ei muuda
+    const scenario = fromOp && account.admin && typeof help === 'boolean' ? { ...base, friendlyAi: help } : { ...base };
+    // mängul on oma nimi, plaani nimi jääb plaanile
+    const name = typeof own.name === 'string' ? own.name.trim().slice(0, 80) : '';
+    if (name) scenario.name = name;
     // kogu vastast tohib algusest peale näidata ainult admin
     if (!fromOp && !account.admin && scenario.vision === 'all') scenario.vision = 'memory';
     const sides = aiSides(ai, role);
@@ -431,12 +516,12 @@ export class Rooms {
       code, game: createGame(scenario, sides), host: account.id, players: new Set(),
       // arvuti mäng arvuti vastu algab kohe ja vaatamiseks paraja kiirusega
       paused: ai !== 'both', speed: ai === 'both' ? WATCH_SPEED : 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
-      expires: expiry(keepH), eyes: new Map(), ...(fromOp ? { op: Number(from.op) } : {}),
+      expires: expiry(keepH), eyes: new Map(), ...(fromOp ? { op: Number(from.op) } : {}), ...(typeof own.pub === 'boolean' ? { pub: own.pub } : {}),
       // ilma inimmängijata ei ole kellelegi lahtimõtlemise aega vaja
-      tom: tom && ai !== 'both' ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder() : null, who: [], command: null,
+      tom: tom && ai !== 'both' ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder() : null, who: [], names: [], sides: {}, hide: [...(loaded.planned ?? [])], command: null,
     };
-    this.rooms.set(code, room);
     const p = this.addPlayer(ws, account, room, role);
+    this.rooms.set(code, room);
     for (const s of sides) this.planEnemy(room, s);
     // operatsiooni puhul ei tohi looja vastase plaani näha, seega saab ta ainult oma poole osa
     if (fromOp) this.sendJoined(room, p); else this.send(ws, { t: 'created', code, role, cmd: [...p.cmd] });
@@ -455,7 +540,7 @@ export class Rooms {
       if (!c || this.rooms.get(room.code) !== room) return;
       // käimasoleva lahingu plaani ei vahetata; järelarutelu päis on siis juba kirjas
       const planning = room.tom && tomPlanning(room.tom.phase);
-      if (!planning && (room.game.t >= 60 || room.rec?.chunks)) return;
+      if (!planning && room.game.t >= 60) return;
       this.setCommand(room, side, { ...c, by: 'ollama', level: sc.aiLevel ?? 'normal' });
     }).catch((e) => console.error('Vastase ülema viga:', (e as Error).message));
   }
@@ -463,13 +548,16 @@ export class Rooms {
   private setCommand(room: Room, side: Side, command: Command) {
     room.command = { ...room.command, [side]: command };
     room.game.command = room.command;
+    // päis on lahingu alguses juba kirjas: hiljem tulnud otsus lisatakse sinna
+    if (room.rec?.chunks) this.putHead(room);
     room.dirty = true;
   }
 
+  /** Kuus märki turvalisest juhuarvust: privaatse mängu koodi ei saa ära arvata. Vanemate mängude 4-kohalised koodid kehtivad edasi. */
   private newCode() {
     let code = '';
-    do code = Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
-    while (this.rooms.has(code) || this.opts.store?.get(code));
+    do code = Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
+    while (this.rooms.has(code) || this.opts.store?.get(code) || this.opts.usedCode?.(code));
     return code;
   }
 
@@ -482,7 +570,7 @@ export class Rooms {
     const name = raw.trim().slice(0, 80);
     if (!name) throw new Error('noName');
     // järelarutelu salvestis jääb algse mängu juurde
-    this.opts.snaps.put(p.account.id, name, Math.round(room.game.t / 60), JSON.stringify({ ...this.dump(room), op: undefined, rec: null, who: [], recorded: false }));
+    this.opts.snaps.put(p.account.id, name, Math.round(room.game.t / 60), JSON.stringify({ ...this.dump(room), op: undefined, pub: undefined, rec: null, who: [], names: [], started: undefined, recorded: false }));
     this.send(p.ws, { t: 'saved', name });
   }
 
@@ -504,11 +592,13 @@ export class Rooms {
   private createFromReplay(ws: WebSocket, account: Account, from: string, at: number, role: Role, ai?: AiSide, keepH?: number) {
     const sides = aiSides(ai, role), replay = this.opts.loadReplay?.(account, from);
     if (!replay?.frames.length) throw new Error('noAar');
+    // peidetud plaaniga poolt juhib ka uues mängus arvuti, muidu saaks selle plaani kätte teise poole rollis
+    if (!account.admin && replay.hide?.some((s) => !sides.includes(s))) throw new Error('planHidden');
     if (!Number.isFinite(at) || at < 0 || at > replay.frames.at(-1)!.t) throw new Error('badMessage');
     const code = this.newCode(), game = gameAt(replay, at, sides);
     const room: Room = {
       code, game, host: account.id, players: new Set(), paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
-      expires: expiry(keepH), eyes: new Map(), tom: null, rec: this.opts.replay ? newRecorder() : null, who: [], command: null,
+      expires: expiry(keepH), eyes: new Map(), tom: null, rec: this.opts.replay ? newRecorder() : null, who: [], names: [], sides: {}, hide: sides.filter((s) => replay.hide?.includes(s)), command: null,
     };
     for (const s of sides) if (replay.command?.[s]) this.setCommand(room, s, replay.command[s]!); else this.planEnemy(room, s);
     const p = this.addPlayer(ws, account, room, role);
@@ -563,8 +653,13 @@ export class Rooms {
 
   /** Liitumine koodiga valitud rollis. Sama rolli saab võtta ka pärast ühenduse katkemist. */
   private join(ws: WebSocket, account: Account, code: string, role: Role) {
+    // koodi ei saa proovimise teel ära arvata
+    const key = String(account.id);
+    if (this.wrong.blocked(key)) throw new Error('tooMany');
     const room = this.find(code);
-    if (!room) throw new Error('noGame');
+    // lõppenud mängu näeb ainult see, kes selles osales
+    if (!room || (room.game.over && !account.admin && !room.who.includes(account.id))) { this.wrong.hit(key); throw new Error('noGame'); }
+    if (account.guest && !room.who.includes(account.id) && room.who.length >= PLAYERS_MAX) throw new Error('gameFull');
     const p = this.addPlayer(ws, account, room, role);
     this.sendJoined(room, p);
     this.sendPeers(room);
@@ -637,6 +732,8 @@ export class Rooms {
       tom.plan = drawn.plan;
       room.game = { ...createGame(drawn.scenario, ai), vision };
     }
+    // kell käivitus ja olukord avaneb: nüüdsest on ka valmis mängu pool lukus
+    if (opening) for (const p of room.players) try { this.lockSide(room, p.account, p.role); } catch { /* sama mängija on mujal teisel poolel; siin jääb tema pool samaks */ }
     if (opening) for (const side of ['b', 'r'] as Side[]) notePlan(tom.log, room.game.scenario, { t: 0, phase: tom.phase, side, by: '' }, [{ k: 'start' }]);
     if (tom.phase === 'play') {
       const { vision, ai } = room.game;
@@ -663,14 +760,35 @@ export class Rooms {
   private capture(room: Room) {
     const rec = room.rec, store = this.opts.replay;
     if (!rec || !store || !record(rec, room.game)) return;
-    if (rec.frames.length < REPLAY_CHUNK && !rec.done) return;
-    const put = (n: number, x: unknown) => store.put(room.code, n, deflateRawSync(JSON.stringify(x)));
+    // esimene kaader (mängu alguse plaan) kirjutatakse kohe, järgmised juppidena
+    if (rec.chunks && rec.frames.length < REPLAY_CHUNK && !rec.done) return;
+    this.flush(room);
+  }
+
+  private put(room: Room, n: number, x: unknown) { this.opts.replay!.put(room.code, n, deflateRawSync(JSON.stringify(x))); }
+  private putHead(room: Room) {
+    try { this.put(room, 0, { scenario: serializeScenario({ ...room.game.scenario, weather: room.game.weather }), ai: room.game.ai, ...(room.hide.length ? { hide: room.hide } : {}), command: room.game.command, ...(room.tom?.log.length ? { plan: room.tom.log } : {}) }); } catch (e) { console.error('Järelarutelu päise salvestamine ebaõnnestus:', (e as Error).message); }
+  }
+  /** Mälus olevad kaadrid andmebaasi. Igal mängul on üks salvestis ja üks kirje, mida täiendatakse. */
+  private flush(room: Room) {
+    const rec = room.rec, store = this.opts.replay;
+    if (!rec || !store || !rec.frames.length) return;
     try {
-      if (!rec.chunks) put(0, { scenario: serializeScenario({ ...room.game.scenario, weather: room.game.weather }), ai: room.game.ai, command: room.game.command, ...(room.tom?.log.length ? { plan: room.tom.log } : {}) });
-      put(++rec.chunks, rec.frames);
+      if (!rec.chunks) this.putHead(room);
+      this.put(room, ++rec.chunks, rec.frames);
       rec.frames = [];
+      if (!room.game.over) this.saveResult(room);
       if (rec.done) { store.trim(room.code, rec.chunks); room.rec = null; if (room.tom) room.tom.log = []; }
     } catch (e) { console.error('Järelarutelu salvestamine ebaõnnestus:', (e as Error).message); room.rec = null; }
+  }
+
+  /** Mängu kirje: nimi on plaani nimi, osalejad ja lahingu alguse aeg. Pooleli mängul on `running` ja lõpptulemust ei ole. */
+  private saveResult(room: Room) {
+    const g = room.game, at = (room.started ??= Date.now());
+    const data = { started: at, minutes: Math.round(g.t / 60), ai: g.ai, who: room.who, ...(room.tom ? { tom: room.tom.used } : {}),
+      players: [...room.players].map((p) => ({ name: p.account.username, side: p.role.kind === 'admin' ? 'a' : p.role.side })),
+      ...(g.over ? { winner: g.over.winner, reason: g.over.reason, summary: viewAll(g, g.eventN).summary } : { running: true, winner: null }) };
+    try { this.opts.onResult?.(gameName(g.scenario.name, room.names, new Date(at)), data, room.code); } catch (e) { console.error('Mängu kirje salvestamine ebaõnnestus:', (e as Error).message); }
   }
 
   /** Lõppenud mängu tulemus läheb andmebaasi üks kord, ka siis, kui server vahepeal taaskäivitub. */
@@ -678,10 +796,8 @@ export class Rooms {
     const g = room.game;
     if (!g.over || room.recorded) return;
     room.recorded = true; room.dirty = true;
-    const players = [...room.players].map((p) => ({ name: p.account.username, side: p.role.kind === 'admin' ? 'a' : p.role.side }));
-    try {
-      this.opts.onOver?.(g.scenario.name, { winner: g.over.winner, reason: g.over.reason, minutes: Math.round(g.t / 60), ai: g.ai, players, who: room.who, ...(room.tom ? { tom: room.tom.used } : {}), summary: viewAll(g, g.eventN).summary }, room.code);
-    } catch (e) { console.error('Tulemuse salvestamine ebaõnnestus:', (e as Error).message); }
+    this.saveResult(room);
+    if (room.op !== undefined) this.opts.releaseSides?.(room.op, room.sides);
     if (room.tom) { room.tom.phase = 'done'; this.sendTom(room); }
     this.save(true);
   }
@@ -742,7 +858,7 @@ export class Rooms {
       const k = side + (eye ? eye.vision : '') + (p.account.admin ? 'a' : '') + ' ' + p.seen + JSON.stringify(advice);
       let msg = views.get(k);
       if (!msg) {
-        const view = eye?.vision === 'all' ? viewAll(room.game, p.seen, side) : viewFor(room.game, side, p.seen, eye?.vision);
+        const view = eye?.vision === 'all' ? viewAll(room.game, p.seen, side) : viewFor(room.game, side, p.seen, eye?.vision, !p.account.admin && room.hide.some((s) => s !== side));
         msg = encode({ t: 'state', view, paused: room.paused, speed: room.speed, ...(eye ? { eye } : {}), ...(p.account.admin ? { odds: parseOdds(room.game.scenario.odds) } : {}), ...(advice.length ? { advice } : {}), ...(room.jumpTo !== null ? { jumping: true } : {}), ...(room.jumpStop ? {} : { jumpThrough: true }) });
         views.set(k, msg);
       }

@@ -12,6 +12,8 @@ export interface StateMsg { view: SideView; paused: boolean; speed: number; jump
 /** `ai` on pool, mida juhib arvuti. */
 /** Kumba poolt juhib arvuti; `both` on arvuti mäng arvuti vastu. */
 export type AiSide = Side | 'both';
+/** Uue mängu nimi ja kas see on kõigi liitumise loendis. */
+export interface NewGame { name?: string; pub?: boolean }
 export interface Peers { b: number; r: number; a: number; ai?: AiSide }
 
 /** TOM-i seis serverist; `at` on kohaliku kella hetk, millal see tuli (kell käib vahepeal brauseris edasi). */
@@ -47,6 +49,8 @@ export interface Session {
 
 /** Millise mänguüksusena tingmärk osaleb: kasutaja valik, muidu märgi enda vaikeväärtus. */
 export function gameTypeOf(f: SymbolFeature): UnitType | null {
+  // oletatav vastase üksus ei ole päris üksus: mängu, arvutivastast ega koosseise see ei mõjuta
+  if (f.est) return null;
   if (f.game) return f.game === 'none' ? null : f.game;
   return (f.app6 ? app6GameType(f.app6) : entry(f.key).game) ?? null;
 }
@@ -89,14 +93,14 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
       id: f.id, side: (f.aff === 'F' ? 'b' : 'r') as Side, type, name: label.slice(0, 60), x, y, ...(f.el ? { el: f.el } : {}),
       route: f.route.map((p) => toLocal(bbox, p[0], p[1])), roe: f.roe,
       ...(f.dig ? { dig: f.dig } : {}), ...(f.task ? { task: f.task } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.drones ? { drones: f.drones } : {}),
-      strength: roster.length || undefined, org: f.org, ...(f.att ? { att: f.att } : {}), roster,
+      strength: roster.length || undefined, org: f.org, ...(f.att ? { att: f.att } : {}), roster, ...(f.watch !== undefined ? { watch: f.watch } : {}), ...(f.front !== undefined ? { front: f.front } : {}),
       look: { key: f.key, app6: f.app6, echelon: f.echelon, designation: f.designation },
     };
   };
   const units = gameUnits(plan).map(toUnit), reserve = gameUnits(plan, true).map(toUnit);
   if (!partial && (!units.some((u) => u.side === 'b') || !units.some((u) => u.side === 'r'))) throw new Error('needUnits');
   const objectives = plan.features
-    .filter((f) => f.kind === 'graphic' && f.gtype === 'objective' && f.coords.length >= 3)
+    .filter((f) => f.kind === 'graphic' && f.gtype === 'objective' && !f.up && f.coords.length >= 3)
     .map((f) => {
       const g = f as Extract<typeof f, { kind: 'graphic' }>;
       const c = g.coords.reduce((a, p) => [a[0] + p[0] / g.coords.length, a[1] + p[1] / g.coords.length], [0, 0]);
@@ -104,8 +108,8 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
       return { id: g.id, name: g.label || 'OBJ', x, y, value: 10 };
     });
   const graphics = plan.features
-    .filter((f): f is GraphicFeature => f.kind === 'graphic' && f.gtype !== 'objective')
-    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
+    .filter((f): f is GraphicFeature => f.kind === 'graphic' && (f.gtype !== 'objective' || !!f.up))
+    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.up ? { up: true as const } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.outer ? { outer: g.outer } : {}), ...(g.sched ? { sched: g.sched } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: decodeTerrain(plan.area.terrain), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin, ...(plan.arms ? { arms: plan.arms } : {}), ...(plan.odds ? { odds: plan.odds } : {}),
@@ -224,17 +228,17 @@ export class NetSession implements Session {
   }
 
   /** Loob uue mängu ja tagastab koodi, mille teine mängija sisestab. `ai` on pool, mida juhib arvuti. */
-  static host(scenario: Scenario, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel): Promise<NetSession> {
+  static host(scenario: Scenario, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel, own: NewGame = {}): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
     s.isHost = true; s.scenario = scenario; s.setRole(role);
-    return s.open({ t: 'create', scenario: serializeScenario(scenario), role, ai, keepH, level }, 'created');
+    return s.open({ t: 'create', scenario: serializeScenario(scenario), role, ai, keepH, level, ...own }, 'created');
   }
 
   /** Mäng ühisest operatsioonist: stsenaariumi paneb kokku server ja saadab ainult selle poole osa. */
-  static hostOp(op: number, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel): Promise<NetSession> {
+  static hostOp(op: number, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel, help?: boolean, own: NewGame = {}): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
     s.setRole(role);
-    return s.open({ t: 'create', op, role, ai, keepH, level }, 'joined');
+    return s.open({ t: 'create', op, role, ai, keepH, level, help, ...own }, 'joined');
   }
 
   /** Uus mäng salvestatud olukorrast. */

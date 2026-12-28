@@ -82,6 +82,9 @@ export interface UnitPlan {
   id: string;
   /** Plaanis antud missioon: kehtib marsruudi lõpp-punktis. */
   task?: MissionKind;
+  /** Vaatlussuund ja kaitsesuund mängu alguses, tuhandikes (0 = põhi). Puudub = suund eesmärgi poole. */
+  watch?: number;
+  front?: number;
   /** Taktikalehe element (kolonni osa), kuhu üksus kuulub (tactics.ts). */
   el?: string;
   side: Side;
@@ -125,6 +128,16 @@ export interface Graphic {
   color: Side | 'k';
   /** Poole hinnang vastasest (joonis vastase värviga): teada ainult hindajale ja mängu ei mõjuta. */
   est?: Side;
+  /** Kõrgema ülema käsuga ülevalt määratud märk. */
+  up?: true;
+  /** Kes vastutusala sees vastutab. */
+  resp?: string;
+  /** Kes vastutab teisel pool piiri. */
+  outer?: string;
+  /** Vastutusala etapp ja ajad. */
+  sched?: AreaSched;
+  /** Ajajoone aeg (nt D+3). */
+  when?: string;
   label: string;
   pts: Pt[];
 }
@@ -181,20 +194,28 @@ export interface FireTask {
   trigger: FireTrigger;
   /** Kõrgema üksuse ülesanne, millest see on kopeeritud: siis kehtib ainult koopia, et sama tuld ei lastaks kaks korda. */
   of?: string;
+  /** Mille peale tuli on (tulemaatriksi veerg). */
+  on?: string;
   what: string;
   why: string;
   end: string;
 }
-/** Ajagraafiku tegevus. Aeg on minutites alguspäeva keskööst. `indirect` on kaudne tegevus (näiteks naabri oma). */
+/** Timeline’i tegevus. Aeg on minutites alguspäeva keskööst. `indirect` on kaudne tegevus (näiteks naabri oma). */
 export interface TimelineItem { id: string; start: number; end: number; text: string; who: string; indirect: boolean }
 /** Üksuse ülesanne käsus: mida, millega, miks ja lõppeesmärk. */
 export interface UnitTask { unit: string; what: string; with: string; why: string; end: string }
+/** Droonide plaani väljad: ülesanne, positsioon, kanal, aeg, tule alustamise joon, keda ja mille peale teavitada, sagedus, striimi sagedus ja kõrgused. */
+export const DRONE_FIELDS = ['task', 'pos', 'channel', 'time', 'line', 'notify', 'about', 'freq', 'stream', 'alt'] as const;
+export type DroneField = (typeof DRONE_FIELDS)[number];
+export type DroneTask = { id: string; kind: 'fpv' | 'isr' } & Record<DroneField, string>;
 /** Käsk punktide 0–5 järgi (väljad ja punktid failis brief.ts) ning poole enda lahenduskäik. */
 export interface Brief {
   text: Partial<Record<BriefText, string>>;
   tasks: UnitTask[];
   fires: FireTask[];
   timeline: TimelineItem[];
+  /** FPV ja ISR droonide plaan: kõik väljad on vaba tekst. */
+  drones?: DroneTask[];
 }
 /** Käsu kiht: admini antud siniste (ab) ja punaste (ar) käsk ning poolte enda plaan (b, r). */
 export type BriefTier = 'ab' | 'ar' | 'b' | 'r';
@@ -235,7 +256,7 @@ export interface Scenario {
   /** Reserv: need üksused on olemas, aga ei ole kaardil ega osale mängus. */
   reserve?: UnitPlan[];
   objectives: Objective[];
-  /** Planeeritud kestus minutites: ajagraafiku pikkus ja arvuti tempo. Mängu see ei lõpeta. */
+  /** Planeeritud kestus minutites: Timeline’i pikkus ja arvuti tempo. Mängu see ei lõpeta. */
   durationMin: number;
   /** Mitu minutit kestab kaeviku (tase 2) valmimine. Kerge vari on valmis kolmandiku, katvari kahekordse ajaga. */
   digMin?: number;
@@ -419,11 +440,13 @@ export interface Contact {
   x: number;
   y: number;
   t: number;
+  /** Mis ajast teda jälgitakse; algab uuesti, kui ta oli vahepeal pikemalt kadunud. */
+  since?: number;
 }
 
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
 export type EventCode =
-  | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
+  | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'vehicleHit' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
   | 'missionDone' | 'fixed' | 'fixedOut' | 'attached' | 'detached' | 'mount' | 'mountNone' | 'dismount' | 'bailOut'
   | 'firePlan' | 'firePlanFail' | 'split' | 'merge' | 'mergeFar' | 'dugIn'
   | 'droneUp' | 'noFly' | 'droneDown' | 'droneLost' | 'droneBack' | 'fpvMiss' | 'dropMiss' | 'dropNone'
@@ -464,6 +487,10 @@ export interface GameState {
   t: number;
   units: Unit[];
   control: Record<string, Side | null>;
+  /** Eesmärgid, kus mõlemad pooled on kohal ja ühel on selge ülekaal: kelle käes see on ja mitu sekundit juba. */
+  press?: Record<string, { side: Side; t: number }>;
+  /** Mille peale ajahüpe viimati peatus (pool ja uudise liik) ja mis mänguajal. */
+  halted?: Record<string, number>;
   score: Record<Side, number>;
   kills: Record<Side, number>;
   shots: Shot[];
@@ -559,3 +586,12 @@ export type OrderBody =
   | { kind: 'drop'; unitId: string }
   /** Käivitab tuletoetuse plaani ülesande kohe. */
   | { kind: 'fireTask'; unitId: string; task: string };
+
+/** Vastutusala vastutus ajas: mis etapis, mis ajast mis ajani ning millisel etapijoonel kellele üle antakse. */
+export interface AreaSched { stage?: string; from?: string; until?: string; /** Üleandmise etapijoone id. */ line?: string; /** Kes võtab üle. */ next?: string }
+export const SCHED_KEYS = ['stage', 'from', 'until', 'line', 'next'] as const;
+export function parseSched(raw: unknown): AreaSched | undefined {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const got = SCHED_KEYS.flatMap((k) => (typeof o[k] === 'string' && o[k] ? [[k, (o[k] as string).slice(0, 60)]] : []));
+  return got.length ? Object.fromEntries(got) : undefined;
+}

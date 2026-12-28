@@ -1,5 +1,5 @@
-import { parseShell } from './types.js';
-import type { Brief, BriefTier, FireTask, Graphic, Pt, Scenario, Side, TimelineItem, UnitPlan } from './types.js';
+import { DRONE_FIELDS, parseShell } from './types.js';
+import type { Brief, BriefTier, DroneTask, FireTask, Graphic, Pt, Scenario, Side, TimelineItem, UnitPlan } from './types.js';
 
 // --- Kaks plaanikihti: admini algplaan kummalegi poolele (ab, ar) ja poole enda plaan (b, r) ---
 
@@ -34,7 +34,7 @@ export const BRIEF_TEXTS: readonly BriefText[] = ['order', ...ORDER_POINTS.flatM
 export const briefMax = (k: BriefText) => (k === 'order' ? 12_000 : 4000);
 
 export const emptyBrief = (): Brief => ({ text: {}, tasks: [], fires: [], timeline: [] });
-export const briefEmpty = (b: Brief | undefined) => !b || (!Object.values(b.text).some(Boolean) && !b.tasks.length && !b.fires.length && !b.timeline.length);
+export const briefEmpty = (b: Brief | undefined) => !b || (!Object.values(b.text).some(Boolean) && !b.tasks.length && !b.fires.length && !b.timeline.length && !b.drones?.length);
 
 // --- Kontroll: käsk tuleb brauserist või failist, seega piiratakse kõigi väljade pikkust ja arvu ---
 
@@ -46,12 +46,13 @@ export function parseBrief(raw: unknown): Brief {
   const b = (raw && typeof raw === 'object' ? raw : {}) as any;
   const text: Brief['text'] = {};
   for (const k of BRIEF_TEXTS) if (typeof b.text?.[k] === 'string' && b.text[k]) text[k] = b.text[k].slice(0, briefMax(k));
+  const drones = list(b.drones, 60).map((x) => ({ id: str(x.id, 64), kind: x.kind === 'isr' ? 'isr' : 'fpv', ...Object.fromEntries(DRONE_FIELDS.map((k) => [k, str(x[k], 300)])) }) as DroneTask);
   return {
-    text,
+    text, ...(drones.length ? { drones } : {}),
     tasks: list(b.tasks, 200).map((x) => ({ unit: str(x.unit, 64), what: str(x.what, 500), why: str(x.why, 500), end: str(x.end, 500), with: str(x.with, 300) })),
     fires: list(b.fires, 60).filter((x) => Array.isArray(x.to) && Number.isFinite(x.to[0]) && Number.isFinite(x.to[1])).map((x): FireTask => ({
       id: str(x.id, 64), name: str(x.name, 40), unit: str(x.unit, 64), to: [x.to[0], x.to[1]], shell: parseShell(x.shell),
-      rounds: Math.round(num(x.rounds, 1, 20, 6)), what: str(x.what, 300), why: str(x.why, 300), end: str(x.end, 300),
+      rounds: Math.round(num(x.rounds, 1, 20, 6)), ...(x.on ? { on: str(x.on, 300) } : {}), what: str(x.what, 300), why: str(x.why, 300), end: str(x.end, 300),
       trigger: x.trigger?.kind === 'time' ? { kind: 'time', at: Math.round(num(x.trigger.at, 0, 1440, 0)) }
         : x.trigger?.kind === 'enemy' ? { kind: 'enemy', r: Math.round(num(x.trigger.r, 25, 2000, 150)) } : { kind: 'manual' },
       ...(x.of ? { of: str(x.of, 64) } : {}),
@@ -108,7 +109,7 @@ export function mergeSide(sc: Scenario, side: Side, part: SidePart): Scenario {
       const p = by.get(u.id);
       if (!p) return u;
       const [x, y] = inside([p.x, p.y]);
-      return { ...u, x, y, route: p.route.map(inside), roe: p.roe, dig: p.dig, task: p.task, att: p.att };
+      return { ...u, x, y, route: p.route.map(inside), roe: p.roe, dig: p.dig, task: p.task, att: p.att, watch: p.watch, front: p.front };
     })
     : [...by.values()];
   const out = (u: UnitPlan) => { const g = given.find((x) => x.id === u.id); return !!g && (empty ? spare.includes(g) : off(g)); }, own = all.filter((u) => !out(u));
