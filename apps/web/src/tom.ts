@@ -5,13 +5,12 @@ import { emptyPlan, uid, type GameArea, type LngLat, type Plan, type SymbolFeatu
 import { GAME_KEY, type TomStatus } from './session';
 import { entry } from './symbols';
 
-/** TOM ehk taktikaline otsustusmäng brauseris: seadete vorm, etapi ja kella näitamine ning näidisolukord. */
+/** TOM ehk taktikaline otsustusmäng brauseris: seadete vorm, etapi näitamine ja näidisolukord. Kell on ülaribal (planclock.ts). */
 
 // --- Kell: server saadab seisu harva, vahepeal loeb aega brauser ---
 
-export const leftNow = (s: TomStatus) => Math.max(0, s.left - (s.paused ? 0 : (performance.now() - s.at) / 1000));
-export const mmss = (s: number) => { const n = Math.ceil(s); return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; };
-const phaseName = (s: TomStatus) => t(`tom_${s.phase}` as Key);
+/** Etapi järelejäänud sekundid; üle aja läinud osa on miinusega. */
+export const leftNow = (s: TomStatus) => s.left - (s.paused ? 0 : (performance.now() - s.at) / 1000);
 const fill = (k: Key, v: Record<string, string | number>) => t(k).replace(/\{(\w+)\}/g, (_m, x) => String(v[x] ?? ''));
 
 // --- Seaded paremal all: admin märgib plaani TOM-i olukorraks ja määrab ajad ---
@@ -32,9 +31,7 @@ export const tomSettingsHtml = (p: Plan) => `<h3>${esc(t('tomTitle'))}</h3>
     ${p.tom.weather !== 'plan' || p.tom.clock !== 'plan' ? `<p class="small">${esc(t('tomDrawHelp'))}</p>` : ''}` : ''}
   <button id="tomSample" style="width:100%;margin-top:6px">${esc(t('tomSample'))}</button>`;
 
-// --- Etapi riba kaardi kohal ja ootamise ekraan ---
-
-export const tomBarHtml = (s: TomStatus) => `<b>${esc(phaseName(s))}</b><span class="t">${mmss(leftNow(s))}</span>${s.paused ? `<em>${esc(t('pause'))}</em>` : ''}`;
+// --- Ootamise ekraan ---
 
 export const tomWaitHtml = (s: TomStatus, code: string, host: boolean) => `<div><p class="small">${esc(t('tomTitle'))}</p><h2>${esc(s.name)}</h2>
   <ol class="tomsteps"><li><b>${s.set.thinkMin} min</b> ${esc(t('tom_think'))}</li><li><b>${s.set.planMin} min</b> ${esc(t('tom_plan'))}</li><li>${esc(t('tomLocks'))}</li></ol>${drawNote(s) ? `<p class="small">${esc(drawNote(s))}</p>` : ''}
@@ -56,7 +53,7 @@ export function tomSectionHtml(s: TomStatus, side: Side | null, host: boolean, a
     ${side && !s.write ? `<p class="warnp">${esc(s.writer ? fill('tomWriterIs', { n: s.writer }) : t('tomNoWriter'))}</p>` : ''}
     ${s.write ? `<button id="tomReady" class="${mine ? 'on' : ''}">${esc(t(mine ? 'tomReadyOn' : s.phase === 'think' ? 'tomReadyThink' : 'tomReadyPlan'))}</button>
       ${mine ? `<p class="small">${esc(t('tomWaitFoe'))}</p>` : ''}` : ''}
-    ${admin ? `<button id="tomNext">${esc(t(s.phase === 'think' ? 'tomNextPlan' : 'tomNextPlay'))}</button>` : ''}
+    ${admin || (host && s.left <= 0) ? `<button id="tomNext">${esc(t(s.phase === 'think' ? 'tomNextPlan' : 'tomNextPlay'))}</button>` : ''}
     ${host && (s.paused || admin) ? `<button id="tomPause">${esc(t(s.paused ? 'resume' : 'pause'))}</button>` : ''}`;
 }
 

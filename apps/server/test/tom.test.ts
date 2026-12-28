@@ -128,8 +128,20 @@ describe('taktikaline otsustusmäng', () => {
     await b2.until((m) => m.t === 'joined');
     a2.send({ t: 'control', paused: false });
 
-    // aeg saab läbi: plaan lukku, üksus on algkohast kõige rohkem 300 m kaugusel ja lahing käib
-    room().tom.left = 50;
+    // aeg saab läbi: kell loeb üle läinud aega edasi, plaan ei lähe ise lukku ja mängija saab veel kirjutada
+    a2.send({ t: 'control', next: true });
+    await a2.until((m) => m.t === 'error' && m.message === 'adminOnly'); // enne aja lõppu ainult admin
+    room().tom.left = -65_000;
+    await a2.until((m) => m.t === 'tom' && m.tom.left <= -65);
+    await b2.until((m) => m.t === 'tom' && m.tom.left <= -65);
+    expect(room().tom.phase).toBe('plan');
+    expect(a2.inbox.some((m) => m.t === 'scenario')).toBe(false);
+    b2.send({ t: 'control', next: true }); // edasi viib mängu looja, mitte iga mängija
+    await b2.until((m) => m.t === 'error' && m.message === 'adminOnly');
+    expect(room().tom.phase).toBe('plan');
+    a2.send({ t: 'control', next: true });
+
+    // plaan lukku, üksus on algkohast kõige rohkem 300 m kaugusel ja lahing käib
     const sc = await a2.until((m) => m.t === 'scenario');
     expect(sc.scenario.units).toMatchObject([{ id: 'b1', x: 600, route: [[2500, 300]] }]);
     expect((await b2.until((m) => m.t === 'scenario')).scenario.units.map((u: any) => u.id)).toEqual(['r1']);

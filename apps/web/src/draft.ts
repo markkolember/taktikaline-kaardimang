@@ -20,7 +20,7 @@ export type DraftStatus = 'idle' | 'ok' | 'wait' | 'big' | 'clash';
 const TAG = 'tkm-draft', stashKey = (user: number) => `tkm-plan-u${user}`;
 const DELAY_MS = 3000, MAX_WAIT_MS = 15_000, RETRY_MS = 15_000;
 
-export const markOf = (p: Plan, l: Link) => `${signature(p)}|${p.op ? p.op.id + p.op.as : ''}|${l.planId ?? ''}|${l.planRev ?? ''}|${l.shared ? 1 : 0}`;
+export const markOf = (p: Plan, l: Link) => `${signature(p)}|${p.op ? p.op.id + p.op.as : ''}|${l.planId ?? ''}|${l.planRev ?? ''}|${l.shared ? 1 : 0}${p.prep ? `|${p.prep.stage}${p.prep.run ? 1 : 0}` : ''}`;
 export const isEmpty = (p: Plan) => !p.features.length && !Object.keys(p.briefs).length && !p.area && !p.op;
 
 /** Mida teha, kui brauseris ja serveris on mustand: saata, võtta serverist või küsida. */

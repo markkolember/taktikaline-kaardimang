@@ -107,7 +107,7 @@ Admin teeb algplaani ja avaldab selle (**Fail → Avalda ühise operatsioonina**
 - **Struktuuriüksus kaardile:** mängijate valikus (K) vali sinistele ja punastele üksus struktuurist. Sinised lähevad mänguala vasakusse ja punased paremasse serva lahingrivistusse. Aktiivseid üksusi saab koos lohistada, reservi panna, neile vaatlus- ja kaitsesuuna anda ning panna nad lahingrivistusse või taktikalisele rännakule (nupud kaardi all, Ctrl-klõps lisab üksuse). Laius ja pikkus sõltuvad taktikast, üksuse suurusest ja maastikust (`packages/engine/src/arrange.ts`).
 - **Kaotused märgil:** kaotustega üksuse raam on sinine või punane ja sisemus nii palju läbipaistvam, kui palju on kaotatud.
 - **Timeline (W)** kaardi all näitab suletult ainult kellaaegu ja rõhutatult hetke kellaaega. Kolmnurk avab sündmused. Need leitakse käskudest ise: kellaajad (10:30, kell 10.30), H-tunni ajad (H+30) ja „45 minutit pärast lahingu algust“, lisaks Timeline’i tegevused ja kellaajaga tuleülesanded.
-- **Kella väli** ülemisel ribal näitab mängu aega või päris kohalikku kellaaega, klõps vahetab.
+- **Kell** ülemisel ribal loeb planeerimisel aega tagurpidi: **1. Esmane lahtimõtestamine** (15 min) ja **2. Paiknemisskeem** (30 min). Kell käivitub nupust **Alusta**, teine etapp nupust **2. etapp**. Üle läinud aeg on punane ja plussiga. Aegu saab muuta osas C. Lahingus on kulunud mänguaeg ja selle kõrval mängu kellaaeg. Klõps kellal näitab kohalikku aega. Kell on plaani juures (`apps/web/src/planclock.ts`): värskendamisel see jätkub, kinni pandud plaani aeg seisab.
 - **Aeg mängus:** kiirus 1× kuni 30× ja ajahüpe 15 minutist 3 tunnini. Hüpe peatub olulise sündmuse peale. Sama liiki uudis (tuli, kaotused, sama tüüpi vastane) ei peata hüpet 5 mänguminuti jooksul uuesti, ka siis, kui see on teise üksuse kohta; üksuse häving ja eesmärgi vahetus peatavad alati. Aega juhivad mängu looja ja admin.
 - **Aegumine:** mängu loomisel valitakse, millal see aegub. Aegunud mängu avada ei saa, aga andmed jäävad alles. 7 päeva pärast aegumist küsitakse adminilt, kas mäng kustutada või pikendada. Server ise midagi ei kustuta.
 
@@ -121,8 +121,10 @@ Admin valib enne mängu või mängu ajal, mida mängijad vastasest näevad: **k�
 
 1. **Admin** teeb olukorra nagu tavalise operatsiooni (üksused, eesmärgid, käsk mõlemale poolele) ja paneb paremal **T3 → See plaan on TOM-i olukord**. Seal saab muuta etappide pikkust (vaikimisi 15 ja 30 minutit) ja seda, kui kaugele tohib üksust algkohast nihutada (vaikimisi 300 m). **Ilm** võib olla plaani järgi või juhuslik ja **Kellaaeg** plaani järgi, juhuslik või päris kohalik (Eesti) aeg: need selguvad kella käivitamisel, on planeerimisel näha ja igas mängus uued. **Ava näidisolukord (rühm)** annab valmis rühma rünnaku.
 2. **Ootamine:** olukord on kõigi eest peidus, kuni mängu looja käivitab kella.
-3. **Ülesande lahtimõtlemine (15 min):** mängija loeb olukorda ja kirjutab, kaart on lukus.
-4. **Vastase analüüs, paiknemine ja manööver (30 min):** mängija paigutab üksused, paneb marsruudid, joonistab ja kirjutab käsu. Lõpus läheb plaan lukku ja algab lahing. Etapp lõpeb varem, kui mõlemad pooled on valmis (arvutivastane on alati valmis).
+3. **Esmane lahtimõtestamine (15 min):** mängija loeb olukorda ja kirjutab, kaart on lukus.
+4. **Paiknemisskeem (30 min):** mängija analüüsib vastast, paigutab üksused, paneb marsruudid, joonistab ja kirjutab käsu. Lõpus läheb plaan lukku ja algab lahing.
+
+Etapp lõpeb, kui mõlemad pooled on valmis (arvutivastane on alati valmis) või kui admin alustab järgmist. Aja täitumine etappi ei lõpeta: kell läheb punaseks ja loeb üle läinud aega ning siis saab järgmise etapi alustada ka mängu looja.
 
 Plaani kirjutab poole kõrgeim kohalolev ülem, teised näevad tema tööd. Admin, kes loob mängu teisele arvutile, on mängu juht: ta näeb mõlemat mustandit, aga ei kirjuta. Kell seisab, kui admin paneb pausi, ruum on tühi või server taaskäivitus. Kihi juures saab admin valida, kas seda näevad mõlemad pooled või ainult üks (näiteks teadaolev vastane).
 
