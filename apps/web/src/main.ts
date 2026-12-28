@@ -330,7 +330,7 @@ function renderTop() {
 // --- Mängujuhend küsimärgi taga (guide.ts). Küsimärk on ülariba kõrval omaette, et see oleks alati näha ega kataks midagi ---
 const guideCtx = (): GuideCtx => ({
   at: session instanceof ReplaySession ? 'replay' : inTom() ? (session!.tom!.phase === 'wait' ? 'wait' : 'tom') : session ? 'play' : 'plan',
-  guest: !!currentUser()?.guest, areaLock: rulesLock(),
+  guest: !!currentUser()?.guest, admin: !!currentUser()?.admin, areaLock: rulesLock(),
 });
 /** Viimati näidatud samm: juhendit uuesti avades jätkub lugemine sealt. */
 let guideAt = '';
@@ -358,8 +358,8 @@ $('helpBtn').onclick = openGuide;
 /** Avab menüüs õige koha ja tõstab selle hetkeks esile. Esiletõst on eraldi stiilireeglina, sest menüüd joonistatakse mängu ajal pidevalt uuesti. */
 function showPlace(w: Where) {
   openSec(...w.open);
-  if (w.side !== 'quick') togglePanel(w.side, true); else ui.quick ||= 1;
-  if (w.side === 'quick') renderQuick();
+  if (w.side === 'left' || w.side === 'right') togglePanel(w.side, true);
+  if (w.side === 'quick') { ui.quick ||= 1; renderQuick(); }
   else if (w.side === 'left') { if (twoMenus() && colShut('b') && colShut('r')) toggleCol('b'); renderLeft(); } else renderRight();
   // menüü liugub enne kohale
   setTimeout(() => {

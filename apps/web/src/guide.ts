@@ -7,9 +7,9 @@ import { lang, t, type Key } from './i18n';
 import { codeHtml, sectionCode } from './labels';
 
 /** plan = oma plaan, wait/tom = TOM enne lahingut, play = lahing, replay = järelarutelu. `areaLock`: mänguala määrab mängu juht. */
-export interface GuideCtx { at: 'plan' | 'wait' | 'tom' | 'play' | 'replay'; guest: boolean; areaLock: boolean }
-/** Koht menüüs: mis osad avada ja mida esile tõsta (CSS valija menüü sees). `quick` = nupuriba kaardi all. */
-export interface Where { side: 'left' | 'right' | 'quick'; open: string[]; find: string }
+export interface GuideCtx { at: 'plan' | 'wait' | 'tom' | 'play' | 'replay'; guest: boolean; /** Admini konto: tohib rolli vahetada ka käivas mängus. */ admin: boolean; areaLock: boolean }
+/** Koht menüüs: mis osad avada ja mida esile tõsta (CSS valija menüü sees). `quick` = nupuriba kaardi all, `top` = ülariba. */
+export interface Where { side: 'left' | 'right' | 'quick' | 'top'; open: string[]; find: string }
 type Txt = { et: string; en: string };
 interface Step { id: string; title: Txt; text: Txt; /** Koht või põhjus, miks seda praegu avada ei saa. */ go: (c: GuideCtx) => Where | Txt }
 
@@ -39,9 +39,9 @@ const BATTLE: Step = {
 };
 
 const STEPS: Step[] = [
-  { id: 'side', title: { et: 'Vali pool', en: 'Choose a side' }, go: (c) => (c.at === 'plan' ? sec('left', 'role') : BEFORE), text: {
-    et: 'Osas {s:role} vali {k:playOwn} või {k:playFoe} ning oma ametikoht ja üksus. Adminil on ka {k:playAdmin}, kes näeb mõlemat poolt.',
-    en: 'In {s:role} choose {k:playOwn} or {k:playFoe}, then your position and unit. An admin also has {k:playAdmin}, who sees both sides.' } },
+  { id: 'side', title: { et: 'Vali pool', en: 'Choose a side' }, go: (c) => (c.at === 'plan' ? sec('left', 'role') : c.at === 'replay' ? OVER : c.admin ? { side: 'top', open: [], find: '#roleBtn' } : { et: 'Mängu ajal on sinu pool lukus.', en: 'Your side is locked during the game.' }), text: {
+    et: 'Osas {s:role} vali {k:playOwn} või {k:playFoe} ning oma ametikoht ja üksus. Muuta saad ainult oma poole üksusi. Adminil on ka {k:playAdmin}, kes näeb ja muudab mõlemat poolt.\nRolli vahetad ülariba nupust {k:youAre}: planeerimisel igal ajal, käivas mängus ainult admin.',
+    en: 'In {s:role} choose {k:playOwn} or {k:playFoe}, then your position and unit. You can change only the units of your own side. An admin also has {k:playAdmin}, who sees and changes both sides.\nSwitch the role with the button {k:youAre} in the top bar: any time while planning, in a running game only an admin.' } },
   { id: 'area', title: { et: 'Määra mänguala', en: 'Set the game area' }, go: (c) => (c.at !== 'plan' ? BEFORE : c.areaLock ? { et: 'Selles mängus määrab mänguala mängu juht.', en: 'The game master sets the area of this game.' } : { side: 'right', open: ['setup', 'area'], find: '#gArea' }), text: {
     et: 'Liiguta ja suumi kaart mängu kohale. Osas {s:area} vajuta {k:setArea} või {k:setArea2}: siis klõpsa kaardil ühte nurka ja vastasnurka. Ala on kuni 12 x 12 km. Hiljem muutmiseks klõpsa ala katkendjoonel või vajuta {k:areaEdit} ning lohista nurka või serva. Ilma mängualata üksused kaardile ei tule.',
     en: 'Move and zoom the map to the place of the game. In {s:area} press {k:setArea} or {k:setArea2}: then click one corner on the map and the opposite corner. The area is up to 12 x 12 km. To change it later, click its dashed line or press {k:areaEdit} and drag a corner or an edge. Without a game area no units appear on the map.' } },
@@ -50,8 +50,8 @@ const STEPS: Step[] = [
     en: 'In {s:players} open the list {k:strPick} and choose a unit. Its squads appear at the edge of the game area. Drag them to the right place. If there is no game area yet, its buttons are right below the choice and in the {k:startGame} window.' } },
   PICK,
   { id: 'order', title: { et: 'Kirjuta käsk ja joonista plaan', en: 'Write the order and draw the plan' }, go: order, text: {
-    et: 'Loe või kirjuta {s:ord}. Mõtle ülesanne läbi: {s:sol}. Siis kirjuta {s:own}. Joonistamise tööriistad avab kolmnurk rea lõpus, löökide nooled {k:ownArrows} ja {k:foeArrows} on kaardi all. Lahingu ajal saab käsku ainult lugeda.\nPlaneerimise aega loeb kell ülaribal: käivita nupuga {k:clkGo}, teine etapp algab nupuga {k:clkNext}. Üle aja läheb kell punaseks.',
-    en: 'Read or write {s:ord}. Think the task through: {s:sol}. Then write {s:own}. The triangle at the end of a row opens its drawing tools; the arrows {k:ownArrows} and {k:foeArrows} are below the map. During the battle the order is read-only.\nThe clock in the top bar counts the planning time: start it with {k:clkGo}, the second stage with {k:clkNext}. It turns red when time is up.' } },
+    et: 'Loe või kirjuta {s:ord}. Mõtle ülesanne läbi: {s:sol}. Siis kirjuta {s:own}. Joonistamise tööriistad avab kolmnurk rea lõpus, löökide nooled {k:ownArrows} ja {k:foeArrows} on kaardi all. Lahingu ajal saab käsku ainult lugeda.\nPlaneerimise aega loeb kell ülaribal: käivita nupuga {k:clkGo}, teine etapp algab nupuga {k:clkNext}. Üle aja läheb kell punaseks.\nVastase üksus, mille lisad punase või sinisena, on sinu oletus: sellel on katkendlik raam ja küsimärk ning mängu see ei lähe. Paremklõps üksusel avab {k:estMine}.',
+    en: 'Read or write {s:ord}. Think the task through: {s:sol}. Then write {s:own}. The triangle at the end of a row opens its drawing tools; the arrows {k:ownArrows} and {k:foeArrows} are below the map. During the battle the order is read-only.\nThe clock in the top bar counts the planning time: start it with {k:clkGo}, the second stage with {k:clkNext}. It turns red when time is up.\nAn enemy unit you add as red or blue is your assumption: it has a dashed frame and a question mark and does not take part in the game. Right-click it to open {k:estMine}.' } },
   { id: 'save', title: { et: 'Salvesta plaan nimega', en: 'Save the plan with a name' }, go: (c) => (c.at === 'plan' ? sec('right', 'games') : { et: 'Käiv mäng salvestub ise.', en: 'A running game saves itself.' }), text: {
     et: 'Kirjuta üleval lahtrisse {k:planNameL} nimi ja vajuta osas {s:games} nuppu {k:srvSave}. Kui muudad valmis mängu, on nupu nimi {k:opUpdate}. Mustand salvestub ise.',
     en: 'Type the {k:planNameL} in the top bar and press {k:srvSave} in {s:games}. If you are editing a ready game, the button is {k:opUpdate}. The draft saves itself.' } },
