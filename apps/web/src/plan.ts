@@ -7,6 +7,7 @@ import {
 } from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
 import type { Aff, RoleKey } from './symbols';
+import { parsePrep, type Prep } from './planclock';
 
 export type LngLat = [number, number];
 
@@ -165,8 +166,10 @@ export interface Plan {
   /** Viie punkti käsk kihtide kaupa (tuleülesannete koht on siin kraadides). */
   briefs: Partial<Record<BriefTier, Brief>>;
   op?: OpLink;
-  /** Taktikalise otsustusmängu seaded (admin). */
+  /** Taktikalise otsustusmängu seaded (admin). Etappide pikkus kehtib ka planeerimise kella kohta. */
   tom: TomSettings;
+  /** Planeerimise kell; puudub, kuni seda pole käivitatud. */
+  prep?: Prep;
 }
 
 const GAME_DEFAULTS = { digMin: DEFAULT_DIG_MIN, startMin: 600, month: 6, aiLevel: 'normal' as AiLevel, friendlyAi: true, defaultMode: 'manual' as Mode, vision: 'memory' as Vision };
@@ -218,11 +221,18 @@ export class PlanStore {
     this.redoStack = [];
   }
 
-  /** Operatsiooni seos (salvestatud versioon) ei kuulu tagasivõtmise alla. */
+  /** Planeerimise kella muutmine: seda tagasi ei võeta ja see ei ole plaani sisu muutmine. */
+  clock(prep: Prep | undefined) {
+    if (prep) this.plan.prep = prep; else delete this.plan.prep;
+    this.emit();
+  }
+
+  /** Operatsiooni seos (salvestatud versioon) ja planeerimise kell ei kuulu tagasivõtmise alla. */
   private restore(s: string) {
-    const op = this.plan.op;
+    const { op, prep } = this.plan;
     this.plan = JSON.parse(s);
     if (op) this.plan.op = op; else delete this.plan.op;
+    if (prep) this.plan.prep = prep; else delete this.plan.prep;
     this.emit();
   }
 
@@ -321,7 +331,7 @@ export function validatePlan(raw: any): Plan {
     friendlyAi: raw.friendlyAi !== false,
     defaultMode: MODES.includes(raw.defaultMode) ? raw.defaultMode : GAME_DEFAULTS.defaultMode,
     vision: VISIONS.includes(raw.vision) ? raw.vision : 'memory',
-    weatherMode: WEATHER_MODES.includes(raw.weatherMode) ? raw.weatherMode : 'fixed', weather: parseWeather(raw.weather), briefs: parseBriefs(raw.briefs)!, tom: parseTom(raw.tom),
+    weatherMode: WEATHER_MODES.includes(raw.weatherMode) ? raw.weatherMode : 'fixed', weather: parseWeather(raw.weather), briefs: parseBriefs(raw.briefs)!, tom: parseTom(raw.tom), ...(parsePrep(raw.prep) ? { prep: parsePrep(raw.prep) } : {}),
     ...(raw.op && Number.isInteger(raw.op.id) && ['a', 'b', 'r'].includes(raw.op.as)
       ? { op: { id: raw.op.id, name: String(raw.op.name ?? '').slice(0, 80), as: raw.op.as, rev: Number.isFinite(raw.op.rev) ? raw.op.rev : null } } : {}),
   };
