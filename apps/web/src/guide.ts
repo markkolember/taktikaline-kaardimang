@@ -34,11 +34,11 @@ const STEPS: Step[] = [
     et: 'Osas {s:role} vali {k:playOwn} või {k:playFoe} ning oma ametikoht ja üksus. Adminil on ka {k:playAdmin}, kes näeb mõlemat poolt.',
     en: 'In {s:role} choose {k:playOwn} or {k:playFoe}, then your position and unit. An admin also has {k:playAdmin}, who sees both sides.' } },
   { id: 'area', title: { et: 'Määra mänguala', en: 'Set the game area' }, go: (c) => (c.at !== 'plan' ? BEFORE : c.areaLock ? { et: 'Selles mängus määrab mänguala mängu juht.', en: 'The game master sets the area of this game.' } : { side: 'right', open: ['setup', 'area'], find: '#gArea' }), text: {
-    et: 'Liiguta ja suumi kaart mängu kohale (kuni 12 x 12 km). Siis vajuta osas {s:area} nuppu {k:setArea}. Ilma mängualata üksused kaardile ei tule.',
-    en: 'Move and zoom the map to the place of the game (up to 12 x 12 km). Then press {k:setArea} in {s:area}. Without a game area no units appear on the map.' } },
+    et: 'Liiguta ja suumi kaart mängu kohale. Osas {s:area} vajuta {k:setArea} või {k:setArea2}: siis klõpsa kaardil ühte nurka ja vastasnurka. Ala on kuni 12 x 12 km. Hiljem muutmiseks klõpsa ala katkendjoonel või vajuta {k:areaEdit} ning lohista nurka või serva. Ilma mängualata üksused kaardile ei tule.',
+    en: 'Move and zoom the map to the place of the game. In {s:area} press {k:setArea} or {k:setArea2}: then click one corner on the map and the opposite corner. The area is up to 12 x 12 km. To change it later, click its dashed line or press {k:areaEdit} and drag a corner or an edge. Without a game area no units appear on the map.' } },
   { id: 'units', title: { et: 'Pane üksused kaardile', en: 'Put units on the map' }, go: (c) => (c.at === 'plan' ? { side: 'right', open: ['players'], find: '.strs' } : BEFORE), text: {
-    et: 'Osas {s:players} ava loend {k:strPick} ja vali üksus. Jaod ilmuvad mänguala serva. Lohista need kaardil õigesse kohta.',
-    en: 'In {s:players} open the list {k:strPick} and choose a unit. Its squads appear at the edge of the game area. Drag them to the right place.' } },
+    et: 'Osas {s:players} ava loend {k:strPick} ja vali üksus. Jaod ilmuvad mänguala serva. Lohista need kaardil õigesse kohta. Kui mänguala on veel määramata, on selle nupud siinsamas valiku all ja aknas {k:startGame}.',
+    en: 'In {s:players} open the list {k:strPick} and choose a unit. Its squads appear at the edge of the game area. Drag them to the right place. If there is no game area yet, its buttons are right below the choice and in the {k:startGame} window.' } },
   { id: 'order', title: { et: 'Kirjuta käsk ja joonista plaan', en: 'Write the order and draw the plan' }, go: order, text: {
     et: 'Loe või kirjuta {s:ord}. Mõtle ülesanne läbi: {s:sol}. Siis kirjuta {s:own}. Joonistamise tööriistad avab kolmnurk rea lõpus. Lahingu ajal saab käsku ainult lugeda.',
     en: 'Read or write {s:ord}. Think the task through: {s:sol}. Then write {s:own}. The triangle at the end of a row opens its drawing tools. During the battle the order is read-only.' } },

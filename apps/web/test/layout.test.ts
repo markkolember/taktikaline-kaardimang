@@ -58,6 +58,16 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     if (server && server.exitCode === null) { const gone = new Promise((ok) => server!.once('exit', ok)); server.kill(); await gone; }
     rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
+  /** Testi oma admin: ühise kasutaja mustand serveris tooks teiste testide järel ette küsimuse, kumma mustandiga jätkata. */
+  const ownAdmin = async (ctx: any, name: string) => {
+    const r = ctx.request, login = (u: string) => r.post(`${base}/api/login`, { data: { username: u, password: u } });
+    await login('test');
+    const { users } = await (await r.post(`${base}/api/admin/users`, { data: { username: name } })).json();
+    await r.patch(`${base}/api/admin/users/${users.find((u: { username: string }) => u.username === name).id}`, { data: { admin: true } });
+    await login(name);
+    await r.post(`${base}/api/password/keep`, { data: {} });
+  };
+
   it.each(SIZES)('välja A nupud ja nende kirjad ei kattu, ekraan %i x %i', async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
     await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
@@ -132,12 +142,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       }
     };
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
-    await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
-    // igal laiusel oma admin: ühine mustand serveris läheks teiste testidega vastuollu
-    const name = `juhend${width}`, { users } = await (await ctx.request.post(`${base}/api/admin/users`, { data: { username: name } })).json();
-    await ctx.request.patch(`${base}/api/admin/users/${users.find((u: { username: string }) => u.username === name).id}`, { data: { admin: true } });
-    await ctx.request.post(`${base}/api/login`, { data: { username: name, password: name } });
-    await ctx.request.post(`${base}/api/password/keep`, { data: {} });
+    await ownAdmin(ctx, `juhend${width}`);
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-plan', p);
@@ -405,8 +410,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   // Markko 2026-12-28: struktuuriüksus oli valitud, aga kaardil polnud ühtegi üksust ja miski ei öelnud, miks (mänguala puudus).
   it.each([[1280, 900], [390, 844]])('valitud struktuuriüksus ilma mängualata: selgitus ja nupp jäävad näha, nupp toob üksused kaardile, ekraan %i x %i', async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
-    await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
-    await ctx.request.post(`${base}/api/password/keep`, { data: {} });
+    await ownAdmin(ctx, `alata${width}`);
     const empty = { ...presetPlan('defend', blankTerrain()), name: 'Alata', features: [], area: null };
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
@@ -442,9 +446,6 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.reload();
     await page.waitForSelector('#right .areawait', { state: 'attached' });
 
-    // sama kasutaja eelmise testi mustand on serveris: jätkame selle arvuti omaga
-    const mine = page.locator('dialog button', { hasText: 'Jätka selle arvuti omaga' });
-    if (await mine.count()) await mine.click();
     // kahe klõpsu juhis on tervenisti näha: ükski nupp ega menüü ei kata seda
     await wait.locator('[data-strarea2]').evaluate((e: HTMLElement) => e.click());
     await page.waitForTimeout(500);
