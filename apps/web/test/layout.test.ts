@@ -59,11 +59,11 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
   /** Testi oma kasutaja (vaikimisi admin). Admin loob konto, sest ise registreerida saab ühelt aadressilt tunnis ainult viis. Ühise kasutaja mustand serveris tooks teiste testide järel ette küsimuse, kumma mustandiga jätkata. */
-  const ownAdmin = async (ctx: any, name: string, admin = true) => {
+  const ownAdmin = async (ctx: any, name: string) => {
     const r = ctx.request, login = (u: string) => r.post(`${base}/api/login`, { data: { username: u, password: u } });
     await login('test');
     const { users } = await (await r.post(`${base}/api/admin/users`, { data: { username: name } })).json();
-    await r.patch(`${base}/api/admin/users/${users.find((u: { username: string }) => u.username === name).id}`, { data: { admin } });
+    await r.patch(`${base}/api/admin/users/${users.find((u: { username: string }) => u.username === name).id}`, { data: { admin: true } });
     await login(name);
     await r.post(`${base}/api/password/keep`, { data: {} });
   };
@@ -256,6 +256,31 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.fill('#mOld', 'pikkparool1');
     await page.click('#mSave');
     await page.waitForFunction((n: string) => document.querySelector('#gate h2 + span')?.textContent === n, `mang.${name}@example.com`);
+    await ctx.close();
+  }, 60_000);
+
+  // Nime vahetus ühes aknas, plaan lahti teises: vana nimi ei tohi pealkirja tagasi tulla.
+  it('pärast kasutajanime vahetamist saab ka teises aknas lahti olev plaan uue pealkirja', async () => {
+    const stale = 'Algseis vananimi 20261227 1200', fresh = 'Algseis uuemnimi 20261227 1200', admin = await browser.newContext();
+    await admin.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
+    await admin.request.post(`${base}/api/admin/users`, { data: { username: 'vananimi' } }); await admin.close();
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' }), post = (p: string, data: object) => ctx.request.post(base + p, { data });
+    await post('/api/login', { username: 'vananimi', password: 'vananimi' }); await post('/api/password/keep', {});
+    await post('/api/plans/save', { name: stale, data: { ...presetPlan('defend', blankTerrain()), name: stale } });
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    await page.click('#saveNow'); await page.click('#fSrvList'); await page.locator('dialog table button').first().click();
+    await page.waitForFunction((n: string) => (document.querySelector('#planName') as HTMLInputElement).value === n, stale);
+    expect((await post('/api/account', { username: 'uuemnimi', email: '', password: 'vananimi' })).ok()).toBe(true);
+    // lahti jäänud aken salvestab muudatuse: server ja aken saavad mõlemad uue nime
+    await page.waitForSelector('#saveNow.saved');
+    await page.evaluate(() => { const w = document.querySelector('#planName') as HTMLInputElement; w.value += ' öö'; w.dispatchEvent(new Event('change')); });
+    await page.waitForFunction((n: string) => (document.querySelector('#planName') as HTMLInputElement).value === n, `${fresh} öö`, { timeout: 15_000 });
+    expect(await page.evaluate(() => localStorage.getItem('tkm-plan'))).not.toContain('vananimi');
+    expect(JSON.stringify(await (await ctx.request.get(`${base}/api/draft`)).json())).not.toContain('vananimi');
+    expect(errors).toEqual([]);
     await ctx.close();
   }, 60_000);
 
@@ -477,8 +502,21 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.locator('#unitMenu [data-mates]', { hasText: 'kompanii' }).click();
     expect((await picked()).length).toBe(blue.length / 2);
 
+    // tuleülesande sihtmärk: sealt vedades liigub sihtmärk, mitte ei teki kontuuri, ja Ctrl-klõps ei kaota üksuste valikut
+    const aim: P = [800, 600], fire = () => page.evaluate(() => (window as any).tkm.store.plan.briefs.b.fires[0].to[0]) as Promise<number>;
+    await page.evaluate(([x, y]: [number, number]) => {
+      const k = (window as any).tkm, r = k.map.getCanvas().getBoundingClientRect();
+      k.store.change((p: any) => { p.briefs.b ??= { ...structuredClone(p.briefs.ab), fires: [] }; p.briefs.b.fires = [{ id: 'siht', name: 'T1', unit: '', to: k.map.unproject([x - r.left, y - r.top]).toArray(), shell: 'he', rounds: 6, trigger: { kind: 'manual' }, what: '', why: '', end: '' }]; });
+    }, aim);
+    if (!hasTouch) { await click(aim, true); expect((await picked()).length).toBe(blue.length / 2); await page.keyboard.press('Escape'); }
+    const target = await fire();
+    await click(aim); await path([aim, [aim[0] + 60, aim[1]]]);
+    expect(await fire()).toBeGreaterThan(target + 0.001);
+    expect(await picked()).toEqual([]);
+    await page.evaluate(() => (window as any).tkm.store.change((p: any) => { p.briefs.b.fires = []; }));
+    await show();
+
     // jaod peidus: rühma koondmärk teeb aktiivseks ja liigutab kogu rühma
-    await page.locator('#quick [data-g="none"]').click();
     await page.evaluate(() => { const k = (window as any).tkm; k.settings.show.sqd = false; k.renderAll(); });
     const plt = (await marks()).find((x) => x.id.startsWith('grp:b.'))!;
     await click(plt.at);
@@ -778,9 +816,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
 
   // Markko 2026-12-28: mänguala saab teha ka kahe klõpsuga ja valmis ala kaardil muuta nagu vastutusala.
   it('mänguala kahe klõpsuga, nurgast lohistamine, välja jäänud üksused ja tagasivõtmine', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
-    // oma kasutaja: teiste testide mustandid serveris ei sega
-    await ownAdmin(ctx, 'alategija', false);
+    // oma kasutaja: teiste testide mustandid serveris ei sega. Admin loob selle, sest ise saab ühelt aadressilt teha tunnis ainult viis kontot
+    const ctx = await fresh('alategija', 1400, 900);
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));
