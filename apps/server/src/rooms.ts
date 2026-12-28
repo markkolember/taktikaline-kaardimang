@@ -150,6 +150,8 @@ export interface RoomsOptions {
   onResult?: (name: string, data: object, code: string) => void;
   /** Kas selle koodiga mäng on juba salvestatud: uus mäng ei tohi vana salvestust üle kirjutada. */
   usedCode?: (code: string) => boolean;
+  /** Asendab brauserist tulnud pealkirjades endised kasutajanimed (db.freshNames). */
+  freshNames?: (x: unknown) => void;
   /** Seisvate ja aegunud mängude hoidla andmebaasis. */
   store?: GameStore;
   snaps?: SnapStore;
@@ -318,6 +320,7 @@ export class Rooms {
     try {
       // külaline pääseb ainult sellesse mängu, mille koodi ta sisestas, ja ise mängu luua ei saa
       if (account.guest && (m.t === 'create' || m.t === 'snapshot' || (m.t === 'join' && String(m.code || '').toUpperCase() !== account.guest))) throw new Error('guestOnly');
+      if (m.t === 'create' || m.t === 'snapshot') this.opts.freshNames?.(m);
       if (m.t === 'create') return this.create(ws, account, m, this.checkRole(m.role, account), 'ai' in m ? m.ai : undefined, m.keepH, 'level' in m ? m.level : undefined, 'help' in m ? m.help === true : undefined, m as NewGame, (m as NewGame).lead === true);
       if (m.t === 'join') return this.join(ws, account, String(m.code || '').toUpperCase(), this.checkRole(m.role, account), m.lead === true);
       const at = this.where.get(ws);
