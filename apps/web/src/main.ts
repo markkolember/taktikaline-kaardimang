@@ -3,6 +3,7 @@ import { guideHtml, guideWhere, type GuideCtx, type Where } from './guide';
 import { initMgrsGrid } from './mgrsgrid';
 import { kitTableHtml } from './kitview';
 import { ENEMY_ARROWS, OWN_ARROWS, arrowIcon, strikeName } from './quickbar';
+import { pickMark } from './firemark';
 import { LayerPicker } from './layerpicker';
 import { PlaceSearch } from './placesearch';
 import './style.css';
@@ -134,6 +135,8 @@ let drawEstSym = false;
 let drawWhen = '';
 /** Tuleülesanne, mille sihtkohta kaardil oodatakse ('new' = uus). */
 let placing: string | null = null;
+/** Kaardil valitud tuleülesanne: selle vorm on menüüs esile tõstetud ja sihtkohta saab lohistada. */
+let selFire: string | null = null;
 /** Uue mängu aegumistähtaeg tundides. */
 let keepH = 24;
 let gal = { key: 'inf', aff: 'F' as Aff, echelon: 'B', q: '', tab: 'nato' as 'main' | 'nato', svc: 'land' as string, set: '10', app6: '', mod1: '00', mod2: '00' };
@@ -431,7 +434,7 @@ function planSections(col?: Side): Section[] {
     kid('pos', 'sec_pos', `${passable}${textFields(p, tr, 'reserve')}`, `${draw('boundary', 'area')}${add(own, 'addOwn')}${btn('fWorks', `${t('worksGroup')} ▸`, fly === 'works')}${lookButton()}`),
     kid('man', 'sec_man', textFields(p, tr, 'concept'), `${ownArrows}${btn('tRoute', t('route'), tool === 'route', ICON.route)}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}`),
     point('time', coordinationHtml(p, tr) + (tr.canEdit && !think ? p.features.filter((f): f is GraphicFeature => f.kind === 'graphic' && f.gtype === 'phase' && !f.up && f.color === own && canEdit(p, f.layer)).map((f) => whenInput(esc, f)).join('') : ''), timeField(esc, tool === 'g:phase' && !drawUp)),
-    point('fire', `<div class="tools">${sheetButton('fires')}</div>${firesHtml(p, tr, units, placing)}`, fireTools),
+    point('fire', `<div class="tools">${sheetButton('fires')}</div>${firesHtml(p, tr, units, placing, selFire)}`, fireTools),
     kid('drones', 'sec_drones', `<div class="tools">${sheetButton('drones')}</div>${rows((p.briefs[tr.edit]?.drones ?? []).map((d) => `<b>${d.kind.toUpperCase()}</b> ${esc([d.task, d.pos, d.time].filter(Boolean).join(' · ') || '–')}`))}`, droneTools),
   ]);
   const sol = solutionHtml(p, own, tr, canOwn, units, think ? {} : {
@@ -2052,7 +2055,7 @@ function renderPlanMap() {
   const symbols = vis.filter((f): f is SymbolFeature => f.kind === 'symbol');
   const tr = tiers();
   setData(map, 'graphics', [...graphics.filter((g) => shows(g.gtype, g.color, planSide()) && (settings.showHard || !isObstacle(g.gtype))).flatMap((g) => graphicToGeoJSON(g, g.id === selected, { start: store.plan.startMin, date: store.plan.date, lines: graphics })),
-    ...(settings.show.tasks ? [...fireMarks(firesOf(p, planSide())), ...missionMarks(symbols.flatMap((x) => (x.task && x.route.length ? [{ kind: x.task, to: x.route.at(-1)! }] : [])))] : [])]);
+    ...(settings.show.tasks ? [...fireMarks(firesOf(p, planSide()), selFire), ...missionMarks(symbols.flatMap((x) => (x.task && x.route.length ? [{ kind: x.task, to: x.route.at(-1)! }] : [])))] : [])]);
   // NATO kataloogi märgil pole koosseisu kaasas: siis kehtib selle relvaliigi tavaline koosseis
   const crewed = symbols.map((s): MapUnit => ({ ...s, ...(s.est ? { opacity: 0.6 } : {}), roster: s.roster.length ? s.roster : [...(entry(GAME_KEY[gameTypeOf(s) ?? 'inf']).roster ?? [])].filter(() => !!gameTypeOf(s)),
     ...(s.watch !== undefined || s.front !== undefined ? { stance: { watch: s.watch ?? s.front } } : s.route.length ? { stance: planStance(s) } : {}) }));
@@ -2079,8 +2082,8 @@ function renderPlanMap() {
 }
 
 /** Tuletoetuse sihtkohad kaardil. */
-const fireMarks = (list: { to: LngLat; name: string }[]): Feature[] => list.flatMap((f) => [
-  { type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: circle(f.to, 70, 32) }, properties: { role: 'line', color: '#d96b00', width: 3, dash: 1, sel: 0 } },
+const fireMarks = (list: { id?: string; to: LngLat; name: string }[], sel: string | null = null): Feature[] => list.flatMap((f) => [
+  { type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: circle(f.to, 70, 32) }, properties: { role: 'line', color: '#d96b00', width: sel && f.id === sel ? 6 : 3, dash: 1, sel: 0 } },
   { type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: f.to }, properties: { role: 'label', color: '#d96b00', text: `✕ ${f.name}`, size: 13, sel: 0 } },
 ]);
 
@@ -2140,12 +2143,32 @@ function hit(e: MapMouseEvent, layers = HIT_LAYERS): string | null {
   return (fs[0]?.properties?.fid as string) ?? null;
 }
 
-let drag: null | { kind: 'sym' | 'vertex' | 'route'; fid: string; idx: number; moved: boolean; start: LngLat; orig: LngLat; add?: boolean; /** Koos liikuvad aktiivsed üksused ja nende algkohad. */ group?: Map<string, LngLat> } = null;
+/** Mis oli valitud enne hiirenupu vajutust: vajutus ise juba valib üksuse. */
+let downSel: string | null = null;
+/** Tuleülesanne kaardi punktis (plaanis). Kui selle peal on üksus, valib esimene klõps üksuse ja järgmine sihtmärgi. */
+function fireHit(e: MapMouseEvent | MapTouchEvent, r = 14): string | null {
+  if (!settings.show.tasks || mode !== 'plan') return null;
+  const list = firesOf(store.plan, planSide()).map((x) => { const q = map.project(x.to); return { id: x.id, x: q.x, y: q.y }; });
+  return pickMark(list, e.point.x, e.point.y, r, hit(e as MapMouseEvent, ['sym']), downSel, selFire);
+}
+/** Sihtkohta saab muuta ainult selles käsus, mida praegu kirjutatakse. */
+const ownFire = (id: string | null) => (tiers().canEdit ? store.plan.briefs[tiers().edit]?.fires.find((x) => x.id === id) : undefined);
+function selectFire(id: string) {
+  selFire = id; selected = null; active = new Set(); areaSel = false;
+  if (twoMenus() && colShut(planSide())) toggleCol(planSide());
+  openSec('own', 'bat', 'fire');
+  if (!ownFire(id)) toast(t('fireOther'));
+  renderLeft(); renderPlanMap();
+  document.getElementById(`ft-${id}`)?.scrollIntoView({ block: 'nearest' });
+}
+
+let drag: null | { kind: 'sym' | 'vertex' | 'route' | 'fire'; fid: string; idx: number; moved: boolean; start: LngLat; orig: LngLat; add?: boolean; /** Koos liikuvad aktiivsed üksused ja nende algkohad. */ group?: Map<string, LngLat> } = null;
 let suppressClick = false;
 
 /** Lohistamise algus hiire või sõrmega. Sõrmega liigub ainult juba valitud märk, et kaardi nihutamine üksusi ei liigutaks. */
 function startDrag(e: MapMouseEvent | MapTouchEvent, touch = false) {
   if (mode === 'plan') closeUnitMenu();
+  downSel = selected;
   if (mode !== 'plan' || (tool !== 'select' && tool !== 'route')) return;
   const r = touch ? 16 : 6, at: LngLat = [e.lngLat.lng, e.lngLat.lat];
   const hs = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ['handles'] });
@@ -2165,12 +2188,15 @@ function startDrag(e: MapMouseEvent | MapTouchEvent, touch = false) {
     if (f.kind === 'graphic' && q.mi !== undefined) target = { kind: 'vertex', fid, idx: +q.mi, moved: false, start: at, orig: (h.geometry as GeoJSON.Point).coordinates as LngLat, add: true };
     if (f.kind === 'symbol' && q.ri !== undefined) target = { kind: 'route', fid, idx: +q.ri, moved: false, start: at, orig: f.route[+q.ri] };
   } else if (tool === 'select') {
+    // sõrmega liigub ainult juba valitud sihtmärk, nagu üksusedki
+    const mark = ownFire(fireHit(e, touch ? 20 : 14));
     const fid = hit(e as MapMouseEvent, ['sym']);
-    const f = store.find(fid);
+    const f = mark ? undefined : store.find(fid);
     if (f?.kind === 'symbol' && canPlace(store.plan, f) && (!touch || fid === selected || active.has(f.id))) {
       const ids = activeIds();
       target = { kind: 'sym', fid: f.id, idx: 0, moved: false, start: at, orig: f.pos, ...(ids.length > 1 && ids.includes(f.id) ? { group: new Map(movable().filter((x) => ids.includes(x.id)).map((x) => [x.id, x.pos])) } : {}) };
     }
+    if (mark && (!touch || mark.id === selFire)) target = { kind: 'fire', fid: mark.id, idx: 0, moved: false, start: at, orig: mark.to };
   }
   if (!target) return;
   e.preventDefault();
@@ -2184,6 +2210,10 @@ function moveDrag(e: MapMouseEvent | MapTouchEvent) {
     const d = drag;
     if (!d.moved) { store.checkpoint(); d.moved = true; }
     const np: LngLat = [d.orig[0] + cursor[0] - d.start[0], d.orig[1] + cursor[1] - d.start[1]];
+    if (d.kind === 'fire') {
+      store.live((p) => { const f = p.briefs[tiers().edit]?.fires.find((x) => x.id === d.fid); if (f) f.to = np; });
+      return;
+    }
     if (d.group) {
       // terve rühm liigub korraga ja jääb mängualale: serva jõudnud üksus peatab ka teised
       const b = store.plan.area?.bbox, from = [...d.group.values()], lim = (i: 0 | 1, v: number) => (!b ? v : Math.max(Math.min(0, b[i] - Math.min(...from.map((c) => c[i]))), Math.min(Math.max(0, b[i + 2] - Math.max(...from.map((c) => c[i]))), v)));
@@ -2213,6 +2243,7 @@ function endDrag() {
   if (!drag) return;
   const d = drag;
   if (d.moved) { suppressClick = true; setTimeout(() => (suppressClick = false), 300); }
+  if (d.kind === 'fire') { drag = null; map.dragPan.enable(); return selectFire(d.fid); }
   // naabri peale lohistatud punkt kaob
   const f = store.find(d.fid);
   if (d.moved && d.kind === 'vertex' && f?.kind === 'graphic' && mergesWith(f, d.idx, (c) => map.project(c))) store.live(() => f.coords.splice(d.idx, 1));
@@ -2253,6 +2284,10 @@ map.on('click', (e) => {
   }
   if (missionAim && plannedSel().length) { const m = missionAim; missionAim = null; return planMission(m, ll, e.originalEvent.shiftKey); }
   closeUnitMenu();
+  // tuleülesande sihtmärk; mitme üksuse valimise ajal klõps sihtmärke ei vali
+  const mark = tool === 'select' && !planMulti && !e.originalEvent.ctrlKey && !e.originalEvent.metaKey ? fireHit(e) : null;
+  if (mark) return selectFire(mark);
+  selFire = null;
   if (tool === 'select') {
     const id = hit(e), was = activeIds(), oe = e.originalEvent;
     // mitme valik: klõps lisab üksuse aktiivsete hulka või võtab sealt ära
