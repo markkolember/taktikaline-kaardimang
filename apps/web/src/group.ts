@@ -134,12 +134,20 @@ export function frontMark(pos: LngLat, mils: number, metresPerPx: number, color:
 
 // --- Nupud ---
 
+/** Mänguala nupu olek valiku juures: kas maastikku loetakse, kas ala tohib määrata ja miks eelmine katse ebaõnnestus. */
+export interface AreaState { busy: boolean; lock: boolean; note: string }
+/** Pooled, mille struktuuriüksus on valitud, aga kaardile ei saa seda panna, sest mänguala puudub. */
+export const waitsArea = (p: Plan, org: OrgNode[]): Side[] => (p.area ? [] : (['b', 'r'] as Side[]).filter((s) => !!p.structure?.[s] && !!structureShown(p, org, s)));
+/** Püsiv selgitus ja mänguala nupp otse valiku all: teade ekraani servas kaob enne, kui seda lugeda jõuab. */
+export const areaWaitHtml = (a: AreaState, esc: Esc) => `<div class="areawait" role="status"><p>${esc(t('strWait'))}</p>${a.note ? `<p><b>${esc(a.note)}</b></p>` : ''}${a.lock ? '' : `<button data-strarea class="on wide" ${a.busy ? 'disabled' : ''}>${esc(t(a.busy ? 'scanning' : 'setArea'))}</button><button data-strarea2 class="wide" ${a.busy ? 'disabled' : ''}>${esc(t('setArea2'))}</button>`}</div>`;
+
 /** Sinised ja punased mängijate valikus: struktuuriüksus ja nupp, mis teeb kogu poole aktiivseks. */
-export function structureHtml(p: Plan, org: OrgNode[], o: { sides: Side[]; can: boolean; active: Record<Side, [on: number, all: number]> }, esc: Esc): string {
+export function structureHtml(p: Plan, org: OrgNode[], o: { sides: Side[]; can: boolean; active: Record<Side, [on: number, all: number]>; area: AreaState }, esc: Esc): string {
+  const waits = waitsArea(p, org).filter((s) => o.sides.includes(s)).at(-1);
   return `<div class="strs">${o.sides.map((s) => {
     const now = structureShown(p, org, s), [on, all] = o.active[s];
     return `<div class="str t-${s}"><label for="str-${s}"><b>${esc(t(s === 'b' ? 'strBlue' : 'strRed'))}</b></label><select id="str-${s}" data-str="${s}" ${o.can ? '' : 'disabled'}><option value="">${esc(t('strPick'))}</option>${structureOptions(org, s).map(({ node, depth }) =>
-      `<option value="${esc(node.id)}" ${node.id === now ? 'selected' : ''}>${'\u00a0\u00a0'.repeat(depth)}${esc(node.name)}</option>`).join('')}</select>
+      `<option value="${esc(node.id)}" ${node.id === now ? 'selected' : ''}>${'\u00a0\u00a0'.repeat(depth)}${esc(node.name)}</option>`).join('')}</select>${s === waits ? areaWaitHtml(o.area, esc) : ''}
       <div class="row"><button data-stredge="${s}" ${o.can && now ? '' : 'disabled'}>${esc(t(s === 'b' ? 'strLeft' : 'strRight'))}</button><button data-stract="${s}" class="${all && on === all ? 'on' : ''}" ${all ? '' : 'disabled'}>${esc(t('strActive'))} ${on}/${all}</button></div></div>`;
   }).join('')}<p class="small">${esc(t('strHelp'))}</p></div>`;
 }
