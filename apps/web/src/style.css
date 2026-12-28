@@ -191,13 +191,15 @@ body.hide-right:not(.pins-right) .handle.right { right: 0; }
 .handle.left i { transform: rotate(135deg); } .handle.right i { transform: rotate(-45deg); }
 body.hide-left .handle.left i { transform: rotate(-45deg); } body.hide-right .handle.right i { transform: rotate(135deg); }
 
-/* kiirmenüü kaardi all: üks pikk rida, mida saab külgsuunas kerida */
+/* kiirmenüü kaardi all: ainult kiri, üks pikk rida või kaks rida; ridu saab külgsuunas kerida */
 #quick { flex: none; position: relative; z-index: 6; background: var(--panel); border-top: 1px solid var(--line); } #quick[hidden] { display: none; }
 #quick .handle { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); min-height: 24px; height: 24px; padding: 0 14px; border-bottom: 0; border-radius: 8px 8px 0 0; }
 #quick .handle i { transform: translateY(-2px) rotate(45deg); } #quick.shut .handle i { transform: translateY(2px) rotate(-135deg); }
 #quick .qwrap { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .22s ease, visibility .22s; }
 #quick.shut .qwrap { grid-template-rows: 0fr; visibility: hidden; }
-#quick .qrow { min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }
+#quickRow { min-height: 0; min-width: 0; overflow: hidden; cursor: pointer; }
+#quick .qrow + .qrow { border-top: 1px solid var(--line); }
+#quick .qrow { display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }
 .qg { flex: none; padding: 4px 8px 6px; border-right: 1px solid var(--line); } .qg:last-child { border-right: 0; }
 .qg small { display: block; position: sticky; left: 8px; width: max-content; font-size: 11px; line-height: 15px; color: var(--dim); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qg > div { display: flex; gap: 4px; } .qg button { flex: none; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 9px; font-size: 13px; white-space: nowrap; }
@@ -464,13 +466,21 @@ ul.how { margin: 2px 0 8px; padding-left: 18px; font-size: 12px; } ul.how li { m
 /* kihtide läbipaistvus */
 .layerpop small { color: var(--dim); font-size: 11px; line-height: 1.3; } .lpop { display: flex; align-items: center; gap: 6px; padding: 0 0 4px 22px; } .layerpop .lpop input { flex: 1; min-width: 0; } .lpop output { width: 34px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
 .umname { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; } .umname input { flex: 1; min-width: 0; font-size: 16px; }
-.qrow i.foe { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--red); margin-right: 4px; }
+.tools svg.arw, #unitMenu .tools svg.arw, .qg svg.arw { flex: none; width: 26px; height: 14px; }
+/* löögi nupp on selle poole värvi, kelle löök see on; vastase oletatav löök katkendliku äärega nagu hinnang ikka */
+button:has(> svg.arw) { border-width: 2px; } button:has(> svg.arw.foe) { border-style: dashed; }
+button:has(> svg.arw.c-b) { border-color: var(--blue); background: #17324f; } button:has(> svg.arw.c-r) { border-color: var(--red); background: #4a1f1c; }
+svg.arw.c-b { color: var(--blue); } svg.arw.c-r { color: var(--red); }
+button.on:has(> svg.arw) { background: var(--acc); } button.on > svg.arw { color: inherit; }
+/* kelle plaani kaardi all joonistatakse */
+.qg .as { display: flex; align-items: center; min-height: 36px; padding: 4px 9px; font-size: 13px; border-radius: 6px; } .qg .as-b { color: var(--blue); } .qg .as-r { color: var(--red); }
+.qg .as-b.on { background: var(--blue); border-color: var(--blue); color: #06131f; } .qg .as-r.on { background: var(--red); border-color: var(--red); color: #1c0605; }
 .infono { display: block; color: var(--acc); font-size: 11px; margin-bottom: 3px; }
 /* Läbikumavad menüüd „Omad kaardil“ ja „VA kaardil“ kompassist paremal; kitsal kaardil on need teineteise all */
 #mapshow { position: absolute; left: 156px; top: 8px; bottom: 36px; z-index: 6; display: flex; flex-direction: column; width: fit-content; max-width: calc(100% - 210px); pointer-events: none; }
 #mapshow .mst { display: flex; gap: 6px; }
 #mapshow .msh { display: flex; align-items: center; padding-right: 8px; border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: 6px; background: rgba(18,25,29,.62); pointer-events: auto; }
-#mapshow .msh.showH { border-left-color: var(--red); } #mapshow .msh.on { background: rgba(18,25,29,.82); border-color: var(--acc); }
+#mapshow .msh.showH, #mapshow .own-r .msh.showF { border-left-color: var(--red); } #mapshow .own-r .msh.showH { border-left-color: var(--blue); } #mapshow .msh.on { background: rgba(18,25,29,.82); border-color: var(--acc); }
 #mapshow .msh button { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 3px 4px 3px 7px; border: 0; background: transparent; font-size: 13px; font-weight: 600; white-space: nowrap; } #mapshow .msh button::before { content: '▸'; } #mapshow .msh.on button::before { content: '▾'; }
 #mapshow .msb { width: 270px; max-width: 100%; min-height: 0; margin-top: 4px; padding: 8px 10px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: rgba(18,25,29,.72); backdrop-filter: blur(5px); pointer-events: auto; }
 #mapshow .msb .chk { margin: 0; padding: 4px 0; } #mapshow .msb .chips { margin: 0; } #mapshow .msb .chips button { flex: 1 1 auto; padding: 4px 6px; font-size: 12px; } #mapshow .msb p.small { margin: 6px 0; color: var(--ink); }
