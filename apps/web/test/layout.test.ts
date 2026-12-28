@@ -230,6 +230,76 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 90_000);
 
+  // Markko 2026-12-28: D1.4 tingmärkide valikus on enamkasutatavad ülal, siis joon ja siis kõik märgid (ülemised on koopiad).
+  it.each([[1500, 900], [390, 844], [320, 640]])('tingmärkide valik: enamkasutatavad ülal, joon, siis kõik märgid, ekraan %i x %i', async (width, height) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    await ownAdmin(ctx, `margid${width}`);
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Margid' }));
+    const page = await ctx.newPage(), errors: string[] = []; page.on('pageerror', (e: Error) => errors.push(e.message));
+    /** Avab D1.4 kolmnurga ja sealt oma märgi valiku. */
+    const open = async () => {
+      await page.goto(base); await page.waitForSelector('#saveNow', { state: 'attached' }); await page.waitForTimeout(1500);
+      for (const id of ['own', 'sit', 'ours.drop']) {
+        const b = page.locator(`#left [data-sec="${id}"]`).first();
+        if (await b.getAttribute('aria-expanded') === 'false') await b.evaluate((e: HTMLElement) => e.click());
+      }
+      await page.locator('.sec[data-s="ours"] [data-add="F"]').first().evaluate((e: HTMLElement) => e.click());
+      await page.waitForSelector('#flyout .freq button');
+    };
+    const ids = (sel: string, k: string) => page.locator(`#flyout ${sel}`).evaluateAll((l: HTMLElement[], x: string) => l.map((b) => b.dataset[x]), k);
+    const check = async (k: 'k' | 'a6') => {
+      const attr = `[data-${k}]`, top = await ids(`.freq ${attr}`, k), rest = await ids(`hr ~ .gal ${attr}`, k);
+      expect(top).toHaveLength(6);
+      expect(rest).toEqual(expect.arrayContaining(top)); // ülemised on koopiad, all on kõik alles
+      expect(await page.locator('#flyout').evaluate((el: HTMLElement) => {
+        const out: string[] = [], box = el.getBoundingClientRect(), line = el.querySelector('hr')!.getBoundingClientRect();
+        const list = [...el.querySelectorAll<HTMLElement>('.freq .gal button')].map((b) => ({ name: b.textContent, b, r: b.getBoundingClientRect() }));
+        if (el.scrollWidth > el.clientWidth) out.push('valik on laiem kui aken');
+        if (!line.width || getComputedStyle(el.querySelector('hr')!).borderTopWidth === '0px') out.push('joont ei ole näha');
+        list.forEach((a, i) => {
+          if (a.r.bottom > line.top) out.push(`„${a.name}“ on joone all`);
+          if (a.b.scrollWidth > a.b.clientWidth || a.b.scrollHeight > a.b.clientHeight) out.push(`„${a.name}“ ei mahu nuppu`);
+          for (const b of list.slice(i + 1)) if (a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) out.push(`„${a.name}“ ja „${b.name}“ kattuvad`);
+        });
+        if (list[0].r.bottom > box.bottom) out.push(`esimene rida ei ole kerimata näha: ${Math.round(list[0].r.bottom - box.bottom)} px, aken ${Math.round(box.height)} px`);
+        return out;
+      })).toEqual([]);
+      return { top, rest };
+    };
+    await open();
+    await page.click('#flyout [data-gt="nato"]'); await page.waitForSelector('#flyout .freq [data-a6]');
+    await check('a6');
+    // teise väeliigi vaatamisel ülemise märgi valimine seda vaadet ei vaheta
+    await page.click('#flyout [data-svc="air"]'); await page.locator('#flyout .freq [data-a6]').first().click();
+    expect(await page.locator('#flyout [data-svc="air"]').getAttribute('class')).toBe('on');
+    expect(await page.inputValue('#galSet')).toBe('01');
+    await page.click('#flyout [data-gt="main"]');
+    const { top, rest } = await check('k');
+    if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/margid${width}.png` });
+    const rare = rest.find((x: string) => !top.includes(x) && x !== 'nato')!;
+
+    // otsingu ajal on ainult tulemused
+    await page.fill('#galQ', 'a'); expect(await page.locator('#flyout .freq').count()).toBe(0); await page.fill('#galQ', '');
+
+    // kaks korda kaardile pandud märk tõuseb ette alles järgmisel avamisel, mitte klõpsimise ajal
+    await page.locator(`#flyout [data-k="${rare}"]`).click();
+    const free = await page.evaluate(() => {
+      const map = document.querySelector('#map canvas')!, out: [number, number][] = [];
+      for (let y = innerHeight - 60; y > 60 && out.length < 2; y -= 50) for (let x = innerWidth - 40; x > 40 && out.length < 2; x -= 50) if (document.elementFromPoint(x, y) === map) out.push([x, y]);
+      return out;
+    });
+    expect(free).toHaveLength(2);
+    for (const [x, y] of free) { await page.mouse.click(x, y); await page.waitForTimeout(500); }
+    expect(await ids('.freq [data-k]', 'k')).toEqual(top);
+    await open(); await page.click('#flyout [data-gt="main"]');
+    expect((await check('k')).top[0]).toBe(rare);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
   // Markko 2026-12-27: kui algne seadistus on paika pandud, ei tohi seda miski ise üle salvestada.
   it('algseisu kirjutab üle ainult kinnitus: mängu alustamine ja poole vahetus küsivad, uus plaan hoiatab', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 }, reducedMotion: 'reduce' });

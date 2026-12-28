@@ -5,6 +5,7 @@ import { ROLES, entry, roleSidc, unitSidc, type Aff, type RoleKey } from './symb
 import type { LngLat } from './plan';
 import { offset } from './soldierview';
 import { ENEMY_KEYS, WHO_KEYS, type EnemyKey, type WhoKey } from './showmenu';
+import { parseUsed, type Used } from './freqsym';
 import { SHOW_KEYS, type ShowKey, type UnitTier } from './aggregate';
 
 /** Üks kuvatase: mitu meest ühe märgi kohta ja millisest suumist alates see tase on nähtav. */
@@ -59,6 +60,8 @@ export interface Settings {
   sound: boolean;
   /** Abilise vihjed mängu ajal. */
   assist: boolean;
+  /** Mitu korda on kasutaja tingmärki kaardile pannud (freqsym.ts). */
+  used: Used;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
   /** Menüüde olek: avatud ja kinnitatud osad, Timeline, kinni lükatud küljemenüüd, kiirmenüü. */
@@ -85,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mgrs: false,
   assist: true,
   sound: true,
+  used: { F: {}, H: {} },
   ui: { open: ['role', 'own', 'run', 'troops', 'orders', 'props', 'players'], pins: [], timeline: true, tlOpen: false, hidden: [], quick: 1, news: UI_NEWS, log: true },
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
@@ -123,7 +127,7 @@ export function parseSettings(s: any): Settings {
       const ui: Settings['ui'] = {
         open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : d.ui.open, news: UI_NEWS, pins: u.news === UI_NEWS ? strs(u.pins, d.ui.pins) : [], timeline: u.timeline !== false, tlOpen: u.tlOpen === true, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick === false || u.quick === 0 ? 0 : u.quick === 2 ? 2 : 1, log: u.log !== false,
       };
-      return { ...d, ...s, overlays, analysis: ANALYSIS_KEYS.filter((k) => Array.isArray(s.analysis) && s.analysis.includes(k)), bases: bases.length ? bases : d.bases, levels, rel, show, showE, who, ui };
+      return { ...d, ...s, overlays, analysis: ANALYSIS_KEYS.filter((k) => Array.isArray(s.analysis) && s.analysis.includes(k)), bases: bases.length ? bases : d.bases, levels, rel, show, showE, who, used: parseUsed(s.used), ui };
     }
   } catch { /* */ }
   return structuredClone(DEFAULT_SETTINGS);
