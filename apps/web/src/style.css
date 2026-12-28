@@ -538,3 +538,11 @@ dialog.newgame .ng-h { display: flex; align-items: center; gap: 8px; margin: 16p
 .codeacts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 6px 0; } dialog.codebox { text-align: center; } dialog.codebox .code { font-size: 44px; margin: 14px 0; }
 button.mini { font-size: 11px; padding: 2px 8px; }
 #gate .codein { text-transform: uppercase; font: 700 24px/1.2 ui-monospace, monospace; letter-spacing: 6px; text-align: center; } #gate .how { margin: 14px 0 0; padding-left: 20px; } #gate .how li { margin: 3px 0; }
+/* üksuse menüü: kas üksus on päris või oletatav ja minu hinnang; ülariba silt „Oled“ */
+.estline { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; font-weight: 600; } .estline span:first-of-type { min-width: 0; }
+.estline.est > i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--acc); color: #201600; font: bold 14px/20px Arial, sans-serif; text-align: center; }
+.estbox { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; } .estbox input, .estbox select { font-size: 16px; }
+#top .role b.t-b { color: var(--blue); } #top .role b.t-r { color: var(--red); } #top .role b.t-a { color: var(--acc); }
+.rolepick button { flex: 1; min-height: 44px; }
+/* telefonis on silt „Oled“ kohe vaate valiku järel, et seda ei peaks ülaribal otsima */
+@media (max-width: 900px) { #top .tabs { order: -2; } #top .role { order: -1; } }

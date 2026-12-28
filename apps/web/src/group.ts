@@ -69,11 +69,13 @@ function missingSymbols(org: OrgNode[], node: string, side: Side, layer: string,
 }
 
 const MAX_UNITS = 95;
+/** `est`: valmis mängus paneb pool vastase struktuuri kaardile ainult oletusena; eelmine sama valik asendatakse. */
+interface Placing { add: boolean; move: (f: SymbolFeature) => boolean; est?: Side }
 /**
  * Paneb valitud struktuuriüksuse mänguala serva lahingrivistusse, sinise vasakule ja punase paremale. Kaardil olevad selle üksuse märgid
  * liiguvad, puuduvad tulevad juurde ja sama poole ülejäänud üksused lähevad reservi. Tagastab paigutatud märkide id-d.
  */
-export function placeStructure(p: Plan, org: OrgNode[], side: Side, node: string, may: { add: boolean; move: (f: SymbolFeature) => boolean }): { ids: string[]; laid: Arranged } | 'needArea' | 'empty' | 'tooMany' {
+export function placeStructure(p: Plan, org: OrgNode[], side: Side, node: string, may: Placing): { ids: string[]; laid: Arranged } | 'needArea' | 'empty' | 'tooMany' {
   const f = field(p);
   if (!f) return 'needArea';
   const mine = p.features.filter((x): x is SymbolFeature => x.kind === 'symbol' && x.aff === AFF[side] && !!gameTypeOf(x)), under = (x: SymbolFeature) => chain(org, x.org).includes(node);
@@ -83,6 +85,7 @@ export function placeStructure(p: Plan, org: OrgNode[], side: Side, node: string
   const laid = edgeStart(f, unitsOf(all), side, rulesFor(p, side));
   for (const x of mine) if (!under(x) && may.move(x) && !x.reserve) { x.reserve = true; x.route = []; }
   for (const x of all) { const at = laid.spots.get(x.id); if (at) x.pos = toLngLat(f.bbox, at[0], at[1]); delete x.reserve; x.watch = x.front = side === 'b' ? 1600 : 4800; }
+  if (may.est) { p.features = p.features.filter((x) => !(x.kind === 'symbol' && x.est === may.est && x.org)); for (const x of fresh) x.est = may.est; }
   p.features.push(...fresh);
   return { ids: all.map((x) => x.id), laid };
 }
@@ -91,7 +94,7 @@ export function placeStructure(p: Plan, org: OrgNode[], side: Side, node: string
  * Paneb kaardile salvestatud struktuuriüksuse, mida üldises struktuuris ei ole. Märgid saavad malli järgi oma id-d (`t5.b.1`),
  * seega ei lähe need segi üldise struktuuri üksustega ja mängus käsutab neid oma poole pataljoniülem.
  */
-export function placeTemplate(p: Plan, id: number, nodes: OrgNode[], side: Side, may: { add: boolean; move: (f: SymbolFeature) => boolean }) {
+export function placeTemplate(p: Plan, id: number, nodes: OrgNode[], side: Side, may: Placing) {
   const own = (x: string) => `t${id}.${x}`, org = orgToSide(nodes, side).map((n) => ({ ...n, id: own(n.id), parent: n.parent && own(n.parent), ...(n.pair ? { pair: own(n.pair) } : {}) }));
   return placeStructure(p, org, side, own(side), may);
 }

@@ -527,4 +527,61 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await ctx.close();
   }, 150_000);
+
+  it('punasena sinise päris üksust liigutada ei saa, oma oletus on märgiga; ülariba sildilt saab rollist välja', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    await ownAdmin(ctx, 'pooletegija');
+    const unit = (id: string, aff: string, pos: number[]) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff, echelon: 'B', hq: false, pos, designation: id, higher: '', info: '', roster: [], route: [], roe: 'free' });
+    // leht avab kaardi nii, et mänguala on keskel: sinine on ala keskel ja punane kaheksandiku ala laiust sellest paremal
+    const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], east = [mid[0] + (bb[2] - bb[0]) / 8, mid[1]];
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      // admini konto, kes on valinud punase poole
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'r', node: 'r' }));
+      localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...base0, name: 'Pooled', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [unit('sinine', 'F', mid), unit('punane', 'H', east)] }));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('#roleBtn'); await page.waitForTimeout(2500);
+    const pos = (id: string) => page.evaluate((x: string) => JSON.parse(localStorage.getItem('tkm-plan')!).features.find((f: any) => f.id === x).pos.join(), id);
+    const at = await page.evaluate(() => { const c = document.querySelector('#map canvas')!.getBoundingClientRect(); return { x: c.left + c.width / 2, y: c.top + c.height / 2 }; });
+    const step = await page.evaluate(() => (document.querySelector('#map canvas')!.getBoundingClientRect().width - 80) / 8);
+    const drag = async (x: number) => { await page.mouse.move(x, at.y); await page.mouse.down(); await page.mouse.move(x + 20, at.y + 30, { steps: 4 }); await page.mouse.move(x + 30, at.y + 80, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(500); };
+    const label = () => page.locator('#roleBtn').textContent();
+    expect(await label()).toContain('Oled: Punane');
+
+    // päris üksus: menüü ütleb, mis see on, ja nupud on kinni
+    await page.mouse.click(at.x, at.y);
+    expect(await page.locator('#unitMenu .estline').textContent()).toContain('Vastase päris üksus');
+    expect(await page.locator('#unitMenu #umName').isDisabled()).toBe(true);
+    await page.keyboard.press('Escape'); await page.keyboard.press('Delete');
+    const blue = await pos('sinine');
+    await drag(at.x + step); expect(await pos('punane')).not.toBe(east.join());
+    await drag(at.x); expect(await pos('sinine')).toBe(blue);
+
+    // oma oletus: B2 nupp paneb märgi, menüüs on „i“ ja hinnang
+    await page.goto(base); await page.waitForTimeout(2500);
+    await page.locator('[data-sec="ord.drop"]').first().evaluate((e: HTMLElement) => e.click());
+    await page.locator('[data-estsym]').first().evaluate((e: HTMLElement) => e.click());
+    const c = { x: at.x + 200, y: at.y - 140 };
+    await page.mouse.click(c.x, c.y); await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    await page.mouse.click(c.x, c.y);
+    expect(await page.locator('#unitMenu .estline').textContent()).toContain('Vastase oletatav struktuur analüüsi alusel');
+    await page.locator('#unitMenu .estline .info').click();
+    expect(await page.locator('.infopop').first().textContent()).toContain('See on oletus');
+    await page.locator('#unitMenu [data-est="info"]').fill('nähtud 2 masinat');
+    const est = await page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).features.find((f: any) => f.est));
+    expect(est).toMatchObject({ est: 'r', aff: 'F' });
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).features.find((f: any) => f.est).info)).toBe('nähtud 2 masinat');
+    if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/oletus.png` });
+
+    // rollist välja: mängu juht liigutab ka sinist
+    await page.locator('#roleBtn').click();
+    if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/roll.png` });
+    await page.locator('dialog [data-to="admin"]').click(); await page.waitForTimeout(800);
+    expect(await label()).toContain('Oled: Mängu juht');
+    expect(await page.evaluate(() => localStorage.getItem('tkm-role'))).toBe('{"kind":"admin"}');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 150_000);
 });

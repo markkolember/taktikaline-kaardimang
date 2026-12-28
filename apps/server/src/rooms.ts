@@ -20,6 +20,8 @@ interface Player {
   ws: WebSocket;
   account: Account;
   role: Role;
+  /** Mängu juht: näeb ja parandab mõlemat poolt. Poole valinud admin on ainult see pool; erand on TOM arvuti vastu, kus juht kirjutab ise ühe poole plaani. */
+  lead: boolean;
   /** Üksused, mida see mängija võib käsutada. */
   cmd: Set<string>;
   /** Viimase saadetud ettekande number ja viimati saadetud seis (sama seisu uuesti ei saadeta). */
@@ -304,8 +306,8 @@ export class Rooms {
     try {
       // külaline pääseb ainult sellesse mängu, mille koodi ta sisestas, ja ise mängu luua ei saa
       if (account.guest && (m.t === 'create' || m.t === 'snapshot' || (m.t === 'join' && String(m.code || '').toUpperCase() !== account.guest))) throw new Error('guestOnly');
-      if (m.t === 'create') return this.create(ws, account, m, this.checkRole(m.role, account), 'ai' in m ? m.ai : undefined, m.keepH, 'level' in m ? m.level : undefined, 'help' in m ? m.help === true : undefined, m as NewGame);
-      if (m.t === 'join') return this.join(ws, account, String(m.code || '').toUpperCase(), this.checkRole(m.role, account));
+      if (m.t === 'create') return this.create(ws, account, m, this.checkRole(m.role, account), 'ai' in m ? m.ai : undefined, m.keepH, 'level' in m ? m.level : undefined, 'help' in m ? m.help === true : undefined, m as NewGame, (m as NewGame).lead === true);
+      if (m.t === 'join') return this.join(ws, account, String(m.code || '').toUpperCase(), this.checkRole(m.role, account), m.lead === true);
       const at = this.where.get(ws);
       if (!at) return this.send(ws, { t: 'error', message: 'notInGame' });
       const { room, player } = at;
@@ -334,7 +336,7 @@ export class Rooms {
       if (m.t === 'attach') return this.attach(room, player, m.attach, m.take === true);
       if (m.t === 'fix') return this.fix(room, player, m.fix);
       if (m.t === 'control') {
-        if (m.eye && account.admin) this.setEye(room, player, m.eye);
+        if (m.eye && player.lead) this.setEye(room, player, m.eye);
         // planeerijad on varem valmis: admin alustab järgmist etappi enne aja lõppu
         if (m.next === true) {
           if (!account.admin) throw new Error('adminOnly');
@@ -460,12 +462,12 @@ export class Rooms {
     if (mine !== role.side) { room.sides[account.id] = role.side; room.dirty = true; }
   }
 
-  private addPlayer(ws: WebSocket, account: Account, room: Room, role: Role): Player {
+  private addPlayer(ws: WebSocket, account: Account, room: Room, role: Role, lead = false): Player {
     // arvuti juhitavale poolele mängijad ei tule (kontroll enne lukku, et ebaõnnestunud katse poolt ei lukustaks)
     if (role.kind === 'side' && room.game.ai.includes(role.side)) throw new Error('aiSide');
     this.lockSide(room, account, role);
     this.leave(ws);
-    const p: Player = { ws, account, role, cmd: new Set(), seen: 0, last: '' };
+    const p: Player = { ws, account, role, lead: account.admin && (role.kind === 'admin' || lead), cmd: new Set(), seen: 0, last: '' };
     room.players.add(p);
     // liituja saab oma õigused koos mängu andmetega
     for (const x of this.assign(room)) if (x !== p) this.send(x.ws, { t: 'cmd', cmd: [...x.cmd] });
@@ -482,7 +484,7 @@ export class Rooms {
     return p;
   }
 
-  private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number; snap?: number; replay?: string; at?: number }, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel, help?: boolean, own: NewGame = {}) {
+  private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number; snap?: number; replay?: string; at?: number }, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel, help?: boolean, own: NewGame = {}, lead = false) {
     if (from.snap !== undefined) return this.createFromSnap(ws, account, Number(from.snap), role, keepH);
     if (from.replay !== undefined) return this.createFromReplay(ws, account, String(from.replay), Number(from.at), role, ai, keepH);
     const fromOp = 'op' in from;
@@ -508,7 +510,7 @@ export class Rooms {
       // ilma inimmängijata ei ole kellelegi lahtimõtlemise aega vaja
       tom: tom && ai !== 'both' ? newTom(tom.set, tom.plan) : null, rec: this.opts.replay ? newRecorder() : null, who: [], names: [], sides: {}, hide: [...(loaded.planned ?? [])], command: null,
     };
-    const p = this.addPlayer(ws, account, room, role);
+    const p = this.addPlayer(ws, account, room, role, lead);
     this.rooms.set(code, room);
     for (const s of sides) this.planEnemy(room, s);
     // operatsiooni puhul ei tohi looja vastase plaani näha, seega saab ta ainult oma poole osa
@@ -598,9 +600,9 @@ export class Rooms {
 
   // --- Admin: enda vaade ja korrektuurid pausi ajal ---
 
-  /** Vaade, mille järgi sellele mängijale mängu näidatakse. Tavalisel mängijal seda ei ole. */
+  /** Vaade, mille järgi mängu juhile mängu näidatakse. Mängijal ja poole valinud adminil seda ei ole. */
   private eyeOf(room: Room, p: Player): Eye | null {
-    if (!p.account.admin) return null;
+    if (!p.lead) return null;
     const mine = room.eyes.get(p.account.id);
     if (p.role.kind === 'side') return mine ? { ...mine, side: p.role.side } : { vision: room.game.vision ?? 'memory', side: p.role.side };
     return mine ?? { vision: 'all', side: room.game.ai.length === 1 && room.game.ai[0] === 'b' ? 'r' : 'b' };
@@ -629,7 +631,7 @@ export class Rooms {
   }
 
   private fix(room: Room, p: Player, f: Fix) {
-    if (!p.account.admin) throw new Error('adminOnly');
+    if (!p.lead) throw new Error('adminOnly');
     if (!room.paused) throw new Error('fixPause');
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
     const to = Array.isArray(f?.to) && num(f.to[0]) !== undefined && num(f.to[1]) !== undefined ? [f.to[0], f.to[1]] as [number, number] : undefined;
@@ -640,7 +642,7 @@ export class Rooms {
   }
 
   /** Liitumine koodiga valitud rollis. Sama rolli saab võtta ka pärast ühenduse katkemist. */
-  private join(ws: WebSocket, account: Account, code: string, role: Role) {
+  private join(ws: WebSocket, account: Account, code: string, role: Role, lead = false) {
     // koodi ei saa proovimise teel ära arvata
     const key = String(account.id);
     if (this.wrong.blocked(key)) throw new Error('tooMany');
@@ -648,7 +650,7 @@ export class Rooms {
     // lõppenud mängu näeb ainult see, kes selles osales
     if (!room || (room.game.over && !account.admin && !room.who.includes(account.id))) { this.wrong.hit(key); throw new Error('noGame'); }
     if (account.guest && !room.who.includes(account.id) && room.who.length >= PLAYERS_MAX) throw new Error('gameFull');
-    const p = this.addPlayer(ws, account, room, role);
+    const p = this.addPlayer(ws, account, room, role, lead);
     this.sendJoined(room, p);
     this.sendPeers(room);
     this.broadcast(room);

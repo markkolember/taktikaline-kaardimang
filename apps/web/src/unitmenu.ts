@@ -19,7 +19,8 @@ const tools = (label: string, body: string) => (body ? `<div class="grp">${label
 const act = (id: string, label: Key, esc: Esc, off = false, cls = '') => `<button data-um="${id}" class="${cls}" ${off ? 'disabled' : ''}><span>${esc(t(label))}</span></button>`;
 const missions = (esc: Esc) => tools(esc(t('mission')), MISSION_KINDS.map((m) => `<button data-ms="${m}" title="${esc(t(`msH_${m}`))}"><span>${esc(t(`ms_${m}`))}</span></button>`).join(''));
 
-export const unitMenuFrame = (title: string, tab: MenuTab, body: string, esc: Esc) => `<header><b>${esc(title)}</b><button data-um="close" aria-label="${esc(t('close'))}">✕</button></header>
+/** `about` on rida nime all: kas üksus on päris või oletatav (estimate.ts). */
+export const unitMenuFrame = (title: string, tab: MenuTab, body: string, esc: Esc, about = '') => `<header><b>${esc(title)}</b><button data-um="close" aria-label="${esc(t('close'))}">✕</button></header>${about}
   <div class="tabs" role="tablist">${MENU_TABS.map((k) => `<button role="tab" aria-selected="${k === tab}" data-umt="${k}" class="${k === tab ? 'on' : ''}">${esc(t(`um_${k}`))}</button>`).join('')}</div>${body}`;
 
 /** Nime kirjutamine otse kaardil: üksuse tähis või joonise nimi. */

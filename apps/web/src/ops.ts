@@ -1,5 +1,6 @@
 import { BRIEF_TIERS, commandNode, emptyBrief, serializeScenario, tierSide, type Role, type Side } from '@tkm/engine';
 import { api, currentRole, orgNodes } from './account';
+import { foeReal } from './estimate';
 import { validatePlan, type Layer, type LngLat, type OpLink, type Plan, type SymbolFeature } from './plan';
 import { scenarioFromPlan, type AiSide } from './session';
 
@@ -22,7 +23,17 @@ export function canEdit(p: Plan, layerId: string): boolean {
   return !p.op || ownerOf(p.layers.find((l) => l.id === layerId)) === p.op.as;
 }
 /** Oma poole üksust admini kihis võib pool paigutada, aga mitte muuta ega kustutada. */
-export const canPlace = (p: Plan, f: Plan['features'][number]) =>
+export const canPlace = (p: Plan, f: Plan['features'][number]) => canSetUp(p, f) && !foeReal(p, f, sideNow(p));
+/** Pool, kellena praegu planeeritakse; mängu juhil puudub. Sama kehtib ka admini kontole, kes on poole valinud. */
+export const sideNow = (p: Plan): Side | null => {
+  if (p.op) return p.op.as === 'a' ? null : p.op.as;
+  const role = currentRole();
+  return role?.kind === 'side' ? role.side : null;
+};
+/** Märgi muutmine ja kustutamine: teise poole päris üksused on lukus ka enda plaanis. */
+export const canChange = (p: Plan, f: Plan['features'][number]) => canEdit(p, f.layer) && !foeReal(p, f, sideNow(p));
+/** Mängu seadistamine (K): enda plaanis paneb kasutaja kaardi serva ka vastase päris üksused, muidu ei oleks tal kelle vastu mängida. */
+export const canSetUp = (p: Plan, f: Plan['features'][number]) =>
   canEdit(p, f.layer) || (!p.op?.stage && f.kind === 'symbol' && !!p.op && p.op.as !== 'a' && f.aff === AFF[p.op.as] && ownerOf(p.layers.find((l) => l.id === f.layer)) === 'a');
 
 // --- Avamine: admini plaan ja selle peal poole oma kihid ---
@@ -51,7 +62,8 @@ export function composeOp(op: { id: number; name: string; updated?: number }, as
       if (i >= 0) features[i] = { ...features[i], ...m };
     }
     layers.push(...part.data.layers.map((l) => ({ ...l, owner: s })));
-    features.push(...part.data.features);
+    // poole pandud vastase üksus on tema oletus ka siis, kui see on salvestatud enne vastava tunnuse lisamist
+    features.push(...part.data.features.map((f) => (f.kind === 'symbol' && !f.est && f.aff === AFF[s === 'b' ? 'r' : 'b'] ? { ...f, est: s } : f)));
     briefs[s] = part.data.brief;
   }
   // igal poolel on alati vähemalt üks oma kiht, kuhu joonistada
