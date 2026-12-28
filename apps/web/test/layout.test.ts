@@ -492,7 +492,6 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await show();
 
     // jaod peidus: rühma koondmärk teeb aktiivseks ja liigutab kogu rühma
-    await page.locator('#quick [data-g="none"]').click();
     await page.evaluate(() => { const k = (window as any).tkm; k.settings.show.sqd = false; k.renderAll(); });
     const plt = (await marks()).find((x) => x.id.startsWith('grp:b.'))!;
     await click(plt.at);
