@@ -36,7 +36,7 @@ export interface Draft { name: string; keepH: number; pub: boolean; saveAs: bool
 export interface FormData {
   draft: Draft; me: string; view: ListView;
   /** Praegune plaan redaktoris: nimi, kas mänguala on valitud ja kas see on nimega salvestatud. */
-  plan: { name: string; area: boolean; saved: boolean; units: Record<Side, number> };
+  plan: { name: string; area: boolean; /** Valitud struktuuriüksused ootavad mänguala: selgitus ja nupp. */ wait: string; /** Miks ala määramine ebaõnnestus. */ note: string; saved: boolean; units: Record<Side, number> };
   plans: PlanRow[]; structures: SavedTemplate[];
   /** Praeguse struktuuri üksused kummalgi poolel ja nende seast valitu. */
   tree: Record<Side, { options: { node: OrgNode; depth: number }[]; now: string; can: boolean }>;
@@ -65,14 +65,14 @@ export function formHtml(d: FormData, esc: Esc, when: (ms: number) => string, in
     <p class="small">${esc(t(draft.pub ? 'ngPublicH' : 'ngPrivateH'))}</p>
   ${step(n++, 'ngS2')}
     <div class="ng-now"><b>${esc(op ? op.name : plan.name)}</b><span class="small">${esc(op ? t('ngReady') : t('ngUnits').replace('{b}', String(plan.units.b)).replace('{r}', String(plan.units.r)))}</span></div>
-    ${op ? '' : `${plan.area ? '' : `<p class="warnp">${esc(t('ngNoArea'))} <button id="ngArea">${esc(t('setArea'))}</button></p>`}
+    ${op ? '' : `${plan.area ? '' : `<p class="warnp">${esc(t('ngNoArea'))} <button id="ngArea">${esc(t('setArea'))}</button> <button id="ngArea2">${esc(t('setArea2'))}</button>${plan.note ? `<br><b>${esc(plan.note)}</b>` : ''}</p>`}
       ${plan.saved ? '' : `<label class="chk"><input type="checkbox" id="ngSave" ${draft.saveAs ? 'checked' : ''}>${esc(t('ngSave'))}</label>`}`}
     <div class="acts"><button id="ngOwn">${esc(t('ngOwn'))}</button>${op ? `<button id="ngBack">${esc(t('ngUseMine'))}</button>` : ''}</div>
     <details class="ng-list" id="ngPlans"><summary>${esc(t('ngPick'))} (${d.plans.length})</summary>${listTools(d, esc)}
       ${plans.length ? `<div class="ng-rows"><table>${plans.map((p) => `<tr><td>${esc(p.name)}<br><span class="small">${by(p.by)} · ${esc(when(p.updated))}</span></td><td><button data-ngplan="${esc(p.key)}">${esc(t('ngTake'))}</button></td></tr>`).join('')}</table></div>` : `<p class="small">${esc(t('ngNone'))}</p>`}
       ${hidden ? `<p class="small">${esc(t('ngHidden').replace('{n}', String(hidden)))}</p>` : ''}</details>
   ${op ? '' : `${step(n++, 'ngS3')}
-    ${(['b', 'r'] as Side[]).filter((s) => d.tree[s].can).map((s) => `<label for="ngStr-${s}" class="s-${s}">${esc(t(s === 'b' ? 'strBlue' : 'strRed'))}</label><select id="ngStr-${s}" data-ngstr="${s}"><option value="">${esc(t('strPick'))}</option>${d.tree[s].options.map(({ node, depth }) => `<option value="${esc(node.id)}" ${node.id === d.tree[s].now ? 'selected' : ''}>${'\u00a0\u00a0'.repeat(depth)}${esc(node.name)}</option>`).join('')}</select>`).join('')}
+    ${(['b', 'r'] as Side[]).filter((s) => d.tree[s].can).map((s) => `<label for="ngStr-${s}" class="s-${s}">${esc(t(s === 'b' ? 'strBlue' : 'strRed'))}</label><select id="ngStr-${s}" data-ngstr="${s}"><option value="">${esc(t('strPick'))}</option>${d.tree[s].options.map(({ node, depth }) => `<option value="${esc(node.id)}" ${node.id === d.tree[s].now ? 'selected' : ''}>${'\u00a0\u00a0'.repeat(depth)}${esc(node.name)}</option>`).join('')}</select>`).join('')}${plan.wait}
     <details class="ng-list" id="ngStrs"><summary>${esc(t('ngStrs'))} (${d.structures.length})</summary>${listTools(d, esc)}
       <p class="small">${esc(t('ngStrsH'))}</p>
       <div class="ng-rows">${strs.map((x) => `<div class="ng-str"><div><b>${esc(x.name)}</b><br><span class="small">${by(x.by)} · ${esc(t('ngStrUnits').replace('{n}', String(x.units)))}</span></div>
