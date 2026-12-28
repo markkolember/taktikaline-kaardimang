@@ -628,9 +628,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
 
   // Markko 2026-12-28: mänguala saab teha ka kahe klõpsuga ja valmis ala kaardil muuta nagu vastutusala.
   it('mänguala kahe klõpsuga, nurgast lohistamine, välja jäänud üksused ja tagasivõtmine', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
-    // oma kasutaja: teiste testide mustandid serveris ei sega
-    expect((await ctx.request.post(`${base}/api/register`, { data: { username: 'alategija', password: 'pikkparool1' } })).ok()).toBe(true);
+    // oma kasutaja: teiste testide mustandid serveris ei sega. Admin loob selle, sest ise saab ühelt aadressilt teha tunnis ainult viis kontot
+    const ctx = await fresh('alategija', 1400, 900);
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));
