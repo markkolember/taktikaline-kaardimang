@@ -64,12 +64,13 @@ import { DraftSync, type Link } from './draft';
 import { baseOf, getBases, markSaved, retitle, nextName, saveState, setBases } from './saved';
 import { canEdit, canPlace, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
-import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomBarHtml, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
+import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
 import { attachHtml, nodeSymbols, sitSideHtml, spareNodes, type SitSide } from './situation';
 import { oddsChange, oddsHtml } from './oddsview';
 import { echelonName } from './rood';
 import { presetPlan, presetsHtml } from './presets';
+import { countdown, elapsed, passed, prepAct, prepLeft, remember, resume, type PrepAct } from './planclock';
 import { ReplaySession, commandHtml, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
 import { centreUnits, manImage, metersPerPixel, moveArrow, watchArrow } from './soldierview';
 import { mergeUnits, tierOf, type ShowKey } from './aggregate';
@@ -231,22 +232,66 @@ const ICON = {
 };
 
 // ---------------------------------------------------------------- ülemine riba
-// --- Kella väli: mängu aeg või päris kohalik kellaaeg, klõps vahetab ---
-let realClock = localStorage.getItem('tkm-clock') === 'real';
+// --- Kella väli: planeerimisel etapi tagasilugemine, lahingus kulunud aeg ja mängu kellaaeg. Klõps näitab kohalikku aega ---
+// Kohaliku aja valik ei jää meelde: lehte avades või etappi alustades on alati näha õige kell.
+let realClock = false;
 /** Mida taevas näidata: mängus mängu kell ja ilm, planeerimisel algusaeg. Enne TOM-i kella ja juhusliku ilma puhul pole vastav osa veel teada. */
 const sky = createSky(map, $('map'), () => {
   if (!settings.show.sky || session?.tom?.phase === 'wait') return null;
   if (mode === 'play') return session && state ? { sc: session.scenario, t: state.view.t, cloud: state.view.weather.cloud } : null;
   return { sc: planLight(store.plan), t: 0, cloud: store.plan.weatherMode === 'random' ? 0 : store.plan.weather.cloud };
 });
-/** Mängus käiv aeg, planeerimisel lahingu algusaeg. Enne TOM-i kella käivitamist pole algusaeg veel teada. */
-const gameClock = () => (mode === 'play' && session && state ? clockAt(state.view.t) : session?.tom?.phase === 'wait' ? '--:--' : hhmm(store.plan.startMin));
-const clockHtml = () => `<small>${esc(t(realClock ? 'clockReal' : mode === 'play' ? 'clockGame' : 'clockStart'))}</small> <b>${realClock ? hhmm(localMin()) : gameClock()}</b>`;
-function renderClock() {
-  const el = document.getElementById('clockBtn'), html = clockHtml();
-  if (el && el.innerHTML !== html) el.innerHTML = html;
+/** Mida kell praegu näitab: silt, aeg ja kas aeg on üle läinud. */
+function clockNow(): { html: string; late: boolean } {
+  const say = (label: string, time: string) => `<small>${esc(label)}</small> <b>${time}</b>`;
+  if (realClock) return { html: say(t('clockReal'), hhmm(localMin())), late: false };
+  if (mode === 'play') return { html: session && state ? `${say(t('hudElapsed'), elapsed(state.view.t))} ${say(t('hudClock'), clockAt(state.view.t))}` : say(t('hudElapsed'), '--:--'), late: false };
+  const s = session?.tom, left = s ? leftNow(s) : prepLeft(store.plan), c = countdown(left);
+  const stage = s ? s.phase === 'plan' : store.plan.prep?.stage === 'plan', still = s ? s.paused && s.phase !== 'wait' : !!store.plan.prep && !store.plan.prep.run;
+  return { html: `${say(t(stage ? 'clkPlan' : 'clkThink'), c.text)}${still ? ` <small>${esc(t('pause'))}</small>` : ''}`, late: c.late };
 }
-setInterval(renderClock, 500);
+/** Kella nupud oma plaani juures; mängutoas juhib aega TOM-i osa vasakus menüüs. `all` = otsustusprotsessi osa, kus on ka algusesse viimine. */
+function clockCtl(all = false): string {
+  if (mode !== 'plan' || session) return '';
+  const p = store.plan.prep, b = (act: PrepAct, text: string, title: string) => `<button data-clk="${act}" title="${esc(title)}">${text}</button>`;
+  const go = p?.run ? 'clkOff' : p ? 'clkOn' : 'clkGo';
+  return b('go', `${p?.run ? '❚❚' : '▶'}${p && !all ? '' : ` ${esc(t(go))}`}`, t(p ? go : 'clkGoH')) + (p?.stage === 'think' ? b('next', `${esc(t('clkNext'))} ▸`, t('clkNextH')) : '') + (all && p ? b('again', esc(t('clkAgain')), t('clkAgain')) : '');
+}
+function renderClock() {
+  const el = document.getElementById('clockBtn'), ctl = document.getElementById('clockCtl'), now = clockNow();
+  if (!el || !ctl) return;
+  if (el.dataset.html !== now.html) { el.innerHTML = now.html; el.dataset.html = now.html; }
+  el.classList.toggle('late', now.late);
+  // nupud vahetuvad ainult siis, kui kella seis muutub, muidu läheks klõps kaduma
+  const html = clockCtl();
+  if (ctl.dataset.html !== html) { ctl.innerHTML = html; ctl.dataset.html = html; }
+}
+
+// --- Planeerimise kella käik. Aeg läheb plaani sisse ja iga paari sekundi järel ka brauserisse eraldi ---
+let prepAt = Date.now(), prepSaved = 0;
+resume(store.plan.prep, prepAt);
+function tickPrep() {
+  const now = Date.now(), p = store.plan.prep;
+  if (p?.run && !session) {
+    p.used += passed(prepAt, now);
+    if (now - prepSaved > 2000) { prepSaved = now; remember(p, now); }
+  }
+  prepAt = now;
+}
+function setPrep(act: PrepAct) {
+  if (session) return;
+  tickPrep(); realClock = false;
+  store.clock(prepAct(store.plan.prep, act, uid()));
+  if (store.plan.prep) remember(store.plan.prep, prepAt);
+  renderClock();
+}
+window.addEventListener('pagehide', () => { tickPrep(); if (store.plan.prep?.run) remember(store.plan.prep, prepAt); });
+document.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest?.<HTMLElement>('[data-clk]'); if (b) setPrep(b.dataset.clk as PrepAct); });
+document.addEventListener('change', (e) => {
+  const x = e.target as HTMLInputElement, k = x.dataset?.clkmin as 'thinkMin' | 'planMin' | undefined;
+  if (k && !session) store.change((p) => { p.tom = { ...p.tom, [k]: Math.max(1, Math.min(600, Math.round(+x.value || 1))) }; });
+});
+setInterval(() => { tickPrep(); renderClock(); }, 500);
 
 function renderTop() {
   $('top').innerHTML = `
@@ -255,7 +300,7 @@ function renderTop() {
       <button id="mPlan" class="${mode === 'plan' ? 'on' : ''}">${esc(t('plan'))}</button>
       <button id="mPlay" class="${mode === 'play' ? 'on' : ''}">${esc(t('play'))}</button>
     </div>
-    <button id="clockBtn" title="${esc(t('clockSwitch'))}">${clockHtml()}</button>
+    <button id="clockBtn" title="${esc(t('clockSwitch'))}"></button><span id="clockCtl"></span>
     <label for="planName" class="small pn">${esc(t('planNameL'))}</label><input id="planName" value="${esc(store.plan.name)}" title="${esc(t('planNameH'))}" ${mode === 'play' || session ? 'disabled' : ''}>
     <span class="grow small">${esc(busy)}</span>
     ${mode === 'plan' && !session ? `<button id="saveNow" class="savenow ${savedKind()}" title="${esc(savedText().join(' '))}">${esc(savedShort())}</button>` : ''}
@@ -265,7 +310,8 @@ function renderTop() {
     <label for="langSel" class="small" style="margin:0">${esc(t('lang'))}</label>
     <select id="langSel">${LANGS.map((l) => `<option value="${l.code}" ${l.code === lang() ? 'selected' : ''}>${l.name}</option>`).join('')}</select>`;
   $('helpBtn').title = t('guideT'); $('helpBtn').setAttribute('aria-label', t('guideT'));
-  $('clockBtn').onclick = () => { realClock = !realClock; try { localStorage.setItem('tkm-clock', realClock ? 'real' : 'game'); } catch { /* */ } renderClock(); };
+  $('clockBtn').onclick = () => { realClock = !realClock; renderClock(); };
+  renderClock();
   $('mPlan').onclick = () => { if (mode === 'play') quitGame(); };
   $('mPlay').onclick = () => { joinAt = 0; openSec('players'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); };
   document.getElementById('saveNow')?.addEventListener('click', () => { openSec('games'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); $('right').querySelector('#saveInfo')?.scrollIntoView({ block: 'center' }); });
@@ -307,8 +353,9 @@ $('helpBtn').onclick = openGuide;
 /** Avab menüüs õige koha ja tõstab selle hetkeks esile. Esiletõst on eraldi stiilireeglina, sest menüüd joonistatakse mängu ajal pidevalt uuesti. */
 function showPlace(w: Where) {
   openSec(...w.open);
-  togglePanel(w.side, true);
-  if (w.side === 'left') { if (twoMenus() && colShut('b') && colShut('r')) toggleCol('b'); renderLeft(); } else renderRight();
+  if (w.side !== 'quick') togglePanel(w.side, true); else ui.quick ||= 1;
+  if (w.side === 'quick') renderQuick();
+  else if (w.side === 'left') { if (twoMenus() && colShut('b') && colShut('r')) toggleCol('b'); renderLeft(); } else renderRight();
   // menüü liugub enne kohale
   setTimeout(() => {
     const el = [...document.querySelectorAll<HTMLElement>(`#${w.side} ${w.find}`)].find((x) => x.offsetParent);
@@ -449,11 +496,15 @@ function planSections(col?: Side): Section[] {
     { id: 'ord', title: t('sec_ord'), body: who + cp('all') + text.higher, drop: { label: t('upOpen'), html: upMenuHtml({
       side: own, marks: upMarks(p, own), estimate: estMarks(p, own), foeUnits: estUnits(p, own).map((f) => ({ id: f.id, name: [f.designation, f.app6 ? app6Name(f.app6) : nameOf(entry(f.key))].filter(Boolean).join(' ') })), placingUnit: drawEstSym, edit: !think && tr.canEdit && (solo || tr.edit === adm), canEstimate: !think && canOwn, estShown: settings.estMap, hardShown: settings.showHard, hasTerrain: !!store.plan.area,
       active: drawUp || drawEst ? { g: tool.slice(2), foe: drawEst } : null, units: orgNodes().filter((n) => n.side === own).map((n) => n.name), name: (g) => graphicName(g), esc }) } },
-    { id: 'sol', title: t('sec_sol'), body: `<p class="small">${esc(t('solTime').replace('{a}', String(p.tom.thinkMin)).replace('{b}', String(p.tom.planMin)))}</p>${isAdm ? who : ''}`, kids: [kid('make', 'sec_make', sol.make, mark('trench', 'g_trench') + mark('strongpoint', 'g_strongpoint') + mark('bunker', 'g_bunker') + mark('area', 'solveKill', t('solveKillAbbr')) + mark('wire', 'g_wire') + mark('minefield', 'g_minefield') + mark('atditch', 'g_atditch')), kid('tell', 'sec_tell', sol.tell)] },
+    { id: 'sol', title: t('sec_sol'), body: `${prepHtml(p)}${isAdm ? who : ''}`, kids: [kid('make', 'sec_make', sol.make, mark('trench', 'g_trench') + mark('strongpoint', 'g_strongpoint') + mark('bunker', 'g_bunker') + mark('area', 'solveKill', t('solveKillAbbr')) + mark('wire', 'g_wire') + mark('minefield', 'g_minefield') + mark('atditch', 'g_atditch')), kid('tell', 'sec_tell', sol.tell)] },
     { id: 'own', title: t('sec_own'), drop: drop(btn('g_text', t('g_text'), tool === 'g:text' && !drawUp && !drawEst, ICON.text)), body: `${who}${when(editBar())}${text.own}`,
       kids: think ? [env, situation, up] : [env, situation, up, battle, point('sup', pointHtml(p, 'sup', tr), sign('point', 'mkAid', 'abAid') + sign('point', 'mkAmmo', 'abAmmo') + sign('point', 'mkSupply', 'abSupply') + sign('point', 'mkEvac', 'abEvac')), point('sig', pointHtml(p, 'sig', tr), sign('point', 'mkCp', 'abCp') + sign('point', 'mkSig', 'abSig') + sign('point', 'mkOp', 'abOp'))] },
   ];
 }
+
+/** Otsustusprotsessi aeg: sama kell mis ülaribal, siin on ka etappide pikkus. Mängutoas ja valmis mängus määrab pikkuse mängu juht. */
+const prepHtml = (p: Plan) => `<p class="small">${esc(t('solTime'))}</p>${session ? '' : `<div class="row clkrow">${clockCtl(true)}</div><div class="two">${(['thinkMin', 'planMin'] as const).map((k) =>
+  `<label class="f">${esc(t(k === 'thinkMin' ? 'tomThinkMin' : 'tomPlanMin'))}<input type="number" data-clkmin="${k}" min="1" max="600" value="${p.tom[k]}" ${p.op && p.op.as !== 'a' ? 'disabled' : ''}></label>`).join('')}</div>`}`;
 
 /** A. Kes ma olen: pool, ametikoht ja üksus (rolepick.ts). */
 const roleSection = (role = session?.role ?? currentRole()): Section => ({ id: 'role', title: t('sec_role'), note: roleLine(orgNodes(), role), ...(role?.kind === 'side' ? { noteSide: role.side } : {}), body: roleBarHtml(orgNodes(), role, { admin: !!currentUser()?.admin, locked: !!session, about: describe, esc }) });
@@ -890,7 +941,7 @@ function renderLeft() {
   if (inTom()) {
     const net = session as NetSession, s = net.tom!;
     on('tomReady', tomReady);
-    on('tomNext', () => net.control({ next: true }));
+    on('tomNext', () => { sendDraft(); net.control({ next: true }); });
     on('tomPause', () => net.control({ paused: !s.paused }));
   }
   on('aArea', () => void setArea());
@@ -2709,7 +2760,8 @@ async function openMine(id: number): Promise<boolean> {
 async function openShared(id: number, fresh = false): Promise<boolean> {
   if (!(await settle('open'))) return false;
   const r = await api<{ plan: PlanMeta & { data: unknown }; created: boolean }>('/api/plans/copy', { id, fresh });
-  openPlan(r.plan);
+  // koopia ei võta kaasa looja planeerimise kella
+  openPlan(r.created ? { ...r.plan, data: { ...(r.plan.data as object), prep: undefined } } : r.plan);
   toast(t(r.created ? 'shCopied' : 'shOpened').replace('{n}', r.plan.name));
   return true;
 }
@@ -3444,6 +3496,9 @@ let draftTimer = 0, tomFill = false;
 
 function enterGame() {
   const net = session as NetSession;
+  // mäng algab: planeerimise kell jääb seisma ja ülal on mängu kell
+  realClock = false;
+  if (store.plan.prep?.run) store.clock({ ...store.plan.prep, run: false });
   // lehe uuesti laadimisel jääb kood alles, et kohe tagasi saaks
   if (net.code) sessionStorage.setItem('tkm-code', net.code);
   if (!inTom()) return enterPlay();
@@ -3507,7 +3562,7 @@ function onTom(e: TomEvent) {
     }
     renderLeft(); renderRight();
   }
-  renderTomBar();
+  renderTomWait(); renderClock();
 }
 
 /** Mustand läheb serverisse hiljemalt poole sekundi pärast, et lukustamisel oleks seal viimane seis. */
@@ -3532,26 +3587,20 @@ function tomClamp(id: string, to: LngLat): LngLat {
   return from && b ? clampPos(b, from, to, session!.tom!.set.moveM) : to;
 }
 
-/** Etapp ja kell kaardi kohal, enne algust ootamise ekraan. */
-function renderTomBar() {
-  let bar = document.getElementById('tombar'), wait = document.getElementById('tomwait');
+/** Enne algust ootamise ekraan. Etapp ja kell on ülaribal, et kella oleks ainult üks. */
+function renderTomWait() {
+  let wait = document.getElementById('tomwait');
   const s = session?.tom, waiting = s?.phase === 'wait' && inTom();
   if (!waiting) wait?.remove();
-  if (!s || !inTom() || waiting) bar?.remove();
-  if (!s || !inTom()) return;
   if (waiting) {
     if (!wait) { wait = document.createElement('div'); wait.id = 'tomwait'; $('app').appendChild(wait); }
     morph(wait, tomWaitHtml(s, (session as NetSession).code, session!.isHost));
     const on = (id: string, fn: () => void) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
     on('tomStart', () => session?.control({ paused: false }));
     on('tomLeave', quitGame);
-    return;
   }
-  if (!bar) { bar = document.createElement('div'); bar.id = 'tombar'; bar.setAttribute('role', 'timer'); $('map').appendChild(bar); }
-  bar.classList.toggle('late', leftNow(s) <= 60);
-  morph(bar, tomBarHtml(s));
 }
-setInterval(() => { if (inTom()) renderTomBar(); }, 250);
+setInterval(() => { if (inTom()) renderTomWait(); }, 250);
 
 /** Näidisolukord praegusesse mänguala; kui ala pole, siis näidise enda alasse. */
 /** Mänguala näidismängu jaoks: praegune, kui see on olemas, muidu näidise enda ala. */
@@ -3696,7 +3745,7 @@ function quitGame() {
   setLight(map, 1);
   playBattle(null);
   for (const s of ['smoke', 'watch', 'shots', 'rings', 'blasts', 'sounds', 'trails'] as const) setData(map, s, []);
-  renderTomBar(); renderScrub();
+  renderTomWait(); renderClock(); renderScrub();
   // pärast TOM-i tuleb kasutaja enda plaan tagasi
   store.temp = false; store.locked = false;
   if (ownPlan) { const p = ownPlan; ownPlan = null; selected = null; store.reset(p); }
@@ -4203,7 +4252,7 @@ placePanels();
 function renderAll() {
   renderTop(); renderLeft(); renderFlyout(); renderRight(); renderMapButtons(); renderHandles(); renderTimeline();
   if (mode === 'plan') renderPlanMap(); else renderGame();
-  renderTerrainOverlay(); renderTomBar(); renderScrub();
+  renderTerrainOverlay(); renderTomWait(); renderClock(); renderScrub();
 }
 
 store.onChange(() => {

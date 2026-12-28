@@ -58,7 +58,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     if (server && server.exitCode === null) { const gone = new Promise((ok) => server!.once('exit', ok)); server.kill(); await gone; }
     rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
-  /** Testi oma admin: ühise kasutaja mustand serveris tooks teiste testide järel ette küsimuse, kumma mustandiga jätkata. */
+  /** Testi oma kasutaja (vaikimisi admin). Admin loob konto, sest ise registreerida saab ühelt aadressilt tunnis ainult viis. Ühise kasutaja mustand serveris tooks teiste testide järel ette küsimuse, kumma mustandiga jätkata. */
   const ownAdmin = async (ctx: any, name: string) => {
     const r = ctx.request, login = (u: string) => r.post(`${base}/api/login`, { data: { username: u, password: u } });
     await login('test');
@@ -67,6 +67,20 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await login(name);
     await r.post(`${base}/api/password/keep`, { data: {} });
   };
+
+  /** Ülariba vead: küsimärk või väljad kattuvad või riba lõpp ei ole kättesaadav. */
+  const topbar = (page: any) => page.evaluate(() => {
+    const top = document.querySelector('#top')!, q = document.querySelector('#helpBtn')!.getBoundingClientRect(), box = top.getBoundingClientRect(), out: string[] = [];
+    if (q.left < box.right - 1) out.push('küsimärk katab ülariba');
+    if (q.right > innerWidth || q.left < 0 || q.width < 34) out.push('küsimärk ei ole tervenisti näha');
+    const items = [...top.children].map((e) => ({ id: e.id || e.className, r: e.getBoundingClientRect() })).filter((x) => x.r.width);
+    items.forEach((a, i) => { for (const b of items.slice(i + 1)) if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1) out.push(`„${a.id}“ ja „${b.id}“ kattuvad`); });
+    for (const l of top.querySelectorAll('label')) if (l.scrollWidth > l.clientWidth) out.push(`silt „${l.textContent}“ ei mahu ära`);
+    top.scrollLeft = 1e5; // ka viimane väli peab olema kättesaadav
+    if (items.length && [...top.children].at(-1)!.getBoundingClientRect().right > box.right + 1) out.push('ülariba lõpp ei ole kättesaadav');
+    top.scrollLeft = 0;
+    return out;
+  });
 
   it.each(SIZES)('välja A nupud ja nende kirjad ei kattu, ekraan %i x %i', async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
@@ -109,17 +123,6 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   // Markko 2026-12-28: lihtne mängujuhend küsimärgi taga ülaservas. Küsimärk ei tohi ülariba nuppe katta ja „Näita“ peab õige koha päriselt nähtavale tooma.
   it.each([[1500, 900], [1100, 700], [950, 700], [390, 844], [320, 640]])('mängujuhend: küsimärk ei kata midagi ja „Näita“ avab õige koha, ekraan %i x %i', async (width, height) => {
     const errors: string[] = [];
-    const topbar = (page: any) => page.evaluate(() => {
-      const top = document.querySelector('#top')!, q = document.querySelector('#helpBtn')!.getBoundingClientRect(), box = top.getBoundingClientRect(), out: string[] = [];
-      if (q.left < box.right - 1) out.push('küsimärk katab ülariba');
-      if (q.right > innerWidth || q.left < 0 || q.width < 34) out.push('küsimärk ei ole tervenisti näha');
-      const items = [...top.children].map((e) => ({ id: e.id || e.className, r: e.getBoundingClientRect() })).filter((x) => x.r.width);
-      items.forEach((a, i) => { for (const b of items.slice(i + 1)) if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1) out.push(`„${a.id}“ ja „${b.id}“ kattuvad`); });
-      top.scrollLeft = 1e5; // ka viimane väli peab olema kättesaadav
-      if (items.length && [...top.children].at(-1)!.getBoundingClientRect().right > box.right + 1) out.push('ülariba lõpp ei ole kättesaadav');
-      top.scrollLeft = 0;
-      return out;
-    });
     /** Vajutab läbi kõik „Näita“ nupud; iga koht peab olema ekraanil näha, mitte ainult lehel olemas. */
     const walk = async (page: any, ids: string[]) => {
       expect(await topbar(page)).toEqual([]);
@@ -149,7 +152,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Juhend' }));
     const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
     await page.goto(base); await page.waitForSelector('#saveNow', { state: 'attached' });
-    await walk(page, ['side', 'area', 'units', 'order', 'save', 'start', 'review']);
+    await walk(page, ['side', 'area', 'units', 'pick', 'order', 'save', 'start', 'review']);
 
     // mängu ajal on enne mängu tehtavate sammude asemel selgitus ja lahingu samm on esile tõstetud
     await page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
@@ -157,7 +160,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.locator('[data-pm="hh"]').click(); await page.click('#ngGo');
     const code = (await page.locator('dialog.codebox .code').textContent())!;
     await page.locator('dialog.codebox [data-x]').click(); await page.waitForSelector('#gQuit', { state: 'attached' });
-    await walk(page, ['order', 'battle']);
+    await walk(page, ['pick', 'order', 'battle']);
     await page.click('#helpBtn');
     expect(await page.locator('dialog.guide li.now').getAttribute('data-step')).toBe('battle');
 
@@ -168,9 +171,63 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await guest.fill('#cCode', code); await guest.fill('#cName', `Mari ${width}`); await guest.click('#codeForm [type="submit"]');
     await guest.click('#gate [data-side="r"]'); await guest.locator('#gate [data-node]').nth(1).click(); await guest.click('#lGo');
     await guest.waitForSelector('#gQuit', { state: 'attached' });
-    await walk(guest, ['side', 'order', 'battle', 'log', 'leave']);
+    await walk(guest, ['side', 'order', 'pick', 'battle', 'log', 'leave']);
     expect(errors).toEqual([]);
     await g.close(); await ctx.close();
+  }, 90_000);
+
+  // Markko 2026-12-28: ülal oli kogu planeerimise aja „Lahingu algus“ ja seisev kellaaeg. Peab olema 15 min, siis 30 min tagasilugemine,
+  // üle aja punane, lahingus kulunud aeg ja mängu kellaaeg.
+  it.each([[1500, 900], [1100, 700], [950, 700], [390, 844], [320, 640]])('ülariba kell: planeerimise etapid, üle läinud aeg ja lahing, ekraan %i x %i', async (width, height) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    await ownAdmin(ctx, `kell${width}`);
+    await ctx.addInitScript((p: string) => {
+      // vana valik „kohalik aeg“ ei tohi tagasilugemist ära peita
+      localStorage.setItem('tkm-clock', 'real');
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Kell' }));
+    const page = await ctx.newPage(), errors: string[] = []; page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('#saveNow', { state: 'attached' });
+    const clock = page.locator('#clockBtn'), text = () => clock.textContent() as Promise<string>;
+    /** Kell on ilma kerimata tervenisti näha, kiri mahub nuppu ja ülaribal ei kattu midagi. */
+    const fits = async () => {
+      expect(await topbar(page)).toEqual([]);
+      expect(await clock.evaluate((e: HTMLElement) => { const r = e.getBoundingClientRect(), q = document.querySelector('#top')!.getBoundingClientRect(); return r.left >= q.left && r.right <= q.right && e.scrollWidth <= e.clientWidth; })).toBe(true);
+    };
+    expect(await text()).toBe('1. Esmane lahtimõtestamine 15:00');
+    await fits();
+
+    await page.locator('#clockCtl [data-clk="go"]').click();
+    await expect.poll(text, { timeout: 8000 }).toMatch(/^1\. Esmane lahtimõtestamine 14:5[0-7]$/);
+    await fits();
+    await page.reload(); await page.waitForSelector('#clockCtl [data-clk="next"]', { state: 'attached' });
+    expect(await text()).toMatch(/ 14:[45]\d$/);
+
+    // aeg saab täis: punane ja plussiga, kell loeb edasi
+    await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('tkm-plan')!); p.prep = { ...p.prep, id: 'proov', used: 898 }; localStorage.setItem('tkm-plan', JSON.stringify(p)); });
+    await page.reload(); await page.waitForSelector('#clockBtn.late', { state: 'attached', timeout: 10_000 });
+    expect(await text()).toMatch(/^1\. Esmane lahtimõtestamine \+00:0\d$/);
+    expect(await clock.evaluate((e: HTMLElement) => getComputedStyle(e).backgroundColor)).toBe('rgb(179, 38, 30)');
+    await fits();
+
+    await page.locator('#clockCtl [data-clk="next"]').click();
+    expect(await text()).toMatch(/^2\. Paiknemisskeem (30:00|29:5\d)$/);
+    expect(await clock.getAttribute('class') ?? '').not.toContain('late');
+    await fits();
+
+    // lahing: kulunud mänguaeg ja mängu kellaaeg (algus 10:00), pausil aeg seisab
+    await page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
+    await page.locator('#gStart.on').evaluate((e: HTMLElement) => e.click());
+    await page.locator('[data-pm="ah"]').click(); await page.click('#ngGo');
+    await page.waitForSelector('#gQuit', { state: 'attached' });
+    await expect.poll(text).toMatch(/^Kestnud 00:00:\d\d Kell 10:00$/);
+    expect(await page.locator('[data-clk]').count()).toBe(0);
+    await fits();
+    await page.evaluate(() => (document.querySelector('#gQuit') as HTMLElement).click());
+    await expect.poll(text).toMatch(/^2\. Paiknemisskeem .* Paus$/);
+    expect(errors).toEqual([]);
+    await ctx.close();
   }, 90_000);
 
   // Markko 2026-12-27: kui algne seadistus on paika pandud, ei tohi seda miski ise üle salvestada.
