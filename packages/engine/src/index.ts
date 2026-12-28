@@ -21,6 +21,7 @@ export * from './commander.js';
 export * from './forces.js';
 export * from './schemes.js';
 export * from './tactics.js';
+export * from './enemy.js';
 export * from './arrange.js';
 export * from './column.js';
 export * from './advisor.js';

@@ -1,13 +1,13 @@
 import type { Pt, TerrainGrid, UnitType } from './types.js';
 import { cellAt, cellCenter } from './terrain.js';
-import { UNITS } from './units.js';
+import { speedsOn } from './units.js';
 
 /**
  * Teeotsing A* abil maastikuruudustikul. Kulu = aeg, nii et soomuk eelistab teed ja
  * jalavägi võib minna läbi metsa. `mult` on lahtri lisakulu (vähemalt 1), millega saab eelistada teeliike või varjet. Tagastab punktid ilma alguspunktita, või null kui sinna ei pääse.
  */
 export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNodes = 200_000, mult?: Float32Array): Pt[] | null {
-  const spd = UNITS[type].terrainSpeed;
+  const spd = speedsOn(g, type);
   const start = cellAt(g, from[0], from[1]);
   let goal = cellAt(g, to[0], to[1]);
   if (start < 0 || goal < 0) return null;
@@ -67,7 +67,7 @@ export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNo
 /** Jätab vahele punktid, kuhu saab otse minna sama maastikku mööda, et teekond poleks saehammas. */
 function simplify(g: TerrainGrid, type: UnitType, from: Pt, pts: Pt[]): Pt[] {
   if (pts.length < 3) return pts;
-  const spd = UNITS[type].terrainSpeed;
+  const spd = speedsOn(g, type);
   const out: Pt[] = [];
   let anchor = from;
   let i = 0;

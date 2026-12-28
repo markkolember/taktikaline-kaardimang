@@ -30,6 +30,7 @@ export function planForSide(data: any, side: Side) {
     structure: data.structure?.[side] ? { [side]: data.structure[side] } : undefined,
     // arvuti taktika on poole enda teada
     doctrine: data.doctrine?.[side] ? { [side]: data.doctrine[side] } : undefined,
+    enemy: data.enemy?.[side] ? { [side]: data.enemy[side] } : undefined,
     briefs: Object.fromEntries(Object.entries(data.briefs ?? {}).filter(([k]) => tiersOf(side).includes(k as 'b'))),
   };
 }

@@ -2,6 +2,7 @@ import type { Post } from './formation.js';
 import type { BriefText } from './brief.js';
 import type { ColumnState } from './column.js';
 import type { Tactic } from './tactics.js';
+import type { EnemyKey, EnemySheet, Land } from './enemy.js';
 
 /** Pool: sinine (b) või punane (r). */
 export type Side = 'b' | 'r';
@@ -152,6 +153,8 @@ export interface TerrainGrid {
   data: Uint8Array;
   /** Maapinna kõrgus meetrites hõredamal ruudustikul (vt elevation.ts). Puudub vanemates plaanides: siis on maa tasane. */
   elev?: Float32Array;
+  /** Selles mängus muudetud kiiruse kordajad maastikuklassi järgi (enemy.ts withGo). Faili ei salvestata. */
+  go?: Partial<Record<UnitType, readonly number[]>>;
 }
 
 /** Maastik failis ja andmebaasis: klassid ja kõrgused kokku pakitud. */
@@ -235,6 +238,8 @@ export interface Odds { need: number; effect: number }
 export interface Arms {
   /** Suurim ja vähim laskekaugus (m); `lob` on kaartult laskmise kaugus relval, mis laseb muidu otse (0 = ei lase). */
   range: number; minRange: number; lob: number;
+  /** Häiriv laskekaugus (m): efektiivsest kaugemal surub otsetuli maha, aga kaotusi peaaegu ei tekita. */
+  far: number;
   /** Efektiivne mõju (kahju, %), häiriv mõju (mahasurumine, %) ja plahvatuse mõjuala raadius (m). */
   effect: number; harass: number; area: number;
   /** Kui suur osa mõjust (%) jõuab metsa ja kaevikusse; `air` on sama kaeviku kohta õhus lõhkedes. */
@@ -243,6 +248,8 @@ export interface Arms {
   norm: number; dos: number; refill: number;
 }
 export type ArmsSet = Partial<Record<UnitType, Partial<Arms>>>;
+/** Muudetud läbivus: kiirus väljaspool teid protsentides põhikiirusest üksuse liigi ja maastiku kaupa, 0 = ei pääse (enemy.ts). */
+export type GoSet = Partial<Record<UnitType, Partial<Record<Land, number>>>>;
 
 export interface Scenario {
   id: string;
@@ -264,6 +271,10 @@ export interface Scenario {
   odds?: Odds;
   /** Plaanis muudetud relvastuse seaded. */
   arms?: ArmsSet;
+  /** Plaanis muudetud masinate läbivus. */
+  go?: GoSet;
+  /** Vastase lehe koopia poole kohta (enemy.ts): struktuur ja taktika, mille järgi arvuti seda poolt juhib. Vastaspoolele ei saadeta. */
+  enemy?: Partial<Record<Side, { key: EnemyKey; sheet: EnemySheet }>>;
   seed: number;
   graphics?: Graphic[];
   /** Mängu algusaeg minutites keskööst (kohalik aeg) ja kuu 1–12. Neist sõltub valgus. */
@@ -508,6 +519,8 @@ export interface GameState {
   command?: Partial<Record<Side, Command>>;
   /** Arvuti staabi märkmed taktika järgimiseks (vt doctrine.ts). Mängijatele ei saadeta. */
   staff?: Partial<Record<Side, Staff>>;
+  /** Kaitsepositsioonid vastase lehe järgi: üksus ja tema koht. */
+  posts?: Partial<Record<Side, { goal: string; at: Record<string, Pt>; /** Kellele on koht juba kätte antud. */ sent?: string[] }>>;
   /** Taktikalehe järgi liikuvate elementide seis (vt column.ts). Mängijatele ei saadeta. */
   columns?: Partial<Record<Side, ColumnState>>;
   smokes: Smoke[];
@@ -544,6 +557,12 @@ export interface Staff {
   flank: 1 | -1;
   /** Esimese ešeloni koosseis alguses, kaotuste hindamiseks. */
   first: string[];
+  /** Vastase lehe järgi: üksuse koht lahingrivis (−0,5 kuni 0,5 rivi laiusest) ja minut, millal ta kolonnis teele läheb (s). */
+  slot?: Record<string, number>;
+  start?: Record<string, number>;
+  /** Mitu jagu rünnakul on (rivi laius) ja kompaniivälised masinad, mis jäävad taha. */
+  squads?: number;
+  rear?: string[];
   /** Iseliikuvad kaudtulerelvad, mis on lasknud ja peavad positsiooni vahetama. */
   shot: string[];
 }

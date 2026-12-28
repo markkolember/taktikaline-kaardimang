@@ -3,7 +3,7 @@ import {
   CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseDate, parseTom, parseWeather,
   parseDoctrine, parseMils, parseTactics, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
-  DEFAULT_DIG_MIN, parseArms, parseOdds, type Odds, parseDigMin, parseDrones, parseMission, type MissionKind, type DigLevel, type DroneKit, type TerrainFile,
+  DEFAULT_DIG_MIN, decodeTerrain, withGo, parseEnemies, parseGo, type TerrainGrid, parseArms, parseOdds, type Odds, parseDigMin, parseDrones, parseMission, type MissionKind, type DigLevel, type DroneKit, type TerrainFile,
 } from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
 import type { Aff, RoleKey } from './symbols';
@@ -155,6 +155,9 @@ export interface Plan {
   doctrine?: Scenario['doctrine'];
   /** Taktikalehe koopia poole kohta (ainult admini plaanis). */
   tactics?: Scenario['tactics'];
+  /** Vastase lehe koopia poole kohta ja muudetud masinate läbivus (mängumootori enemy.ts). */
+  enemy?: Scenario['enemy'];
+  go?: Scenario['go'];
   /** Oma poole juhita üksusi juhib arvuti. */
   friendlyAi: boolean;
   /** Millise käitumisega mängijate üksused alustavad. */
@@ -327,7 +330,7 @@ export function validatePlan(raw: any): Plan {
     startMin: Number.isFinite(raw.startMin) ? raw.startMin : GAME_DEFAULTS.startMin,
     ...(date ? { date } : {}), month: date ? +date.slice(5, 7) : Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,
-    doctrine: parseDoctrine(raw.doctrine), tactics: parseTactics(raw.tactics),
+    doctrine: parseDoctrine(raw.doctrine), tactics: parseTactics(raw.tactics), ...(parseEnemies(raw.enemy) ? { enemy: parseEnemies(raw.enemy) } : {}), ...(parseGo(raw.go) ? { go: parseGo(raw.go) } : {}),
     friendlyAi: raw.friendlyAi !== false,
     defaultMode: MODES.includes(raw.defaultMode) ? raw.defaultMode : GAME_DEFAULTS.defaultMode,
     vision: VISIONS.includes(raw.vision) ? raw.vision : 'memory',
@@ -336,3 +339,6 @@ export function validatePlan(raw: any): Plan {
       ? { op: { id: raw.op.id, name: String(raw.op.name ?? '').slice(0, 80), as: raw.op.as, rev: Number.isFinite(raw.op.rev) ? raw.op.rev : null } } : {}),
   };
 }
+
+/** Plaani maastik koos plaanis muudetud läbivusega; tühi, kui mänguala pole valitud. */
+export const planTerrain = (p: Pick<Plan, 'area' | 'go'>): TerrainGrid | null => (p.area ? withGo(decodeTerrain(p.area.terrain), p.go) : null);

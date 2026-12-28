@@ -8,7 +8,7 @@
  * Kõik on reeglid ja sama algseis annab sama tulemuse; ühtegi välist teenust ei kasutata.
  */
 import type { Contact, GameState, Objective, Order, Pt, Side, Unit, UnitType } from './types.js';
-import { UNITS } from './units.js';
+import { UNITS, speedsOn } from './units.js';
 import { specOf } from './arms.js';
 import { cellAt, Terrain } from './terrain.js';
 import { findPath } from './path.js';
@@ -38,7 +38,7 @@ const nearest = (list: { x: number; y: number }[], to: { x: number; y: number }[
 
 /** Läbitava maa laius risti suunaga punktis ja veidi eespool. Kraavi või tee laiune katkestus ei loe. */
 export function frontWidth(g: GameState, at: Pt, dir: number, type: UnitType, max: number): number {
-  const ter = g.scenario.terrain, spd = UNITS[type].terrainSpeed;
+  const ter = g.scenario.terrain, spd = speedsOn(ter, type);
   const side = (x: number, y: number, k: 1 | -1) => {
     let last = 0;
     for (let d = 0; d <= max; d += 25) {
@@ -52,7 +52,7 @@ export function frontWidth(g: GameState, at: Pt, dir: number, type: UnitType, ma
 
 /** Varjuline koht rivikoha lähedal: jalavägi metsaservas sees, masin metsaserva ääres. */
 export function edgeSpot(g: GameState, type: UnitType, at: Pt, r = 120): Pt {
-  const ter = g.scenario.terrain, spd = UNITS[type].terrainSpeed, foot = UNITS[type].dismounted, n = Math.ceil(r / ter.cell);
+  const ter = g.scenario.terrain, spd = speedsOn(ter, type), foot = UNITS[type].dismounted, n = Math.ceil(r / ter.cell);
   const cx = Math.floor(at[0] / ter.cell), cy = Math.floor(at[1] / ter.cell);
   const cls = (x: number, y: number) => (x < 0 || y < 0 || x >= ter.w || y >= ter.h ? -1 : ter.data[y * ter.w + x]);
   let best = at, score = -Infinity;
@@ -93,7 +93,7 @@ function follow(g: GameState, u: Unit, route: Pt[]) {
 
 /** Elemendi tee eesmärgini. Vabas stiilis võrreldakse lehe valikut kõige kiirema ja kõige varjatuma teega. */
 function planRoute(g: GameState, e: TacticElement, t: Tactic, from: Pt, to: Pt, types: UnitType[], threat: boolean): Pt[] {
-  const ter = g.scenario.terrain, type = pathType(types), ex = exposure(ter), spd = UNITS[type].terrainSpeed;
+  const ter = g.scenario.terrain, type = pathType(types), ex = exposure(ter), spd = speedsOn(ter, type);
   const options: RoutePref[] = [e];
   if (t.style === 'free') options.push({ roads: { large: 2, small: 2, gravel: 2, track: 1 }, hide: 0 }, { roads: { large: 0, small: 1, gravel: 2, track: 2 }, hide: 100 });
   const found = options.flatMap((o) => { const p = findPath(ter, type, from, to, 1_000_000, routeCost(ter, o)); return p ? [[from, ...p] as Pt[]] : []; });

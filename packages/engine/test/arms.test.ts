@@ -45,7 +45,7 @@ describe('relvastuse seaded', () => {
     expect(lost(20)).toBeGreaterThan(0);
     expect(lost(80)).toBeGreaterThan(lost(20) * 2);
     expect(armsOf({}, 'inf').trees).toBe(55);
-    expect(UNITS.mtlb.range).toBe(1900);
+    expect(UNITS.mtlb.range).toBe(1800);
   });
 
   /** Miinipilduja laseb 20 lasku jao pihta: jao kaotused (%) ja suurim mahasurutus. */

@@ -1,11 +1,12 @@
 import type { AiLevel, Contact, GameState, Objective, Order, Pt, Side, Unit } from './types.js';
 import { callForFire } from './fires.js';
-import { UNITS } from './units.js';
+import { UNITS, speedsOn } from './units.js';
 import { specOf } from './arms.js';
 import { CONTROL_RADIUS, PINNED, applyOrder, dist, random } from './sim.js';
 import { droneAI } from './drones.js';
 import { runColumns } from './column.js';
-import { commitSecond, followPoint, ride, staffFor, wingPoint } from './doctrine.js';
+import { commitSecond, followPoint, holdPosts, linePoint, ride, staffFor, wingPoint } from './doctrine.js';
+import { sheetOf } from './enemy.js';
 import { ahead, courseOf, flankPoint, holdPoint } from './commander.js';
 import { CONCEAL, Terrain, cellCenter, terrainAt } from './terrain.js';
 
@@ -59,6 +60,8 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
   if (post) for (const u of units) goals.set(u.id, post);
   const staff = holding ? undefined : staffFor(g, side);
   if (staff) commitSecond(g, side, staff);
+  // vastase lehe järgi (enemy.ts): kaitsepositsioonid, lahingrivi laius ja kolonni vahed
+  const sheet = staff || post ? sheetOf(g.scenario, side) : undefined, posts = post && sheet ? holdPosts(g, side, post, known) : undefined;
 
   // admini taktikalehe järgi liikuvad üksused; tagasi tuleb nende nimekiri, kellele käsk on juba antud
   const column = runColumns(g, side, units.filter(led), known, seen, order);
@@ -124,7 +127,8 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
 
     const foe = nearest(u, seen), fd = foe ? dist(u, foe) : Infinity;
     const mode = modeOf(u), scout = mode === 'recon' && !spec.indirect && u.type !== 'boat';
-    const combat = !scout && !spec.indirect && spec.role !== 'truck';
+    const rear = !!staff?.rear?.includes(u.id) && !u.cargo?.length;
+    const combat = !scout && !rear && !spec.indirect && spec.role !== 'truck';
     if (mode === 'defend') {
       // hoiab kohta, tuld juhivad tulereeglid; vallutamise missiooniga üksus otsib enne eesmärgi läbi, kui see pole veel oma käes
       const o = combat && u.mission?.kind === 'seize' ? seizing(g, u, u.mission.to) : undefined;
@@ -140,6 +144,9 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     // põhijõud ootavad tuleettevalmistuse lõppu, teine ešelon järgneb esimese taga
     if (staff && combat && !(foe && fd < spec.range)) {
       if (g.t < staff.prep) continue;
+      // kolonnis läheb järgmine masin teele alles siis, kui eelmine on lehe vahe võrra ees
+      const o = goals.get(u.id);
+      if (!busy && sheet && o && g.t < (staff.start?.[u.id] ?? 0) && dist(u, o) > sheet.attack.deployAt) continue;
       if (!staff.committed && staff.second.includes(u.id)) {
         const to = busy ? null : followPoint(g, u, staff);
         if (to) order({ kind: 'move', unitId: u.id, to: coverNear(g, u, to[0], to[1], 150) });
@@ -174,8 +181,14 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     }
 
     const o = goals.get(u.id);
+    // kaitsepositsioon lehe järgi antakse üksusele üks kord
+    const spot = combat ? posts?.[u.id] : undefined, sent = (posts && g.posts![side]!.sent) || [];
+    if (spot && !sent.includes(u.id)) {
+      g.posts![side]!.sent = [...sent, u.id];
+      if (dist(u, { x: spot[0], y: spot[1] }) > SPACING && order({ kind: 'move', unitId: u.id, to: coverNear(g, u, spot[0], spot[1], 60) })) continue;
+    }
     // kaitses jääb juba kohal olev üksus oma positsioonile ja kaevub
-    if (holding && o && combat && dist(u, o) <= HOLD_RADIUS) {
+    if (holding && o && combat && (spot || dist(u, o) <= HOLD_RADIUS)) {
       if (spec.role === 'inf' && u.digTo < 2) order({ kind: 'dig', unitId: u.id, level: 2 });
       continue;
     }
@@ -192,9 +205,9 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       && g.units.some((x) => x.side === side && UNITS[x.type].role === 'inf' && dist(x, u) < 800)) continue;
     if (u.type === 'boat') {
       if (dist(u, o) > spec.range * 0.7) order({ kind: 'move', unitId: u.id, to: [o.x + (random(g) - 0.5) * 800, o.y + (random(g) - 0.5) * 800] });
-    } else if (spec.indirect || scout) {
-      // miinipilduja jääb tahapoole, luure võtab vaatluskoha eesmärgi lähedal
-      const stand = spec.indirect ? spec.range * 0.5 : spec.vision * 0.4;
+    } else if (spec.indirect || scout || rear) {
+      // miinipilduja ja juhtimismasin jäävad tahapoole, luure võtab vaatluskoha eesmärgi lähedal
+      const stand = rear ? Math.max(800, sheet?.attack.deployAt ?? 0) : spec.indirect ? spec.range * 0.5 : spec.vision * 0.4;
       const d = dist(u, o);
       if (d <= stand * 1.3) continue;
       const k = (d - stand) / d;
@@ -206,7 +219,14 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
         pace();
         continue;
       }
-      const to = coverNear(g, u, o.x, o.y, CONTROL_RADIUS * 0.6);
+      // lehe järgi hargneb pool enne eesmärki lahingrivvi ja iga jagu läheb eesmärgil oma kohta
+      const row = staff && sheet ? linePoint(g, u, o, staff, sheet.attack, CONTROL_RADIUS * 1.2) : null;
+      if (row?.line && order({ kind: 'move', unitId: u.id, to: coverNear(g, u, row.line[0], row.line[1], 80) })) {
+        order({ kind: 'move', unitId: u.id, to: coverNear(g, u, row.goal[0], row.goal[1], 80), append: true });
+        pace();
+        continue;
+      }
+      const to = row ? coverNear(g, u, row.goal[0], row.goal[1], 80) : coverNear(g, u, o.x, o.y, CONTROL_RADIUS * 0.6);
       // lähemal kohta ei ole: jäädakse siia, aga oma käes mitteolevat eesmärki otsitakse edasi
       if (dist(u, { x: to[0], y: to[1] }) > SPACING / 2) order({ kind: 'move', unitId: u.id, to });
       else if (open) search(g, u, o, order);
@@ -273,7 +293,7 @@ const takenBy = (g: GameState, u: Unit): Pt[] => g.units.filter((x) => x.side ==
 const gapTo = (list: Pt[], x: number, y: number) => list.reduce((m, p) => Math.min(m, Math.hypot(p[0] - x, p[1] - y)), Infinity);
 const passable = (g: GameState, u: Unit, x: number, y: number) => {
   const cls = terrainAt(g.scenario.terrain, x, y);
-  return cls !== Terrain.water && UNITS[u.type].terrainSpeed[cls] > 0;
+  return cls !== Terrain.water && speedsOn(g.scenario.terrain, u.type)[cls] > 0;
 };
 
 /** Otsib antud punkti lähedalt kõige parema varjega maastiku (mets või asula), kuhu üksus pääseb ja kus oma üksusi ei ole. */
