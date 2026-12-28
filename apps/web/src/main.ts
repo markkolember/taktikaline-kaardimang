@@ -1,4 +1,5 @@
 import { info, initHelp } from './help';
+import { guideHtml, guideWhere, type GuideCtx, type Where } from './guide';
 import { initMgrsGrid } from './mgrsgrid';
 import { kitTableHtml } from './kitview';
 import { ENEMY_ARROWS } from './quickbar';
@@ -10,7 +11,7 @@ import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
   AI_LEVELS, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
-  type AiLevel, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
+  type AiLevel, type BBox, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsRad, milsTo, crewOf, type Formation, partSlots, rootOf, type MissionKind, type Order, type Stance, lineTime,
 } from '@tkm/engine';
 import { LANGS, lang, setLang, t, type Key } from './i18n';
@@ -30,6 +31,7 @@ import {
 } from './settings';
 import { ownScope, renderShowMenus } from './showmenu';
 import { battleRow, emptyMenu, graphicMenu, groupRow, matesRow, planGroupMenu, stageRow, planUnitMenu, playUnitMenu, unitMenuFrame, type MenuTab } from './unitmenu';
+import { areaHandles, areaSize, boxOf, outside, stretch, tooSmall, type AreaHandle } from './areabox';
 import { canBend, canDrop, graphicHandles, mergesWith } from './bend';
 import { tagNear } from './unittag';
 import { renderCompass, type CompassInfo } from './compass';
@@ -53,7 +55,7 @@ import { sheetHtml, type SheetKind } from './sheets';
 import { timeLines } from './timelines';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
-import { arrangeGroup, arrangedText, frontMark, keepShape, matesOf, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown } from './group';
+import { areaWaitHtml, arrangeGroup, arrangedText, frontMark, keepShape, matesOf, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown, waitsArea } from './group';
 import { Picker, adding, farEnough, inside } from './picker';
 import { DirRing, type RingKind, type RingState } from './dirring';
 import { copyText, formHtml as newGameHtml, gamesHtml, joinCodeHtml, loadView, saveView, type Draft as GameDraft, type JoinGame, type PlanRow } from './newgame';
@@ -112,7 +114,7 @@ map.addControl(layerPicker, 'top-right');
 /** Koha ja aadressi otsing kihtide nupust vasakul. */
 map.addControl(new PlaceSearch(), 'top-right');
 
-type Tool = 'select' | 'force' | 'symbol' | 'route' | 'delete' | `g:${GraphicType}`;
+type Tool = 'select' | 'force' | 'area' | 'symbol' | 'route' | 'delete' | `g:${GraphicType}`;
 let mode: 'plan' | 'play' = 'plan';
 let tool: Tool = 'select';
 let selected: string | null = null;
@@ -151,6 +153,10 @@ const app6Name = (code: string) => {
 let fly: null | 'tasks' | 'works' = null;
 let draft: LngLat[] = [];
 let cursor: LngLat | null = null;
+/** Pooleli mänguala joonistamine: kas valitud struktuuriüksused lähevad kaardile ja mis avaneb pärast. */
+let areaDraw: { place: boolean; back?: () => void } = { place: false };
+/** Kas mänguala käepidemed on näha, ja venitatav või alles loetav ala, mis pole veel plaanis. */
+let areaSel = false, areaBox: BBox | null = null, areaDrag: { h: AreaHandle; moved: boolean } | null = null;
 let busy = '';
 /** Avab menüü osa (ka alammenüü korral tuleb nimetada mõlemad). */
 function openSec(...ids: string[]) { for (const id of ids.flatMap((x) => [x, `r:${x}`])) if (!ui.open.includes(id)) ui.open.push(id); }
@@ -179,6 +185,8 @@ function toast(text: string) {
   const el = $('toast');
   el.textContent = text;
   el.style.display = 'block';
+  // avatud akna (dialog) kohale: muidu jääks teade akna taha peitu
+  if (el.showPopover) { el.popover = 'manual'; if (el.matches(':popover-open')) el.hidePopover(); el.showPopover(); }
   clearTimeout((toast as any).t);
   (toast as any).t = setTimeout(() => (el.style.display = 'none'), 3500);
 }
@@ -251,6 +259,7 @@ function renderTop() {
     <button id="logoutBtn">${esc(t('logout'))}</button>` : ''}
     <label for="langSel" class="small" style="margin:0">${esc(t('lang'))}</label>
     <select id="langSel">${LANGS.map((l) => `<option value="${l.code}" ${l.code === lang() ? 'selected' : ''}>${l.name}</option>`).join('')}</select>`;
+  $('helpBtn').title = t('guideT'); $('helpBtn').setAttribute('aria-label', t('guideT'));
   $('clockBtn').onclick = () => { realClock = !realClock; try { localStorage.setItem('tkm-clock', realClock ? 'real' : 'game'); } catch { /* */ } renderClock(); };
   $('mPlan').onclick = () => { if (mode === 'play') quitGame(); };
   $('mPlay').onclick = () => { joinAt = 0; openSec('players'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); };
@@ -260,6 +269,51 @@ function renderTop() {
   $<HTMLSelectElement>('langSel').onchange = (e) => { setLang((e.target as HTMLSelectElement).value); renderAll(); };
   document.getElementById('roleBtn')?.addEventListener('click', async () => { if (!store.plan.op || await settle('role')) showLobby(); });
   document.getElementById('logoutBtn')?.addEventListener('click', async () => { quitGame(); if (currentUser()?.guest) return; await soon(drafts.flush()); logout(); });
+}
+
+// --- Mängujuhend küsimärgi taga (guide.ts). Küsimärk on ülariba kõrval omaette, et see oleks alati näha ega kataks midagi ---
+const guideCtx = (): GuideCtx => ({
+  at: session instanceof ReplaySession ? 'replay' : inTom() ? (session!.tom!.phase === 'wait' ? 'wait' : 'tom') : session ? 'play' : 'plan',
+  guest: !!currentUser()?.guest, areaLock: rulesLock(),
+});
+/** Viimati näidatud samm: juhendit uuesti avades jätkub lugemine sealt. */
+let guideAt = '';
+function openGuide() {
+  if (document.querySelector('dialog.guide[open]')) return;
+  const dlg = dialog('');
+  dlg.classList.add('guide');
+  // mängu klahvikäsud (tühik = paus jt) ei tohi juhendit lugedes tööle minna
+  dlg.addEventListener('keydown', (e) => e.stopPropagation());
+  const draw = () => {
+    dlg.innerHTML = guideHtml(guideCtx(), esc);
+    dlg.querySelector<HTMLElement>('[data-x]')!.onclick = () => dlg.close();
+    dlg.querySelectorAll<HTMLElement>('[data-show]').forEach((b) => (b.onclick = () => {
+      const w = guideWhere(b.dataset.show!, guideCtx());
+      // mäng võis vahepeal alata või lõppeda: siis näidatakse uut seisu
+      if (!w) return draw();
+      guideAt = b.dataset.show!;
+      dlg.close(); showPlace(w);
+    }));
+  };
+  draw();
+  (dlg.querySelector('li.now') ?? dlg.querySelector(`[data-step="${guideAt}"]`))?.scrollIntoView({ block: 'nearest' });
+}
+$('helpBtn').onclick = openGuide;
+/** Avab menüüs õige koha ja tõstab selle hetkeks esile. Esiletõst on eraldi stiilireeglina, sest menüüd joonistatakse mängu ajal pidevalt uuesti. */
+function showPlace(w: Where) {
+  openSec(...w.open);
+  togglePanel(w.side, true);
+  if (w.side === 'left') { if (twoMenus() && colShut('b') && colShut('r')) toggleCol('b'); renderLeft(); } else renderRight();
+  // menüü liugub enne kohale
+  setTimeout(() => {
+    const el = [...document.querySelectorAll<HTMLElement>(`#${w.side} ${w.find}`)].find((x) => x.offsetParent);
+    el?.scrollIntoView({ block: 'start', inline: 'nearest' });
+    document.getElementById('spot')?.remove();
+    const mark = document.createElement('style');
+    mark.id = 'spot'; mark.textContent = `#${w.side} ${w.find} { outline: 3px solid var(--acc); outline-offset: -3px; }`;
+    document.head.append(mark);
+    setTimeout(() => mark.remove(), 3000);
+  }, 260);
 }
 
 // ---------------------------------------------------------------- vasak serv: tegevusmenüü
@@ -362,7 +416,7 @@ function planSections(col?: Side): Section[] {
   const fireTools = [' 81', ' 120', ' 155'].map((c) => sign('firepos', 'g_firepos', 'abTp', c)).join('') + sign('firepos', 'mkRocket', 'abTp', ' RS') + plain('tgt', 'tgtline', 'tgtarea') + sheetButton('fires');
   const droneTools = sign('firepos', 'mkFpvPos', 'abTp', ' FPV') + sign('firepos', 'mkIsrPos', 'abTp', ' ISR') + sign('fireline', 'g_fireline', 'abTaj') + sheetButton('drones');
   const sit = planSit();
-  const env = point('env', when(passable) + environmentHtml(p, tr), btn('aArea', t('area'), false, ICON.area, !tr.canWeather) + lookButton());
+  const env = point('env', when(passable) + environmentHtml(p, tr), btn('aArea', t('area'), false, ICON.area, !tr.canWeather) + btn('aArea2', t('area2'), tool === 'area', ICON.area, !tr.canWeather) + lookButton());
   const situation = point('sit', '', '', [
     kid('foe', 'sec_foe', textFields(p, tr, 'enemy') + sit.foe, add(foe, 'addFoe')),
     kid('coa', 'sec_coa', layer('foeLikely') + textFields(p, tr, 'enemyCoa'), foeArrows('labCoa')),
@@ -513,8 +567,8 @@ function pickStructure(s: Side, node: string) {
   // valik jääb aknasse ka siis, kui üksusi kohe kaardile panna ei saa
   const keep = (p: Plan) => { p.structure = { ...p.structure, [s]: node || undefined }; };
   if (!node) return store.change(keep);
-  // ilma mängualata oodatakse: üksused lähevad kaardile, kui ala on määratud (readArea)
-  if (!store.plan.area) { store.change(keep); return toast(t('strWait')); }
+  // ilma mängualata oodatakse: valiku all on püsiv selgitus ja mänguala nupp (areaWaitHtml), üksused paneb kaardile readArea
+  if (!store.plan.area) return store.change(keep);
   const got: { r: ReturnType<typeof placeStructure> } = { r: 'empty' };
   store.change((p) => { keep(p); got.r = placeStructure(p, orgNodes(), s, node, { add: mayAdd(s), move: (f) => canPlace(p, f) }); });
   const done = got.r;
@@ -825,7 +879,8 @@ function renderLeft() {
     on('tomNext', () => net.control({ next: true }));
     on('tomPause', () => net.control({ paused: !s.paused }));
   }
-  on('aArea', setArea);
+  on('aArea', () => void setArea());
+  on('aArea2', () => (tool === 'area' ? setTool('select') : drawArea()));
 }
 
 // --- Tuletoetuse maatriks ja FPV/ISR plaan laia tabelina (sheets.ts) ---
@@ -1694,12 +1749,15 @@ function renderArea(body: HTMLElement) {
   const p = store.plan, n = gameUnits(p), lock = rulesLock(), dis = lock ? 'disabled' : '';
   body.innerHTML = `<p class="small">${esc(t('areaHelp'))}</p>
     <button id="gArea" class="wide" ${busy || lock ? 'disabled' : ''}>${esc(t('setArea'))}</button>
-    ${p.area ? `<button id="gScan" class="wide" ${busy || lock ? 'disabled' : ''}>${esc(t('rescan'))}</button><p class="small">${esc(t('rescanHelp'))}</p>` : ''}
-    <p class="small">${p.area ? `✓ ${esc(t('areaReady'))} · ${n.filter((x) => x.f.aff === 'F').length} / ${n.filter((x) => x.f.aff === 'H').length}` : esc(t('needArea'))}</p>
+    <button id="gArea2" class="wide${tool === 'area' ? ' on' : ''}" ${busy || lock ? 'disabled' : ''}>${esc(t('setArea2'))}</button>
+    ${p.area ? `<button id="gAreaEdit" class="wide${areaSel && !selected ? ' on' : ''}" ${busy || lock ? 'disabled' : ''}>${esc(t('areaEdit'))}</button><p class="small">${esc(t('areaEditH'))}</p>${areaOutHtml()}<button id="gScan" class="wide" ${busy || lock ? 'disabled' : ''}>${esc(t('rescan'))}</button><p class="small">${esc(t('rescanHelp'))}</p>` : ''}
+    <p class="small">${p.area ? `✓ ${esc(t('areaReady'))} · ${esc(areaSize(p.area.bbox))} · ${n.filter((x) => x.f.aff === 'F').length} / ${n.filter((x) => x.f.aff === 'H').length}` : esc(t('needArea'))}</p>
     <div class="row"><div><label for="gStart">${esc(t('startTime'))}</label><input type="time" id="gStart" ${dis} value="${hhmm(p.startMin)}"></div>
     <div><label for="gDate">${esc(t('gameDate'))}</label><input type="date" id="gDate" min="1900-01-01" max="2099-12-31" ${dis} value="${gameDate(p)}"></div></div>
     <label for="gDur">${esc(t('duration'))}</label><input type="number" id="gDur" min="1" max="1440" ${dis} value="${p.durationMin}"><p class="small">${esc(t('durationH'))}</p>`;
-  $('gArea').onclick = setArea;
+  $('gArea').onclick = () => void setArea();
+  $('gArea2').onclick = () => (tool === 'area' ? setTool('select') : drawArea());
+  document.getElementById('gAreaEdit')?.addEventListener('click', () => editArea(!areaSel || !!selected));
   document.getElementById('gScan')?.addEventListener('click', () => void readArea(store.plan.area!.bbox));
   $<HTMLInputElement>('gDur').onchange = (e) => store.change((pl) => (pl.durationMin = Math.max(1, Math.min(1440, +(e.target as HTMLInputElement).value || 30))));
   $<HTMLInputElement>('gStart').onchange = (e) => {
@@ -1745,7 +1803,9 @@ function renderPlayers(body: HTMLElement) {
       <button id="gStart" class="on wide">${esc(t('startGame'))}</button>
       <label for="gCode">${esc(t('ngJoinCode'))}${info('joincode', t('ngJoinCode'))}</label><div class="row"><input id="gCode" maxlength="6" autocomplete="off" value="${esc(sessionStorage.getItem('tkm-code') ?? '')}" style="text-transform:uppercase"><button id="gJoin" style="flex:none">${esc(t('join'))}</button></div>
       <div id="gOpen">${openGamesHtml()}</div>
-      ${structureHtml(store.plan, orgNodes(), { sides: ['b', 'r'].filter((s) => mayAdd(s as Side) || movable(s as Side).length) as Side[], can: !store.locked, active: act }, esc)}`;
+      ${structureHtml(store.plan, orgNodes(), { sides: ['b', 'r'].filter((s) => mayAdd(s as Side) || movable(s as Side).length) as Side[], can: !store.locked, active: act, area: areaState() }, esc)}`;
+    body.querySelector<HTMLElement>('[data-strarea]')?.addEventListener('click', () => void setArea(true));
+    body.querySelector<HTMLElement>('[data-strarea2]')?.addEventListener('click', () => drawArea(true));
     body.querySelectorAll<HTMLSelectElement>('[data-str]').forEach((x) => (x.onchange = () => pickStructure(x.dataset.str as Side, x.value)));
     body.querySelectorAll<HTMLElement>('[data-stredge]').forEach((x) => (x.onclick = () => pickStructure(x.dataset.stredge as Side, structureShown(store.plan, orgNodes(), x.dataset.stredge as Side))));
     body.querySelectorAll<HTMLElement>('[data-stract]').forEach((x) => (x.onclick = () => groupAct(`all-${x.dataset.stract}`)));
@@ -2045,14 +2105,15 @@ function renderPlanMap() {
     ...s.route.map((r) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: r }, properties: { color: affColor(s.aff) } })),
   ])]);
   setData(map, 'watch', symbols.filter((s) => s.watch !== undefined).flatMap((s) => watchArrow(s.pos, s.watch!, map.getZoom(), sizeFor(settings, tierOf(s.echelon)) * 0.9, 45)));
-  setData(map, 'area', p.area ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: bboxRing(p.area.bbox) }, properties: {} }] : []);
+  const frame = areaBox ?? p.area?.bbox;
+  setData(map, 'area', frame ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: bboxRing(frame) }, properties: {} }] : []);
   const sel = store.find(selected);
   // TOM: kui kaugele valitud üksust algkohast nihutada tohib
   const from = tomFrom(sel?.id), lim = session?.tom?.set.moveM;
   setData(map, 'rings', from && lim && inTom() && canPlace(p, sel!) ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: circle(from, lim, 64) }, properties: { color: '#f2b631' } }] : []);
   setData(map, 'handles', sel?.kind === 'graphic'
     ? graphicHandles(sel)
-    : sel?.kind === 'symbol' ? sel.route.map((c, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { fid: sel.id, ri: i } })) : []);
+    : sel?.kind === 'symbol' ? sel.route.map((c, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { fid: sel.id, ri: i } })) : areaSel && frame && canArea() ? areaHandles(frame) : []);
   renderDraft();
   dirRing.set(ringState());
   renderLook();
@@ -2067,7 +2128,10 @@ const fireMarks = (list: { to: LngLat; name: string }[]): Feature[] => list.flat
 ]);
 
 function renderDraft() {
+  renderAreaHint();
   if (!map.getSource('draft')) return;
+  // mänguala: esimesest nurgast hiireni ulatuv ristkülik
+  if (tool === 'area') return setData(map, 'draft', draft.length ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: draft[0] }, properties: {} }, ...(cursor ? [{ type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: bboxRing(boxOf(draft[0], cursor)) }, properties: {} }] : [])] : []);
   const pts = cursor && draft.length ? [...draft, cursor] : draft;
   const feats: Feature[] = draft.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: {} }));
   if (pts.length > 1) feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: pts }, properties: {} });
@@ -2210,6 +2274,12 @@ function startDrag(e: MapMouseEvent | MapTouchEvent, touch = false) {
   const hs = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ['handles'] });
   const h = hs.find((x) => x.properties!.mi === undefined) ?? hs[0];
   let target: Omit<NonNullable<typeof drag>, 'px'> | null = null;
+  if (h?.properties!.ah) {
+    if (!canArea()) return;
+    e.preventDefault();
+    areaDrag = { h: h.properties!.ah as AreaHandle, moved: false };
+    return map.dragPan.disable() as unknown as void;
+  }
   if (h) {
     const q = h.properties!, fid = q.fid as string, f = store.find(fid);
     if (!f || !canPlace(store.plan, f)) return;
@@ -2239,6 +2309,7 @@ function startDrag(e: MapMouseEvent | MapTouchEvent, touch = false) {
 }
 function moveDrag(e: MapMouseEvent | MapTouchEvent) {
   cursor = [e.lngLat.lng, e.lngLat.lat];
+  if (areaDrag) { areaDrag.moved = true; areaBox = stretch(areaBox ?? store.plan.area!.bbox, areaDrag.h, cursor); return renderPlanMap(); }
   if (drag) {
     const d = drag;
     if (!d.moved) { if (!farEnough(d.px, e.point)) return; store.checkpoint(); d.moved = true; }
@@ -2262,6 +2333,13 @@ function moveDrag(e: MapMouseEvent | MapTouchEvent) {
   if (draft.length || tool === 'route') renderDraft();
 }
 function endDrag() {
+  if (areaDrag) {
+    const { moved } = areaDrag;
+    areaDrag = null; map.dragPan.enable();
+    // maastik loetakse uuesti alles siis, kui serv on paigas
+    if (moved && areaBox) { suppressClick = true; setTimeout(() => (suppressClick = false), 300); void saveArea(areaBox); }
+    return;
+  }
   if (!drag) return;
   const d = drag;
   if (d.moved) { suppressClick = true; setTimeout(() => (suppressClick = false), 300); }
@@ -2283,7 +2361,7 @@ map.on('mousemove', (e) => { moveDrag(e); drawCompass(); });
 map.on('rotate', drawCompass);
 map.on('mouseup', endDrag);
 map.on('touchstart', (e) => { if (e.points.length === 1) startDrag(e, true); });
-map.on('touchmove', (e) => { if (drag) moveDrag(e); });
+map.on('touchmove', (e) => { if (drag || areaDrag) moveDrag(e); });
 for (const ev of ['touchend', 'touchcancel'] as const) map.on(ev, endDrag);
 
 map.on('click', (e) => {
@@ -2294,6 +2372,7 @@ map.on('click', (e) => {
   // ristküliku teine nurk, ka siis, kui see langeb ikoonile
   if ((picker.waiting || picker.armed) && canPick()) { closeUnitMenu(); picker.click(ll, e.point, adding(e.originalEvent)); return renderQuick(); }
   if (mode === 'play') return playClick(e, ll);
+  if (tool === 'area') return void areaClick(ll);
   if (sitPut) return putSpare(ll);
   if (dirAim) return aimAt(ll);
   if (placing) {
@@ -2312,6 +2391,7 @@ map.on('click', (e) => {
   closeUnitMenu();
   if (tool === 'select') {
     const id = hit(e), was = activeIds(), add = planMulti || adding(e.originalEvent);
+    areaSel = false;
     // koondatud rühma või kompanii märk teeb aktiivseks kõik selle üksused
     const whole = id && mergedMembers.has(id) ? movable().filter((f) => membersOf(id).includes(f.id)).map((f) => f.id) : [];
     if (whole.length) {
@@ -2329,6 +2409,10 @@ map.on('click', (e) => {
     // tühi koht: valik kaob (Ctrl jätab alles) ja sinna tuleb ristküliku esimene nurk
     if (!id) {
       if (selected && (!add || !was.includes(selected))) setActive(add ? was : []);
+      // klõps mänguala joonel toob nähtavale käepidemed, nagu vastutusalal; klõps mujal peidab need
+      areaSel = canArea() && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['area-line'] }).length > 0;
+      renderPlanMap(); renderLeft(); renderRight();
+      if (areaSel) return;
       return canPick() && movable().length ? picker.click(ll, e.point, add) : undefined;
     }
     selected = id; active = new Set(id ? [id] : []);
@@ -2957,18 +3041,76 @@ function exportPng() {
   map.triggerRepaint();
 }
 
-async function setArea() {
+/** Miks mänguala määramine viimati ebaõnnestus: näidatakse nupu juures, kuni ala on määratud. */
+let areaNote = '';
+const areaState = () => ({ busy: !!busy, lock: rulesLock(), note: areaNote });
+/** `place`: nupp oli struktuuriüksuse valiku all, seega lähevad valitud üksused kaardile ka siis, kui seal juba midagi on. */
+async function setArea(place = false) {
   // kallutatud vaate servad ulatuvad silmapiirini: ala võetakse pealtvaates
   if (map.getPitch() > 1 || map.getBearing()) map.jumpTo({ pitch: 0, bearing: 0 });
   const b = map.getBounds();
   const bbox: [number, number, number, number] = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   const w = (bbox[2] - bbox[0]) * 111320 * Math.cos((((bbox[1] + bbox[3]) / 2) * Math.PI) / 180), h = (bbox[3] - bbox[1]) * 110540;
-  if (w > MAX_AREA_M || h > MAX_AREA_M) return toast(t('areaTooBig'));
-  await readArea(bbox);
+  if (w > MAX_AREA_M || h > MAX_AREA_M) { areaNote = t('areaTooBig'); renderRight(); return toast(areaNote); }
+  areaNote = '';
+  await readArea(bbox, place);
+}
+
+// --- Mänguala kahe klõpsuga ja selle muutmine kaardil (kuju: areabox.ts) ---
+
+const canArea = () => mode === 'plan' && !session && !store.locked && !rulesLock() && !busy;
+function drawArea(place = false, back?: () => void) {
+  if (!canArea()) return;
+  // kallutatud või pööratud kaardil ei oleks ristkülik ekraaniga sirge
+  if (map.getPitch() > 1 || map.getBearing()) map.jumpTo({ pitch: 0, bearing: 0 });
+  sitPut = null; dirAim = null; missionAim = null; areaSel = false; selected = null; active = new Set();
+  setTool('area');
+  areaDraw = { place, back };
+  if (isNarrow()) { togglePanel('left', false); togglePanel('right', false); }
+  renderPlanMap(); renderRight();
+}
+async function areaClick(ll: LngLat) {
+  if (!draft.length) { draft = [ll]; return renderDraft(); }
+  const box = boxOf(draft[0], ll), { place, back } = areaDraw;
+  if (tooSmall(box)) return toast(t('areaTooSmall'));
+  setTool('select');
+  areaNote = '';
+  await saveArea(box, place);
+  back?.();
+}
+/** Uus või muudetud ala: raam jääb maastiku lugemise ajaks näha; välja jäänud üksuste kohta tuleb teade. */
+async function saveArea(box: BBox, place = false) {
+  areaBox = box; areaSel = true;
+  try { await readArea(box, place); } finally { areaBox = null; }
+  renderPlanMap(); renderRight();
+  const n = outside(store.plan).length;
+  if (n) toast(t('areaOut').replace('{n}', String(n)));
+}
+/** Käepidemed peale või maha; peale pannes tuuakse terve ala vaatesse. */
+function editArea(on: boolean) {
+  const b = store.plan.area?.bbox;
+  if (!b || (on && !canArea())) return;
+  areaSel = on;
+  if (on) { setTool('select'); selected = null; active = new Set(); if (isNarrow()) togglePanel('right', false); map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 50 }); }
+  renderPlanMap(); renderLeft(); renderRight();
+}
+/** Püsiv hoiatus: need üksused on kaardil, aga mängu ei lähe. */
+const areaOutHtml = () => { const n = outside(store.plan).length; return n ? `<p class="warnp areaout">${esc(t('areaOut').replace('{n}', String(n)))}</p>` : ''; };
+/** Juhis kaardi ülaservas, kuni ala joonistatakse. Telefonis ei ole Esc klahvi, seega on siin loobumise nupp. */
+function renderAreaHint() {
+  let el = document.getElementById('areaHint');
+  if (tool !== 'area') return el?.remove();
+  if (!el) { el = document.createElement('div'); el.id = 'areaHint'; el.setAttribute('role', 'status'); $('map').appendChild(el); }
+  const text = t(draft.length ? 'areaStep2' : 'areaStep1');
+  if (el.dataset.text === text) return;
+  el.dataset.text = text;
+  el.innerHTML = `<span>${esc(text)}</span><button>${esc(t('cancel'))}</button>`;
+  el.onclick = (e) => e.stopPropagation();
+  el.querySelector('button')!.onclick = () => { const { back } = areaDraw; setTool('select'); renderRight(); back?.(); };
 }
 
 /** Loeb ala maastiku, teed ja kõrgused; üksused ja joonised jäävad alles. */
-async function readArea(bbox: [number, number, number, number]) {
+async function readArea(bbox: [number, number, number, number], place = false) {
   busy = t('scanning'); renderTop(); renderRight();
   const res = await scanTerrain(bbox);
   busy = ''; renderTop();
@@ -2976,7 +3118,7 @@ async function readArea(bbox: [number, number, number, number]) {
   store.change((p) => (p.area = { bbox, terrain: res.encoded }));
   toast(!res.ok ? t('scanFailed') : res.elevOk ? t('areaReady') : t('noElev'));
   // enne mänguala määramist valitud struktuuriüksused lähevad nüüd kaardi serva
-  if (first) for (const s of ['b', 'r'] as Side[]) if (store.plan.structure?.[s] && !movable(s).length) pickStructure(s, store.plan.structure[s]!);
+  if (first) for (const s of ['b', 'r'] as Side[]) if (store.plan.structure?.[s] && (place || !movable(s).length)) pickStructure(s, store.plan.structure[s]!);
 }
 
 // ---------------------------------------------------------------- uus mäng ja liitumine (newgame.ts)
@@ -3013,7 +3155,7 @@ async function openNewGame(op?: GameDraft['op']) {
     const lists = [...dlg.querySelectorAll<HTMLDetailsElement>('details[open]')].map((x) => x.id), scroll = dlg.scrollTop, side = document.getElementById('gSide') as HTMLSelectElement | null, was = side?.value;
     const tree = (s: Side) => ({ options: structureOptions(orgNodes(), s), now: structureShown(store.plan, orgNodes(), s), can: !store.locked && mayAdd(s) });
     dlg.innerHTML = newGameHtml({ draft: ng, me, view, plans, structures: templates ?? [], tree: { b: tree('b'), r: tree('r') },
-      plan: { name: store.plan.name, area: !!store.plan.area, saved, units: { b: unitsOn('b'), r: unitsOn('r') } },
+      plan: { name: store.plan.name, area: !!store.plan.area, wait: waitsArea(store.plan, orgNodes()).length ? areaWaitHtml(areaState(), esc) : '', note: areaNote, saved, units: { b: unitsOn('b'), r: unitsOn('r') } },
       start: t(tom && !watch ? (ai ? 'tomVsAI' : 'tomHost') : 'startGame'),
       players: `<div class="chips pm" role="group">${PLAY_MODES.filter((k) => admin || k !== 'aa').map((k) => `<button data-pm="${k}" class="${playMode === k ? 'on' : ''}" aria-pressed="${playMode === k}">${esc(t(`pm_${k}`))}</button>`).join('')}</div>
         <p class="small">${esc(t(`pmH_${playMode}`))}</p>
@@ -3032,6 +3174,9 @@ async function openNewGame(op?: GameDraft['op']) {
     all('[data-ngpub]', 'onclick', (x) => { ng.pub = !!x.dataset.ngpub; draw(); });
     all('#ngSave', 'onchange', (x) => { ng.saveAs = x.checked; ng.saveSet = true; });
     all('#ngArea', 'onclick', async (x) => { x.disabled = true; await setArea(); draw(); });
+    // kahe klõpsuga tegemiseks läheb aken eest ära ja tuleb pärast tagasi
+    all('#ngArea2, [data-strarea2]', 'onclick', (x) => { dlg.close(); drawArea('strarea2' in x.dataset, () => { savedNow = null; void openNewGame(); }); });
+    all('[data-strarea]', 'onclick', async (x) => { x.disabled = true; x.textContent = t('scanning'); await setArea(true); savedNow = null; draw(); });
     all('#ngBack', 'onclick', () => { ng.op = undefined; draw(); });
     all('#ngOwn', 'onclick', async () => {
       if (!(await settle('open'))) return;
@@ -4023,7 +4168,7 @@ async function ownMaps() {
 
 // kursori kuju
 map.on('mousemove', (e) => {
-  if (mode === 'plan' && tool === 'select') map.getCanvas().style.cursor = hit(e, ['sym', 'handles']) ? 'move' : '';
+  if (mode === 'plan' && tool === 'select') map.getCanvas().style.cursor = hit(e, ['sym', 'handles']) || (areaSel && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['handles'] }).length) ? 'move' : '';
   else map.getCanvas().style.cursor = 'crosshair';
 });
 
