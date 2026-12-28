@@ -304,8 +304,9 @@ $('helpBtn').onclick = openGuide;
 /** Avab menüüs õige koha ja tõstab selle hetkeks esile. Esiletõst on eraldi stiilireeglina, sest menüüd joonistatakse mängu ajal pidevalt uuesti. */
 function showPlace(w: Where) {
   openSec(...w.open);
-  togglePanel(w.side, true);
-  if (w.side === 'left') { if (twoMenus() && colShut('b') && colShut('r')) toggleCol('b'); renderLeft(); } else renderRight();
+  if (w.side !== 'quick') togglePanel(w.side, true); else ui.quick ||= 1;
+  if (w.side === 'quick') renderQuick();
+  else if (w.side === 'left') { if (twoMenus() && colShut('b') && colShut('r')) toggleCol('b'); renderLeft(); } else renderRight();
   // menüü liugub enne kohale
   setTimeout(() => {
     const el = [...document.querySelectorAll<HTMLElement>(`#${w.side} ${w.find}`)].find((x) => x.offsetParent);

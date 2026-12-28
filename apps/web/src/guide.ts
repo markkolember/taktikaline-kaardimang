@@ -8,8 +8,8 @@ import { codeHtml, sectionCode } from './labels';
 
 /** plan = oma plaan, wait/tom = TOM enne lahingut, play = lahing, replay = järelarutelu. `areaLock`: mänguala määrab mängu juht. */
 export interface GuideCtx { at: 'plan' | 'wait' | 'tom' | 'play' | 'replay'; guest: boolean; areaLock: boolean }
-/** Koht menüüs: mis osad avada ja mida esile tõsta (CSS valija menüü sees). */
-export interface Where { side: 'left' | 'right'; open: string[]; find: string }
+/** Koht menüüs: mis osad avada ja mida esile tõsta (CSS valija menüü sees). `quick` = nupuriba kaardi all. */
+export interface Where { side: 'left' | 'right' | 'quick'; open: string[]; find: string }
 type Txt = { et: string; en: string };
 interface Step { id: string; title: Txt; text: Txt; /** Koht või põhjus, miks seda praegu avada ei saa. */ go: (c: GuideCtx) => Where | Txt }
 
@@ -21,11 +21,20 @@ const OVER: Txt = { et: 'Lahing on läbi, praegu vaatad salvestust.', en: 'The b
 
 const command = (c: GuideCtx) => (c.at === 'play' ? sec('left', 'run', 'own', 'bat', 'orders', 'units') : c.at === 'replay' ? OVER : LATER);
 const order = (c: GuideCtx) => (c.at === 'wait' ? CLOCK : c.at === 'plan' || c.at === 'tom' ? sec('left', 'ord') : sec('left', 'brief'));
+/** Üksuste valimine käib planeerimisel ja lahingus ühtemoodi, seega on see samm igal pool sama. */
+const PICK: Step = {
+  id: 'pick', title: { et: 'Vali ja liiguta mitut üksust', en: 'Select and move several units' },
+  go: (c) => (c.at === 'wait' ? CLOCK : c.at === 'replay' ? OVER : { side: 'quick', open: [], find: '#quickRow' }),
+  text: {
+    et: 'Klõps ikoonil valib ühe üksuse, Ctrl + klõps lisab või võtab ära.\nMitu korraga: klõpsa tühjal kohal ja siis vastasnurgas või joonista vasakut nuppu all hoides nende ümber joon. Kui lahingus on keegi juba valitud, vajuta enne {k:pickArea}.\nValitute ringil lohista {k:ringMove} sihtkohta ja {k:ringLook} vaatesuunda.\nParemklõps avab kiirmenüü. Kaarti nihutab hiire keskmine nupp või tühik koos vasaku nupuga.\nTelefonis nihutab kaarti sõrm; mitme valimiseks vajuta {k:multi}, menüü avab pikk vajutus.',
+    en: 'A click on an icon selects one unit, Ctrl + click adds or removes one.\nSeveral at once: click an empty spot and then the opposite corner, or hold the left button and draw a line around them. If something is already selected in the battle, press {k:pickArea} first.\nOn the ring around the selection drag {k:ringMove} to the destination and {k:ringLook} to where they look.\nRight-click opens the quick menu. Move the map with the middle button, or with Space and the left button.\nOn a phone one finger moves the map; press {k:multi} to select several, a long press opens the menu.',
+  },
+};
 const BATTLE: Step = {
   id: 'battle', go: command, title: { et: 'Juhi lahingut', en: 'Command the battle' },
   text: {
-    et: 'Klõpsa oma üksusel kaardil või vali see osas {s:units}. Siis klõpsa kaardil sihtkohta. Teised käsud on osas {s:orders} ja kaardi all. {k:pause}, {k:resume} ja kiirus on osas {s:run}; neid saab muuta mängu looja.',
-    en: 'Click your unit on the map or pick it in {s:units}. Then click the destination on the map. Other orders are in {s:orders} and below the map. {k:pause}, {k:resume} and speed are in {s:run}; the creator of the game controls them.',
+    et: 'Vali üksus kaardil või osas {s:units}. Siis klõpsa kaardil sihtkohta: sinna lähevad kõik valitud. Teised käsud on osas {s:orders} ja kaardi all. {k:pause}, {k:resume} ja kiirus on osas {s:run}; neid saab muuta mängu looja.',
+    en: 'Select a unit on the map or in {s:units}. Then click the destination on the map: all selected units go there. Other orders are in {s:orders} and below the map. {k:pause}, {k:resume} and speed are in {s:run}; the creator of the game controls them.',
   },
 };
 
@@ -39,9 +48,10 @@ const STEPS: Step[] = [
   { id: 'units', title: { et: 'Pane üksused kaardile', en: 'Put units on the map' }, go: (c) => (c.at === 'plan' ? { side: 'right', open: ['players'], find: '.strs' } : BEFORE), text: {
     et: 'Osas {s:players} ava loend {k:strPick} ja vali üksus. Jaod ilmuvad mänguala serva. Lohista need kaardil õigesse kohta. Kui mänguala on veel määramata, on selle nupud siinsamas valiku all ja aknas {k:startGame}.',
     en: 'In {s:players} open the list {k:strPick} and choose a unit. Its squads appear at the edge of the game area. Drag them to the right place. If there is no game area yet, its buttons are right below the choice and in the {k:startGame} window.' } },
+  PICK,
   { id: 'order', title: { et: 'Kirjuta käsk ja joonista plaan', en: 'Write the order and draw the plan' }, go: order, text: {
-    et: 'Loe või kirjuta {s:ord}. Mõtle ülesanne läbi: {s:sol}. Siis kirjuta {s:own}. Joonistamise tööriistad avab kolmnurk rea lõpus. Lahingu ajal saab käsku ainult lugeda.',
-    en: 'Read or write {s:ord}. Think the task through: {s:sol}. Then write {s:own}. The triangle at the end of a row opens its drawing tools. During the battle the order is read-only.' } },
+    et: 'Loe või kirjuta {s:ord}. Mõtle ülesanne läbi: {s:sol}. Siis kirjuta {s:own}. Joonistamise tööriistad avab kolmnurk rea lõpus, löökide nooled {k:ownArrows} ja {k:foeArrows} on kaardi all. Lahingu ajal saab käsku ainult lugeda.',
+    en: 'Read or write {s:ord}. Think the task through: {s:sol}. Then write {s:own}. The triangle at the end of a row opens its drawing tools; the arrows {k:ownArrows} and {k:foeArrows} are below the map. During the battle the order is read-only.' } },
   { id: 'save', title: { et: 'Salvesta plaan nimega', en: 'Save the plan with a name' }, go: (c) => (c.at === 'plan' ? sec('right', 'games') : { et: 'Käiv mäng salvestub ise.', en: 'A running game saves itself.' }), text: {
     et: 'Kirjuta üleval lahtrisse {k:planNameL} nimi ja vajuta osas {s:games} nuppu {k:srvSave}. Kui muudad valmis mängu, on nupu nimi {k:opUpdate}. Mustand salvestub ise.',
     en: 'Type the {k:planNameL} in the top bar and press {k:srvSave} in {s:games}. If you are editing a ready game, the button is {k:opUpdate}. The draft saves itself.' } },
@@ -60,6 +70,7 @@ const GUEST: Step[] = [
     et: 'Poole ja üksuse valisid liitumisel. Need on kirjas osas {s:role}. Mängu ajal poolt vahetada ei saa.', en: 'You chose your side and unit when joining. They are shown in {s:role}. You cannot change side during the game.' } },
   { id: 'order', title: { et: 'Loe käsk läbi', en: 'Read the order' }, go: order, text: {
     et: 'Osas B on käsk, mille järgi sinu pool tegutseb.', en: 'Part B holds the order your side follows.' } },
+  PICK,
   BATTLE,
   { id: 'log', title: { et: 'Jälgi, mis juhtub', en: 'Follow what happens' }, go: (c) => (c.at === 'play' ? sec('left', 'log', 'rep') : LATER), text: {
     et: 'Osas {s:log} on kirjas, mida üksused nägid ja mis juhtus. Klõps ettekandel viib kaardil selle kohta.', en: '{s:log} lists what your units saw and what happened. Click a report to go there on the map.' } },
@@ -82,7 +93,7 @@ export function guideHtml(c: GuideCtx, esc: (s: unknown) => string): string {
     kind === 'k' ? `<b>„${esc(t(k as Key))}“</b>` : `<span class="gsec">${codeHtml(sectionCode(k))}<b>${esc(t(`sec_${k}` as Key))}</b></span>`);
   return `<h2>${esc(t('guideT'))}</h2><ol class="steps">${stepsOf(c).map((s, i) => {
     const g = s.go(c), now = nowStep(c) === s.id;
-    return `<li data-step="${s.id}" class="${now ? 'now' : ''}" ${now ? 'aria-current="step"' : ''}><span class="n">${i + 1}</span><div><h3>${esc(say(s.title))}</h3><p>${fill(say(s.text))}</p>${
+    return `<li data-step="${s.id}" class="${now ? 'now' : ''}" ${now ? 'aria-current="step"' : ''}><span class="n">${i + 1}</span><div><h3>${esc(say(s.title))}</h3>${say(s.text).split('\n').map((x) => `<p>${fill(x)}</p>`).join('')}${
       'side' in g ? '' : `<p class="small">${esc(say(g))}</p>`}</div>${'side' in g ? `<button data-show="${s.id}" aria-label="${esc(`${t('guideShow')}: ${say(s.title)}`)}">${esc(t('guideShow'))}</button>` : ''}</li>`;
   }).join('')}</ol><div class="row"><button data-x class="on">${esc(t('close'))}</button></div>`;
 }
