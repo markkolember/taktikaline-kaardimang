@@ -11,7 +11,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  AI_LEVELS, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  AI_LEVELS, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BBox, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsRad, milsTo, crewOf, type Formation, partSlots, rootOf, type MissionKind, type Order, type Stance, lineTime,
 } from '@tkm/engine';
@@ -43,6 +43,8 @@ import { nextQuick, quickFrame, quickPlanHtml, quickPlayHtml, type QuickRows } f
 import { openOrgEditor } from './orgedit';
 import { pickRole, roleBarHtml, roleLine } from './rolepick';
 import { openTacticEditor } from './tacticedit';
+import { enemySheet, loadEnemies, openEnemyEditor } from './enemyedit';
+import { codeHtml, infoCode } from './labels';
 import { renderAdvice } from './adviser';
 import { applyRelief, loadOwnMaps } from './relief';
 import { createSky, skyText } from './sky';
@@ -1486,16 +1488,19 @@ function renderOrg(body: HTMLElement) {
     return kids.length ? `<ul>${kids.map((n) => { const sub = tree(n.id, s); return `<li>${sub ? `<details ${n.kind === 'sqd' || n.kind === 'half' || n.kind === 'plt' ? '' : 'open'}><summary>${esc(n.name)}</summary>${kit(n)}${sub}</details>` : esc(n.name) + kit(n)}</li>`; }).join('')}</ul>` : '';
   };
   body.innerHTML = `<button id="oEdit" class="wide" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t(currentUser()?.admin ? 'oeTitle' : 'switchRole'))}</button>
-    ${role?.kind === 'admin' && !session ? `<button id="oTac" class="wide" ${mode === 'play' ? 'disabled' : ''}>${esc(t('tacTitle'))}</button>${tacticPick ? `<p class="small">${esc(t('tacClick').replace('{t}', tacticPick.tactic.name))}</p>` : ''}` : ''}
+    ${role?.kind === 'admin' && !session ? `<button id="oTac" class="wide" ${mode === 'play' ? 'disabled' : ''}>${esc(t('tacTitle'))}</button>${tacticPick ? `<p class="small">${esc(t('tacClick').replace('{t}', tacticPick.tactic.name))}</p>` : ''}
+      <button id="oEnemy" class="wide" ${mode === 'play' ? 'disabled' : ''}>${codeHtml(infoCode('enemy'))}${esc(t('enBtn'))}</button>` : ''}
     ${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => `<h4 class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</h4><div class="orgt">${tree(null, s)}</div>`).join('')}`;
   $('oEdit').onclick = () => (currentUser()?.admin ? void openOrgEditor(esc, (n) => { setOrg(n); renderAll(); }, toast, side ?? 'b') : showLobby());
   const tac = document.getElementById('oTac');
   if (tac) tac.onclick = openTactics;
+  const foe = document.getElementById('oEnemy');
+  if (foe) foe.onclick = openEnemy;
 }
 /** Tüüpüksused ja varem salvestatud struktuurid (forces.ts). */
 function renderTemplates(body: HTMLElement) {
   if (session) { body.innerHTML = `<p class="small">${esc(t('lockedInGame'))}</p>`; return; }
-  body.innerHTML = forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force' && !tacticPick, admin: currentRole()?.kind === 'admin', saved: templates });
+  body.innerHTML = forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force' && !tacticPick, admin: currentRole()?.kind === 'admin', coys: isEnemyKey(forcePick.key) ? enemySheet(forcePick.key).structure.coys : 3, saved: templates });
   bindForces(body);
 }
 /** R1. Relvastuse tabel üksuse liigi kaupa (armsview.ts). Muuta tohib see, kes määrab mängu reeglid; mängu ajal on see lugemiseks. */
@@ -1540,7 +1545,7 @@ const forceSides = (): Side[] => { const as = store.plan.op?.as ?? 'a'; return a
 
 function bindForces(body: HTMLElement) {
   const on = (id: string, fn: (v: string) => void) => { const x = document.getElementById(id) as HTMLSelectElement | null; if (x) x.onchange = () => { fn(x.value); renderRight(); }; };
-  on('fcKey', (v) => { const f = FORCES.find((x) => x.key === v)!; forcePick.key = f.key; if (forceSides().includes(f.side)) forcePick.side = f.side; });
+  on('fcKey', (v) => { const f = FORCES.find((x) => x.key === v)!; forcePick.key = f.key; forcePick.coy = 1; if (forceSides().includes(f.side)) forcePick.side = f.side; });
   on('fcSide', (v) => { forcePick.side = v as Side; });
   on('fcSize', (v) => { forcePick.size = v as 'plt' | 'coy'; });
   on('fcScheme', (v) => { forcePick.scheme = v as SchemeKey | ''; });
@@ -1589,6 +1594,17 @@ const openTactics = () => void openTacticEditor({ esc, toast, org: orgNodes(), s
   renderLeft(); renderFlyout(); renderDraft(); renderRight();
 } });
 
+// --- Vastase leht (enemyedit.ts): struktuur, relvastus ja taktika ---
+const openEnemy = () => void openEnemyEditor({
+  esc, toast, sides: forceSides(), plan: !rulesLock(), onSaved: () => renderRight(),
+  use: async (key, side, org) => {
+    store.change((p) => { Object.assign(p, applyEnemy(p, side, key, enemySheet(key))); });
+    if (org) await tplCall('apply', { key, side });
+    toast(t('enUsed').replace('{s}', t(side === 'b' ? 'sideB' : 'sideR')));
+    renderLeft(); renderRight();
+  },
+});
+
 /** Kolonn kaardile. Sama poole varasem kolonn asendatakse ja leht läheb mänguga koopiana kaasa. */
 function placeColumn(ll: LngLat) {
   const { tactic, side } = tacticPick!, p0 = store.plan, b = p0.area?.bbox;
@@ -1605,10 +1621,13 @@ function placeColumn(ll: LngLat) {
 
 function placeForce(ll: LngLat) {
   if (tacticPick) return placeColumn(ll);
-  const p0 = store.plan, list = forceFeatures(p0, forcePick, ll, p0.activeLayer), f = FORCES.find((x) => x.key === forcePick.key)!;
+  // vastane tehakse admini lehe järgi; kes mängu reegleid muuta ei tohi, sellel kehtib plaanis olev leht
+  const p0 = store.plan, foe = isEnemyKey(forcePick.key) ? forcePick.key : null, had = foe && p0.enemy?.[forcePick.side]?.key === foe ? sheetOf(p0, forcePick.side) : undefined;
+  const sheet = foe ? (tiers().canWeather ? undefined : had) ?? enemySheet(foe) : undefined;
+  const list = forceFeatures(p0, { ...forcePick, sheet }, ll, p0.activeLayer), f = FORCES.find((x) => x.key === forcePick.key)!;
   // varitsuse skeemi märk saab üksuse nime ja suuruse
   for (const x of list) if (x.kind === 'graphic' && x.gtype === 't_ambush' && !x.label) x.label = tagNear(orgNodes(), list.filter((k): k is SymbolFeature => k.kind === 'symbol'), x.coords[0], null);
-  store.change((p) => { p.features.push(...list); if (tiers().canWeather) p.doctrine = { ...p.doctrine, [forcePick.side]: f.doctrine }; });
+  store.change((p) => { p.features.push(...list); if (!tiers().canWeather) return; if (foe) Object.assign(p, applyEnemy(p, forcePick.side, foe, sheet!)); else p.doctrine = { ...p.doctrine, [forcePick.side]: f.doctrine }; });
   tool = 'select';
   toast(t('forcePlaced').replace('{n}', String(list.filter((x) => x.kind === 'symbol').length)));
   renderLeft(); renderRight();
@@ -1897,7 +1916,10 @@ function renderRules(body: HTMLElement) {
     <label class="chk"><input type="checkbox" id="gFriendly" ${dis} ${p.friendlyAi ? 'checked' : ''}> ${esc(t('friendlyAi'))}</label>
     ${currentRole()?.kind === 'admin' ? `<label>${esc(t('visTitle'))}</label>${visionSelect('gVision', p.vision, esc, dis)}` : ''}`;
   $<HTMLInputElement>('gDig').onchange = (e) => store.change((pl) => (pl.digMin = parseDigMin(60 * +(e.target as HTMLInputElement).value || undefined)));
-  body.querySelectorAll<HTMLSelectElement>('[data-doc]').forEach((x) => (x.onchange = () => store.change((pl) => (pl.doctrine = { ...pl.doctrine, [x.dataset.doc!]: x.value as Doctrine }))));
+  body.querySelectorAll<HTMLSelectElement>('[data-doc]').forEach((x) => (x.onchange = () => store.change((pl) => {
+    const s = x.dataset.doc as Side;
+    if (isEnemyKey(x.value)) Object.assign(pl, applyEnemy(pl, s, x.value, enemySheet(x.value))); else pl.doctrine = { ...pl.doctrine, [s]: x.value as Doctrine };
+  })));
   body.querySelectorAll<HTMLSelectElement>('[data-sty]').forEach((x) => (x.onchange = () => store.change((pl) => { const s = x.dataset.sty as Side; pl.tactics = { ...pl.tactics, [s]: { ...pl.tactics![s]!, style: x.value as Tactic['style'] } }; })));
   $<HTMLSelectElement>('gMode').onchange = (e) => store.change((pl) => (pl.defaultMode = (e.target as HTMLSelectElement).value as Mode));
   $<HTMLInputElement>('gFriendly').onchange = (e) => store.change((pl) => (pl.friendlyAi = (e.target as HTMLInputElement).checked));
@@ -3672,7 +3694,7 @@ async function sampleArea(): Promise<GameArea> {
   if (!res.ok) toast(t('scanFailed'));
   return { bbox: SAMPLE_BBOX, terrain: res.encoded };
 }
-const presetOn = async (key: string) => presetPlan(key, await sampleArea());
+const presetOn = async (key: string) => presetPlan(key, await sampleArea(), enemySheet);
 async function loadSample(b: HTMLElement) {
   if (store.plan.features.length && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('tomSampleSure'); return; }
   const area = await sampleArea();
@@ -4100,8 +4122,8 @@ let lookDir = 0, lookKey = '', lookImgKey = '', lookShare = 0;
 /** Plaani maastik lahti pakituna, et seda iga joonistamisega uuesti ei loetaks. */
 let planGrid: { key: string; grid: TerrainGrid } | null = null;
 function planTerrain(a: GameArea) {
-  const key = a.terrain.rle.length + a.terrain.rle.slice(0, 60) + (a.terrain.elev?.length ?? 0) + a.bbox.join();
-  if (planGrid?.key !== key) planGrid = { key, grid: decodeTerrain(a.terrain) };
+  const key = a.terrain.rle.length + a.terrain.rle.slice(0, 60) + (a.terrain.elev?.length ?? 0) + a.bbox.join() + JSON.stringify(store.plan.go ?? '');
+  if (planGrid?.key !== key) planGrid = { key, grid: withGo(decodeTerrain(a.terrain), store.plan.go) };
   return planGrid;
 }
 /** Mängualad, mille puuduvaid kõrgusi on juba proovitud laadida. */
@@ -4332,7 +4354,7 @@ map.on('load', () => {
 });
 renderAll();
 // Sisselogimine ja rolli valik katavad äpi, kuni kasutaja on sisse loginud ja rolli valinud.
-startAccount(() => { if (currentUser()?.guest) return void enterAsGuest(); renderAll(); void afterRole().then(ownMaps).then(offerJoin); });
+startAccount(() => { if (currentUser()?.guest) return void enterAsGuest(); void loadEnemies().then(() => renderRight()); renderAll(); void afterRole().then(ownMaps).then(offerJoin); });
 
 /** Enda kaardid serverist: lisatakse aluskaartide valikusse ja kõrgusmudel 3D-vaatesse. */
 async function ownMaps() {

@@ -1,24 +1,24 @@
 import { info } from './help';
 import {
-  FORCES, SCHEMES, Terrain, applyScheme, layColumn, schemeOf, UNITS, bboxSize, canEnter, decodeTerrain, forceOf, forcePack, terrainAt, toLngLat, toLocal,
-  type ForceKey, type ForceSize, type Pt, type SchemeKey, type SchemeResult, type Side, type Tactic, type TerrainGrid, type UnitType,
+  FORCES, SCHEMES, Terrain, applyScheme, layColumn, schemeOf, UNITS, bboxSize, canEnter, forceOf, forcePack, terrainAt, toLngLat, toLocal,
+  type EnemySheet, type ForceKey, type ForceSize, type Pt, type SchemeKey, type SchemeResult, type Side, type Tactic, type TerrainGrid, type UnitType,
 } from '@tkm/engine';
 import { t } from './i18n';
 import { nearestCell } from './tom';
 import { GAME_KEY } from './session';
 import { entry, nameOf, type RoleKey } from './symbols';
-import { uid, type GraphicFeature, type GraphicType, type LngLat, type Plan, type SymbolFeature } from './plan';
+import { planTerrain, uid, type GraphicFeature, type GraphicType, type LngLat, type Plan, type SymbolFeature } from './plan';
 
 // --- Tüüpüksused: valik parempoolses menüüs "Struktuur" ---
 
-export interface ForcePick { key: ForceKey; side: Side; size: ForceSize; coy: number; /** Tüüpskeem (schemes.ts); tühi = lihtne rivi. */ scheme?: SchemeKey | '' }
+export interface ForcePick { key: ForceKey; side: Side; size: ForceSize; coy: number; /** Vastase leht, mille järgi komplekt tehakse; puudumisel vaikeväärtused. */ sheet?: EnemySheet; /** Tüüpskeem (schemes.ts); tühi = lihtne rivi. */ scheme?: SchemeKey | '' }
 export const forcePick: ForcePick = { key: 'motor', side: 'r', size: 'coy', coy: 1 };
 export interface SavedTemplate { id: number; name: string; units: number; updated: number; shared: boolean; mine: boolean; /** Looja nimi; vanadel mallidel puudub. */ by: string | null }
 
 const opt = (v: string | number, label: string, on: boolean) => `<option value="${v}" ${on ? 'selected' : ''}>${label}</option>`;
 
 /** `sides` on pooled, mida kasutaja tohib paigutada; `placing` tähendab, et järgmine klõps kaardil paneb üksused maha. */
-export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan: boolean; placing: boolean; admin: boolean; saved: SavedTemplate[] | null }): string {
+export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan: boolean; placing: boolean; admin: boolean; /** Mitu kompaniid valitud tüübil on. */ coys: number; saved: SavedTemplate[] | null }): string {
   if (!o.sides.includes(forcePick.side)) forcePick.side = o.sides[0];
   const f = forceOf(forcePick.key)!, dis = o.plan ? '' : 'disabled';
   const sideName = (s: Side) => esc(t(s === 'b' ? 'sideB' : 'sideR'));
@@ -27,7 +27,7 @@ export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan:
     <p class="small">${esc(nameOf({ et: f.aboutEt, en: f.aboutEn }))}</p>
     <div class="row"><div><label>${esc(t('mySideShort'))}</label><select id="fcSide" ${dis}>${o.sides.map((s) => opt(s, sideName(s), s === forcePick.side)).join('')}</select></div>
     <div><label>${esc(t('forceSize'))}</label><select id="fcSize" ${dis}>${(['plt', 'coy'] as const).map((s) => opt(s, esc(t(s === 'coy' && forcePick.side === 'r' ? 'force_coy_r' : `force_${s}`)), s === forcePick.size)).join('')}</select></div></div>
-    <label>${esc(t(forcePick.side === 'r' ? 'forceCoy_r' : 'forceCoy'))}</label><select id="fcCoy" ${dis}>${[1, 2, 3].map((n) => opt(n, `${n}.${f.key === 'own' ? ` (${['CV90', 'Pasi', 'Sisu'][n - 1]})` : ''}`, n === forcePick.coy)).join('')}</select>
+    <label>${esc(t(forcePick.side === 'r' ? 'forceCoy_r' : 'forceCoy'))}</label><select id="fcCoy" ${dis}>${Array.from({ length: o.coys }, (_, i) => i + 1).map((n) => opt(n, `${n}.${f.key === 'own' ? ` (${['CV90', 'Pasi', 'Sisu'][n - 1]})` : ''}`, n === forcePick.coy)).join('')}</select>
     <label>${esc(t('scheme'))}</label><select id="fcScheme" ${dis}>${opt('', esc(t('schemeNone')), !forcePick.scheme)}${(['tactical', 'admin'] as const).map((k) => `<optgroup label="${esc(t(`scheme_${k}`))}">${SCHEMES.filter((x) => x.kind === k).map((x) => opt(x.key, esc(nameOf(x)), x.key === forcePick.scheme)).join('')}</optgroup>`).join('')}</select>
     ${forcePick.scheme ? `<p class="small">${esc((({ aboutEt: et, aboutEn: en }) => nameOf({ et, en }))(schemeOf(forcePick.scheme)!))}</p>` : ''}
     <button id="fcPlace" class="${o.placing ? 'on' : ''}" ${dis} style="width:100%;margin-top:6px">${esc(t(o.placing ? 'forceClick' : 'forcePlace'))}</button>
@@ -44,7 +44,7 @@ export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan:
 /** Koht, kuhu üksus päriselt pääseb: masin teele või lagedale, jalavägi kuivale maale. */
 function fit(g: TerrainGrid | null, type: UnitType, p: Pt): Pt {
   if (!g) return p;
-  const ok = [Terrain.open, Terrain.road, Terrain.smallRoad, Terrain.gravel, Terrain.track, Terrain.town, Terrain.forest].filter((c) => canEnter(type, c));
+  const ok = [Terrain.open, Terrain.road, Terrain.smallRoad, Terrain.gravel, Terrain.track, Terrain.town, Terrain.forest].filter((c) => canEnter(type, c, g));
   return ok.includes(terrainAt(g, p[0], p[1]) as (typeof ok)[number]) ? p : nearestCell(g, p, ok, 400);
 }
 
@@ -64,7 +64,7 @@ function goalPoints(plan: Plan, bbox: [number, number, number, number], o: Pt): 
 export function forceFeatures(plan: Plan, pick: ForcePick, at: LngLat, layer: string): Plan['features'] {
   const f = forceOf(pick.key)!, area = plan.area;
   const bbox = area?.bbox ?? [at[0] - 0.1, at[1] - 0.05, at[0] + 0.1, at[1] + 0.05] as [number, number, number, number];
-  const { width, height } = bboxSize(bbox), g = area ? decodeTerrain(area.terrain) : null, o = toLocal(bbox, at[0], at[1]);
+  const { width, height } = bboxSize(bbox), g = planTerrain(plan), o = toLocal(bbox, at[0], at[1]);
   const goals = goalPoints(plan, bbox, o);
   // kaitses ja puhkusel vaadatakse vastase üksuste poole, kui neid kaardil on
   const scheme = schemeOf(pick.scheme), foes = plan.features.filter((x): x is SymbolFeature => x.kind === 'symbol' && x.aff === (pick.side === 'b' ? 'H' : 'F')).map((x) => toLocal(bbox, x.pos[0], x.pos[1]));
@@ -72,7 +72,7 @@ export function forceFeatures(plan: Plan, pick: ForcePick, at: LngLat, layer: st
   const to = foe ?? goals[0] ?? [width / 2, height / 2], d = Math.hypot(to[0] - o[0], to[1] - o[1]);
   const [ux, uy] = d < 1 ? [0, -1] : [(to[0] - o[0]) / d, (to[1] - o[1]) / d];
   const clamp = (v: number, max: number) => Math.max(60, Math.min(max - 60, v));
-  const pack = forcePack(f, pick.side, pick.size, pick.coy), plan2: SchemeResult = scheme ? applyScheme(scheme, pack, d) : { units: pack, graphics: [] };
+  const pack = forcePack(f, pick.side, pick.size, pick.coy, pick.sheet), plan2: SchemeResult = scheme ? applyScheme(scheme, pack, d) : { units: pack, graphics: [] };
   const point = (fwd: number, lat: number): Pt => [clamp(o[0] + ux * fwd - uy * lat, width), clamp(o[1] + uy * fwd + ux * lat, height)];
   const geo = ([fwd, lat]: [number, number]) => { const p = point(fwd, lat); return toLngLat(bbox, p[0], p[1]); };
   const drawn = plan2.graphics.map((x): GraphicFeature => ({ id: uid(), kind: 'graphic', layer, gtype: x.gtype as GraphicType, color: pick.side, label: x.named ? nameOf(scheme!) : '', coords: x.pts.map(geo) }));
@@ -93,7 +93,7 @@ export function forceFeatures(plan: Plan, pick: ForcePick, at: LngLat, layer: st
  * lühike ja vahed on alguses kokku surutud.
  */
 export function columnFeatures(plan: Plan, tactic: Tactic, side: Side, at: LngLat, layer: string): { features: SymbolFeature[]; fit: number } {
-  const { bbox, terrain } = plan.area!, { width, height } = bboxSize(bbox), g = decodeTerrain(terrain), o = toLocal(bbox, at[0], at[1]);
+  const { bbox } = plan.area!, { width, height } = bboxSize(bbox), g = planTerrain(plan)!, o = toLocal(bbox, at[0], at[1]);
   const goal = goalPoints(plan, bbox, o)[0] ?? [width / 2, height / 2], r = layColumn({ width, height, terrain: g }, tactic, o, goal);
   return { fit: r.fit, features: r.units.map((u): SymbolFeature => {
     const key = GAME_KEY[u.type], e = entry(key), roster = [...(e.roster ?? [])] as RoleKey[], [x, y] = fit(g, u.type, [u.x, u.y]);

@@ -13,6 +13,7 @@ import { WEATHER_MODES, parseWeather, startWeather } from './weather.js';
 import { parseDigMin } from './damage.js';
 import { parseDrones } from './drones.js';
 import { parseTactics } from './tactics.js';
+import { parseEnemies, parseGo, withGo } from './enemy.js';
 import { parseBrief, parseBriefs, type SidePart } from './brief.js';
 
 /** Stsenaarium failina (JSON), maastik kokku pakitud. */
@@ -98,14 +99,15 @@ export function parseScenario(raw: unknown): Scenario {
   if (!t || !isNum(t.w) || !isNum(t.h) || !isNum(t.cell) || t.w * t.h > 1_000_000 || typeof t.rle !== 'string') throw new Error('Vigane maastik');
   if (!Array.isArray(f.units) || f.units.length > 200) throw new Error('Vigased üksused');
   if (!Array.isArray(f.objectives) || f.objectives.length > 50) throw new Error('Vigased eesmärgid');
-  const date = parseDate(f.date);
+  const date = parseDate(f.date), go = parseGo(f.go), enemy = parseEnemies(f.enemy);
   return {
     id: str(f.id, 64),
     name: str(f.name, 100),
     bbox: [f.bbox[0], f.bbox[1], f.bbox[2], f.bbox[3]],
     width: f.width,
     height: f.height,
-    terrain: decodeTerrain(t),
+    terrain: withGo(decodeTerrain(t), go),
+    ...(go ? { go } : {}), ...(enemy ? { enemy } : {}),
     durationMin: isNum(f.durationMin) ? Math.max(1, Math.min(1440, f.durationMin)) : 30,
     digMin: parseDigMin(f.digMin), odds: parseOdds(f.odds),
     ...(parseArms(f.arms) ? { arms: parseArms(f.arms) } : {}),

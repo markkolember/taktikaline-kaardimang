@@ -6,7 +6,7 @@
 import type { Pt, TerrainGrid, UnitType } from './types.js';
 import { Terrain, cellAt, cellCenter } from './terrain.js';
 import { heightAt } from './elevation.js';
-import { UNITS } from './units.js';
+import { UNITS, speedsOn } from './units.js';
 import { findPath } from './path.js';
 import { HIDDEN, viewshed } from './sight.js';
 
@@ -57,7 +57,7 @@ function thrust(g: TerrainGrid, c: Cluster, to: Pt, main: boolean, mult?: Float3
     len += L;
     for (let k = 0; k < n; k++) {
       const q = cellAt(g, pts[i - 1][0] + ((pts[i][0] - pts[i - 1][0]) * (k + 0.5)) / n, pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * (k + 0.5)) / n);
-      sec += L / n / (spd.speed * Math.max(0.05, spd.terrainSpeed[g.data[q]] ?? 1));
+      sec += L / n / (spd.speed * Math.max(0.05, speedsOn(g, type)[g.data[q]] ?? 1));
     }
   }
   if (len < 100) return null;

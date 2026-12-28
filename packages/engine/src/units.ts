@@ -1,4 +1,4 @@
-import type { UnitType } from './types.js';
+import type { TerrainGrid, UnitType } from './types.js';
 
 /** Kaudtulerelv: laskude vahe (s), laskude arv ühe ülesandega, plahvatuse raadius ja kahju, hajuvus, lennuaeg ja omade ohutu kaugus (m). */
 export interface GunSpec { interval: number; rounds: number; blast: number; dmg: number; spread: number; flight: number; safe: number }
@@ -14,8 +14,10 @@ export interface UnitSpec {
   terrainSpeed: readonly number[];
   /** Vaatlusulatus meetrites. */
   vision: number;
-  /** Tuleulatus meetrites. */
+  /** Tuleulatus (otsetulel efektiivne laskekaugus) meetrites. */
   range: number;
+  /** Häiriv laskekaugus (m), kui see on efektiivsest suurem: seal surub tuli maha, aga kaotusi peaaegu ei tekita. */
+  far?: number;
   /** Väikseim tulekaugus (miinipildujal). */
   minRange: number;
   /** Kahju sekundis täie tugevuse korral. */
@@ -92,7 +94,7 @@ const SPECS: Record<UnitType, UnitSpec> = {
   },
   mtlb: {
     name: 'MT-LB', speed: 8, terrainSpeed: [0.8, 0, 0.3, 0.17, 0.6, 1.6],
-    vision: 800, range: 1900, minRange: 0, firepower: 0.3, armored: true, sidc: 'SFGPEVAA-------', strength: 2, dismounted: false, indirect: false, ammoTime: 900,
+    vision: 800, range: 1800, far: 2000, minRange: 0, firepower: 0.3, armored: true, sidc: 'SFGPEVAA-------', strength: 2, dismounted: false, indirect: false, ammoTime: 900,
     role: 'afv', anti: 0.15, tough: 1, seats: 11,
   },
   bmd2: {
@@ -153,10 +155,13 @@ const LESSER_ROADS = [0.9, 0.75, 0.5];
 export const UNITS = Object.fromEntries(Object.entries(SPECS).map(([k, s]) =>
   [k, { ...s, terrainSpeed: [...s.terrainSpeed, ...LESSER_ROADS.map((f) => s.terrainSpeed[5] * (s.dismounted ? 1 : f))] }])) as unknown as Record<UnitType, UnitSpec>;
 
+/** Kiiruse kordajad antud maastikul: plaanis muudetud läbivus (enemy.ts withGo), muidu üksuse enda omad. */
+export const speedsOn = (g: Pick<TerrainGrid, 'go'>, type: UnitType): readonly number[] => g.go?.[type] ?? UNITS[type].terrainSpeed;
+
 export const UNIT_TYPES = Object.keys(UNITS) as UnitType[];
 
-export function canEnter(type: UnitType, terrain: number): boolean {
-  return terrain >= 0 && (UNITS[type].terrainSpeed[terrain] ?? 0) > 0;
+export function canEnter(type: UnitType, terrain: number, g: Pick<TerrainGrid, 'go'> = {}): boolean {
+  return terrain >= 0 && (speedsOn(g, type)[terrain] ?? 0) > 0;
 }
 
 /** SIDC antud poole jaoks: F = oma (sinine), H = vastane (punane). */

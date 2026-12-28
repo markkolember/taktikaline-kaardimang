@@ -619,6 +619,69 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 90_000);
 
+  // Markko 2026-12-28: vastase struktuur, relvastus ja taktika on ühes admini aknas „Vastane“ ning mäng kasutab muudetud arve.
+  it.each(SIZES)('aken „Vastane“: väljad mahuvad ära, muudatus salvestub ja läheb plaani, ekraan %i x %i', async (width, height) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }), errors: string[] = [];
+    ctx.setDefaultTimeout(8000);
+    await ownAdmin(ctx, `vastane${width}`);
+    await ctx.request.post(`${base}/api/enemy/reset`, { data: { key: 'motor' } });
+    await ctx.addInitScript((p: string) => {
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' }));
+      if (!localStorage.getItem('tkm-plan')) localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Vastane', enemy: undefined, doctrine: {} }));
+    const page = await ctx.newPage(), dlg = page.locator('dialog.enemy');
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    // struktuuri väli võib olla juba lahti
+    await page.waitForSelector('#right [data-sec="org"]', { state: 'attached' });
+    if (!(await page.locator('#oEnemy').count())) await page.locator('#right [data-sec="org"]').evaluate((e: HTMLElement) => e.click());
+    await page.locator('#oEnemy').evaluate((e: HTMLElement) => e.click());
+    await dlg.waitFor();
+    const faults = () => dlg.evaluate((d: HTMLElement) => {
+      const out: string[] = [], box = d.getBoundingClientRect();
+      if (d.scrollWidth > d.clientWidth || box.left < 0 || box.right > innerWidth) out.push(`aken ulatub üle ääre: ${box.left}–${box.right}, ekraan ${innerWidth}`);
+      for (const b of d.querySelectorAll<HTMLElement>('button')) if (b.scrollWidth > b.clientWidth + 1) out.push(`kiri „${b.textContent}“ ei mahu nupule`);
+      for (const c of d.querySelectorAll('.card')) {
+        const r = c.getBoundingClientRect();
+        for (const x of c.querySelectorAll('input, select, button')) { const q = x.getBoundingClientRect(); if (q.left < r.left || q.right > r.right + 1) out.push(`väli „${x.closest('label, .row')?.textContent}“ ulatub kastist välja`); }
+        for (const l of c.querySelectorAll<HTMLElement>('label.f')) if (l.scrollWidth > l.clientWidth + 1) out.push(`silt „${l.textContent}“ ei mahu`);
+      }
+      return out;
+    });
+    const shot = async (n: string) => { if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/vastane-${n}-${width}.png` }); };
+    expect(await faults()).toEqual([]);
+    expect(await dlg.locator('#enSum').textContent()).toContain('27 jagu, 27 jao masinat, 0 tanki, 9 miinipildujat, 9 AGS-i');
+    await dlg.locator('[data-k="structure.coys"]').fill('2'); await dlg.locator('[data-k="structure.coys"]').blur();
+    expect(await dlg.locator('#enSum').textContent()).toContain('18 jagu');
+    await shot('struktuur');
+    await dlg.locator('[data-t="arms"]').click(); expect(await faults()).toEqual([]);
+    const far = dlg.locator('[data-k="arms.mtlb.far"]');
+    expect([await dlg.locator('[data-k="arms.mtlb.range"]').inputValue(), await far.inputValue()]).toEqual(['1800', '2000']);
+    await far.fill('2200'); await dlg.locator('[data-k="go.mtlb.swamp"]').fill('0'); await dlg.locator('[data-k="go.mtlb.swamp"]').blur();
+    await shot('relvastus');
+    await dlg.locator('[data-t="tac"]').click(); expect(await faults()).toEqual([]);
+    await dlg.locator('[data-k="attack.width"]').fill('99999'); await dlg.locator('[data-k="attack.width"]').blur();
+    const width0 = +(await dlg.locator('[data-k="attack.width"]').inputValue());
+    expect(width0).toBeLessThan(99999);
+    await dlg.locator('[data-k="attack.width"]').fill('700'); await dlg.locator('[data-use="march.roads.large"][data-v="0"]').click();
+    expect(await dlg.locator('[data-k="attack.width"]').inputValue()).toBe('700');
+    await shot('taktika');
+    // teine vastane ja sulgemine küsivad enne üle
+    await dlg.locator('[data-key="airborne"]').click(); expect(await dlg.locator('[data-key="airborne"]').textContent()).toContain('kaotsi'); expect(await faults()).toEqual([]);
+    await dlg.locator('[data-do="save"]').click(); await expect.poll(() => dlg.locator('[data-do="save"]').isDisabled()).toBe(true);
+    const saved = (await (await ctx.request.get(`${base}/api/enemy`)).json()).enemy.motor.sheet;
+    expect([saved.structure.coys, saved.arms.mtlb.far, saved.go.mtlb.swamp, saved.attack.width, saved.march.roads.large]).toEqual([2, 2200, 0, 700, 0]);
+    await dlg.locator('[data-do="use"]').click(); await dlg.waitFor({ state: 'detached' });
+    await expect.poll(() => page.evaluate(() => { const p = JSON.parse(localStorage.getItem('tkm-plan')!); return [p.doctrine?.r, p.enemy?.r?.sheet.attack.width, p.arms?.mtlb?.far, p.go?.mtlb?.swamp]; })).toEqual(['motor', 700, 2200, 0]);
+    // vaikeväärtused tagasi: avatud plaani koopia ei muutu
+    await page.locator('#oEnemy').evaluate((e: HTMLElement) => e.click()); await dlg.waitFor();
+    await dlg.locator('[data-do="reset"]').click(); await dlg.locator('[data-do="reset"]').click();
+    await expect.poll(() => dlg.locator('#enSum').textContent()).toContain('27 jagu');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).enemy.r.sheet.attack.width)).toBe(700);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
   // Markko 2026-12-27: mäng algab ühest aknast (nimi, tähtaeg, avalik või privaatne, plaan, struktuur) ja kood on nähtaval.
   it.each([[1400, 850], [390, 844]])('„Alusta mängu“ aken ja koodiga liitumine, ekraan %i x %i', async (width, height) => {
     const errors: string[] = [], plan = { ...presetPlan('defend', blankTerrain()), name: `Kaitse ${width}` };

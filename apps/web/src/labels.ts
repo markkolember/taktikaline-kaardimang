@@ -34,7 +34,7 @@ const OTHER: Record<string, string> = {
   relief: 'T4.1', exag: 'T4.2', buildings3d: 'T4.3', assist: 'T4.4', symbolSize: 'T4.5', levels: 'T4.6',
   'arm.range': 'R1.1', 'arm.minRange': 'R1.2', 'arm.lob': 'R1.3', 'arm.effect': 'R1.4', 'arm.harass': 'R1.5', 'arm.area': 'R1.6',
   'arm.trees': 'R1.7', 'arm.dug': 'R1.8', 'arm.air': 'R1.9', 'arm.norm': 'R1.10', 'arm.dos': 'R1.11', 'arm.refill': 'R1.12',
-  forces: 'N1', tpl: 'N2', lead: 'P1', pair: 'P2', addBde: 'P3', oeCount: 'P4', oeUnder: 'P5',
+  forces: 'N1', tpl: 'N2', lead: 'P1', pair: 'P2', addBde: 'P3', oeCount: 'P4', oeUnder: 'P5', enemy: 'P6', enStr: 'P6.1', enArms: 'P6.2', enGo: 'P6.3', enMarch: 'P6.4', enAttack: 'P6.5', enDefend: 'P6.6', 'arm.far': 'R1.13',
   kit: 'R2.1', kitN: 'R2.2', kitRng: 'R2.3', kitEff: 'R2.4', kitCap: 'R2.5', kitNote: 'R2.6', kitSum: 'R2.7',
 };
 

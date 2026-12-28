@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { copyName, shortName } from './names.js';
 import { randomBytes, randomInt } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { ORG_KINDS, coverReplay, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
+import { isEnemyKey, parseEnemy, ORG_KINDS, coverReplay, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, guestName, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
@@ -423,7 +423,7 @@ export class Api {
         }
         // malli avamine redaktoris: valmis tüüp (key) või enda salvestatud (id), alati siniste id-dega
         if (act === 'get') {
-          const f = forceOf(b.key), saved = f ? null : seen(Number(b.id)), nodes = f ? forceOrg(f, 'b') : saved?.nodes;
+          const f = forceOf(b.key), saved = f ? null : seen(Number(b.id)), nodes = f ? forceOrg(f, 'b', isEnemyKey(f.key) ? this.db.enemies()[f.key].sheet : undefined) : saved?.nodes;
           if (!nodes) throw new HttpError(404, 'noTemplate');
           return send(200, { nodes, name: f ? f.et : saved!.name });
         }
@@ -453,12 +453,23 @@ export class Api {
         if (act === 'apply') {
           needAdmin();
           const f = forceOf(b.key), saved = f ? null : seen(Number(b.id));
-          const nodes = f ? forceOrg(f, side) : saved && orgToSide(saved.nodes, side);
+          const nodes = f ? forceOrg(f, side, isEnemyKey(f.key) ? this.db.enemies()[f.key].sheet : undefined) : saved && orgToSide(saved.nodes, side);
           if (!nodes) throw new HttpError(404, 'noTemplate');
           try { this.db.replaceOrg(validateOrg([...this.db.org().filter((n) => n.side !== side), ...nodes])); } catch { throw new HttpError(400, 'badOrg'); }
           this.onOrgChange();
           return send(200, { nodes: this.db.org() });
         }
+      }
+
+      // ------------------------------------------------ vastase lehed: loeb iga sisselogitu (tüüpüksuste paigutamiseks), muudab ainult admin
+      if (route === 'GET /api/enemy') { need(); return send(200, { enemy: this.db.enemies() }); }
+      if (route === 'POST /api/enemy/save' || route === 'POST /api/enemy/reset') {
+        needAdmin();
+        const b = await body(req);
+        if (!isEnemyKey(b.key)) throw new HttpError(400, 'badRequest');
+        if (route.endsWith('reset')) this.db.resetEnemy(b.key);
+        else { if (!b.sheet || typeof b.sheet !== 'object') throw new HttpError(400, 'badRequest'); this.db.saveEnemy(b.key, parseEnemy(b.key, b.sheet)); }
+        return send(200, { enemy: this.db.enemies() });
       }
 
       // ------------------------------------------------ taktikalehed (ainult admin)

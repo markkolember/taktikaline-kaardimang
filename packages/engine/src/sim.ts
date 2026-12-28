@@ -2,9 +2,10 @@ import type { UnitType, Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCo
 import { firstLook, lookAt, milsRad, postSoldier, stepFormation, type Post } from './formation.js';
 import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
-import { UNITS, canEnter } from './units.js';
+import { UNITS, canEnter, speedsOn } from './units.js';
 import { armsOf, canShell, fireRange, loadOf, specOf } from './arms.js';
 import { findPath } from './path.js';
+import { routeOf } from './doctrine.js';
 import { lightAt } from './light.js';
 import { visionFactor } from './light.js';
 import { seeRange, smokeDrift, smokeFactor, startWeather, weatherMove, windSpread } from './weather.js';
@@ -279,7 +280,9 @@ function firePlans(g: GameState, vis: Record<Side, Set<string>>) {
 }
 
 export function setPath(g: GameState, u: Unit, to: Pt): boolean {
-  const p = findPath(g.scenario.terrain, u.type, [u.x, u.y], to);
+  // arvuti juhitav vastane valib tee oma lehe järgi: mis teid ja maastikku ta eelistab või väldib (doctrine.ts)
+  const cost = routeOf(g, u), ter = g.scenario.terrain;
+  const p = (cost && findPath(ter, u.type, [u.x, u.y], to, 1_000_000, cost)) || findPath(ter, u.type, [u.x, u.y], to);
   if (!p) { u.path = []; return false; }
   u.path = p;
   return true;
@@ -425,7 +428,7 @@ function move(g: GameState, dt: number) {
     while (left > 0 && u.path.length) {
       const [tx, ty] = u.path[0];
       const here = terrainAt(ter, u.x, u.y);
-      const mul = Math.max(0.05, spec.terrainSpeed[here] || 0.05);
+      const mul = Math.max(0.05, speedsOn(ter, u.type)[here] || 0.05);
       const d = Math.hypot(tx - u.x, ty - u.y);
       const can = left * mul * climb(ter, u, tx, ty, d);
       if (d <= can) {
@@ -433,7 +436,7 @@ function move(g: GameState, dt: number) {
       } else {
         const nx = u.x + ((tx - u.x) / d) * can, ny = u.y + ((ty - u.y) / d) * can;
         // metsa paigutatud sõiduk saab sealt aeglaselt välja, aga mujalt metsa ei sõida
-        if (canEnter(u.type, terrainAt(ter, nx, ny)) || !canEnter(u.type, here)) { u.x = nx; u.y = ny; }
+        if (canEnter(u.type, terrainAt(ter, nx, ny), ter) || !canEnter(u.type, here, ter)) { u.x = nx; u.y = ny; }
         else { u.path = []; }
         left = 0;
       }
@@ -466,6 +469,9 @@ function updateContacts(g: GameState, vis: Record<Side, Set<string>>) {
   }
 }
 
+/** Nii suur osa kaotustest jääb alles, kui lastakse efektiivsest kaugusest kaugemale (häiriv tuli). */
+const FAR_HURT = 0.1;
+
 function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dmg: Hits) {
   const ter = g.scenario.terrain;
   const aim = 0.5 + 0.5 * lightAt(g.scenario, g.t);
@@ -473,14 +479,14 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
   g.shots = [];
   for (const u of g.units) u.firing = false;
   for (const u of g.units) {
-    const spec = specOf(g.scenario, u.type);
+    const spec = specOf(g.scenario, u.type), reach = Math.max(spec.range, spec.far ?? 0);
     // kaartult laskmise ajal see relv otse ei lase
     if (spec.indirect || u.fire || u.roe === 'hold' || u.ammo <= 0) continue;
     let best: Unit | null = null, bd = Infinity;
     for (const e of g.units) {
       if (e.side === u.side || !vis[u.side].has(e.id)) continue;
       const d = dist(u, e);
-      if (d > spec.range || d < spec.minRange || d >= bd) continue;
+      if (d > reach || d < spec.minRange || d >= bd) continue;
       // enesekaitse: ainult ründaja või vahetus läheduses olev vastane
       if (u.roe === 'return' && d > 100 && !u.attackedBy.includes(e.id)) continue;
       if (throughSmoke(g.smokes, u.x, u.y, e.x, e.y) || !lineOfSight(ter, u.x, u.y, e.x, e.y)) continue;
@@ -501,10 +507,10 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
       u.face = norm((u.face ?? want) + clamp(turn, -0.17 * dt, 0.17 * dt));
     }
     // kaugusest langeb täpsus
-    k *= 1 - 0.5 * (bd / spec.range);
+    k *= 1 - 0.5 * Math.min(1, bd / spec.range);
     const power = shareOf(u) * spec.firepower * (0.4 + 0.6 * (u.hp / 100)) * (1 - 0.7 * (u.supp / 100));
     // sama tuli teeb väiksemale meeskonnale protsentides suurema kahju (sama palju mehi)
-    hurt(dmg, t, 'direct', (power * (arms.effect / 100) * dt * k * (0.75 + 0.5 * random(g))) / shareOf(t));
+    hurt(dmg, t, 'direct', ((bd > spec.range ? FAR_HURT : 1) * power * (arms.effect / 100) * dt * k * (0.75 + 0.5 * random(g))) / shareOf(t));
     suppress(g, t, power * dt * k * 9 * (arms.harass / 100));
   }
   for (const u of g.units) u.attackedBy = attackers.get(u.id) ?? [];

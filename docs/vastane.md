@@ -33,12 +33,42 @@ See leht ütleb, mis tuleb avalikest allikatest ja mis on mängu jaoks valitud a
 | Teine ešelon | 1,5 km taga; läheb lahingusse, kui eesmärk on võetud, kaotused on 30% või 60% ajast on läbi | Kaugus allikast [2], tingimused valitud |
 | Mahaminek | soomukist 400 m, veokist 900 m enne eesmärki või vastast | Soomuki arv allikast [2], veoki arv valitud |
 | Õhudessandi tiivamanööver | iga teine rühm läheb eesmärgist 800 m kõrvalt | Tuletatud ründamise üldpõhimõttest [4], väikse üksuse täpset allikat ei leidnud |
-| BRDM-2 luures | mõlemal vastasel kaks masinat kompanii juures | Oletus |
+| BRDM-2 luures | kolm masinat pataljonis | Oletus |
 | Haubitsad ja BM-21 | üks märk on patarei osa, laskude arv on väike | Lihtsustus |
 | Kaudtule kaugused | päris kaugustest lühemad või ümardatud | Mänguala on kuni 12 x 12 km |
 | Oma pataljon | näidis: üks kompanii CV90-l, üks Pasil, üks Sisu veokitel | **Ei ole** päris koosseis |
 
-Tank, pioneerid ja 81 mm miinipilduja on mängus üksustena olemas, aga tüüpstruktuurid neid ei kasuta. Välja on jäetud õhutõrje, eraldi tankitõrjeüksused kaardil ja õhudessandi langevarjuga maandumine.
+Pioneerid on mängus üksustena olemas, aga tüüpstruktuurid neid ei kasuta. Välja on jäetud õhutõrje, eraldi tankitõrjeüksused kaardil ja õhudessandi langevarjuga maandumine.
+
+Tabeli arvud kehtivad plaanis, millel vastase lehte ei ole. Lehega plaanis tulevad laius, sügavus, ešelonid, mahaminek ja tuleettevalmistus lehelt.
+
+### Vastase leht (admin)
+
+**Struktuur (P) → Vastane** avab ühe akna, kus valitakse pataljon ja muudetakse kolme osa. Iga väli on eeltäidetud ja vaikeväärtusest erinev on kollane.
+
+| Osa | Mida saab muuta |
+| --- | --- |
+| Struktuur | kompaniid, rühmad, jaod, tankid, AGS-id, kompanii ja pataljoni miinipildujad, juhtimispunkt, tankikompanii, brigaadi või polgu suurtükid, tankitõrje, luure |
+| Relvastus | efektiivne, häiriv ja kaartule kaugus, mõju ning iga masina kiirus maastikul (0 = ei pääse läbi) |
+| Taktika | rännak, rünnak ja kaitse eraldi: laius, sügavus, vahed, ešelonid, eelistatud teed ja maastik |
+
+- Leht on andmebaasis (tabel `enemy_forces`), vaikeväärtused ja piirid failis `packages/engine/src/enemy.ts`.
+- Plaan saab lehest **koopia**: üksusi kaardile pannes, taktikat valides (T2), valmis mängu avades või nupuga „Kasuta avatud plaanis“. Hilisem muudatus lehel varasemaid plaane ja mänge ei muuda. Leheta vana plaan mängib endiste arvudega.
+- Efektiivse ja häiriva kauguse vahel surub tuli maha, kaotusi on 10% tavalisest.
+
+Tellija antud arvud (28.12.2026):
+
+| Pataljon | Arvud |
+| --- | --- |
+| Motolaskur | igal jaol MT-LB 12,7 mm raskekuulipildujaga (efektiivne 1800 m, häiriv 2000 m); rühmas üks AGS MT-LB peal (otsetuli 700 m, kaartuli 1700 m); miinipildujarühm 3 jagu x 3 toru; juhtimispunkt; tugevduseks tankikompanii |
+| Õhudessant | igal jaol BMD; kompanii kohta 3 tanki; 81 mm miinipildujajagu 3 toruga |
+
+Mängu oletused, mida saab lehel muuta:
+
+- 81 mm jagu on igal õhudessantkompaniil; motolaskurpataljoni miinipildujad on 120 mm.
+- Tankikompanii on vaikimisi väljas (0 tanki): tugevduse puhul kirjutab admin tankide arvu. Ka 2S9 Nona on väljas.
+- Üks motolaskurkompanii saab kaardile pannes kolmest miinipildujajaost ühe.
+- Kõik laiused, sügavused, vahed, teede ja maastiku eelistused ning kiirused maastikul.
 
 ### Taktikalehed (admin)
 
@@ -75,4 +105,4 @@ Teeliigid tulevad OpenStreetMapist. Pinnas on seal märgitud ainult osal teedest
 
 ## Kuidas malli muuta
 
-Mallid on failis `packages/engine/src/forces.ts` (struktuuripuu ja kaardile pandav komplekt), taktika failis `packages/engine/src/doctrine.ts` ja masinate arvud failis `packages/engine/src/units.ts`.
+Vastast muuda mängus lehel **Vastane** (vt punkt 2). Koodis on lehe vaikeväärtused failis `packages/engine/src/enemy.ts`, mallid failis `packages/engine/src/forces.ts` (struktuuripuu ja kaardile pandav komplekt), taktika failis `packages/engine/src/doctrine.ts` ja masinate arvud failis `packages/engine/src/units.ts`.

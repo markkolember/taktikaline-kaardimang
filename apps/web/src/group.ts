@@ -4,11 +4,11 @@
  */
 import type { Feature } from 'geojson';
 import {
-  UNITS, arrange, arrangeRules, bboxSize, chain, decodeTerrain, edgeStart, milsRad, orgToSide, toLngLat, toLocal,
+  UNITS, arrange, arrangeRules, bboxSize, chain, edgeStart, sheetOf, milsRad, orgToSide, toLngLat, toLocal,
   type Arranged, type Formation, type OrgNode, type Pt, type Side, type UnitType,
 } from '@tkm/engine';
 import { t } from './i18n';
-import { uid, type LngLat, type Plan, type SymbolFeature } from './plan';
+import { planTerrain, uid, type LngLat, type Plan, type SymbolFeature } from './plan';
 import { GAME_KEY, gameTypeOf } from './session';
 import { nodeSymbols, spareNodes } from './situation';
 import { entry, type RoleKey } from './symbols';
@@ -17,8 +17,8 @@ type Esc = (s: unknown) => string;
 const AFF = { b: 'F', r: 'H' } as const;
 const sideOf = (f: SymbolFeature): Side => (f.aff === 'F' ? 'b' : 'r');
 /** Mänguala meetrites ja selle maastik; tühi, kui mänguala pole valitud. */
-const field = (p: Plan) => (p.area ? { bbox: p.area.bbox, ...bboxSize(p.area.bbox), terrain: decodeTerrain(p.area.terrain) } : null);
-const rulesFor = (p: Plan, s: Side) => arrangeRules(p.doctrine?.[s], p.tactics?.[s]);
+const field = (p: Plan) => (p.area ? { bbox: p.area.bbox, ...bboxSize(p.area.bbox), terrain: planTerrain(p) } : null);
+const rulesFor = (p: Plan, s: Side) => arrangeRules(p.doctrine?.[s], p.tactics?.[s], sheetOf(p, s));
 const unitsOf = (list: SymbolFeature[]) => list.flatMap((f) => { const type = gameTypeOf(f); return type ? [{ id: f.id, type, ...(f.org ? { org: f.org } : {}) }] : []; });
 
 // --- Struktuuriüksuse valik: üksused struktuurist kaardi serva ---
@@ -48,7 +48,9 @@ export const structureShown = (p: Plan, org: OrgNode[], side: Side): string => {
 };
 
 /** Varustuse kirjest mänguüksus: jao masin, miinipildujad ja luuremasinad. Muu varustus eraldi märki ei saa. */
-const KIT_UNIT: Record<string, UnitType> = { cv90: 'cv90', pasi: 'pasi', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm2: 'brdm', car: 'rec', mor81: 'mor81', mor82r: 'mor81', mor120: 'mor', ags17: 'ags' };
+const KIT_UNIT: Record<string, UnitType> = { cv90: 'cv90', pasi: 'pasi', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm2: 'brdm', car: 'rec', mor81: 'mor81', mor82r: 'mor81', mor120: 'mor', ags17: 'ags', tankr: 'tank', nona: 'nona', spgr: 'spg', mlrsr: 'mlrs', cpr: 'mtlb' };
+/** Masinad, millest iga üks on kaardil eraldi märk (teistel rühmadel on üks märk rühma kohta). */
+const EACH: UnitType[] = ['tank', 'nona', 'spg', 'mlrs'];
 const symbol = (type: UnitType, side: Side, layer: string, designation: string, org: string): SymbolFeature => {
   const key = GAME_KEY[type], e = entry(key);
   return { id: uid(), kind: 'symbol', layer, key, aff: AFF[side], echelon: e.echelon ?? 'B', hq: false, pos: [0, 0], designation: designation.slice(0, 30), higher: '', info: '', roster: [...(e.roster ?? [])] as RoleKey[], route: [], roe: 'free', org };
@@ -62,8 +64,14 @@ function missingSymbols(org: OrgNode[], node: string, side: Side, layer: string,
     return [{ ...s, roster: s.roster.slice(0, UNITS[car].seats) }, symbol(car, side, layer, s.designation, s.org!)];
   });
   for (const n of org.filter((x) => x.side === side && x.kind === 'plt' && !taken.has(x.id) && chain(org, x.id).includes(node) && !org.some((k) => k.parent === x.id && k.kind === 'sqd'))) {
-    const type = [...(n.kit?.wpn ?? []), ...(n.kit?.veh ?? [])].map((v) => KIT_UNIT[v.key ?? '']).find((x) => x && !UNITS[x].seats);
-    if (type) out.push(symbol(type, side, layer, n.name, n.id));
+    const items = [...(n.kit?.wpn ?? []), ...(n.kit?.veh ?? [])], hq = items.some((v) => v.key === 'cpr');
+    const item = items.find((v) => { const x = KIT_UNIT[v.key ?? '']; return x && (!UNITS[x].seats || hq); }), type = item && KIT_UNIT[item.key!];
+    if (type) for (let i = 0; i < (EACH.includes(type) ? Math.min(item.n, 14) : 1); i++) out.push({ ...symbol(type, side, layer, i ? `${n.name} ${i + 1}` : n.name, n.id), ...(hq ? { hq: true } : {}) });
+  }
+  // jagudega rühma automaatgranaadiheitjad (AGS) sõidavad jao masinal
+  for (const n of org.filter((x) => x.side === side && x.kind === 'plt' && !taken.has(x.id) && chain(org, x.id).includes(node) && org.some((k) => k.parent === x.id && k.kind === 'sqd'))) {
+    const ags = n.kit?.wpn.find((v) => v.key === 'ags17');
+    for (let i = 0; i < Math.min(ags?.n ?? 0, 3); i++) out.push(symbol('ags', side, layer, `AGS ${n.name}`, n.id));
   }
   return out;
 }

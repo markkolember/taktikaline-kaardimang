@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { CHILD_KINDS, defaultOrg, parseKit, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { ENEMY_KEYS, defaultEnemy, parseEnemy, type EnemyKey, type EnemySheet, CHILD_KINDS, defaultOrg, parseKit, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
 import { sha256 } from './auth.js';
 import { freshTitles, renameGame, renameJson, renameTitle, short } from './rename.js';
 
@@ -215,6 +215,8 @@ export class Db {
         PRAGMA user_version = 12;
         COMMIT;`);
     }
+    // vastase lehed (enemies()): samuti ilma versiooninumbrita
+    this.sql.exec('CREATE TABLE IF NOT EXISTS enemy_forces (key TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL)');
     // endised kasutajanimed räsina: nime ennast (sageli isiklik e-posti aadress) alles ei hoita
     this.sql.exec('CREATE TABLE IF NOT EXISTS old_names (hash TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE)');
     // uus e-posti aadress, mis ootab kinnitamist (kuni lingi avamiseni kehtib vana). Ilma versiooninumbrita,
@@ -252,6 +254,17 @@ export class Db {
   draftState(owner: number, id: number): { data: string; link: string | null } | null {
     return (this.sql.prepare('SELECT data, link FROM draft_states WHERE owner = ? AND id = ?').get(owner, id) as any) ?? null;
   }
+
+  // ------------------------------------------------------------ vastase lehed: struktuur, relvastus ja taktika (kuju: mängumootori enemy.ts)
+  /** Admini muudetud lehed; muutmata vastasel kehtib mängumootori vaikeväärtus. */
+  enemies(): Record<EnemyKey, { sheet: EnemySheet; changed: boolean }> {
+    const rows = new Map((this.sql.prepare('SELECT key, data FROM enemy_forces').all() as { key: string; data: string }[]).map((r) => [r.key, r.data]));
+    return Object.fromEntries(ENEMY_KEYS.map((k) => [k, { sheet: rows.has(k) ? parseEnemy(k, JSON.parse(rows.get(k)!)) : defaultEnemy(k), changed: rows.has(k) }])) as Record<EnemyKey, { sheet: EnemySheet; changed: boolean }>;
+  }
+  saveEnemy(key: EnemyKey, sheet: EnemySheet) {
+    this.sql.prepare('INSERT INTO enemy_forces (key, data, updated) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated = excluded.updated').run(key, JSON.stringify(sheet), Date.now());
+  }
+  resetEnemy(key: EnemyKey) { this.sql.prepare('DELETE FROM enemy_forces WHERE key = ?').run(key); }
 
   close() { this.sql.close(); }
 

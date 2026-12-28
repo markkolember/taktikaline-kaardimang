@@ -27,7 +27,7 @@ export interface Scheme {
 
 interface Squad { plt: number; units: PackUnit[] }
 interface Groups { squads: Squad[]; plts: number[]; recon: PackUnit[]; support: PackUnit[]; command: PackUnit[] }
-const RECON = ['brdm', 'rec'], SUPPORT = ['mor', 'nona', 'spg', 'mlrs'];
+const RECON = ['brdm', 'rec'], SUPPORT = ['mor', 'mor81', 'nona', 'spg', 'mlrs'];
 function groupsOf(pack: PackUnit[]): Groups {
   const squads = new Map<string, Squad>(), g: Groups = { squads: [], plts: [], recon: [], support: [], command: [] };
   for (const u of pack) {

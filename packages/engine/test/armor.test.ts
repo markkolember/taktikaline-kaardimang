@@ -142,7 +142,8 @@ describe('arvutivastase taktika', () => {
     const main = g.units.filter((u) => u.type === 'mtlb' && !g.staff!.r!.second.includes(u.id));
     expect(Math.min(...main.map((u) => u.x))).toBeGreaterThan(4500);
     expect(g.units.some((u) => u.cargo?.length)).toBe(true);
-    expect(g.staff!.r!.second.length).toBe(6);
+    // kolmanda rühma 3 jagu, 3 masinat ja AGS
+    expect(g.staff!.r!.second.length).toBe(7);
     expect(g.staff!.r!.committed).toBe(false);
   });
 
