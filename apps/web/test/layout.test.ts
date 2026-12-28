@@ -58,7 +58,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     if (server && server.exitCode === null) { const gone = new Promise((ok) => server!.once('exit', ok)); server.kill(); await gone; }
     rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
-  /** Testi oma admin: ühise kasutaja mustand serveris tooks teiste testide järel ette küsimuse, kumma mustandiga jätkata. */
+  /** Testi oma kasutaja (vaikimisi admin). Admin loob konto, sest ise registreerida saab ühelt aadressilt tunnis ainult viis. Ühise kasutaja mustand serveris tooks teiste testide järel ette küsimuse, kumma mustandiga jätkata. */
   const ownAdmin = async (ctx: any, name: string) => {
     const r = ctx.request, login = (u: string) => r.post(`${base}/api/login`, { data: { username: u, password: u } });
     await login('test');
@@ -152,7 +152,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Juhend' }));
     const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
     await page.goto(base); await page.waitForSelector('#saveNow', { state: 'attached' });
-    await walk(page, ['side', 'area', 'units', 'order', 'save', 'start', 'review']);
+    await walk(page, ['side', 'area', 'units', 'pick', 'order', 'save', 'start', 'review']);
 
     // mängu ajal on enne mängu tehtavate sammude asemel selgitus ja lahingu samm on esile tõstetud
     await page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
@@ -160,7 +160,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.locator('[data-pm="hh"]').click(); await page.click('#ngGo');
     const code = (await page.locator('dialog.codebox .code').textContent())!;
     await page.locator('dialog.codebox [data-x]').click(); await page.waitForSelector('#gQuit', { state: 'attached' });
-    await walk(page, ['order', 'battle']);
+    await walk(page, ['pick', 'order', 'battle']);
     await page.click('#helpBtn');
     expect(await page.locator('dialog.guide li.now').getAttribute('data-step')).toBe('battle');
 
@@ -171,7 +171,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await guest.fill('#cCode', code); await guest.fill('#cName', `Mari ${width}`); await guest.click('#codeForm [type="submit"]');
     await guest.click('#gate [data-side="r"]'); await guest.locator('#gate [data-node]').nth(1).click(); await guest.click('#lGo');
     await guest.waitForSelector('#gQuit', { state: 'attached' });
-    await walk(guest, ['side', 'order', 'battle', 'log', 'leave']);
+    await walk(guest, ['side', 'order', 'pick', 'battle', 'log', 'leave']);
     expect(errors).toEqual([]);
     await g.close(); await ctx.close();
   }, 90_000);

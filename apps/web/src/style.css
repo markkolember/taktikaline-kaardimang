@@ -455,7 +455,7 @@ dialog.tactic { width: min(960px, 97vw); max-height: 92vh; } .tactic h4 { margin
 dialog.guide { width: min(620px, 94vw); min-width: 0; } .guide .steps { list-style: none; margin: 0 0 12px; padding: 0; }
 .guide li { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-bottom: 1px solid var(--line); } .guide li > div { flex: 1; } .guide li.now { background: var(--panel2); border-radius: 8px; }
 .guide .n { flex: none; align-self: flex-start; width: 26px; height: 26px; border-radius: 50%; background: var(--acc); color: #14181c; font-weight: 700; display: grid; place-items: center; }
-.guide .gsec i.code { margin-right: 4px; } .guide h3 { margin: 2px 0 4px; font-size: 15px; } .guide p { margin: 0; } .guide p.small { margin-top: 4px; } .guide li button { flex: none; }
+.guide .gsec i.code { margin-right: 4px; } .guide h3 { margin: 2px 0 4px; font-size: 15px; } .guide p { margin: 0; } .guide p + p { margin-top: 4px; } .guide p.small { margin-top: 4px; } .guide li button { flex: none; }
 .guide > .row { position: sticky; bottom: -16px; padding: 8px 0 16px; margin-bottom: -16px; background: var(--panel); }
 
 /* Admin: käsu nupud (aktiivne sinine või punane, muidu taustaga sama värvi), silt kaardi kohal ja loendid */
