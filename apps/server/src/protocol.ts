@@ -6,7 +6,7 @@ import type { ScenarioFile } from '@tkm/engine';
 /** Kumba poolt juhib arvuti; `both` on arvuti mäng arvuti vastu, mida vaatab admin. */
 export type AiSide = Side | 'both';
 /** Uue mängu nimi ja kas see on avalik: avalikku mängu näevad loendis kõik kasutajad, privaatsega liitutakse koodi või lingiga. */
-export interface NewGame { name?: string; pub?: boolean }
+export interface NewGame { name?: string; pub?: boolean; /** Mängu juht kirjutab TOM-is ise ühe poole plaani, aga jääb juhiks. Kehtib ainult admini kontol. */ lead?: boolean }
 export type ClientMsg =
   /** `keepH` on aegumistähtaeg tundides: selle möödudes kustutatakse mäng ja tulemus. `ai` on pool, mida juhib serveris arvuti (puudub = mõlemal poolel on mängijad), `level` selle raskusaste. */
   | ({ t: 'create'; scenario: ScenarioFile; role: Role; ai?: AiSide; keepH?: number; level?: AiLevel } & NewGame)
@@ -16,7 +16,7 @@ export type ClientMsg =
   | { t: 'create'; snap: number; role: Role; keepH?: number }
   /** Uuesti mängimine lõppenud mängu salvestise hetkest `at` (sekundites). Vastus on 'joined'. */
   | { t: 'create'; replay: string; at: number; role: Role; ai?: AiSide; keepH?: number }
-  | { t: 'join'; code: string; role: Role }
+  | { t: 'join'; code: string; role: Role; lead?: boolean }
   | { t: 'order'; order: Order }
   /** TOM: poole plaani mustand (`data` kaardi jaoks, `part` mängu jaoks). Saadetakse iga muudatuse järel, seega on serveris alati viimane seis. */
   | { t: 'plan'; data: any; part: unknown }

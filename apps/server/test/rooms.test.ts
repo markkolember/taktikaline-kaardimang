@@ -451,6 +451,36 @@ describe('admini vaade, korrektuurid ja salvestatud olukorrad', () => {
     r.close();
   });
 
+  it('poole valinud admin näeb ja muudab ainult seda poolt, mängu juhina jälle mõlemat', () => {
+    const { r, player } = setup(), a = player(ADMIN), b = player(ADMIN);
+    a.say({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad });
+    a.say({ t: 'control', eye: { vision: 'all', side: 'r' } });
+    expect(JSON.stringify(a.out.slice(1))).not.toMatch(/Punane|"r1"/);
+    expect(a.last('state').eye).toBeUndefined();
+    a.say({ t: 'control', paused: true });
+    a.say({ t: 'fix', fix: { unitId: 'r1', hp: 50 } });
+    expect(a.last('error').message).toBe('adminOnly');
+    a.say({ t: 'order', order: { kind: 'move', unitId: 'r1', to: [900, 900] } });
+    expect(a.last('error').message).toBe('noCommand');
+    // rollist välja: sama kood, uus roll
+    b.say({ t: 'join', code: a.last('created').code, role: adminRole });
+    a.leave();
+    expect(b.last('state').eye).toEqual({ vision: 'all', side: 'b' });
+    expect(b.last('state').view.units.map((u: any) => u.id).sort()).toEqual(['b1', 'b2', 'r1']);
+    r.close();
+  });
+
+  it('mängu juhi õigust poole rollis annab server ainult admini kontole', () => {
+    const { r, player } = setup(), a = player(ADMIN), c = player(ALICE);
+    a.say({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad, lead: true });
+    expect(a.last('state').eye).toBeDefined();
+    c.say({ t: 'join', code: a.last('created').code, role: blueSquad, lead: true });
+    c.say({ t: 'control', eye: { vision: 'all', side: 'r' } });
+    expect(c.last('state').eye).toBeUndefined();
+    expect(JSON.stringify(c.out)).not.toMatch(/"r1"/);
+    r.close();
+  });
+
   it('mängija ei saa admini vaadet, korrektuuri ega järgmist etappi', () => {
     const { r, player } = setup(), a = player(ALICE);
     a.say({ t: 'create', scenario: serializeScenario(scenario), role: blueSquad });

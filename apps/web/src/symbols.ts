@@ -183,15 +183,31 @@ export interface SymbolText {
   info?: string;
   /** Kaotused 0–1: raam on poole värvi (sinine või punane) ja sisemus nii palju läbipaistvam, kui palju on kaotatud. */
   loss?: number;
+  /** Oletatav vastase üksus: katkendlik raam ja küsimärk nurgas. */
+  est?: boolean;
 }
 /** Raami värv kaotustega üksusel; teised pooled jäävad mustaks. */
 const LOSS_FRAME = { Civilian: '#111111', Friend: '#0a5fd6', Hostile: '#d61f1f', Neutral: '#111111', Unknown: '#111111', Suspect: '#d61f1f' };
 
+/** Küsimärk märgi paremas ülanurgas. Pildile lisatakse igale poole sama palju ruumi, et küsimärk ära mahuks. */
+const markPad = (h: number) => Math.ceil(h * 0.35);
+function withMark(from: HTMLCanvasElement, at: { x: number; y: number }, h: number): HTMLCanvasElement {
+  const pad = markPad(h), c = document.createElement('canvas');
+  c.width = from.width + 2 * pad; c.height = from.height + 2 * pad;
+  const g = c.getContext('2d')!, r = h * 0.3, x = at.x + pad + h * 0.72, y = at.y + pad - h * 0.5;
+  g.drawImage(from, pad, pad);
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = '#f2b631'; g.fill();
+  g.lineWidth = Math.max(1, h * 0.05); g.strokeStyle = '#201600'; g.stroke();
+  g.fillStyle = '#201600'; g.font = `bold ${r * 1.6}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', x, y + r * 0.08);
+  return c;
+}
+
 /** Joonistab tingmärgi pildiks. `size` on raami kõrgus pikslites. */
 export function symbolImage(sidc: string, size: number, text: SymbolText = {}, ratio = 2): SymbolImage {
+  if (text.est) sidc = sidc.length === 20 ? `${sidc.slice(0, 6)}1${sidc.slice(7)}` : `${sidc.slice(0, 3)}A${sidc.slice(4)}`;
   // ajutisel asendusmärgil on oma id, muidu jääks see kaardile ka pärast õigete märkide laadimist
   const d = drawable(sidc);
-  const id = `ms${d.final ? '' : '-tmp'}|${sidc}|${size}|${text.designation ?? ''}|${text.higher ?? ''}|${text.info ?? ''}|${text.loss ?? 0}|${ratio}`;
+  const id = `ms${d.final ? '' : '-tmp'}|${sidc}|${size}|${text.designation ?? ''}|${text.higher ?? ''}|${text.info ?? ''}|${text.loss ?? 0}|${text.est ? 1 : 0}|${ratio}`;
   const hit = cache.get(id);
   if (hit) return hit;
   // NB: milsymbol ei talu võtmeid väärtusega undefined, nii et tekstiväljad lisatakse ainult siis, kui need on olemas
@@ -208,10 +224,10 @@ export function symbolImage(sidc: string, size: number, text: SymbolText = {}, r
   if (text.higher) opts.higherFormation = text.higher;
   if (text.info) opts.additionalInformation = text.info;
   const s = new (ms as any).Symbol(d.sidc, opts);
-  const canvas: HTMLCanvasElement = s.asCanvas();
+  const canvas: HTMLCanvasElement = text.est ? withMark(s.asCanvas(), s.getAnchor(), size * ratio) : s.asCanvas();
   const ctx = canvas.getContext('2d')!;
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const a = s.getAnchor();
+  const pad = text.est ? markPad(size * ratio) : 0, a = { x: s.getAnchor().x + pad, y: s.getAnchor().y + pad };
   const out: SymbolImage = {
     id, width: canvas.width, height: canvas.height, data: img.data,
     offset: [(canvas.width / 2 - a.x) / ratio, (canvas.height / 2 - a.y) / ratio],

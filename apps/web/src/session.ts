@@ -211,6 +211,8 @@ export class NetSession implements Session {
   onInfo: Session['onInfo'] = () => {};
   side: Side = 'b';
   role!: Role;
+  /** Mängu juht, kes TOM-is arvuti vastu kirjutab poole plaani: näeb lahingus endiselt mõlemat poolt. */
+  private lead = false;
   cmd = new Set<string>();
   isHost = false;
   scenario!: Scenario;
@@ -235,10 +237,10 @@ export class NetSession implements Session {
   }
 
   /** Mäng ühisest operatsioonist: stsenaariumi paneb kokku server ja saadab ainult selle poole osa. */
-  static hostOp(op: number, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel, help?: boolean, own: NewGame = {}): Promise<NetSession> {
+  static hostOp(op: number, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel, help?: boolean, own: NewGame = {}, lead = false): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
-    s.setRole(role);
-    return s.open({ t: 'create', op, role, ai, keepH, level, help, ...own }, 'joined');
+    s.setRole(role); s.lead = lead;
+    return s.open({ t: 'create', op, role, ai, keepH, level, help, ...own, ...(lead ? { lead } : {}) }, 'joined');
   }
 
   /** Uus mäng salvestatud olukorrast. */
@@ -302,7 +304,7 @@ export class NetSession implements Session {
       if (this.ws.readyState === WebSocket.CONNECTING) return;
       const ws = new WebSocket(NetSession.url());
       this.ws = ws;
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, role: this.role }));
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, role: this.role, ...(this.lead ? { lead: true } : {}) }));
       ws.onmessage = (ev) => {
         let m: any;
         try { m = JSON.parse(ev.data); } catch { return; }
