@@ -236,6 +236,29 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 90_000);
 
+  it.each([[1100, 700], [390, 844]])('Minu konto: uus kasutajanimi kehtib kohe ja viga ei kustuta sisestatut, ekraan %i x %i', async (width, height) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    const name = `nimi${width}`;
+    expect((await ctx.request.post(`${base}/api/register`, { data: { username: name, password: 'pikkparool1' } })).ok()).toBe(true);
+    const page = await ctx.newPage();
+    await page.goto(base);
+    await page.click('#gate .mine summary');
+    await page.fill('#mName', `mang.${name}@example.com`);
+    await page.fill('#mOld', 'vale');
+    await page.click('#mSave');
+    await page.waitForFunction(() => document.querySelector('#gate .err')?.textContent);
+    expect(await page.inputValue('#mName')).toBe(`mang.${name}@example.com`);
+    // väljad ja nupp mahuvad kaardile
+    expect(await page.evaluate(() => {
+      const card = document.querySelector('#gate .card')!.getBoundingClientRect();
+      return ['mName', 'mMail', 'mOld', 'mSave'].filter((id) => { const r = document.getElementById(id)!.getBoundingClientRect(); return !r.width || r.left < card.left || r.right > card.right; });
+    })).toEqual([]);
+    await page.fill('#mOld', 'pikkparool1');
+    await page.click('#mSave');
+    await page.waitForFunction((n: string) => document.querySelector('#gate h2 + span')?.textContent === n, `mang.${name}@example.com`);
+    await ctx.close();
+  }, 60_000);
+
   // Markko 2026-12-27: linnuke avalik või privaatne; teise avaja saab koopia nimega, kasutaja ja ajaga.
   it('avalik plaan avaneb teisele kasutajale tema koopiana', async () => {
     const owner = await browser.newContext(), a = owner.request;
@@ -407,6 +430,115 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await Promise.all([a, b, c].map((x) => x.ctx.close()));
   }, 90_000);
 
+  /** Uus konto oma brauseriaknas, et teise testi mustand ette ei tuleks. */
+  const fresh = async (user: string, width: number, height: number, admin = false) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+    await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
+    if (admin) expect(spawnSync('npm', ['run', 'admin', '--', 'admin', user, '--default-password'], { cwd: root, env }).status).toBe(0);
+    else expect((await ctx.request.post(`${base}/api/admin/users`, { data: { username: user } })).ok()).toBe(true);
+    expect((await ctx.request.post(`${base}/api/login`, { data: { username: user, password: user } })).ok()).toBe(true);
+    await ctx.request.post(`${base}/api/password/keep`, { data: {} });
+    ctx.setDefaultTimeout(8000);
+    return ctx;
+  };
+
+  // Markko 2026-12-28: punasena mängides olid vastase oletatavad löögid punased ja oma pealööki ei leidnud üles.
+  // Oma löök on oma poole värvi ja vastase oma vastase värvi: nuppudel, joonistades ja kaardil, mõlemal poolel peegelpildis.
+  it.each([['b', 'side'], ['r', 'side'], ['r', 'admin']] as const)('oma ja vastase löögid on eraldi ja õiget värvi: pool %s, roll %s', async (side, kind) => {
+    const foe = side === 'b' ? 'r' : 'b', errors: string[] = [];
+    const ctx = await fresh(`look-${side}-${kind}`, 1500, 900, kind === 'admin');
+    // vanas plaanis on nool ilma hinnangu märketa: see peab avanema muutmata kujul
+    const plan = { ...presetPlan('defend', blankTerrain()), name: `Löögid ${side} ${kind}` };
+    const old = { id: 'vana', kind: 'graphic', layer: plan.layers[0].id, gtype: 'axis', color: side, label: 'Vana', coords: [[25.01, 58.51], [25.02, 58.515]] };
+    await ctx.addInitScript(([r, p]: [string, string]) => { localStorage.setItem('tkm-role', r); localStorage.setItem('tkm-plan', p); },
+      [JSON.stringify(kind === 'admin' ? { kind } : { kind, side, node: side }), JSON.stringify({ ...plan, features: [...plan.features, old] })]);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    const own = page.locator('#quick [role="group"][aria-label="Minu löögid"]'), est = page.locator('#quick [role="group"][aria-label="VA löögid, oletatav"]');
+    await own.waitFor();
+    // mängu juht valib poole samal ribal; mängija näeb ainult oma poolt
+    if (kind === 'admin') await page.click(`#quick [data-qs="${side}"]`); else expect(await page.locator('#quick [data-qs]').count()).toBe(0);
+    await page.locator(`#quick .as-${side}.on`).waitFor();
+    const last = () => page.evaluate(() => { const f = (window as any).tkm.store.plan.features.at(-1); return [f.gtype, f.color, f.est ?? null]; });
+    expect(await page.evaluate(() => { const f = (window as any).tkm.store.plan.features.find((x: any) => x.id === 'vana'); return [f.color, f.est ?? null]; })).toEqual([side, null]);
+
+    expect((await own.locator('button').allTextContents()).slice(0, 3)).toEqual(['Minu pealöök', 'Minu kõrvallöök', 'Minu varulöök']);
+    expect(await est.locator('button').allTextContents()).toEqual(['VA pealöök', 'VA kõrvallöök', 'VA varulöök']);
+    const tint = (g: any) => g.locator('button').evaluateAll((l: Element[]) => [...new Set(l.map((b) => { const [r, , bl] = getComputedStyle(b).borderColor.match(/\d+/g)!.map(Number), [r2, , bl2] = getComputedStyle(b.querySelector('svg')!).stroke.match(/\d+/g)!.map(Number); return (r > bl ? 'r' : 'b') + (r2 > bl2 ? 'r' : 'b'); }))]);
+    expect(await tint(own)).toEqual([side + side]);
+    expect(await tint(est)).toEqual([foe + foe]);
+    // sama reegel menüüdel „Omad kaardil“ ja „VA kaardil“
+    const edge = (id: string) => page.locator(`#mapshow .msh.${id}`).evaluate((e: Element) => { const [r, , b] = getComputedStyle(e).borderLeftColor.match(/\d+/g)!.map(Number); return r > b ? 'r' : 'b'; });
+    if (kind === 'side') expect([await edge('showF'), await edge('showH')]).toEqual([side, foe]);
+
+    // joonistades: punktid ja valmis nool
+    const box = (await page.locator('#map').boundingBox())!;
+    const draw = async (y: number, color: string) => {
+      const x = box.x + box.width / 2;
+      await page.mouse.click(x - 60, box.y + y);
+      expect(await page.evaluate(() => (window as any).tkm.map.getSource('draft').serialize().data.features[0]?.properties.color)).toBe(color);
+      await page.waitForTimeout(400); await page.mouse.dblclick(x + 60, box.y + y - 30);
+      await page.waitForTimeout(100);
+    };
+    await page.waitForFunction(() => (window as any).tkm.map.getSource('draft'));
+    await own.locator('[data-qg="axis"]').click(); await draw(330, side === 'b' ? '#1d6fe0' : '#e0261d');
+    expect(await last()).toEqual(['axis', side, null]);
+    expect(await page.locator('#unitMenu header b').textContent()).toBe('Minu pealöök');
+    await est.locator('[data-qf="axis"]').click(); await draw(430, foe === 'b' ? '#5ba8ff' : '#ff6f66');
+    expect(await last()).toEqual(['axis', foe, side]);
+    expect(await page.locator('#unitMenu header b').textContent()).toBe('VA pealöök');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 60_000);
+
+  // Markko 2026-12-28: klõps ribal vahetab ringiga ainult kiri, üks rida, kaks rida; tegevusnupp olekut ei vaheta.
+  it.each([[1400, 850], [390, 844], [320, 640]])('riba „Lahingutoimingud“ käib klõpsuga ringi ega kata Timeline’i, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`riba${width}`, width, height), errors: string[] = [];
+    await ctx.addInitScript((p: string) => { if (localStorage.getItem('tkm-role')) return; localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'r', node: 'r' })); localStorage.setItem('tkm-plan', p); },
+      JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Riba' }));
+    const page = await ctx.newPage();
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    const title = page.locator('#quick .handle');
+    await title.waitFor();
+    // telefonis on käsu menüü alguses kaardi ja riba peal
+    const drawer = async () => { if (width <= 900 && !(await page.evaluate(() => document.body.classList.contains('hide-left')))) await page.locator('.handle.left').click(); };
+    await drawer();
+    const look = () => page.evaluate(() => {
+      const q = document.querySelector('#quick')!, shut = q.classList.contains('shut'), box = q.getBoundingClientRect(), tl = document.querySelector('#timeline')!.getBoundingClientRect(), h = q.querySelector('.handle')!.getBoundingClientRect();
+      const rows = [...q.querySelectorAll('.qrow')].map((r) => r.getBoundingClientRect());
+      const bad: string[] = [];
+      if (tl.height && box.bottom > tl.top + 1) bad.push('riba katab Timeline’i');
+      if (h.left < 0 || h.right > innerWidth) bad.push('kiri ulatub ekraanist välja');
+      if (box.bottom > innerHeight + 1) bad.push('riba ulatub ekraanist välja');
+      if (rows[1] && rows[1].top < rows[0].bottom - 1) bad.push('read kattuvad');
+      if (!shut) for (const b of q.querySelectorAll('.qrow button')) { const x = b.getBoundingClientRect(), r = b.closest('.qrow')!.getBoundingClientRect(); if (x.bottom > r.bottom + 1 || x.top < r.top) bad.push(`nupp ${b.textContent} ei mahu ritta`); }
+      return { rows: shut ? 0 : rows.length, buttons: q.querySelectorAll('.qrow button').length, bad };
+    });
+    const one = await look();
+    expect(one).toMatchObject({ rows: 1, bad: [] });
+    // tegevusnupp teeb oma töö ja read jäävad
+    await page.locator('#quick [data-qf="axis"]').click();
+    expect((await look()).rows).toBe(1);
+    await title.click();
+    expect(await look()).toEqual({ rows: 2, buttons: one.buttons, bad: [] });
+    const inRow = (n: number, sel: string) => page.locator('#quick .qrow').nth(n).locator(sel).count();
+    expect([await inRow(0, '[data-qg="axis"]'), await inRow(0, '[data-qf="axis"]'), await inRow(1, '[data-qg="phase"]'), await inRow(1, '[data-qg="axis"]')]).toEqual([1, 1, 1, 0]);
+    // olek jääb meelde
+    await page.waitForTimeout(300); await page.reload(); await title.waitFor(); await drawer();
+    expect((await look()).rows).toBe(2);
+    // klõps riba tühjal kohal (rühma pealkirjal) teeb sama mis kiri; keelatud nupp ei tee midagi
+    await page.locator('#quick .qrow button:disabled').first().click({ force: true });
+    expect((await look()).rows).toBe(2);
+    await page.locator('#quick .qg small').first().click();
+    expect(await look()).toMatchObject({ rows: 0, bad: [] });
+    await title.click();
+    expect((await look()).rows).toBe(1);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 60_000);
+
   // Markko 2026-12-28: struktuuriüksus oli valitud, aga kaardil polnud ühtegi üksust ja miski ei öelnud, miks (mänguala puudus).
   it.each([[1280, 900], [390, 844]])('valitud struktuuriüksus ilma mängualata: selgitus ja nupp jäävad näha, nupp toob üksused kaardile, ekraan %i x %i', async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
@@ -473,7 +605,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   it('mänguala kahe klõpsuga, nurgast lohistamine, välja jäänud üksused ja tagasivõtmine', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
     // oma kasutaja: teiste testide mustandid serveris ei sega
-    expect((await ctx.request.post(`${base}/api/register`, { data: { username: 'alategija', password: 'pikkparool1' } })).ok()).toBe(true);
+    await ownAdmin(ctx, 'alategija');
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));
@@ -564,8 +696,9 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.locator('[data-sec="ord.drop"]').first().evaluate((e: HTMLElement) => e.click());
     await page.locator('[data-estsym]').first().evaluate((e: HTMLElement) => e.click());
     const c = { x: at.x + 200, y: at.y - 140 };
-    await page.mouse.click(c.x, c.y); await page.keyboard.press('Escape'); await page.waitForTimeout(300);
-    await page.mouse.click(c.x, c.y);
+    await page.mouse.click(c.x, c.y); await page.keyboard.press('Escape');
+    // aeglases arvutis jõuab uus märk kaardile hiljem: klõpsatakse, kuni menüü avaneb
+    await expect.poll(async () => { await page.waitForTimeout(700); await page.mouse.click(c.x, c.y); return page.locator('#unitMenu .estline').count(); }, { timeout: 20_000 }).toBe(1);
     expect(await page.locator('#unitMenu .estline').textContent()).toContain('Vastase oletatav struktuur analüüsi alusel');
     await page.locator('#unitMenu .estline .info').click();
     expect(await page.locator('.infopop').first().textContent()).toContain('See on oletus');

@@ -1,7 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { CHILD_KINDS, defaultOrg, parseKit, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { renameGame, renameJson, renameTitle } from './rename.js';
 
 export interface User {
   id: number;
@@ -212,6 +214,10 @@ export class Db {
         PRAGMA user_version = 12;
         COMMIT;`);
     }
+    // uus e-posti aadress, mis ootab kinnitamist (kuni lingi avamiseni kehtib vana). Ilma versiooninumbrita,
+    // et see ei sõltuks järjekorrast, milles teised skeemi muudatused serverisse jõuavad.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS email_change (
+      user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL, hash TEXT NOT NULL, until INTEGER NOT NULL)`);
   }
 
   // ------------------------------------------------------------ mustandid: üks konto kohta ja selle varasemad seisud
@@ -285,7 +291,54 @@ export class Db {
     return this.userById(r.id);
   }
   setAdmin(id: number, admin: boolean) { this.sql.prepare('UPDATE users SET admin = ? WHERE id = ?').run(admin ? 1 : 0, id); }
-  setEmail(id: number, email: string | null) { this.sql.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, id); }
+  /** Uus e-post. Vanale aadressile saadetud parooli lingid ja pooleli aadressivahetus kaotavad kehtivuse. */
+  setEmail(id: number, email: string | null) {
+    this.sql.prepare('UPDATE users SET email = ?, setup_hash = NULL, setup_until = NULL WHERE id = ?').run(email, id);
+    this.sql.prepare('DELETE FROM email_change WHERE user = ?').run(id);
+  }
+  setEmailChange(id: number, email: string, hash: string, until: number) {
+    this.sql.prepare('INSERT OR REPLACE INTO email_change (user, email, hash, until) VALUES (?, ?, ?, ?)').run(id, email, hash, until);
+  }
+  /** Kinnitamist ootav aadress, kui link kuulub sellele kontole ja kehtib. */
+  emailChange(id: number, hash: string): string | null {
+    return (this.sql.prepare('SELECT email FROM email_change WHERE user = ? AND hash = ? AND until > ?').get(id, hash, Date.now()) as { email: string } | undefined)?.email ?? null;
+  }
+
+  /**
+   * Uus kasutajanimi. Plaanid, mängud, õigused, parool ja sisselogimised käivad konto id järgi ja jäävad alles.
+   * Vana nimi asendatakse ka varem salvestatud mängudes, järelaruteludes ja häiretes, kõik korraga või mitte midagi.
+   */
+  renameUser(id: number, name: string) {
+    const old = this.userById(id)!.username;
+    this.sql.exec('BEGIN');
+    try {
+      // parool ei muutu, seega ei ole see enam sama mis kasutajanimi
+      this.sql.prepare('UPDATE users SET username = ?, pw_default = 0 WHERE id = ?').run(name, id);
+      this.sql.prepare('UPDATE op_sides SET by_user = ? WHERE by_user = ?').run(name, old);
+      this.sql.prepare('UPDATE alerts SET text = REPLACE(text, ?, ?) WHERE by_user = ?').run(`(${old}, `, `(${name}, `, id);
+      // tekstid, milles nimi võib olla. Plaanidest ainult enda omad ja mängude tulemustest need, kus ta ise mängis; muutmise aeg jääb samaks, et koopiad oma algse plaaniga seotuks jääksid.
+      const json = (x: string) => renameJson(x, old, name) ?? x, title = (x: string) => renameTitle(x, old, name), game = (x: string) => renameGame(x, old, name);
+      const places: [table: string, own: string, columns: Record<string, (x: string) => string>][] = [
+        ['results', `WHERE EXISTS (SELECT 1 FROM json_each(results.data, '$.who') WHERE value = ?)`, { name: game, data: json }], ['games', '', { name: title, data: json }], ['snaps', '', { name: title, data: json }],
+        ['ops', '', { name: title, data: json, scenario: json }], ['plans', 'WHERE owner = ?', { name: title, data: json }],
+        ['drafts', 'WHERE owner = ?', { data: json, link: json }], ['draft_states', 'WHERE owner = ?', { data: json, link: json }],
+      ];
+      for (const [table, own, columns] of places) {
+        const rows = this.sql.prepare(`SELECT rowid AS k FROM ${table} ${own}`).all(...(own ? [id] : [])) as { k: number }[];
+        for (const [col, change] of Object.entries(columns)) {
+          const get = this.sql.prepare(`SELECT ${col} AS x FROM ${table} WHERE rowid = ?`), put = this.sql.prepare(`UPDATE ${table} SET ${col} = ? WHERE rowid = ?`);
+          for (const { k } of rows) { const { x } = get.get(k) as { x: string | null }, next = x && change(x); if (next !== x) put.run(next, k); }
+        }
+      }
+      // järelarutelu jupid on pakitud: need loetakse ükshaaval, et kõik korraga mällu ei tuleks
+      const get = this.sql.prepare('SELECT data FROM replay WHERE game = ? AND n = ?');
+      for (const { game, n } of this.sql.prepare('SELECT game, n FROM replay').all() as { game: string; n: number }[]) {
+        const next = renameJson(inflateRawSync((get.get(game, n) as { data: Uint8Array }).data).toString(), old, name);
+        if (next) this.putReplay(game, n, deflateRawSync(next));
+      }
+      this.sql.exec('COMMIT');
+    } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
+  }
   /** Logib konto kõigist seadmetest välja. */
   bumpTokens(id: number) { this.sql.prepare('UPDATE users SET tv = tv + 1 WHERE id = ?').run(id); }
 

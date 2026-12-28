@@ -47,6 +47,7 @@ async function body(req: IncomingMessage, limit = 64 * 1024): Promise<any> {
  */
 export class Api {
   private loginFail = new Limiter(10, 15 * 60_000);
+  private pwFail = new Limiter(10, 15 * 60_000);
   private regLimit = new Limiter(5, 60 * 60_000);
   /** Parooli lingi küsimised: aadressi ja konto kaupa, lisaks kogu serveri päevane ülempiir. */
   private mailIp = new Limiter(10, 60 * 60_000);
@@ -69,6 +70,8 @@ export class Api {
   /** Mängud, millega kasutaja saab liituda ilma koodi küsimata: avalikud ja need, kus ta juba osaleb. */
   joinGames: (user: number) => JoinGame[] = () => [];
   onOrgChange: () => void = () => {};
+  /** Kutsutakse, kui kasutaja vahetas nime (pooleli mängud ja avatud ühendused saavad uue nime). */
+  onRename: (id: number, old: string, name: string) => void = () => {};
 
   constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly maps = new MapFiles(null), readonly ollama = new Ollama()) {
     this.ops = new Ops(db, () => db.org());
@@ -92,6 +95,32 @@ export class Api {
     this.db.setVerifyToken(u.id, sha256(tok), Date.now() + 48 * 3600_000);
     void this.mailer.send(u.email, 'Kaardimäng: kinnita konto / confirm account',
       `Tere, ${u.username}!\n\nKinnita oma konto selle lingiga (kehtib 48 tundi):\n${publicUrl()}/#verify=${tok}\n\nKui sa kontot ei loonud, ära tee midagi.\n\nOpen the link above to confirm your account.\n`);
+  }
+
+  /** Praegune parool enne konto muutmist: lahti jäetud arvutist ei saa kontot üle võtta. */
+  private async confirmPassword(u: User, raw: unknown) {
+    if (this.pwFail.blocked(`u:${u.id}`)) throw new HttpError(429, 'tooMany');
+    if (await verifyPassword(String(raw ?? ''), u.pass)) { this.pwFail.reset(`u:${u.id}`); return; }
+    this.pwFail.hit(`u:${u.id}`);
+    throw new HttpError(400, 'wrongPassword');
+  }
+
+  /**
+   * Uus e-posti aadress hakkab kehtima alles siis, kui omanik avab sinna saadetud lingi: parooli taastamine käib selle
+   * aadressi kaudu ja kirjaviga annaks konto võõrale. Tagastab, kas kiri läks teele.
+   */
+  private async sendEmailChange(u: User, email: string): Promise<boolean> {
+    if (this.mailUser.blocked(`u:${u.id}`) || this.mailAll.blocked('all')) return false;
+    this.mailUser.hit(`u:${u.id}`); this.mailAll.hit('all');
+    const tok = randomBytes(24).toString('base64url');
+    this.db.setEmailChange(u.id, email, sha256(tok), Date.now() + 48 * 3600_000);
+    return this.mailer.send(email, 'Kaardimäng: kinnita uus e-post / confirm new email',
+      `Tere!\n\nKinnita oma konto uus e-posti aadress selle lingiga (kehtib 48 tundi, vajab sisselogimist):\n${publicUrl()}/#email=${tok}\n\nKui sa seda ei küsinud, ära tee midagi.\n\nOpen the link above and log in to confirm this address.\n`);
+  }
+
+  /** Kontode loend adminile. Teiste e-posti aadresse ei näidata, ainult seda, kas aadress on olemas. */
+  private userList(admin: User) {
+    return this.db.users().map((u) => ({ ...publicUser(u), email: u.id === admin.id ? u.email : null, hasEmail: !!u.email, verified: u.verified }));
   }
 
   /** Mallide loend kasutajale; teise looja nimest ainult osa enne @-märki. */
@@ -279,7 +308,7 @@ export class Api {
       if (route === 'POST /api/password') {
         const u = need();
         const b = await body(req);
-        if (!(await verifyPassword(String(b.old ?? ''), u.pass))) throw new HttpError(400, 'wrongPassword');
+        await this.confirmPassword(u, b.old);
         const pwErr = checkPassword(b.password);
         if (pwErr) throw new HttpError(400, pwErr);
         this.db.setPassword(u.id, await hashPassword(String(b.password)));
@@ -304,11 +333,34 @@ export class Api {
         return;
       }
 
-      if (route === 'POST /api/email') {
-        const u = need();
-        const email = normEmail((await body(req)).email);
+      // oma konto: kasutajanimi (teistele näha) ja e-post (teistele mitte näha)
+      if (route === 'POST /api/account') {
+        const u = need(), b = await body(req);
+        const username = normUsername(b.username), email = normEmail(b.email);
+        if (!username) throw new HttpError(400, 'badUsername');
         if (email === undefined) throw new HttpError(400, 'badEmail');
+        await this.confirmPassword(u, b.password);
+        if (username !== u.username) {
+          if (this.db.userByName(username)) throw new HttpError(409, 'userExists');
+          this.db.renameUser(u.id, username);
+          this.onRename(u.id, u.username, username);
+        }
+        // `mail`: kinnituskiri läks teele või mitte; puudub, kui kinnitada ei ole vaja
+        let mail: boolean | undefined;
+        if (email !== u.email) {
+          if (email && this.mailReady()) mail = await this.sendEmailChange(u, email);
+          else this.db.setEmail(u.id, email);
+        }
+        return send(200, { user: publicUser(this.db.userById(u.id)!), mail });
+      }
+      // uue aadressi kinnitamine: ainult sama konto alt, link ise kedagi sisse ei logi
+      if (route === 'POST /api/account/email') {
+        const u = need(), b = await body(req);
+        const email = typeof b.token === 'string' && b.token.length < 100 ? this.db.emailChange(u.id, sha256(b.token)) : null;
+        if (!email) throw new HttpError(400, 'badEmailLink');
         this.db.setEmail(u.id, email);
+        if (u.email && this.mailReady()) void this.mailer.send(u.email, 'Kaardimäng: e-post muudeti / email changed',
+          'Tere!\n\nSinu konto e-posti aadress muudeti ja see aadress ei ole enam kontoga seotud. Kui sa seda ise ei teinud, teata kohe mängu adminile.\n\nYour account email was changed. If this was not you, tell the game admin.\n');
         return send(200, { user: publicUser(this.db.userById(u.id)!) });
       }
 
@@ -590,9 +642,8 @@ export class Api {
 
       // ------------------------------------------------ admin: kasutajad ja seaded
       if (route === 'GET /api/admin') {
-        needAdmin();
         return send(200, {
-          users: this.db.users().map((u) => ({ ...publicUser(u), verified: u.verified })),
+          users: this.userList(needAdmin()),
           registration: this.registrationOpen(), registrationLocked: !!process.env.REGISTRATION,
           mail: this.mailReady(), emailVerify: this.emailVerify(),
         });
@@ -618,7 +669,7 @@ export class Api {
       }
       // variant 2: admin loob konto, parool on sama mis kasutajanimi (esimesel sisselogimisel pakutakse vahetamist)
       if (route === 'POST /api/admin/users') {
-        needAdmin();
+        const a = needAdmin();
         const b = await body(req);
         const username = normUsername(b.username);
         if (!username) throw new HttpError(400, 'badUsername');
@@ -626,7 +677,7 @@ export class Api {
         if (email === undefined) throw new HttpError(400, 'badEmail');
         if (this.db.userByName(username)) throw new HttpError(409, 'userExists');
         this.db.createUser(username, await hashPassword(username), email ?? (normEmail(username) || null), false, { pwDefault: true });
-        return send(200, { users: this.db.users().map((u) => ({ ...publicUser(u), verified: u.verified })) });
+        return send(200, { users: this.userList(a) });
       }
       if (route === 'POST /api/admin/registration') {
         needAdmin();
@@ -654,7 +705,7 @@ export class Api {
         if (b.verified) this.db.verifyEmailById(id);
         // parool tagasi vaikimisi väärtusele (= kasutajanimi)
         if (b.resetPassword) this.db.setDefaultPassword(id, await hashPassword(this.db.userById(id)!.username));
-        return send(200, { users: this.db.users().map((u) => ({ ...publicUser(u), verified: u.verified })) });
+        return send(200, { users: this.userList(a) });
       }
 
       throw new HttpError(404, 'notFound');

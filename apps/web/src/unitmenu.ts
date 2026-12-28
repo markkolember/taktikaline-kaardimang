@@ -1,14 +1,15 @@
 /**
  * KIHT: FRONTEND. Üksuse menüü kaardil: klõps ikoonil avab selle, mida üksusega teha saab, kolmes rühmas – planeerimine,
  * taktika ja haldus. Siin on ainult vorm; mida nupp teeb, otsustab main.ts (data-o = käsk, data-ms = missioon, data-um = muu tegevus,
- * data-qg = joonistamise tööriist).
+ * data-qg = joonistamise tööriist, data-qf = vastase oletatav löök).
  */
-import { MISSION_KINDS } from '@tkm/engine';
+import { MISSION_KINDS, type Side } from '@tkm/engine';
 import { ORDERS, keyLabel, orderEnabled, type OrderContext, type OrderDef } from './orders';
 import { t, type Key } from './i18n';
 import type { GraphicType } from './plan';
 import { TASKS, taskSvg } from './tasks';
 import { nameOf } from './symbols';
+import { ENEMY_ARROWS, OWN_ARROWS, arrowIcon } from './quickbar';
 
 export const MENU_TABS = ['plan', 'tactic', 'admin'] as const;
 export type MenuTab = (typeof MENU_TABS)[number];
@@ -41,10 +42,11 @@ export function playUnitMenu(tab: MenuTab, c: OrderContext, esc: Esc): string {
 }
 
 /** Planeerimisel. `can` = seda märki tohib muuta. */
-export function planUnitMenu(tab: MenuTab, s: { can: boolean; name: string; mission: boolean; route: boolean }, esc: Esc): string {
+export function planUnitMenu(tab: MenuTab, s: { can: boolean; side: Side; name: string; mission: boolean; route: boolean }, esc: Esc): string {
   if (tab === 'admin') return `<div class="tools">${act('info', 'um_info', esc)}${act('copy', 'um_copy', esc, !s.can)}${act('center', 'um_center', esc)}${act('delete', 'del', esc, !s.can, 'danger')}</div>`;
   if (tab === 'plan') return nameRow(s.name, s.can, esc) + (s.mission && s.can ? missions(esc) : '') + tools(esc(t('og_move')), act('route', 'route', esc, !s.can) + act('noroute', 'um_noroute', esc, !s.can || !s.route) + act('look', 'look', esc));
   const draw = (g: GraphicType, label: string, icon = '') => `<button data-qg="${g}" title="${esc(label)}" ${s.can ? '' : 'disabled'}>${icon}<span>${esc(label.replace(/ \(.*\)$/, ''))}</span></button>`;
-  return tools(esc(t('um_arrows')), (['attack', 'axis', 'supatk', 'reserve', 'flank'] as GraphicType[]).map((g) => draw(g, t(`g_${g}` as Key))).join(''))
+  return tools(esc(t('ownArrows')), OWN_ARROWS.map((g) => draw(g, t(`g_${g}` as Key), arrowIcon(g, s.side, false))).join(''))
+    + tools(esc(t('foeArrows')), ENEMY_ARROWS.map(([g, k]) => `<button data-qf="${g}" title="${esc(t('foeArrowsH'))}" ${s.can ? '' : 'disabled'}>${arrowIcon(g, s.side, true)}<span>${esc(t(k))}</span></button>`).join(''))
     + tools(esc(t('tasksGroup')), TASKS.map((k) => draw(k.key as GraphicType, nameOf(k), taskSvg(k))).join(''));
 }

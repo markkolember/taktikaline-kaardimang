@@ -6,7 +6,7 @@ import type { Side } from '@tkm/engine';
 import { t, type Key } from './i18n';
 import { info } from './help';
 import { codeHtml, sectionCode } from './labels';
-import { ENEMY_ARROWS } from './quickbar';
+import { ENEMY_ARROWS, arrowIcon, strikeName } from './quickbar';
 import { isArrow, isFlat } from './geometry';
 import { phaseName } from './sched';
 import { CTRL_AREAS, CTRL_SHORT, OB_AREAS, isCtrl, isObstacle } from './plan';
@@ -49,9 +49,9 @@ export function upMenuHtml(m: UpMenu): string {
   const { esc } = m;
   const head = (id: string, title: Key) => `<h4>${codeHtml(sectionCode(id))}${esc(t(title))}${info(`sec.${id}`, t(title))}</h4>`;
   const tool = (g: GraphicType, label: string, foe: boolean, lab = '') =>
-    `<button data-upg="${g}" data-upf="${foe ? 1 : 0}" data-lab="${esc(lab)}" class="${m.active?.g === g && m.active.foe === foe ? 'on' : ''}">${foe ? '<i class="foe"></i>' : ''}<span>${esc(label)}</span></button>`;
+    `<button data-upg="${g}" data-upf="${foe ? 1 : 0}" data-lab="${esc(lab)}" class="${m.active?.g === g && m.active.foe === foe ? 'on' : ''}">${foe && isArrow(g) ? arrowIcon(g, m.side, true) : ''}<span>${esc(label)}</span></button>`;
   const list = (marks: GraphicFeature[], foe: boolean, can: boolean) => marks.map((f) => {
-    const kind = f.gtype === 'objective' ? t('upObj') : f.gtype === 'area' ? t(foe ? 'upFoeArea' : 'upArea') : m.name(f.gtype);
+    const kind = f.gtype === 'objective' ? t('upObj') : f.gtype === 'area' ? t(foe ? 'upFoeArea' : 'upArea') : (foe && strikeName(f.gtype, 'foe')) || m.name(f.gtype);
     const name = !f.label ? kind : f.label.startsWith(kind) ? f.label : `${kind}: ${f.label}`;
     const row = `<div class="srow"><button data-upgo="${esc(f.id)}"><span class="u"><b>${esc(name)}</b>${!can && (f.resp || f.outer) ? `<small>${esc([f.resp, f.outer].filter(Boolean).join(' / '))}</small>` : ''}</span></button>${can ? `<button data-updel="${esc(f.id)}" class="act" aria-label="${esc(t('del'))}">✕</button>` : ''}</div>`;
     // vastutusala ja piirjoone juures kohe, kes kummalgi pool vastutab
@@ -69,7 +69,7 @@ export function upMenuHtml(m: UpMenu): string {
   }).join('');
   const own = m.edit ? `<div class="tools">${tool('area', t('upArea'), false, t('upArea'))}${tool('objective', t('upObj'), false)}${tool('boundary', t('g_boundary'), false)}${tool('text', t('g_text'), false)}</div>${timeField(esc, m.active?.g === 'phase' && !m.active.foe)}` : '';
   // B2: vastase üksused ja nende manöövrid; B3: muu analüüs (alad ja märkused). Mõlemad on oma poole oletus
-  const foeMoves = m.canEstimate ? `<div class="tools"><button data-estsym class="${m.placingUnit ? 'on' : ''}"><i class="foe"></i><span>${esc(t('upFoeUnit'))}</span></button>${ENEMY_ARROWS.map(([g, k]) => tool(g, t(k), true)).join('')}${tool('text', t('g_text'), true)}</div>` : '';
+  const foeMoves = m.canEstimate ? `<div class="tools"><button data-estsym class="${m.placingUnit ? 'on' : ''}"><span>${esc(t('upFoeUnit'))}</span></button>${ENEMY_ARROWS.map(([g, k]) => tool(g, t(k), true)).join('')}${tool('text', t('g_text'), true)}</div>` : '';
   const foe = m.canEstimate ? `<div class="tools">${tool('area', t('upFoeArea'), true)}</div>` : '';
   const units = m.foeUnits.map((x) => `<div class="srow"><button data-upgo="${esc(x.id)}"><span class="u"><b>${esc(x.name)}</b></span></button>${m.canEstimate ? `<button data-updel="${esc(x.id)}" class="act" aria-label="${esc(t('del'))}">✕</button>` : ''}</div>`).join('');
   const names = `<datalist id="upUnits-${m.side}">${m.units.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
