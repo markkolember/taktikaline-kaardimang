@@ -223,8 +223,12 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 .score div { flex: 1; text-align: center; padding: 6px; border-radius: 6px; background: var(--panel2); font-weight: 700; }
 .score .b { color: var(--blue); } .score .r { color: var(--red); }
 
+/* Mänguala joonistamise juhis kaardi ülaservas */
+#areaHint { position: absolute; left: 50%; top: 60px; transform: translateX(-50%); z-index: 6; display: flex; gap: 10px; align-items: center; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; background: var(--panel); border: 1px solid var(--acc); border-radius: 8px; padding: 8px 12px; color: var(--ink); font-size: 14px; } #areaHint button { flex: none; }
+/* kitsal ekraanil mahub juhis vasaku nupurea ja suuminuppude vahele */
+@media (max-width: 900px) { #areaHint { left: 58px; right: 78px; top: 8px; transform: none; width: auto; max-width: none; flex-wrap: wrap; gap: 6px; padding: 6px 10px; font-size: 13px; } }
 /* Struktuuriüksus on valitud, aga mänguala puudub: selgitus ja nupp valiku all */
-.areawait { border: 1px solid var(--acc); border-radius: 8px; padding: 8px; margin: 6px 0; font-size: 13px; } .areawait p { margin: 0 0 6px; } .areawait button { white-space: normal; }
+.areawait { border: 1px solid var(--acc); border-radius: 8px; padding: 8px; margin: 6px 0; font-size: 13px; } .areawait p { margin: 0 0 6px; } .areawait button { white-space: normal; } .areawait button + button { margin-top: 6px; }
 #toast { position: fixed; inset: auto auto 24px 50%; margin: 0; color: var(--ink); transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--acc); border-radius: 8px; padding: 8px 14px; display: none; pointer-events: none; z-index: 50; }
 #banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); z-index: 20; }
 #banner > div { background: var(--panel); border: 1px solid var(--acc); border-radius: 12px; padding: 24px 28px; text-align: center; max-width: 420px; }

@@ -65,7 +65,7 @@ export function formHtml(d: FormData, esc: Esc, when: (ms: number) => string, in
     <p class="small">${esc(t(draft.pub ? 'ngPublicH' : 'ngPrivateH'))}</p>
   ${step(n++, 'ngS2')}
     <div class="ng-now"><b>${esc(op ? op.name : plan.name)}</b><span class="small">${esc(op ? t('ngReady') : t('ngUnits').replace('{b}', String(plan.units.b)).replace('{r}', String(plan.units.r)))}</span></div>
-    ${op ? '' : `${plan.area ? '' : `<p class="warnp">${esc(t('ngNoArea'))} <button id="ngArea">${esc(t('setArea'))}</button>${plan.note ? `<br><b>${esc(plan.note)}</b>` : ''}</p>`}
+    ${op ? '' : `${plan.area ? '' : `<p class="warnp">${esc(t('ngNoArea'))} <button id="ngArea">${esc(t('setArea'))}</button> <button id="ngArea2">${esc(t('setArea2'))}</button>${plan.note ? `<br><b>${esc(plan.note)}</b>` : ''}</p>`}
       ${plan.saved ? '' : `<label class="chk"><input type="checkbox" id="ngSave" ${draft.saveAs ? 'checked' : ''}>${esc(t('ngSave'))}</label>`}`}
     <div class="acts"><button id="ngOwn">${esc(t('ngOwn'))}</button>${op ? `<button id="ngBack">${esc(t('ngUseMine'))}</button>` : ''}</div>
     <details class="ng-list" id="ngPlans"><summary>${esc(t('ngPick'))} (${d.plans.length})</summary>${listTools(d, esc)}

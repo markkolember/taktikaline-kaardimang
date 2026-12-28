@@ -64,7 +64,7 @@ Mängu ja andmeid (`/api` ja mänguühendus `/ws`) saab kasutada ainult sisselog
    **Struktuur:** paremal **P → Muuda struktuuri** (admin): lisa, kopeeri koos alluvatega, nimeta, järjesta ja tõsta teise ülema alla; kõik salvestub korraga ja enne saab tagasi võtta. **Tüüpskeemid** on osas **N**: vali vastane, suurus ja skeem (rünnak, kaitse, varitsus, viivitus, varjestus või rännak, koondumisala, puhkelaager) ning klõpsa kaardil (`packages/engine/src/schemes.ts`).
    **Mängud:** paremal **L → Mängud** loob praegusest plaanist nimega mängu koos selgituse, struktuuri, asukohtade ja paigutusega (tabel `ops`). Osalejad näevad seda alles pärast nuppu **Anna osalejatele kätte**. Käiv mäng on koopia, mis salvestub iga 10 sekundi järel faili `rooms.json` ega muuda algseadistust.
 4. Joonista eesmärgid (**Eesmärk**). Mängus annavad need punkte sellele poolele, kes neid hoiab.
-5. Vali kaardil ala ja vajuta **Mänguala**. Rakendus loeb OpenStreetMapist metsad, veekogud, asulad ja teed (kuni 12 x 12 km).
+5. Määra **mänguala** (T1): praegusest kaardivaatest või kahe klõpsuga, üks nurk ja vastasnurk. Hiljem saab ala nurki ja servi kaardil lohistada. Rakendus loeb OpenStreetMapist metsad, veekogud, asulad ja teed (kuni 12 x 12 km).
 6. **Mäng → Mängi arvutivastase vastu** (käib serveris, nii et mäng jätkub ka pärast restarti ja teised saavad koodiga sinu poolele liituda) või **Loo mäng teisele arvutile**.
 
 Klaviatuur: `Ctrl+Z` võta tagasi, `Ctrl+Y` tee uuesti, `Delete` kustuta valitud, `Enter` või topeltklõps lõpetab joonise, `Esc` katkestab, mängus `tühik` paneb pausile.

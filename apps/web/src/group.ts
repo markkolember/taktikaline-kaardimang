@@ -139,7 +139,7 @@ export interface AreaState { busy: boolean; lock: boolean; note: string }
 /** Pooled, mille struktuuriüksus on valitud, aga kaardile ei saa seda panna, sest mänguala puudub. */
 export const waitsArea = (p: Plan, org: OrgNode[]): Side[] => (p.area ? [] : (['b', 'r'] as Side[]).filter((s) => !!p.structure?.[s] && !!structureShown(p, org, s)));
 /** Püsiv selgitus ja mänguala nupp otse valiku all: teade ekraani servas kaob enne, kui seda lugeda jõuab. */
-export const areaWaitHtml = (a: AreaState, esc: Esc) => `<div class="areawait" role="status"><p>${esc(t('strWait'))}</p>${a.note ? `<p><b>${esc(a.note)}</b></p>` : ''}${a.lock ? '' : `<button data-strarea class="on wide" ${a.busy ? 'disabled' : ''}>${esc(t(a.busy ? 'scanning' : 'setArea'))}</button>`}</div>`;
+export const areaWaitHtml = (a: AreaState, esc: Esc) => `<div class="areawait" role="status"><p>${esc(t('strWait'))}</p>${a.note ? `<p><b>${esc(a.note)}</b></p>` : ''}${a.lock ? '' : `<button data-strarea class="on wide" ${a.busy ? 'disabled' : ''}>${esc(t(a.busy ? 'scanning' : 'setArea'))}</button><button data-strarea2 class="wide" ${a.busy ? 'disabled' : ''}>${esc(t('setArea2'))}</button>`}</div>`;
 
 /** Sinised ja punased mängijate valikus: struktuuriüksus ja nupp, mis teeb kogu poole aktiivseks. */
 export function structureHtml(p: Plan, org: OrgNode[], o: { sides: Side[]; can: boolean; active: Record<Side, [on: number, all: number]>; area: AreaState }, esc: Esc): string {
