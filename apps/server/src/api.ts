@@ -502,6 +502,7 @@ export class Api {
       if (route === 'POST /api/plans/save') {
         const u = need();
         const b = await body(req, PLAN_MAX + 4096);
+        this.db.freshNames(b);
         const name = String(b.name ?? '').trim().slice(0, 80) || 'Plaan';
         if (!b.data || typeof b.data !== 'object' || b.data.version !== 1 || !Array.isArray(b.data.features)) throw new HttpError(400, 'badPlan');
         const data = JSON.stringify(b.data);
@@ -542,6 +543,14 @@ export class Api {
         return send(200, { ok: true });
       }
 
+      // brauseris lahti olev plaan pärast kasutajanime vahetamist: pealkirjad praeguste nimedega
+      if (route === 'POST /api/titles') {
+        need();
+        const b = await body(req), x = { a: { name: String(b.name ?? '').slice(0, 200) }, b: { name: String(b.op ?? '').slice(0, 200) } };
+        this.db.freshNames(x);
+        return send(200, { name: x.a.name, op: x.b.name });
+      }
+
       // ------------------------------------------------ mustand: iga konto oma pooleli töö, mida teised ei näe
       if (route === 'GET /api/draft') { const d = this.db.draft(need().id); return send(200, { draft: d && { rev: d.updated, data: JSON.parse(d.data), link: d.link && JSON.parse(d.link) } }); }
       if (route === 'GET /api/draft/states') return send(200, { states: this.db.draftStates(need().id) });
@@ -551,7 +560,7 @@ export class Api {
         return send(200, { state: { data: JSON.parse(s.data), link: s.link && JSON.parse(s.link) } });
       }
       if (route === 'POST /api/draft/save' || route === 'POST /api/draft/keep') {
-        const u = need(), b = await body(req, PLAN_MAX + 8192), cur = this.db.draft(u.id);
+        const u = need(), b = await body(req, PLAN_MAX + 8192), cur = this.db.draft(u.id), fixed = this.db.freshNames(b);
         if (!b.data || typeof b.data !== 'object' || b.data.version !== 1 || !Array.isArray(b.data.features)) throw new HttpError(400, 'badPlan');
         const link = b.link && typeof b.link === 'object' ? JSON.stringify(b.link) : null;
         if ((link?.length ?? 0) > 4096) throw new HttpError(400, 'badRequest');
@@ -561,7 +570,7 @@ export class Api {
         const was = cur && JSON.parse(cur.data), data = JSON.stringify(b.sameArea === true && was ? { ...b.data, area: was.area } : b.data);
         if (data.length > PLAN_MAX) throw new HttpError(413, 'tooBig');
         const cut = !!was && was.features.length >= 4 && b.data.features.length < was.features.length / 2;
-        return send(200, { rev: this.db.saveDraft(u.id, data, link, b.keep === true || cut) });
+        return send(200, { rev: this.db.saveDraft(u.id, data, link, b.keep === true || cut), fixed });
       }
 
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
@@ -570,6 +579,7 @@ export class Api {
       if (path.startsWith('/api/ops/') && method === 'POST') {
         const u = need();
         const b = await body(req, 2 * PLAN_MAX);
+        this.db.freshNames(b);
         const act = path.slice('/api/ops/'.length);
         if (['publish', 'delete', 'meta', 'org', 'free'].includes(act)) needAdmin();
         const name = String(b.name ?? '').trim().slice(0, 80) || 'Operatsioon';
