@@ -2,7 +2,7 @@
 
 Planeeri lahing päris Eesti kaardil ja mängi see läbi kas mängusisese arvutivastase vastu või teisest arvutist teise mängija vastu.
 
-- **Planeerimine:** NATO tingmärgid (MIL-STD-2525C) relvaliikide kaupa, üksuse koosseis ametikohtadega, taktikalised joonised (piirjoon, etapijoon, rünnakunool, peamine suund, ala, eesmärk, miiniväli, tekst), kihid, tagasivõtmine, MGRS-koordinaadid, salvestamine faili, PNG eksport ja printimine.
+- **Planeerimine:** NATO tingmärgid (MIL-STD-2525C) relvaliikide kaupa, üksuse koosseis ametikohtadega, taktikalised joonised (piirjoon, etapijoon, rünnakunool, minu löögid (pealöök, kõrvallöök, varulöök) ja VA oletatavad löögid, ala, eesmärk, miiniväli, tekst), kihid, tagasivõtmine, MGRS-koordinaadid, salvestamine faili, PNG eksport ja printimine.
 - **Kaart:** Maa- ja Ruumiameti aerofoto, põhikaart ja hübriidkiht, varuks OpenStreetMap.
 - **Mäng:** reaalajas, maastik mõjutab liikumist, varjet ja nähtavust, udu (näed ainult seda, mida su üksused näevad), öö ja päev, tulereeglid, liikumisviisid, käitumine (enesekaitse, rünnak, luure), mahasurumine, laskemoon, kaudtuli, suits, ettekanded ja eesmärgid.
 - **Tegevuste tingmärgid ja kaitserajatised:** screen, guard, block, seize jt ning kaevik, punker, tugipunkt, traattõke, tankitõrjekraav ja miiniväli. Kaitserajatised mõjutavad ka mängu.

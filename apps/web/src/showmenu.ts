@@ -37,7 +37,7 @@ export function renderShowMenus(host: HTMLElement, s: Settings, me: OrgNode | nu
   let el = document.getElementById('mapshow');
   if (!el) { el = document.createElement('div'); el.id = 'mapshow'; host.appendChild(el); }
   const box = el, list = showSections(s, me, esc), scroll = box.querySelector('.msb')?.scrollTop ?? 0, now = list.find((x) => x.id === opened);
-  box.innerHTML = `<div class="mst">${list.map((x) => `<div class="msh ${x.id}${x === now ? ' on' : ''}"><button type="button" data-ms="${x.id}" aria-expanded="${x === now}">${codeHtml(sectionCode(x.id))}<span>${esc(x.title)}</span></button>${info(`sec.${x.id}`, x.title)}</div>`).join('')}</div>${now ? `<div class="msb">${now.body}</div>` : ''}`;
+  box.innerHTML = `<div class="mst${me?.side === 'r' ? ' own-r' : ''}">${list.map((x) => `<div class="msh ${x.id}${x === now ? ' on' : ''}"><button type="button" data-ms="${x.id}" aria-expanded="${x === now}">${codeHtml(sectionCode(x.id))}<span>${esc(x.title)}</span></button>${info(`sec.${x.id}`, x.title)}</div>`).join('')}</div>${now ? `<div class="msb">${now.body}</div>` : ''}`;
   if (now) box.querySelector('.msb')!.scrollTop = scroll;
   const again = () => renderShowMenus(host, s, me, esc, change);
   box.onclick = (e) => {

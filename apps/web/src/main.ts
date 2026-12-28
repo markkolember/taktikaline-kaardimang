@@ -1,7 +1,7 @@
 import { info, initHelp } from './help';
 import { initMgrsGrid } from './mgrsgrid';
 import { kitTableHtml } from './kitview';
-import { ENEMY_ARROWS } from './quickbar';
+import { ENEMY_ARROWS, OWN_ARROWS, arrowIcon, strikeName } from './quickbar';
 import { LayerPicker } from './layerpicker';
 import { PlaceSearch } from './placesearch';
 import './style.css';
@@ -36,7 +36,7 @@ import { renderCompass, type CompassInfo } from './compass';
 import { renderEventLog } from './eventlog';
 import { bubbleImage, placeNoise, playNoises, wakeAudio, type Noise, type NoiseKind } from './sounds';
 import { renderAnalysis, type AnalysisKey, type Situation } from './analysis';
-import { quickFrame, quickPlanHtml, quickPlayHtml } from './quickbar';
+import { nextQuick, quickFrame, quickPlanHtml, quickPlayHtml, type QuickRows } from './quickbar';
 import { openOrgEditor } from './orgedit';
 import { pickRole, roleBarHtml, roleLine } from './rolepick';
 import { openTacticEditor } from './tacticedit';
@@ -72,7 +72,7 @@ import { TASKS, isTask, task, taskSvg } from './tasks';
 import { ORDERS, ORDER_GROUPS, canAim, canFireAt, SHELL_NAME, isFireAim, keyLabel, orderEnabled, type Aim, type OrderContext } from './orders';
 import { morph } from './morph';
 import { damageHtml, reportLevel, reportText } from './reports';
-import { COLORS, bboxRing, graphicToGeoJSON } from './geometry';
+import { COLORS, EST_COLORS, bboxRing, graphicToGeoJSON, isArrow } from './geometry';
 import { hardCanvas } from './hardground';
 import { isObstacle } from './plan';
 import { applyBasemap, circle, createMap, ensureImage, setData, setLight } from './mapview';
@@ -188,6 +188,8 @@ const affColor = (a: Aff) => (a === 'F' ? COLORS.b : a === 'H' ? COLORS.r : '#2a
 const layerVisible = (id: string) => store.plan.layers.find((l) => l.id === id)?.visible !== false;
 const isNarrow = () => window.innerWidth <= 900;
 const graphicName = (g: GraphicType) => { const k = task(g); return k ? nameOf(k) : t(('g_' + g) as Key); };
+/** Joonise liigi nimi selle järgi, kelle oma joonis on. Mängu juhi jaoks on teise poole tegelik löök lihtsalt „Pealöök“. */
+const graphicTitle = (g: GraphicType, f: GraphicFeature) => strikeName(g, f.est ? (f.est === planSide() ? 'foe' : 'any') : f.color === planSide() ? 'own' : 'any') ?? graphicName(g);
 const showKeyOf = (gtype: string): ShowKey => (isWork(gtype) ? 'works' : isTask(gtype) ? 'tasks' : gtype === 'objective' ? 'objectives' : 'graphics');
 
 /** Kas joonis on näha: vastase värviga joonised käivad vastase linnukeste järgi. */
@@ -349,7 +351,8 @@ function planSections(col?: Side): Section[] {
   // --- iga käsu punkti taga on selle etapi tööriistad; lahtimõtlemise ajal kaarti ei muudeta ja joonistamise nuppe ei ole ---
   const when = (x: string) => (think ? '' : x), foe = otherSide(own);
   const mark = (g: GraphicType, label: Key, lab = '') => `<button data-draw="${g}" data-lab="${esc(lab)}" class="${tool === `g:${g}` && !drawFoe && drawLabel === lab ? 'on' : ''}"><span>${esc(t(label))}</span></button>`;
-  const foeArrows = (lab: Key) => ENEMY_ARROWS.map(([g, k]) => `<button data-foe="${g}" data-lab="${esc(t(lab))}" class="${tool === `g:${g}` && drawFoe && drawLabel === t(lab) ? 'on' : ''}"><i class="foe"></i><span>${esc(t(k))}</span></button>`).join('');
+  const foeArrows = (lab: Key) => ENEMY_ARROWS.map(([g, k]) => `<button data-foe="${g}" data-lab="${esc(t(lab))}" class="${tool === `g:${g}` && drawFoe && drawLabel === t(lab) ? 'on' : ''}">${arrowIcon(g, own, true)}<span>${esc(t(k))}</span></button>`).join('');
+  const ownArrows = OWN_ARROWS.map((g) => btn('g_' + g, t(('g_' + g) as Key), tool === `g:${g}` && !drawFoe, arrowIcon(g, own, false))).join('');
   const layer = (k: 'foeLikely' | 'foeDanger') => `<label class="chk"><input type="checkbox" data-an="${k}" ${settings.analysis.includes(k) ? 'checked' : ''}> ${esc(t('an_title'))}: ${esc(t(`an_${k}`))}</label>`;
   const passable = `<label class="chk"><input type="checkbox" data-ter ${settings.showTerrain ? 'checked' : ''}> ${esc(t('trafic'))}</label>`;
   const add = (side: Side, label: Key) => { const aff = side === 'b' ? 'F' : 'H'; return `<button data-add="${aff}" class="${tool === 'symbol' && gal.aff === aff ? 'on' : ''}">${symbolSvg(sidcFor('inf', aff, '-'), 12)}<span>${esc(t(label))}</span></button>`; };
@@ -372,7 +375,7 @@ function planSections(col?: Side): Section[] {
   const battle = point('bat', textFields(p, tr, 'intent', 'info'), '', [
     kid('troops', 'sec_troops', tasksHtml(p, tr, units), add(own, 'addOwn') + btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')),
     kid('pos', 'sec_pos', `${passable}${textFields(p, tr, 'reserve')}`, `${draw('boundary', 'area')}${add(own, 'addOwn')}${btn('fWorks', `${t('worksGroup')} ▸`, fly === 'works')}${lookButton()}`),
-    kid('man', 'sec_man', textFields(p, tr, 'concept'), `${draw('attack', 'axis', 'supatk', 'reserve', 'flank')}${btn('tRoute', t('route'), tool === 'route', ICON.route)}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}`),
+    kid('man', 'sec_man', textFields(p, tr, 'concept'), `${ownArrows}${btn('tRoute', t('route'), tool === 'route', ICON.route)}${btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')}`),
     point('time', coordinationHtml(p, tr) + (tr.canEdit && !think ? p.features.filter((f): f is GraphicFeature => f.kind === 'graphic' && f.gtype === 'phase' && !f.up && f.color === own && canEdit(p, f.layer)).map((f) => whenInput(esc, f)).join('') : ''), timeField(esc, tool === 'g:phase' && !drawUp)),
     point('fire', `<div class="tools">${sheetButton('fires')}</div>${firesHtml(p, tr, units, placing)}`, fireTools),
     kid('drones', 'sec_drones', `<div class="tools">${sheetButton('drones')}</div>${rows((p.briefs[tr.edit]?.drones ?? []).map((d) => `<b>${d.kind.toUpperCase()}</b> ${esc([d.task, d.pos, d.time].filter(Boolean).join(' · ') || '–')}`))}`, droneTools),
@@ -726,6 +729,12 @@ function setTool(x: Tool) {
   renderLeft(); renderFlyout(); renderDraft();
   if (had) renderRight();
 }
+/** Vastase oletatav löök: poole enda hinnang, mis peab joonistades kohe ka näha olema. */
+function foeTool(g: GraphicType, label = '') {
+  setTool(`g:${g}`); drawFoe = true; drawLabel = label;
+  if (!settings.estMap || !settings.showE.graphics) { settings.estMap = settings.showE.graphics = true; saveSettings(settings); renderPlanMap(); }
+  renderLeft();
+}
 function routeTool() {
   const f = store.find(selected);
   if (!f || f.kind !== 'symbol') return toast(t('nothingSelected'));
@@ -739,22 +748,23 @@ function tomReady() {
 }
 
 // --- Kiirmenüü kaardi all (nupurea teeb quickbar.ts) ---
+let quickRows: QuickRows = ['', ''];
 function renderQuick() {
   const el = $('quick'), s = inTom() ? session!.tom! : null;
   el.hidden = s?.phase === 'wait' || session instanceof ReplaySession;
   if (el.hidden) return;
   const ready = s?.write ? { on: s.ready[session!.side], label: t(s.ready[session!.side] ? 'tomReadyOn' : s.phase === 'think' ? 'tomReadyThink' : 'tomReadyPlan') } : undefined;
-  const body = mode === 'play'
+  quickRows = mode === 'play'
     ? quickPlayHtml(orderContext(), { paused: state?.paused !== false, canPause: canPause() }, esc)
-    : quickPlanHtml({ tool, foe: drawFoe, edit: !store.locked && s?.phase !== 'think', look: !!look, ready, group: { n: activeIds().length, sides: (['b', 'r'] as Side[]).filter((x) => movable(x).length), multi: planMulti, aim: dirAim } }, esc);
+    : quickPlanHtml({ tool, foe: drawFoe, side: planSide(), both: twoMenus(), edit: !store.locked && s?.phase !== 'think', look: !!look, ready, group: { n: activeIds().length, sides: (['b', 'r'] as Side[]).filter((x) => movable(x).length), multi: planMulti, aim: dirAim } }, esc);
   el.classList.toggle('shut', !ui.quick);
-  morph(el, quickFrame(ui.quick, body, esc));
+  morph(el, quickFrame(ui.quick, quickRows, esc));
 }
 $('quick').addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest('button');
-  if (!b) return;
-  const q = b.dataset.q;
-  if (q === 'toggle') { ui.quick = !ui.quick; saveSettings(settings); return renderQuick(); }
+  const b = (e.target as HTMLElement).closest('button'), q = b?.dataset.q;
+  // kirjal ja riba tühjal kohal vahetab klõps ridu; keelatud nupu klõps jõuab brauserist siia ilma nuputa
+  if (q === 'toggle' || (!b && !document.elementFromPoint(e.clientX, e.clientY)?.closest('button'))) { ui.quick = nextQuick(ui.quick, quickRows); saveSettings(settings); return renderQuick(); }
+  if (!b || b.disabled) return;
   if (q === 'look') return look || lookPicking ? closeLook() : openLook();
   if (mode === 'play') {
     if (b.dataset.o) runOrder(b.dataset.o);
@@ -764,8 +774,9 @@ $('quick').addEventListener('click', (e) => {
   }
   if (b.dataset.g) return groupAct(b.dataset.g);
   // teine klõps samal nupul lõpetab tööriista
-  if (b.dataset.qf) { const g: Tool = `g:${b.dataset.qf as GraphicType}`, off = tool === g && drawFoe; setTool(off ? 'select' : g); drawFoe = !off; return renderLeft(); }
-  if (b.dataset.qg) { const g: Tool = `g:${b.dataset.qg as GraphicType}`; return setTool(tool === g ? 'select' : g); }
+  if (b.dataset.qs) return activateCol(b.dataset.qs as Side);
+  if (b.dataset.qf) return tool === `g:${b.dataset.qf}` && drawFoe ? setTool('select') : foeTool(b.dataset.qf as GraphicType);
+  if (b.dataset.qg) { const g: Tool = `g:${b.dataset.qg as GraphicType}`; return setTool(tool === g && !drawFoe ? 'select' : g); }
   if (q === 'select' || q === 'symbol' || q === 'delete') return setTool(tool === q ? 'select' : q);
   if (q === 'route') return tool === 'route' ? setTool('select') : routeTool();
   if (q === 'undo') store.undo();
@@ -871,9 +882,9 @@ function fillUnitMenu() {
   } else {
     const f = store.find(selected);
     if (!f) return closeUnitMenu();
-    if (f.kind === 'graphic') el.innerHTML = graphicMenu(graphicName(f.gtype), { can: canEdit(store.plan, f.layer) && !store.locked, name: f.label, color: f.color, bend: canBend(f) }, esc);
+    if (f.kind === 'graphic') el.innerHTML = graphicMenu(graphicTitle(f.gtype, f), { can: canEdit(store.plan, f.layer) && !store.locked, name: f.label, color: f.color, bend: canBend(f) }, esc);
     else el.innerHTML = unitMenuFrame([f.designation, f.app6 ? app6Name(f.app6) : nameOf(entry(f.key))].filter(Boolean).join(' '), menuTab,
-      planUnitMenu(menuTab, { can: canPlace(store.plan, f) && !store.locked, name: f.designation, mission: plannedSel().length > 0, route: f.route.length > 0 }, esc), esc);
+      planUnitMenu(menuTab, { can: canPlace(store.plan, f) && !store.locked, side: planSide(), name: f.designation, mission: plannedSel().length > 0, route: f.route.length > 0 }, esc), esc);
   }
   // nimi läheb kaardile kohe kirjutamise ajal; tagasi võetakse see ühe sammuga
   const inp = el.querySelector<HTMLInputElement>('#umName');
@@ -895,7 +906,10 @@ function fillUnitMenu() {
 function recolour(p: Plan, x: GraphicFeature, c: GraphicFeature['color']) {
   x.color = c;
   if (x.est === c || c === 'k') delete x.est;
-  else if (p.op && p.op.as !== 'a' && c !== p.op.as && !isWork(x.gtype)) x.est = p.op.as;
+  else {
+    const me = p.op ? p.op.as : currentRole()?.kind === 'side' ? sideOfRole(currentRole()) : 'a';
+    if (me !== 'a' && c !== me && !isWork(x.gtype)) x.est = me;
+  }
 }
 function unitMenuClick(b: HTMLButtonElement) {
   const d = b.dataset;
@@ -908,6 +922,7 @@ function unitMenuClick(b: HTMLButtonElement) {
   closeUnitMenu();
   if (d.o) return runOrder(d.o);
   if (d.ms !== undefined) return pickMission(d.ms);
+  if (d.qf) return foeTool(d.qf as GraphicType);
   if (d.qg) return setTool(`g:${d.qg as GraphicType}`);
   const f = store.find(selected), u = mode === 'play' ? state?.view.units.find((k) => k.id === gameSel) : undefined;
   switch (d.um) {
@@ -971,7 +986,7 @@ $('left').addEventListener('click', (e) => {
   if (b.dataset.cp) return copyOrder(b.dataset.cp as 'mine', b.dataset.pt as PointId | 'all');
   // tingmärgi valik avaneb kohe õige poolega; telefonis läheb menüü eest ära, et valik ja kaart oleksid korraga näha
   if (b.dataset.add) { gal.aff = b.dataset.add as Aff; setTool('symbol'); if (isNarrow()) togglePanel('left', false); return; }
-  if (b.dataset.foe) { setTool(`g:${b.dataset.foe as GraphicType}`); drawFoe = true; drawLabel = b.dataset.lab ?? ''; if (isNarrow()) togglePanel('left', false); return renderLeft(); }
+  if (b.dataset.foe) { if (isNarrow()) togglePanel('left', false); return foeTool(b.dataset.foe as GraphicType, b.dataset.lab); }
   if (b.dataset.whendraw !== undefined) {
     const when = b.parentElement!.querySelector<HTMLInputElement>('[data-whenin]')!.value.trim();
     if (when && lineTime(when, store.plan.startMin, store.plan.date) === null) return toast(t('upWhenBad'));
@@ -1540,7 +1555,7 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
     .filter((g) => isArea(g) === isArea(f.gtype) && maxPoints(g) === maxPoints(f.gtype) && (g === 'text') === (f.gtype === 'text'));
   body.innerHTML = `
     <label>${esc(t('type'))}</label>
-    <select id="gType">${sameShape.map((g) => `<option value="${g}" ${g === f.gtype ? 'selected' : ''}>${esc(graphicName(g))}</option>`).join('')}</select>
+    <select id="gType">${sameShape.map((g) => `<option value="${g}" ${g === f.gtype ? 'selected' : ''}>${esc(graphicTitle(g, f))}</option>`).join('')}</select>
     <label>${esc(t('label'))}</label><input id="gLabel" value="${esc(f.label)}">
     <label>${esc(t('color'))}</label>
     <select id="gColor">${(['b', 'r', 'k'] as const).map((c) => `<option value="${c}" ${c === f.color ? 'selected' : ''}>${esc(t(('c_' + c) as Key))}</option>`).join('')}</select>
@@ -2011,8 +2026,10 @@ const fireMarks = (list: { to: LngLat; name: string }[]): Feature[] => list.flat
 function renderDraft() {
   if (!map.getSource('draft')) return;
   const pts = cursor && draft.length ? [...draft, cursor] : draft;
-  const feats: Feature[] = draft.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: {} }));
-  if (pts.length > 1) feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: pts }, properties: {} });
+  // löögi punktid ja joon on juba joonistades selle poole värvi, kelle löök see on
+  const properties = tool.startsWith('g:') && isArrow(tool.slice(2)) ? { color: drawFoe ? EST_COLORS[otherSide(planSide())] : COLORS[planSide()] } : {};
+  const feats: Feature[] = draft.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties }));
+  if (pts.length > 1) feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: pts }, properties });
   if (tool === 'route' && cursor) {
     const s = store.find(selected);
     if (s?.kind === 'symbol') feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [s.route.at(-1) ?? s.pos, cursor] }, properties: {} });
@@ -2247,8 +2264,8 @@ function finishDraft() {
   const g = tool.slice(2) as GraphicType;
   if (draft.length < minPoints(g)) { draft = []; renderDraft(); return; }
   const f: GraphicFeature = { id: uid(), kind: 'graphic', layer: store.plan.activeLayer, gtype: g, color: drawFoe ? otherSide(planSide()) : !drawUp && (g === 'objective' || (g === 'minefield' && !store.plan.op)) ? 'k' : planSide(), label: drawLabel && `${drawLabel} ${1 + store.plan.features.filter((x) => x.kind === 'graphic' && x.label.startsWith(`${drawLabel} `)).length}`, coords: draft, ...(drawUp ? { up: true as const } : {}), ...(g === 'phase' && drawWhen ? { when: drawWhen } : {}) };
-  // vastase löök on joonistaja hinnang: vastase poolele seda ei saadeta
-  if (drawFoe && (drawEst || store.plan.op?.as !== 'a')) f.est = planSide();
+  // vastase löök on selle poole hinnang, kelle plaani joonistatakse (ka mängu juhil): vastase poolele seda ei saadeta
+  if (drawFoe) f.est = planSide();
   // varitsuse juures on üksuse nimi ja suurus
   if (g === 't_ambush' && !f.label) f.label = tagNear(orgNodes(), store.plan.features.filter((x): x is SymbolFeature => x.kind === 'symbol' && x.aff === (planSide() === 'b' ? 'F' : 'H')), draft[0], selected);
   const at = map.project(draft[draft.length - 1]);
