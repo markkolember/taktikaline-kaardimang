@@ -3,6 +3,7 @@ import {
   type FireOutcome, type OrderEntry, type PlanAct, type PlanStep, type Pt, type Replay, type Role, type Scenario, type Side, type UnitOutcome,
 } from '@tkm/engine';
 import { SHELL_NAME } from './orders';
+import { reportLevel } from './reports';
 import { api } from './account';
 import { t, type Key } from './i18n';
 import { esc } from './orderbook';
@@ -221,6 +222,6 @@ export function ordersLogHtml(s: ReplaySession, clock: (sec: number) => string):
 export function scrubHtml(s: ReplaySession, paused: boolean, clock: (sec: number) => string): string {
   const pct = (x: number) => `${((x / Math.max(1, s.end)) * 100).toFixed(2)}%`;
   return `<button id="aarPlay" class="on">${esc(t(paused ? 'aarPlay' : 'pause'))}</button><button id="aarPrev" title="${esc(t('aarPrev'))}" aria-label="${esc(t('aarPrev'))}">|◂</button><button id="aarNext" title="${esc(t('aarNext'))}" aria-label="${esc(t('aarNext'))}">▸|</button>
-    <div class="track"><div class="marks">${keyEvents(s.replay, s.who).map((e) => `<i class="${e.code === 'lost' ? 'bad' : e.code === 'captured' ? 'good' : ''}" style="left:${pct(e.t)}"></i>`).join('')}</div>
+    <div class="track"><div class="marks">${keyEvents(s.replay, s.who).map((e) => `<i class="${e.code === 'lost' ? 'bad' : e.code === 'captured' && s.who !== 'all' ? reportLevel(e, s.who) : ''}" style="left:${pct(e.t)}"></i>`).join('')}</div>
     <input type="range" id="aarSeek" min="0" max="${s.end}" step="1" value="${Math.round(s.t)}" aria-label="${esc(t('aarSeek'))}"></div><b>${s.step !== null ? `${esc(t('aarPlanNow'))} ${mmss(s.plan[s.step].t)}` : clock(s.t)}</b>`;
 }

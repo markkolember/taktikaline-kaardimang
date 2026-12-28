@@ -463,6 +463,8 @@ export type EventCode =
   | 'droneUp' | 'noFly' | 'droneDown' | 'droneLost' | 'droneBack' | 'fpvMiss' | 'dropMiss' | 'dropNone'
   /** Oma kahju ning hinnang vastase kahjule (bda). */
   | 'damage' | 'bda' | 'bdaNone' | 'bdaUnknown'
+  /** Nõrgaks jäänud üksus läheb ise algkohta; põhjus `why`: hp või ammo. */
+  | 'fallBack'
   | 'smoke' | 'fireMission' | 'fireDone' | 'lost' | 'killed' | 'captured' | 'mines' | 'over';
 
 export interface GameEvent {

@@ -1,5 +1,5 @@
 /**
- * KIHT: FRONTEND. Abilise vihjete kast kaardi nurgas. Vihjed arvutab mängumootor (advisor.ts) ja saadab server ainult sellele
+ * KIHT: FRONTEND. Abilise vihjete kast lahingu ribal kaardi all. Vihjed arvutab mängumootor (advisor.ts) ja saadab server ainult sellele
  * mängijale, kelle üksusi need puudutavad. Siin on ainult näitamine ja "Selge", mis peidab sama vihje mõneks ajaks.
  */
 import type { Advice } from '@tkm/engine';
@@ -25,7 +25,7 @@ export function renderAdvice(o: { on: boolean; list: Advice[]; t: number; code: 
   if (o.code !== game) { game = o.code; hidden = new Map(); }
   const show = o.on ? o.list.filter((a) => (hidden.get(a.id) ?? -Infinity) < o.t) : [];
   if (!show.length) { el?.remove(); return; }
-  if (!el) { el = document.createElement('section'); el.id = 'advice'; document.getElementById('map')!.appendChild(el); }
+  if (!el) { el = document.createElement('section'); el.id = 'advice'; document.getElementById('battle')!.appendChild(el); }
   el.setAttribute('aria-label', t('assist'));
   morph(el, `<header><b>${o.esc(t('assist'))}</b><button data-off title="${o.esc(t('assistOff'))}" aria-label="${o.esc(t('assistOff'))}">✕</button></header>
     ${show.slice(0, 3).map((a) => `<div class="adv ${a.warn ? 'warn' : ''}"><button class="tx" ${a.unit ? `data-u="${o.esc(a.unit)}"` : 'disabled'}>${o.esc(text(a))}</button><button data-ok="${o.esc(a.id)}">${o.esc(t('advOk'))}</button></div>`).join('')}`);

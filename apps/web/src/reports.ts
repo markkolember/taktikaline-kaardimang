@@ -1,4 +1,4 @@
-import { parseShell, type GameEvent } from '@tkm/engine';
+import { parseShell, type GameEvent, type Side } from '@tkm/engine';
 import { SHELL_NAME } from './orders';
 import { t, type Key } from './i18n';
 
@@ -6,9 +6,10 @@ import { t, type Key } from './i18n';
 const LEVEL: Record<GameEvent['code'], 'info' | 'warn' | 'bad' | 'good'> = {
   contact: 'warn', arrived: 'info', missionDone: 'good', fixed: 'info', fixedOut: 'warn', attached: 'info', detached: 'info', underFire: 'warn', pinned: 'bad', losses: 'bad', vehicleHit: 'bad', ammoLow: 'warn', ammoOut: 'bad', resupplied: 'good',
   noRoute: 'warn', smoke: 'info', split: 'info', mount: 'info', mountNone: 'warn', dismount: 'info', bailOut: 'bad', dugIn: 'good', droneUp: 'info', noFly: 'warn', droneDown: 'good', droneLost: 'bad', droneBack: 'info', fpvMiss: 'warn', dropMiss: 'warn', dropNone: 'warn',
-  damage: 'bad', bda: 'good', bdaNone: 'info', bdaUnknown: 'warn', merge: 'info', mergeFar: 'warn', fireMission: 'info', fireDone: 'info', firePlan: 'good', firePlanFail: 'bad', lost: 'bad', killed: 'good', captured: 'good', mines: 'bad', over: 'info',
+  damage: 'bad', bda: 'good', bdaNone: 'info', bdaUnknown: 'warn', merge: 'info', mergeFar: 'warn', fireMission: 'info', fireDone: 'info', firePlan: 'good', firePlanFail: 'bad', lost: 'bad', killed: 'good', captured: 'info', fallBack: 'bad', mines: 'bad', over: 'info',
 };
-export const reportLevel = (e: GameEvent) => LEVEL[e.code] ?? 'info';
+/** `me` on vaataja pool (null = mängu juht): eesmärgi võtmine on hea uudis ainult võtjale. */
+export const reportLevel = (e: GameEvent, me: Side | null) => (e.code === 'captured' && me ? (e.p.side === me ? 'good' : 'bad') : LEVEL[e.code] ?? 'info');
 
 /** Ettekanne valitud keeles. Mall on sõnastikus võtmega ev_<kood>, väärtused {nimi} kujul. */
 export function reportText(e: GameEvent): string {
@@ -22,6 +23,7 @@ export function reportText(e: GameEvent): string {
   if (v.dug) v.dugName = e.code === 'damage' && v.dug === '0' ? `${t('dugLevel').toLowerCase()} ${t('dug_0')}` : t((v.dug === '0' ? 'dug_0' : 'dig_' + v.dug) as Key).toLowerCase();
   if (v.mission) v.mission = t(('ms_' + v.mission) as Key).toLowerCase();
   if (v.side) v.side = t(v.side === 'b' ? 'sideB' : 'sideR');
+  if (v.why) v.why = t(('why_' + v.why) as Key);
   if (v.reason) v.reason = t(('over_' + v.reason) as Key);
   return t(('ev_' + e.code) as Key).replace(/\{(\w+)\}/g, (_m, k) => v[k] ?? '');
 }

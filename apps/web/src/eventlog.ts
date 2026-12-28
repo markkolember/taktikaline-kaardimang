@@ -1,5 +1,5 @@
 /**
- * KIHT: FRONTEND (ainult kuvamine). Sündmuste logi kaardi all vasakus servas: jääb alles, on keritav ja selle päises jookseb
+ * KIHT: FRONTEND (ainult kuvamine). Sündmuste logi lahingu ribal kaardi all: jääb alles, on keritav ja selle päises jookseb
  * kaotuste arvestus. Oma kaotused tulevad serverist täpselt (SideView.tally); vastase omadest on teada ainult see, mida nähti.
  */
 import type { GameEvent, Side, SideView } from '@tkm/engine';

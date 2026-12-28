@@ -41,7 +41,7 @@ function cloudsSvg(cloud: number, night: boolean): string {
 // --- Koht kaardi servas ---
 
 /** Nupud ja kastid kaardi peal, mille alla pilt ei tohi jääda. */
-const BUSY = '#left, #right, #flyout, #mapBtns, .handle, .hud, #whoami, #compass, #mapshow, #advice, #lookbox, #radio, #map .maplibregl-ctrl';
+const BUSY = '#left, #right, #flyout, #mapBtns, .handle, .hud, #whoami, #compass, #mapshow, #lookbox, #map .maplibregl-ctrl';
 
 /** Kõrvalekalded õigest suunast proovimise järjekorras: 0, ±5 … ±60 kraadi. */
 const OFFSETS = [0, ...Array.from({ length: 12 }, (_, i) => [i + 1, -i - 1]).flat()].map((k) => (k * 5 * Math.PI) / 180);

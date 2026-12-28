@@ -1062,6 +1062,113 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 150_000);
 
+  // Mänguproov 28.12.2026: aknad katsid lahingu ajal üksused, vastasel ei pakutud missioone ja sihtkohta pidi teist korda klõpsama.
+  it.each([[1400, 900], [390, 844]])('lahing: ettekanded ja abiline ei kata kaarti, paremklõps vastasel annab missiooni sinna, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`lahing${width}`, width, height), errors: string[] = [];
+    const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+    const unit = (id: string, aff: string, dx: number) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff, echelon: 'B', hq: false, pos: [mid[0] + dx, mid[1]], designation: id, higher: '', info: '', roster: [], route: [], roe: 'hold' });
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));
+      localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...base0, name: 'Lahing', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [unit('sinine', 'F', 0), unit('punane', 'H', 0.005)] }));
+    const page = await ctx.newPage();
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
+    await page.waitForSelector('#gQuit', { state: 'attached' });
+    await page.evaluate((c: number[]) => { document.body.classList.add('hide-left', 'hide-right'); const m = (window as any).tkm.map; m.resize(); m.jumpTo({ center: [c[0] + 0.0025, c[1]], zoom: 14 }); }, mid);
+
+    /** Riba ei ulatu kaardi peale ja selle kõrgus ei sõltu sisust. */
+    const bar = () => page.evaluate(() => {
+      const m = document.querySelector('#map')!, c = m.getBoundingClientRect(), b = document.querySelector('#battle')!.getBoundingClientRect(), out: string[] = [];
+      for (const id of ['radio', 'advice']) {
+        const e = document.getElementById(id), r = e?.getBoundingClientRect();
+        if (!e || !r) continue;
+        if (m.contains(e) || r.top < c.bottom - 1) out.push(`${id} katab kaarti`);
+        if (r.bottom > b.bottom + 1 || r.left < 0 || r.right > innerWidth + 1) out.push(`${id} ei mahu ribale`);
+      }
+      if (b.bottom > innerHeight + 1) out.push('riba ulatub ekraanist välja');
+      return { out, map: Math.round(c.height), log: document.querySelectorAll('#radio .rep').length };
+    });
+    await page.waitForSelector('#radio');
+    const early = await bar();
+    expect(early.out).toEqual([]);
+    // mäng algab pausil; poole mängu minuti järel on nii ettekandeid kui ka abilise vihje
+    const paused = async () => (await page.locator('.hud').textContent())!.includes('Paus');
+    await page.keyboard.press('Space'); await expect.poll(paused).toBe(false);
+    await press('[data-sp="5"]');
+    await page.waitForSelector('#advice .adv', { timeout: 30_000 });
+    await page.keyboard.press('Space'); await expect.poll(paused).toBe(true);
+    expect((await bar()).log).toBeGreaterThan(0);
+    const mark = (id: string) => page.evaluate(async (x: string) => {
+      const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(), d = await m.getSource('symbols').getData(), f = d.features.find((k: any) => k.properties.icon && k.properties.fid === x);
+      if (!f) return null;
+      const q = m.project(f.geometry.coordinates);
+      return [q.x + r.left, q.y + r.top] as [number, number];
+    }, id);
+    const own = (await mark('sinine'))!, foe = (await mark('punane'))!;
+    expect(foe).toBeTruthy();
+    // kinnine ja lahtine logi: kumbki ei kata kaarti; sisu kasvades kaardi kõrgus ei muutu
+    const late = await bar();
+    expect([late.out, late.map]).toEqual([[], early.map]);
+    await press('#radio .rhead'); await page.waitForTimeout(300);
+    expect((await bar()).out).toEqual([]);
+    await press('#radio .rhead'); await page.waitForTimeout(300);
+    expect((await bar()).map).toBe(early.map);
+
+    // paremklõps vastase märgil: menüü käib valitud üksuse kohta ja missioon läheb kohe sinna, teist klõpsu ei ole
+    await page.mouse.click(...own); await page.waitForTimeout(400);
+    await page.mouse.click(...foe, { button: 'right' });
+    await page.waitForSelector('#unitMenu [data-ms]');
+    expect(await page.locator('#unitMenu header b').first().textContent()).toContain('sinine');
+    await press('#unitMenu [data-ms="seize"]');
+    const goal = () => page.evaluate(async () => {
+      const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(), d = await m.getSource('routes').getData(), f = d.features.find((k: any) => k.geometry.type === 'LineString');
+      if (!f) return null;
+      const q = m.project(f.geometry.coordinates.at(-1));
+      return [q.x + r.left, q.y + r.top];
+    }) as Promise<number[] | null>;
+    await expect.poll(async () => { const g = await goal(); return g ? Math.hypot(g[0] - foe[0], g[1] - foe[1]) : 999; }, { timeout: 10_000 }).toBeLessThan(25);
+
+    // oma märgil avatud menüüst küsitakse sihtkohta nagu enne
+    await page.mouse.click(...own, { button: 'right' });
+    await page.waitForSelector('#unitMenu [data-ms]');
+    await press('#unitMenu [data-ms="move"]');
+    expect(await page.locator('#toast').textContent()).toContain('Klõpsa kaardil');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
+  // Mänguproov 28.12.2026: punase plaani tehes jäi märkide aknas valituks sinine ja punase üksused tulid oletatavad.
+  it('punase plaanis avaneb märkide aken punase poolega ja pandud üksus on päris', async () => {
+    const ctx = await fresh('punanemark', 1400, 900);
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'r', node: 'r' }));
+      localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Punane', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [] }));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('#quick .handle'); await page.waitForTimeout(2500);
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    const side = () => page.locator('#flyout [data-gaff].on').getAttribute('data-gaff');
+    await press('#quick [data-q="symbol"]');
+    expect(await side()).toBe('H');
+    // teadlik valik jääb kehtima, uuesti avades on jälle oma pool
+    await press('#flyout [data-gaff="F"]'); expect(await side()).toBe('F');
+    await press('#quick [data-q="symbol"]'); await press('#quick [data-q="symbol"]');
+    expect(await side()).toBe('H');
+    await press('#flyout [data-gt="main"]'); await press('#flyout [data-k="inf"]');
+    const c = await page.evaluate(() => { const r = document.querySelector('#map canvas')!.getBoundingClientRect(); return [r.left + r.width / 2 + 100, r.top + r.height / 2]; });
+    await page.mouse.click(c[0], c[1]);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).features.map((f: any) => [f.aff, f.est ?? 'päris']))).toEqual([['H', 'päris']]);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 60_000);
+
   it('punasena sinise päris üksust liigutada ei saa, oma oletus on märgiga; ülariba sildilt saab rollist välja', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
     await ownAdmin(ctx, 'pooletegija');
