@@ -11,7 +11,7 @@ import { planForSide } from './ops.js';
 export interface Tom {
   phase: TomPhase;
   set: TomSettings;
-  /** Etapi järelejäänud aeg millisekundites. Kell käib ainult siis, kui server töötab ja mäng pole pausil. */
+  /** Etapi järelejäänud aeg millisekundites; miinus = aeg on üle, aga etapp kestab, kuni pooled on valmis või mängu juht läheb edasi. Kell käib ainult siis, kui server töötab ja mäng pole pausil. */
   left: number;
   /** Kui kaua plaani tegelikult tehti (sekundites). */
   used: number;
@@ -59,7 +59,7 @@ export function writerOf<T extends Member>(players: Iterable<T>, side: Side, org
 export function tomStatus<T extends Member>(tom: Tom, room: { players: Iterable<T>; paused: boolean; game: { scenario: Scenario } }, p: T, org: OrgNode[]): TomStatus {
   const w = p.role.kind === 'side' ? writerOf(room.players, p.role.side, org) : null;
   return {
-    phase: tom.phase, left: Math.max(0, Math.round(tom.left / 1000)), paused: room.paused, write: w === p, writer: w?.account.username ?? '',
+    phase: tom.phase, left: Math.round(tom.left / 1000), paused: room.paused, write: w === p, writer: w?.account.username ?? '',
     ready: tom.ready, set: tom.set, name: room.game.scenario.name,
   };
 }

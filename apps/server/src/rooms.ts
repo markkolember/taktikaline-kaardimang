@@ -352,10 +352,10 @@ export class Rooms {
       if (m.t === 'fix') return this.fix(room, player, m.fix);
       if (m.t === 'control') {
         if (m.eye && player.lead) this.setEye(room, player, m.eye);
-        // planeerijad on varem valmis: admin alustab järgmist etappi enne aja lõppu
+        // aeg üksi etappi ei lõpeta: admin alustab järgmist etappi igal ajal, mängu looja siis, kui aeg on läbi
         if (m.next === true) {
-          if (!account.admin) throw new Error('adminOnly');
           if (!room.tom || !tomPlanning(room.tom.phase)) return;
+          if (!account.admin && !(this.isHost(room, player) && room.tom.phase !== 'wait' && room.tom.left <= 0)) throw new Error('adminOnly');
           room.paused = false; room.dirty = true;
           return this.advance(room);
         }
@@ -697,7 +697,7 @@ export class Rooms {
   private sendTom(room: Room) {
     const now = Date.now();
     for (const p of room.players) {
-      const tom = tomStatus(room.tom!, room, p, this.org()), key = JSON.stringify({ ...tom, left: 0 });
+      const tom = tomStatus(room.tom!, room, p, this.org()), key = JSON.stringify({ ...tom, left: tom.left <= 0 });
       if (p.tomLast === key && now - (p.tomAt ?? 0) < 10_000) continue;
       p.tomLast = key; p.tomAt = now;
       this.send(p.ws, { t: 'tom', tom });
@@ -821,12 +821,11 @@ export class Rooms {
       if (now >= room.expires || (room.emptySince && now - room.emptySince > 2 * 60 * 60_000)) { this.park(room); continue; }
       if (room.autoAt !== null && now >= room.autoAt) this.updateAuto(room);
       if (room.tom && tomPlanning(room.tom.phase)) {
-        // planeerimise ajal käib ainult kell
+        // planeerimise ajal käib ainult kell; nulli jõudes loeb see edasi üle läinud aega
         if (!room.paused) {
           const before = room.tom.left;
           room.tom.left -= elapsed; room.tom.used += elapsed / 1000;
           if (Math.floor(before / TOM_SAVE_MS) !== Math.floor(room.tom.left / TOM_SAVE_MS)) room.dirty = true;
-          if (room.tom.left <= 0) this.advance(room);
         }
         if (this.sendTick === 0) this.sendTom(room);
         continue;

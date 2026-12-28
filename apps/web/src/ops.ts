@@ -69,7 +69,8 @@ export function composeOp(op: { id: number; name: string; updated?: number }, as
   // igal poolel on alati vähemalt üks oma kiht, kuhu joonistada
   if (!layers.some((l) => l.owner === as)) layers.push({ id: `op-${as}`, name: as === 'a' ? 'Admin' : as === 'b' ? 'Sinise plaan' : 'Punase plaan', visible: true, owner: as });
   const activeLayer = layers.find((l) => l.owner === as)!.id;
-  return validatePlan({ ...r.data, layers, features, briefs, activeLayer, name: r.op.name, op: { id: r.op.id, name: r.op.name, as, rev: as === 'a' ? op.updated ?? null : r.sides[as]?.rev ?? null } });
+  // admini planeerimise kell on tema oma: pool alustab enda kella ise
+  return validatePlan({ ...r.data, prep: as === 'a' ? r.data.prep : undefined, layers, features, briefs, activeLayer, name: r.op.name, op: { id: r.op.id, name: r.op.name, as, rev: as === 'a' ? op.updated ?? null : r.sides[as]?.rev ?? null } });
 }
 
 // --- Salvestamine: admin avaldab algplaani, pool oma osa ---
