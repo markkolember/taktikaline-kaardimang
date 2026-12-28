@@ -57,9 +57,9 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 .meter i { position: absolute; left: 0; bottom: 0; height: 4px; border-radius: 2px; }
 
 /* galerii vasaku menüü kõrval */
-#flyout { position: absolute; left: var(--left); top: 0; bottom: 0; width: 300px; z-index: 5; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 10px; box-shadow: 4px 0 16px rgba(0,0,0,.35); }
+#flyout { position: absolute; left: var(--left); top: 0; bottom: 0; width: 300px; z-index: 7; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 10px; box-shadow: 4px 0 16px rgba(0,0,0,.35); }
 #flyout .gal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-#flyout .gal button { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; padding: 6px 3px; min-height: 70px; }
+#flyout .gal button { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; padding: 6px 1px; min-height: 70px; }
 #flyout .gal button.on { color: #1a1303; }
 #flyout .svc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 6px 0; }
 #flyout .svc button { font-size: 12px; padding: 6px 4px; }
@@ -233,6 +233,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 #unitMenu .grp { font-size: 11px; color: var(--dim); margin-top: 4px; }
 #unitMenu button { font-size: 12px; padding: 4px 6px; min-height: 32px; }
 #unitMenu kbd { display: none; }
+#flyout hr { border: 0; border-top: 2px solid var(--line); margin: 12px 0; } #flyout .freq { margin-top: 6px; } #flyout .freq h3 { margin-top: 0; } #flyout .gal span { max-width: 100%; overflow-wrap: anywhere; }
 #flyout .gal.draw { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sum { width: 100%; margin: 10px 0 16px; border-collapse: collapse; }
 .sum th { text-align: left; font-weight: 400; color: var(--dim); } .sum td { font-weight: 700; padding: 4px 8px; }
@@ -328,7 +329,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
   :root { --right: min(300px, calc(100vw - 60px)); --left: min(300px, calc(100vw - 60px)); }
   #left, #right { position: absolute; top: 0; bottom: 0; z-index: 7; box-shadow: 0 0 18px rgba(0,0,0,.5); }
   #left { left: 0; } #right { right: 0; }
-  #flyout { width: min(300px, calc(100vw - var(--left))); z-index: 8; }
+  #flyout { width: min(300px, calc(100vw - var(--left))); padding-top: 6px; z-index: 8; }
   body.hide-left:not(.pins-left) #flyout { width: 300px; bottom: auto; max-height: 50%; }
   .handle.side { z-index: 9; width: 30px; top: min(max(50%, 304px), calc(100% - 60px)); } #flyout:not([hidden]) ~ .handle.left { left: var(--left); } body.hide-left:not(.pins-left) #flyout:not([hidden]) ~ .handle.left { left: 0; top: auto; bottom: 12px; transform: none; }
   #flyout:not([hidden]) ~ #mapBtns { display: none; }

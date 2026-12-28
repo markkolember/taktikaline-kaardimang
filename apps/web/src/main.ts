@@ -18,7 +18,7 @@ import {
 import { LANGS, lang, setLang, t, type Key } from './i18n';
 import { armsHtml, armsToggle } from './armsview';
 import {
-  BRANCHES, CATALOG, ECHELONS, ROLES, app6Sidc, entry, loadApp6, nameOf, sidcFor, symbolImage, symbolSvg, unitSidc,
+  BRANCHES, CATALOG, ECHELONS, ROLES, type CatalogEntry, app6Sidc, entry, loadApp6, nameOf, sidcFor, symbolImage, symbolSvg, unitSidc,
   type Aff, type RoleKey,
 } from './symbols';
 import {
@@ -57,6 +57,7 @@ import { timeLines } from './timelines';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
 import { areaWaitHtml, arrangeGroup, arrangedText, frontMark, keepShape, matesOf, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown, waitsArea } from './group';
+import { countUse, frequent, type FreqTab } from './freqsym';
 import { Picker, adding, farEnough, inside } from './picker';
 import { DirRing, type RingKind, type RingState } from './dirring';
 import { copyText, formHtml as newGameHtml, gamesHtml, joinCodeHtml, loadView, saveView, type Draft as GameDraft, type JoinGame, type PlanRow } from './newgame';
@@ -1316,24 +1317,33 @@ function runOrder(id: string) {
 }
 
 // ---------------------------------------------------------------- tingmärkide galerii
+/** Enamkasutatavate järjekord ei muutu, kuni galerii on lahti: muidu hüppaks märk järgmise klõpsu eest ära. */
+let freqNow = new Map<string, string[]>();
+function freqHtml(tab: FreqTab, known: (id: string) => boolean, button: (id: string) => string): string {
+  if (gal.q.trim()) return '';
+  const k = `${tab}${gal.aff}`, ids = freqNow.get(k) ?? frequent(settings.used, tab, gal.aff, known);
+  freqNow.set(k, ids);
+  return `<div class="freq"><h3>${esc(t('galFreq'))}</h3><div class="gal">${ids.map(button).join('')}</div></div><hr>`;
+}
 function renderFlyout() {
   const el = $('flyout');
   el.hidden = !(mode === 'plan' && (tool === 'symbol' || fly));
-  if (el.hidden) return;
+  if (el.hidden) return void freqNow.clear();
   if (fly) return renderDrawGallery(el);
   const tabs = `<div class="tabs">${(['main', 'nato'] as const).map((k) => `<button data-gt="${k}" class="${gal.tab === k ? 'on' : ''}">${esc(t(k === 'main' ? 'galMain' : 'galNato'))}</button>`).join('')}</div>`;
   if (gal.tab === 'nato') return renderNatoGallery(el, tabs);
   const q = gal.q.trim().toLowerCase();
+  const button = (c: CatalogEntry) => `<button data-k="${c.key}" class="${c.key === gal.key ? 'on' : ''}" title="${esc(nameOf(c))}">${symbolSvg(sidcFor(c.key, gal.aff, c.echelon ?? gal.echelon), 22)}<span>${esc(nameOf(c))}</span></button>`;
   const groups = (Object.keys(BRANCHES) as (keyof typeof BRANCHES)[]).map((b) => {
     const items = CATALOG.filter((c) => c.branch === b && (!q || nameOf(c).toLowerCase().includes(q)));
     if (!items.length) return '';
-    return `<h3>${esc(nameOf(BRANCHES[b]))}</h3><div class="gal">${items.map((c) =>
-      `<button data-k="${c.key}" class="${c.key === gal.key ? 'on' : ''}" title="${esc(nameOf(c))}">${symbolSvg(sidcFor(c.key, gal.aff, c.echelon ?? gal.echelon), 22)}<span>${esc(nameOf(c))}</span></button>`).join('')}</div>`;
+    return `<h3>${esc(nameOf(BRANCHES[b]))}</h3><div class="gal">${items.map(button).join('')}</div>`;
   }).join('');
   el.innerHTML = `
     ${tabs}
     <div class="svc">${(['F', 'H'] as Aff[]).map((a) => `<button data-gaff="${a}" class="${a === gal.aff ? 'on' : ''} aff-${a}">${esc(t(a === 'F' ? 'galOwn' : 'galEnemy'))}</button>`).join('')}</div>
     <input id="galQ" placeholder="${esc(t('search'))}" value="${esc(gal.q)}">
+    ${freqHtml('main', (id) => CATALOG.some((c) => c.key === id), (id) => button(entry(id)))}
     <label>${esc(t('affiliation'))}</label>
     <select id="galAff">${(['F', 'H', 'N', 'U'] as Aff[]).map((a) => `<option value="${a}" ${a === gal.aff ? 'selected' : ''}>${esc(t(('aff_' + a) as Key))}</option>`).join('')}</select>
     <label>${esc(t('echelon'))}</label>
@@ -1384,11 +1394,18 @@ function renderNatoGallery(el: HTMLElement, tabs: string) {
   const mods = (list: [string, string][], cur: string, id: string, label: Key) => list.length
     ? `<label>${esc(t(label))}</label><select id="${id}"><option value="00">–</option>${list.map(([c, n]) => `<option value="${c}" ${c === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : '';
   const codeOf = (setCode: string, ent: string) => setCode + ent + (setCode === set.code ? gal.mod1 + gal.mod2 : '0000');
+  const natoItem = (id: string) => app6!.APP6_SETS.find((s) => s.code === id.slice(0, 2))?.items.find((i) => i[0] === id.slice(2));
+  // enamkasutataval on nimest ainult lõpp („Infantry“, mitte „Movement and Manoeuvre – Infantry“)
+  const button = (setCode: string, i: [string, string], short = false) => {
+    const code = codeOf(setCode, i[0]);
+    return `<button data-a6="${code}" class="${gal.app6.slice(0, 8) === code.slice(0, 8) ? 'on' : ''}" title="${esc(setName(setCode))}: ${esc(i[1])}">${symbolSvg(app6Sidc(code, gal.aff, gal.echelon), 22)}<span>${esc(short ? i[1].replace(/^[^–]+ – /, '') : i[1])}</span></button>`;
+  };
   el.innerHTML = `
     ${tabs}
-    <input id="galQ" placeholder="${esc(t('search'))}" value="${esc(gal.q)}">
-    <div class="svc">${app6.SERVICES.map((x) => `<button data-svc="${x.key}" class="${x.key === svc.key ? 'on' : ''}">${esc(nameOf(x))}</button>`).join('')}</div>
     <div class="svc">${(['F', 'H'] as Aff[]).map((a) => `<button data-gaff="${a}" class="${a === gal.aff ? 'on' : ''} aff-${a}">${esc(t(a === 'F' ? 'galOwn' : 'galEnemy'))}</button>`).join('')}</div>
+    <input id="galQ" placeholder="${esc(t('search'))}" value="${esc(gal.q)}">
+    ${freqHtml('nato', (id) => !!natoItem(id), (id) => button(id.slice(0, 2), natoItem(id)!, true))}
+    <div class="svc">${app6.SERVICES.map((x) => `<button data-svc="${x.key}" class="${x.key === svc.key ? 'on' : ''}">${esc(nameOf(x))}</button>`).join('')}</div>
     <label>${esc(t('symbolSet'))}</label>
     <select id="galSet">${sets.map((s) => `<option value="${s.code}" ${s.code === set.code ? 'selected' : ''}>${esc(setName(s.code))} (${s.items.length})</option>`).join('')}</select>
     <div class="row"><div><label>${esc(t('affiliation'))}</label><select id="galAff">${(['F', 'H', 'N', 'U'] as Aff[]).map((a) => `<option value="${a}" ${a === gal.aff ? 'selected' : ''}>${esc(t(('aff_' + a) as Key))}</option>`).join('')}</select></div>
@@ -1397,10 +1414,7 @@ function renderNatoGallery(el: HTMLElement, tabs: string) {
     <p class="small">${esc(t('natoNote'))}</p>
     ${found.length > NATO_LIMIT ? `<p class="small">${esc(t('shownOf').replace('{n}', String(NATO_LIMIT)).replace('{m}', String(found.length)))}</p>` : ''}
     ${found.length ? '' : `<p class="small">${esc(t('nothingFound'))}</p>`}
-    <div class="gal">${found.slice(0, NATO_LIMIT).map(({ s, i }) => {
-      const code = codeOf(s.code, i[0]);
-      return `<button data-a6="${code}" class="${gal.app6.slice(0, 8) === code.slice(0, 8) ? 'on' : ''}" title="${esc(setName(s.code))}: ${esc(i[1])}">${symbolSvg(app6Sidc(code, gal.aff, gal.echelon), 22)}<span>${esc(i[1])}</span></button>`;
-    }).join('')}</div>`;
+    <div class="gal">${found.slice(0, NATO_LIMIT).map(({ s, i }) => button(s.code, i)).join('')}</div>`;
   bindGalTabs(el);
   const qEl = $<HTMLInputElement>('galQ');
   qEl.oninput = () => { gal.q = qEl.value; renderFlyout(); const n = $<HTMLInputElement>('galQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
@@ -1419,7 +1433,8 @@ function renderNatoGallery(el: HTMLElement, tabs: string) {
   document.getElementById('galM2')?.addEventListener('change', (e) => { gal.mod2 = (e.target as HTMLSelectElement).value; upMods(); });
   el.querySelectorAll<HTMLElement>('[data-a6]').forEach((b) => (b.onclick = () => {
     const code = b.dataset.a6!;
-    if (code.slice(0, 2) !== gal.set) { gal.set = code.slice(0, 2); gal.mod1 = gal.mod2 = '00'; }
+    // ülemisest reast valimine ei vaheta komplekti, mida all vaadatakse
+    if (code.slice(0, 2) !== gal.set && !b.closest('.freq')) { gal.set = code.slice(0, 2); gal.mod1 = gal.mod2 = '00'; }
     gal.app6 = code;
     renderFlyout();
   }));
@@ -2594,6 +2609,7 @@ map.on('click', (e) => {
     if (gt) f.roster = [...(entry(GAME_KEY[gt]).roster ?? [])];
     selected = f.id;
     store.change((p) => p.features.push(f));
+    countUse(settings.used, f.app6?.slice(0, 8) ?? f.key, f.aff); saveSettings(settings);
     return;
   }
   if (tool === 'symbol') {
@@ -2604,6 +2620,7 @@ map.on('click', (e) => {
     };
     selected = f.id;
     store.change((p) => p.features.push(f));
+    countUse(settings.used, f.app6?.slice(0, 8) ?? f.key, f.aff); saveSettings(settings);
     return;
   }
   if (tool === 'route') {

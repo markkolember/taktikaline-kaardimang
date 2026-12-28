@@ -178,7 +178,7 @@ const et = {
   g_flank: 'Tiibmanööver',
   g_area: 'Ala', g_objective: 'Eesmärk', g_minefield: 'Miiniväli', g_text: 'Nimi või tekst',
   // galerii
-  gallery: 'Tingmärgid', galMain: 'Põhivalik', galOwn: 'Oma väed', galEnemy: 'VA', galNato: 'Kõik NATO (APP-6D)', symbolSet: 'Komplekt', mod1: 'Modifikaator 1', mod2: 'Modifikaator 2',
+  gallery: 'Tingmärgid', galMain: 'Põhivalik', galFreq: 'Enamkasutatavad', galOwn: 'Oma väed', galEnemy: 'VA', galNato: 'Kõik NATO (APP-6D)', symbolSet: 'Komplekt', mod1: 'Modifikaator 1', mod2: 'Modifikaator 2',
   natoNote: 'Kogu NATO APP-6D tingmärkide kogu. Nimed on standardi järgi inglise keeles. Jalaväe, soomuse, luure, miinipildujate ja laevade märgid osalevad ka mängus. Teistele saad mänguüksuse valida omadustes.',
   shownOf: 'Näitan {n} / {m}. Täpsusta otsingut.', nothingFound: 'Ei leidnud midagi.', loading: 'Laen…', pickSymbol: 'Vali enne tingmärk galeriist.', app6Fail: 'NATO tingmärkide laadimine ebaõnnestus.',
   search: 'Otsi…', affiliation: 'Pool', echelon: 'Suurus',
@@ -613,7 +613,7 @@ const en: Partial<Record<Key, string>> = {
   tag_team: 'team', tag_half: 'half-squad', tag_sqd: 'sqd', tag_plt: 'plt', tag_coy: 'coy', tag_bn: 'bn',
   g_flank: 'Flanking manoeuvre',
   g_area: 'Area', g_objective: 'Objective', g_minefield: 'Minefield', g_text: 'Name or text',
-  gallery: 'Symbols', galMain: 'Main set', galOwn: 'Own forces', galEnemy: 'Enemy', galNato: 'All NATO (APP-6D)', symbolSet: 'Symbol set', mod1: 'Modifier 1', mod2: 'Modifier 2',
+  gallery: 'Symbols', galMain: 'Main set', galFreq: 'Most used', galOwn: 'Own forces', galEnemy: 'Enemy', galNato: 'All NATO (APP-6D)', symbolSet: 'Symbol set', mod1: 'Modifier 1', mod2: 'Modifier 2',
   natoNote: 'The full NATO APP-6D symbol set. Infantry, armour, recon, mortar and ship symbols also take part in the game. For others pick the game unit in properties.',
   shownOf: 'Showing {n} of {m}. Refine the search.', nothingFound: 'Nothing found.', loading: 'Loading…', pickSymbol: 'Pick a symbol from the gallery first.', app6Fail: 'Loading NATO symbols failed.',
   search: 'Search…', affiliation: 'Affiliation', echelon: 'Echelon',
