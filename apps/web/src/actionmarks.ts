@@ -55,12 +55,25 @@ export function groupActions(list: Action[], near: number): ActionMark[] {
 }
 export const actionText = (kinds: ActionKind[]) => kinds.map((k, i) => { const s = t(`act_${k}` as Key); return i ? s.toLowerCase() : s; }).join(' · ');
 
+/** Ringi raadius pikslites suumi järgi: [suum, raadius]. Lähedalt katab ring terve jao rivi (umbes 20 m). */
+export const RING: [number, number][] = [[11, 18], [14, 30], [16.8, 46], [17, 66], [18, 122], [19, 230], [20, 440]];
+export function ringRadius(zoom: number): number {
+  const i = RING.findIndex(([z]) => zoom < z);
+  if (i === 0) return RING[0][1];
+  if (i < 0) return RING.at(-1)![1];
+  const [a, ra] = RING[i - 1], [b, rb] = RING[i];
+  return ra + ((rb - ra) * (zoom - a)) / (b - a);
+}
+/** Märke kaugus ringi keskpunktist kirja suurustes (kiri on 13 px). */
+const labelOffset = (zoom: number) => Math.round((ringRadius(zoom) / 13 + 0.4) * 100) / 100;
+
 /** Ringid kaardile: nähtud koht on ekraanil püsiva suurusega ring, kuuldud koht katkendlik ring maastikul. */
-export function actionFeatures(marks: ActionMark[], ll: (x: number, y: number) => [number, number], ringOf: (c: [number, number], r: number) => [number, number][]): Feature[] {
+export function actionFeatures(marks: ActionMark[], ll: (x: number, y: number) => [number, number], ringOf: (c: [number, number], r: number) => [number, number][], zoom: number): Feature[] {
+  const off = labelOffset(zoom);
   return marks.flatMap((m): Feature[] => {
     const c = ll(m.x, m.y), text = actionText(m.kinds), ring = m.heard ? ringOf(c, HEARD_R) : null;
     return ring
-      ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: ring }, properties: { heard: 1 } }, { type: 'Feature', geometry: { type: 'Point', coordinates: ll(m.x, m.y - HEARD_R) }, properties: { heard: 1, text } }]
-      : [{ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { heard: 0, text } }];
+      ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: ring }, properties: { heard: 1 } }, { type: 'Feature', geometry: { type: 'Point', coordinates: ll(m.x, m.y - HEARD_R) }, properties: { heard: 1, text, off: 0.4 } }]
+      : [{ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { heard: 0, text, off } }];
   });
 }
