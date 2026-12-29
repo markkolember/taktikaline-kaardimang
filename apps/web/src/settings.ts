@@ -65,7 +65,7 @@ export interface Settings {
   /** Mis suumi vaikeväärtuste järgi `levels` salvestati (LEVELS_NEWS). */
   levelsNews: number;
   /** Menüüde olek: avatud ja kinnitatud osad, Timeline, kinni lükatud küljemenüüd, kiirmenüü. */
-  ui: { open: string[]; pins: string[]; timeline: boolean; /** Timeline’i sündmused on lahti; suletult on näha ainult kellaajad. */ tlOpen: boolean; hidden: string[]; /** Riba „Lahingutoimingud“: 0 ainult kiri, 1 üks rida, 2 kaks rida. */ quick: 0 | 1 | 2; news: number; /** Sündmuste logi on lahti. */ log: boolean; /** Abiline on lahti (nupp ülaribal). */ assist: boolean };
+  ui: { open: string[]; pins: string[]; timeline: boolean; /** Timeline’i sündmused on lahti; suletult on näha ainult kellaajad. */ tlOpen: boolean; hidden: string[]; /** Riba „Lahingutoimingud“: 0 ainult kiri, 1 üks rida, 2 kaks rida. */ quick: 0 | 1 | 2; news: number; /** Ettekannete aken on lahti ja kasutaja valitud suurus. */ log: boolean; logBox: { w: number; h: number } | null; /** Abiline on lahti (nupp ülaribal). */ assist: boolean };
 }
 /** Kui menüüde ülesehitus muutub, suurenda seda: siis algavad avatud ja kinnitatud osad kõigil üks kord algusest. */
 const UI_NEWS = 3;
@@ -92,7 +92,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mgrs: false,
   sound: true,
   used: { F: {}, H: {} },
-  ui: { open: ['role', 'own', 'run', 'troops', 'orders', 'props', 'players'], pins: [], timeline: true, tlOpen: false, hidden: [], quick: 1, news: UI_NEWS, log: true, assist: false },
+  ui: { open: ['role', 'own', 'run', 'troops', 'orders', 'props', 'players'], pins: [], timeline: true, tlOpen: false, hidden: [], quick: 1, news: UI_NEWS, log: true, logBox: null, assist: false },
   levelsNews: LEVELS_NEWS,
   levels: [
     { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 17, enabled: true, echelon: '-' },
@@ -131,7 +131,7 @@ export function parseSettings(s: any): Settings {
       for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
       const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).slice(0, 80) : def), u = s.ui ?? {};
       const ui: Settings['ui'] = {
-        open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : d.ui.open, news: UI_NEWS, pins: u.news === UI_NEWS ? strs(u.pins, d.ui.pins) : [], timeline: u.timeline !== false, tlOpen: u.tlOpen === true, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick === false || u.quick === 0 ? 0 : u.quick === 2 ? 2 : 1, log: u.log !== false, assist: u.assist === true,
+        open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : d.ui.open, news: UI_NEWS, pins: u.news === UI_NEWS ? strs(u.pins, d.ui.pins) : [], timeline: u.timeline !== false, tlOpen: u.tlOpen === true, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick === false || u.quick === 0 ? 0 : u.quick === 2 ? 2 : 1, log: u.log !== false, logBox: u.logBox && Number.isFinite(u.logBox.w) && Number.isFinite(u.logBox.h) ? { w: Math.max(220, Math.min(3000, u.logBox.w)), h: Math.max(96, Math.min(3000, u.logBox.h)) } : null, assist: u.assist === true,
       };
       return { ...d, ...s, overlays, analysis: ANALYSIS_KEYS.filter((k) => Array.isArray(s.analysis) && s.analysis.includes(k)), bases: bases.length ? bases : d.bases, levels, rel, show, showE, who, used: parseUsed(s.used), ui };
     }
