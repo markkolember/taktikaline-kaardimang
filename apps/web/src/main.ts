@@ -4158,7 +4158,7 @@ function renderGame() {
   setData(map, 'blasts', v.blasts.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: ll(s.x, s.y) }, properties: { eta: s.eta } })));
   // punased ringid: kuni umbes 55 piksli kaugusel toimuv on üks ring; salvestist kerides on näha ainult see hetk
   const now = actionsOf(v, settings.showE.sounds), acts = session instanceof ReplaySession || v.over ? now : lately.add(now, v.t, performance.now(), state.paused);
-  setData(map, 'actions', actionFeatures(groupActions(acts, 55 * metersPerPixel(map.getCenter().lat, map.getZoom())), ll, circle));
+  setData(map, 'actions', actionFeatures(groupActions(acts, Math.max(20, 55 * metersPerPixel(map.getCenter().lat, map.getZoom()))), ll, circle, map.getZoom()));
   setData(map, 'sounds', (settings.showE.sounds ? v.sounds : []).filter((x, k, l) => l.findIndex((y) => y.kind === x.kind && y.x === x.x && y.y === x.y) === k).map((x) => {
     const img = bubbleImage(x.kind);
     ensureImage(map, img);
