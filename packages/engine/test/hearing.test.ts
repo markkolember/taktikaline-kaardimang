@@ -36,4 +36,21 @@ describe('kuulmine', () => {
     expect(v.sounds).toEqual([{ kind: 'tracks', x: 1500, y: 500 }]);
     expect(JSON.stringify(v)).not.toMatch(/salajane|r1/);
   });
+
+  // Punased ringid kaardil (Markko 2026-12-29) ei tohi anda teada rohkem, kui pool nägi või kuulis.
+  it('vastase plahvatuse täpne koht on teada ainult nägijale, muidu on see ligikaudne', () => {
+    const { g } = game('inf', 3000), shell = (x: number, side: 'b' | 'r') => ({ x, y: 510, at: g.t, side, from: 'x', shell: 'he' }) as never;
+    g.rounds = [shell(2030, 'r'), shell(560, 'r'), shell(2230, 'b')];
+    expect(viewFor(g, 'b').blasts).toEqual([{ x: 2100, y: 500, eta: 0, heard: true }, { x: 560, y: 510, eta: 0 }, { x: 2230, y: 510, eta: 0 }]);
+    expect(viewFor(g, 'b', 0, 'seen').blasts.map((b) => b.x)).toEqual([560, 2230]);
+    expect(viewFor(g, 'b', 0, 'all').blasts.some((b) => b.heard)).toBe(false);
+  });
+  it('oma üksus teab, et on tule all, vastase kohta seda ei öelda', () => {
+    const { g } = game('inf', 540);
+    for (const u of g.units) u.hitAt = g.t;
+    const v = viewFor(g, 'b');
+    expect(v.units.map((u) => [u.id, u.hit])).toEqual([['b1', true], ['r1', undefined]]);
+    g.t += 10;
+    expect(viewFor(g, 'b').units[0].hit).toBeUndefined();
+  });
 });

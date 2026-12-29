@@ -27,7 +27,7 @@ import {
   type GameArea,
 } from './plan';
 import {
-  DEFAULT_SETTINGS, REL_KEYS, SIZE_MAX, SIZE_MIN, loadSettings, onSettingsSave, parseSettings, saveSettings, sizeFor, splitUnit,
+  DEFAULT_SETTINGS, REL_KEYS, SIZE_MAX, SIZE_MIN, loadSettings, onSettingsSave, parseSettings, saveSettings, sizeFor, manSize, ALL_MEN_ZOOM, splitUnit,
   type RelKey,
 } from './settings';
 import { ownScope, renderShowMenus } from './showmenu';
@@ -75,6 +75,7 @@ import { attachHtml, nodeSymbols, sitSideHtml, spareNodes, type SitSide } from '
 import { oddsChange, oddsHtml } from './oddsview';
 import { echelonName } from './rood';
 import { presetPlan, presetsHtml } from './presets';
+import { Linger, actionFeatures, actionsOf, groupActions } from './actionmarks';
 import { countdown, elapsed, passed, prepAct, prepLeft, remember, resume, type PrepAct } from './planclock';
 import { ReplaySession, commandHtml, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
 import { centreUnits, manImage, metersPerPixel, moveArrow, watchArrow } from './soldierview';
@@ -255,8 +256,21 @@ function clockNow(): { html: string; late: boolean } {
   const stage = s ? s.phase === 'plan' : store.plan.prep?.stage === 'plan', still = s ? s.paused && s.phase !== 'wait' : !!store.plan.prep && !store.plan.prep.run;
   return { html: `${say(t(stage ? 'clkPlan' : 'clkThink'), c.text)}${still ? ` <small>${esc(t('pause'))}</small>` : ''}`, late: c.late };
 }
+/** Lahingu ajal kella kõrval: paus, aeglasemalt, praegune kiirus ja kiiremini. Järelarutelul on oma kerimisriba. */
+function speedCtl(): string {
+  if (!session || !state || session instanceof ReplaySession || state.view.over) return '';
+  const i = SPEEDS.indexOf(state.speed), now = `${state.speed.toLocaleString(lang() === 'en' ? 'en' : 'et')}×`, host = session.isHost;
+  const b = (attr: string, text: string, title: string, on: boolean) => `<button ${attr} title="${esc(title)}" aria-label="${esc(title)}" ${on ? '' : 'disabled'}>${text}</button>`;
+  return b('data-run="pause"', state.paused ? '▶' : '❚❚', t(state.paused ? 'resume' : 'pause'), canPause())
+    + b(`data-run="${SPEEDS[i - 1]}"`, '◀◀', t('slower'), host && i > 0) + `<b class="spd" title="${esc(t(host ? 'speed' : 'speedHost'))}">${now}</b>` + b(`data-run="${SPEEDS[i + 1]}"`, '▶▶', t('faster'), host && i < SPEEDS.length - 1);
+}
+document.addEventListener('click', (e) => {
+  const v = (e.target as HTMLElement).closest?.<HTMLElement>('[data-run]')?.dataset.run;
+  if (v && mode === 'play') session?.control(v === 'pause' ? { paused: !state?.paused } : { speed: +v });
+});
 /** Kella nupud oma plaani juures; mängutoas juhib aega TOM-i osa vasakus menüüs. `all` = otsustusprotsessi osa, kus on ka algusesse viimine. */
 function clockCtl(all = false): string {
+  if (mode === 'play' && !all) return speedCtl();
   if (mode !== 'plan' || session) return '';
   const p = store.plan.prep, b = (act: PrepAct, text: string, title: string) => `<button data-clk="${act}" title="${esc(title)}">${text}</button>`;
   const go = p?.run ? 'clkOff' : p ? 'clkOn' : 'clkGo';
@@ -266,7 +280,7 @@ function renderClock() {
   const el = document.getElementById('clockBtn'), ctl = document.getElementById('clockCtl'), now = clockNow();
   if (!el || !ctl) return;
   if (el.dataset.html !== now.html) { el.innerHTML = now.html; el.dataset.html = now.html; }
-  el.classList.toggle('late', now.late);
+  el.classList.toggle('late', now.late); el.classList.toggle('play', mode === 'play' && !realClock);
   // nupud vahetuvad ainult siis, kui kella seis muutub, muidu läheks klõps kaduma
   const html = clockCtl();
   if (ctl.dataset.html !== html) { ctl.innerHTML = html; ctl.dataset.html = html; }
@@ -2236,7 +2250,7 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
   const z = map.getZoom();
   const out: Feature[] = [];
   mergedMembers = new Map(); pairLinks = []; watchLines = [];
-  const centre = centreUnits(map, list.filter((u) => u.roster.length > 1)), noName = crowded(list, sel);
+  const centre = z >= ALL_MEN_ZOOM ? new Set(list.map((u) => u.id)) : centreUnits(map, list.filter((u) => u.roster.length > 1)), noName = crowded(list, sel);
   const add = (u: MapUnit, d: { pos: LngLat; sidc: string; designation: string; whole: boolean; slots?: number[]; role?: RoleKey }, size: number, selected: boolean) => {
     const img = d.role ? manImage(d.role, u.aff, size) : symbolImage(d.sidc, size, d.whole ? { ...(noName.has(u.id) ? {} : { designation: d.designation, higher: u.higher, info: u.info }), loss: u.loss, est: !!u.est } : { designation: d.designation });
     ensureImage(map, img);
@@ -2251,7 +2265,7 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
   const draw = (u: MapUnit) => {
     const parts = splitUnit(u, z, settings, u.alive, orgNodes(), centre.has(u.id));
     const on = (d: { slots?: number[] }) => sel.has(u.id) && (man?.id === u.id && d.slots ? d.slots.includes(man.slot) : !part || part.id !== u.id || !d.slots || d.slots.every((k) => part!.slots.includes(k)));
-    for (const d of parts) add(u, d, sizeFor(settings, d.whole ? tierOf(u.echelon) : 'part'), on(d));
+    for (const d of parts) add(u, d, d.role ? manSize(settings, u.pos[1], z) : sizeFor(settings, d.whole ? tierOf(u.echelon) : 'part'), on(d));
     const w = u.stance?.watch;
     if (w !== undefined) {
       if (parts[0].look !== undefined) for (const d of parts) watchLines.push(...watchArrow(d.pos, d.look!, z, sizeFor(settings, 'part') / 2 + 4, on(d) && man ? 60 : 22));
@@ -3853,7 +3867,7 @@ function enterPlay() {
       const p = part, u = m.view.units.find((x) => rootOf(x) === p.root && x.part?.slots.join() === [...p.slots].sort((a, b) => a - b).join());
       if (u) { part = null; gameSet = new Set([u.id]); gameSel = u.id; } else if (!gameSet.has(p.id)) part = null;
     }
-    renderGame(); refreshPanels(); renderScrub();
+    renderGame(); refreshPanels(); renderScrub(); renderClock();
     if (m.view.over && !wasOver) showOver();
     else if (wasJump && !m.jumping && reports.length && m.view.t - reports.at(-1)!.t < 1) toast(`${t('jumpStop')} ${clockAt(m.view.t)}. ${reportText(reports.at(-1)!)}`);
   };
@@ -3904,7 +3918,8 @@ function quitGame() {
   renderRadio();
   setLight(map, 1);
   playBattle(null);
-  for (const s of ['smoke', 'watch', 'shots', 'rings', 'blasts', 'sounds', 'trails'] as const) setData(map, s, []);
+  for (const s of ['smoke', 'watch', 'shots', 'rings', 'blasts', 'sounds', 'actions', 'trails'] as const) setData(map, s, []);
+  lately.clear();
   renderTomWait(); renderClock(); renderScrub();
   // pärast TOM-i tuleb kasutaja enda plaan tagasi
   store.temp = false; store.locked = false;
@@ -4062,6 +4077,8 @@ function lookOf(u: UnitView) {
 const affOf = (side: Side): Aff => (side === (session instanceof ReplaySession ? 'b' : state!.view.side) ? 'F' : 'H');
 const lookSidc = (u: UnitView) => unitSidc({ ...lookOf(u), aff: affOf(u.side) });
 
+/** Mis lahingus äsja toimus (punased ringid). */
+const lately = new Linger();
 function renderGame() {
   if (mode !== 'play' || !session || !state || !map.getSource('symbols')) return;
   const v = state.view, scn = session.scenario, b = scn.bbox;
@@ -4115,6 +4132,9 @@ function renderGame() {
   for (const u of v.units) if (u.fire) shots.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [ll(u.x, u.y), ll(u.fire.x, u.fire.y)] }, properties: { color: '#ff9d2e' } });
   setData(map, 'shots', shots);
   setData(map, 'blasts', v.blasts.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: ll(s.x, s.y) }, properties: { eta: s.eta } })));
+  // punased ringid: kuni umbes 55 piksli kaugusel toimuv on üks ring; salvestist kerides on näha ainult see hetk
+  const now = actionsOf(v, settings.showE.sounds), acts = session instanceof ReplaySession || v.over ? now : lately.add(now, v.t, performance.now(), state.paused);
+  setData(map, 'actions', actionFeatures(groupActions(acts, 55 * metersPerPixel(map.getCenter().lat, map.getZoom())), ll, circle));
   setData(map, 'sounds', (settings.showE.sounds ? v.sounds : []).filter((x, k, l) => l.findIndex((y) => y.kind === x.kind && y.x === x.x && y.y === x.y) === k).map((x) => {
     const img = bubbleImage(x.kind);
     ensureImage(map, img);

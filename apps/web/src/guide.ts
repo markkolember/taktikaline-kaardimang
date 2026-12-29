@@ -33,8 +33,8 @@ const PICK: Step = {
 const BATTLE: Step = {
   id: 'battle', go: command, title: { et: 'Juhi lahingut', en: 'Command the battle' },
   text: {
-    et: 'Vali üksus kaardil või osas {s:units}. Siis klõpsa kaardil sihtkohta: sinna lähevad kõik valitud. Teised käsud on osas {s:orders} ja kaardi all. {k:pause}, {k:resume} ja kiirus on osas {s:run}; neid saab muuta mängu looja.',
-    en: 'Select a unit on the map or in {s:units}. Then click the destination on the map: all selected units go there. Other orders are in {s:orders} and below the map. {k:pause}, {k:resume} and speed are in {s:run}; the creator of the game controls them.',
+    et: 'Vali üksus kaardil või osas {s:units}. Siis klõpsa kaardil sihtkohta: sinna lähevad kõik valitud. Teised käsud on osas {s:orders} ja kaardi all. Paus ja kiirus (◀◀ 1× ▶▶) on ülaribal kella kõrval ning osas {s:run}; neid saab muuta mängu looja.',
+    en: 'Select a unit on the map or in {s:units}. Then click the destination on the map: all selected units go there. Other orders are in {s:orders} and below the map. Pause and speed (◀◀ 1× ▶▶) are next to the clock in the top bar and in {s:run}; the creator of the game controls them.',
   },
 };
 

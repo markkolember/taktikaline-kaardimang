@@ -35,6 +35,8 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 #top select { width: auto; }
 #clockBtn b { font-size: 16px; font-variant-numeric: tabular-nums; } #clockBtn small { color: var(--dim); } #clockBtn * { pointer-events: none; }
 #clockBtn { display: flex; align-items: center; gap: 6px; } #clockBtn b { white-space: nowrap; } #clockCtl { flex: none; display: flex; gap: 4px; } #clockCtl:empty { display: none; }
+/* lahingu ajal: paus ja kiirus kella kõrval */
+#clockCtl { align-items: center; } #clockCtl [data-run] { min-width: 36px; padding: 6px 8px; } #clockCtl .spd { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
 /* aeg on üle: punane taust ja plussmärk */
 #clockBtn.late { background: #b3261e; border-color: #ff8b80; color: #fff; } #clockBtn.late small { color: #fff; }
 
@@ -345,7 +347,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
   #top h1, #top label, #top .grow { display: none; }
   #top input { min-width: 90px; } #top > * { flex: none; }
   /* telefonis on kell riba alguses, et see oleks näha ilma kerimata */
-  #clockBtn, #clockCtl { order: -1; }
+  #clockBtn, #clockCtl { order: -1; } #clockBtn.play small { display: none; }
   #timeline { max-height: 20vh; }
   /* Timeline’il iga teine kellaaeg, muidu lähevad need üksteise peale */
   #timeline .day .tick:nth-of-type(even) { color: transparent; text-shadow: none; }
@@ -585,4 +587,6 @@ button.mini { font-size: 11px; padding: 2px 8px; }
 /* telefonis on silt „Oled“ kohe kella ja selle nuppude järel (need on samuti order: -1), et seda ei peaks ülaribal otsima */
 @media (max-width: 900px) { #top .role { order: -1; } }
 /* päris väikeses telefonis jääb kell Abilise ja küsimärgi kõrval kerimata tervenisti näha */
+/* väikesel telefonil on paus kiirmenüüs ja mängu kellaaeg kaardi ülaservas, et kiiruse nupud mahuksid kerimata ära */
+@media (max-width: 420px) { #clockBtn.play b ~ b, #clockCtl [data-run="pause"] { display: none; } #clockBtn.play b { font-size: 14px; } #clockCtl [data-run] { min-width: 32px; padding: 6px 5px; } #clockCtl .spd { min-width: 28px; font-size: 13px; } }
 @media (max-width: 360px) { #top { padding: 4px 3px; } #clockBtn { padding: 6px 5px; gap: 4px; } #clockBtn small { font-size: 11px; } #assistBtn, #helpBtn { width: 34px; margin: 0 2px; } }

@@ -10,7 +10,7 @@ import { registerLest } from './lest';
 import { addHeads } from './soldierview';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
-export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'look', 'watch', 'analysis'] as const;
+export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'actions', 'look', 'watch', 'analysis'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 /** Nihe kahest arvulisest omadusest. Massiivi omaduseks panna ei saa: MapLibre muudab selle paani uuesti lugedes
@@ -170,6 +170,18 @@ function addOverlayLayers(map: MLMap) {
       'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 12, 4, 18, 60], 'circle-color': '#ff9d2e',
       'circle-opacity': ['case', ['==', ['get', 'eta'], 0], 0.65, 0], 'circle-stroke-color': '#ff9d2e', 'circle-stroke-width': 2,
     },
+  });
+
+  // punased ringid ja märge seal, kus midagi toimub (actionmarks.ts). Tingmärkide all, et ükski üksus kaetud ei oleks
+  const seen: any = ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'heard'], 0]], ringR: any = ['interpolate', ['linear'], ['zoom'], 11, 18, 14, 30, 17, 46, 20, 80];
+  map.addLayer({ id: 'act-halo', type: 'circle', source: 'actions', filter: seen, paint: { 'circle-radius': ringR, 'circle-color': '#e0201b', 'circle-opacity': 0.1, 'circle-stroke-color': '#fff', 'circle-stroke-width': 5, 'circle-stroke-opacity': 0.8 } });
+  map.addLayer({ id: 'act-ring', type: 'circle', source: 'actions', filter: seen, paint: { 'circle-radius': ringR, 'circle-opacity': 0, 'circle-stroke-color': '#e0201b', 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'act-heard', type: 'line', source: 'actions', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#e0201b', 'line-width': 2.5, 'line-dasharray': [3, 2] } });
+  map.addLayer({
+    id: 'act-text', type: 'symbol', source: 'actions', filter: ['has', 'text'],
+    layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': 13, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-justify': 'auto', 'text-max-width': 12,
+      'text-radial-offset': ['interpolate', ['linear'], ['zoom'], 11, 1.7, 14, 2.6, 17, 3.8, 20, 6.4] },
+    paint: { 'text-color': '#c01712', 'text-halo-color': '#fff', 'text-halo-width': 2 },
   });
 
   // tingmärgid

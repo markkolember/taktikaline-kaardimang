@@ -1146,6 +1146,52 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 90_000);
 
+  // Markko 2026-12-29: kiiruse nuppu ei leidnud üles, sisse suumides ei olnud mehi näha ja toimuva kohal ei olnud punast ringi.
+  it.each([[1400, 900], [950, 700], [390, 844], [320, 640]])('lahing: kiirus ülaribal, mehed ikoonidega ja punane ring märkega, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`kiirus${width}`, width, height), errors: string[] = [];
+    const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+    const unit = (id: string, aff: string, dx: number) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff, echelon: 'B', hq: false, pos: [mid[0] + dx, mid[1]], designation: id, higher: '', info: '', roster: [], route: [], roe: 'free' });
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...base0, name: 'Kiirus', briefs: {}, layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [unit('sinine', 'F', 0), unit('punane', 'H', 0.003)] }));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
+    await page.waitForSelector('#gQuit', { state: 'attached' }); await page.waitForSelector('#clockCtl .spd');
+    await page.evaluate(() => { document.body.classList.add('hide-left', 'hide-right'); (window as any).tkm.map.resize(); });
+
+    // kiiruse nupud on kerimata näha ja hiirega vajutatavad, kell jääb samuti näha
+    expect(await topbar(page)).toEqual([]);
+    expect(await page.evaluate(() => [...document.querySelectorAll('#clockBtn, #clockCtl .spd, #clockCtl [data-run]')].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width && !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }).map((e) => e.id || e.textContent))).toEqual([]);
+    const speed = () => page.locator('#clockCtl .spd').textContent();
+    expect(await speed()).toBe('1×');
+    await page.locator('#clockCtl [data-run]').last().click(); await expect.poll(speed).toBe('1,5×');
+    await page.locator('#clockCtl [data-run]').last().click(); await expect.poll(speed).toBe('2×');
+    await page.locator('#clockCtl [data-run="1.5"]').click(); await expect.poll(speed).toBe('1,5×');
+
+    // sisse suumides on kõik kaheksa meest oma ikooniga, kaugemal on jagu üks märk
+    const men = async (zoom: number) => {
+      await page.evaluate(([c, z]: any) => (window as any).tkm.map.jumpTo({ center: c, zoom: z }), [mid, zoom]);
+      return page.evaluate(async () => (await (window as any).tkm.map.getSource('symbols').getData()).features.filter((f: any) => f.properties.fid === 'sinine' && String(f.properties.icon).startsWith('man|')).length);
+    };
+    await expect.poll(() => men(15)).toBe(0);
+    await expect.poll(() => men(17)).toBe(8);
+    await expect.poll(() => men(19)).toBe(8);
+
+    // tulevahetus: ring ja märge on kaardil näha, tingmärkide all
+    await men(15); await page.keyboard.press('Space');
+    const marks = () => page.evaluate(() => (window as any).tkm.map.queryRenderedFeatures({ layers: ['act-ring', 'act-text'] }).map((f: any) => f.properties.text));
+    await expect.poll(marks, { timeout: 20_000 }).toContainEqual(expect.stringMatching(/laskmine|tule all/i));
+    expect(await page.evaluate(() => { const l = (window as any).tkm.map.getStyle().layers.map((x: any) => x.id); return l.indexOf('act-text') < l.indexOf('sym'); })).toBe(true);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
   // Markko 2026-12-28: abiline avaneb klõpsuga, ütleb järgmise sammu ja loeb üles, mis on tegemata, kuni mängu alustada ei saa.
   it.each([[1500, 900], [950, 700], [390, 844], [320, 640]])('abiline: järgmine samm ja tegemata sammud kuni mängu saab alustada, ekraan %i x %i', async (width, height) => {
     const ctx = await fresh(`abiline${width}`, width, height), errors: string[] = [];
