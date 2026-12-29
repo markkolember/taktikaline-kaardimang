@@ -748,6 +748,8 @@ export interface UnitView {
   fire?: { x: number; y: number; shell: string; rounds: number } | null;
   /** Üksus on kaeviku, punkri või tugipunkti varjes. */
   shelter?: boolean;
+  /** Oma üksus sai viimaste sekunditega tuld, ka siis, kui tulistajat ei näe. */
+  hit?: boolean;
   /** Seda üksust juhib praegu arvuti. */
   auto?: boolean;
   /** Jagunenud jao meeskond. */
@@ -784,8 +786,8 @@ export interface SideView {
   vision: Vision;
   /** Vastase kaitserajatised, mille oma pool on leidnud. */
   works: Graphic[];
-  /** Plahvatused, mis on praegu näha või kuulda, ja oma lendavad mürsud (`eta` sekundit maandumiseni). */
-  blasts: { x: number; y: number; eta: number }[];
+  /** Plahvatused, mis on praegu näha või kuulda, ja oma lendavad mürsud (`eta` sekundit maandumiseni). `heard`: ainult kuuldud, koht on ligikaudne. */
+  blasts: { x: number; y: number; eta: number; heard?: boolean }[];
   control: Record<string, Side | null>;
   score: Record<Side, number>;
   /** Jooksev kaotuste arvestus: oma pool täpselt, vastast siin ei ole (admin näeb mõlemat). */
@@ -830,6 +832,19 @@ export function heardBy(g: GameState, side: Side): (Sound & { id: string })[] {
   });
 }
 
+/** Kui kaugele kostab plahvatus vaikse ilmaga (meetrites). */
+const HEAR_BLAST = 6000;
+/** Enda mürsud on teada täpselt. Vastase plahvatuse täpset kohta teab pool ainult siis, kui keegi seda näeb või on selle mõju all, muidu on see kuulda ligikaudses kohas. */
+function blastsFor(g: GameState, side: Side, all: boolean, hear: boolean): SideView['blasts'] {
+  const live = g.rounds.filter((s) => s.shell !== 'smoke' && (s.at <= g.t || all || s.side === side)), own = g.units.filter((u) => u.side === side);
+  const light = lightAt(g.scenario, g.t), reach = HEAR_BLAST * Math.max(0.4, 1 - g.weather.wind / 40 - g.weather.intensity * 0.08), mid = (v: number) => (Math.floor(v / 200) + 0.5) * 200;
+  return live.flatMap((s): SideView['blasts'] => {
+    const eta = Math.max(0, Math.ceil(s.at - g.t));
+    if (all || s.side === side || own.some((u) => { const d = dist(u, s); return d <= (s.r ?? BLAST_RADIUS) * 1.5 || (d <= seeRange(UNITS[u.type].vision, light, g.weather) && lineOfSight(g.scenario.terrain, u.x, u.y, s.x, s.y)); })) return [{ x: s.x, y: s.y, eta }];
+    return hear && own.some((u) => dist(u, s) <= reach) ? [{ x: mid(s.x), y: mid(s.y), eta, heard: true }] : [];
+  });
+}
+
 function ownView(g: GameState, u: Unit): UnitView {
   return {
     id: u.id, side: u.side, type: u.type, name: u.name, x: u.x, y: u.y, hp: u.hp, strength: u.strength!, firing: u.firing,
@@ -838,6 +853,7 @@ function ownView(g: GameState, u: Unit): UnitView {
     ...(u.drones ? { drones: u.drones, isrIn: Math.max(0, Math.ceil(u.isrReady - g.t)) } : {}),
     fire: u.fire ? { x: u.fire.x, y: u.fire.y, shell: u.fire.shell, rounds: u.fire.rounds } : null,
     shelter: shelterAt(g, u) < 1,
+    ...(g.t - u.hitAt < BLAST_SHOW ? { hit: true } : {}),
     auto: u.manualUntil <= g.t && (g.ai.includes(u.side) || g.auto.includes(u.id)),
     ...(u.watch !== undefined ? { watch: u.watch } : {}), ...(u.posts ? { posts: u.posts } : {}), ...(u.looks ? { looks: u.looks } : {}),
     ...(u.part ? { part: u.part } : {}), ...(u.att ? { att: u.att } : {}),
@@ -886,7 +902,7 @@ function build(g: GameState, side: Side, eventsAfter: number, all: boolean, visi
     tally: all ? { b: summary(g, 'b'), r: summary(g, 'r') } : { [side]: summary(g, side) },
     shots: g.shots.filter((s) => ids.has(s.from) && ids.has(s.to)),
     smokes: g.smokes.map((s) => ({ x: s.x, y: s.y, r: s.r })),
-    blasts: g.rounds.filter((s) => s.shell !== 'smoke' && (s.at <= g.t || all || s.side === side)).map((s) => ({ x: s.x, y: s.y, eta: Math.max(0, Math.ceil(s.at - g.t)) })),
+    blasts: blastsFor(g, side, all || vision === 'all', vision !== 'seen'),
     events: g.events.filter((e) => e.n > eventsAfter && (all || !e.to || e.to === side)),
     over: g.over,
     ...(all ? { all: true } : {}),

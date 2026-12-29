@@ -3,7 +3,7 @@ import type { Key } from './i18n';
 import { partSlots, soldiers, type OrgNode, type Stance, type UnitType } from '@tkm/engine';
 import { ROLES, entry, roleSidc, unitSidc, type Aff, type RoleKey } from './symbols';
 import type { LngLat } from './plan';
-import { offset } from './soldierview';
+import { metersPerPixel, offset } from './soldierview';
 import { ENEMY_KEYS, WHO_KEYS, type EnemyKey, type WhoKey } from './showmenu';
 import { parseUsed, type Used } from './freqsym';
 import { SHOW_KEYS, type ShowKey, type UnitTier } from './aggregate';
@@ -62,11 +62,17 @@ export interface Settings {
   used: Used;
   /** Väikseimast suurimani. Kui ükski pole nähtav, näidatakse tervet üksust. */
   levels: Level[];
+  /** Mis suumi vaikeväärtuste järgi `levels` salvestati (LEVELS_NEWS). */
+  levelsNews: number;
   /** Menüüde olek: avatud ja kinnitatud osad, Timeline, kinni lükatud küljemenüüd, kiirmenüü. */
   ui: { open: string[]; pins: string[]; timeline: boolean; /** Timeline’i sündmused on lahti; suletult on näha ainult kellaajad. */ tlOpen: boolean; hidden: string[]; /** Riba „Lahingutoimingud“: 0 ainult kiri, 1 üks rida, 2 kaks rida. */ quick: 0 | 1 | 2; news: number; /** Sündmuste logi on lahti. */ log: boolean; /** Abiline on lahti (nupp ülaribal). */ assist: boolean };
 }
 /** Kui menüüde ülesehitus muutub, suurenda seda: siis algavad avatud ja kinnitatud osad kõigil üks kord algusest. */
 const UI_NEWS = 3;
+/** Suumi vaikeväärtused muutusid (üksikvõitlejad 18 → 17): salvestatud vanad vaikeväärtused asendatakse üks kord, kasutaja enda muudetud jäävad. */
+const LEVELS_NEWS = 2, OLD_ZOOM: Record<Level['key'], number> = { ind: 18, pair: 17.3, team: 16.7, half: 16.2, group: 15.8 };
+/** Sellest suumist lähemal on üksikvõitlejad näha kõigil üksustel, mitte ainult ekraani keskel. */
+export const ALL_MEN_ZOOM = 17.5;
 export const DEFAULT_SETTINGS: Settings = {
   symbolSize: 26,
   rel: { part: 1, sqd: 1, plt: 1.15, coy: 1.3 },
@@ -87,11 +93,12 @@ export const DEFAULT_SETTINGS: Settings = {
   sound: true,
   used: { F: {}, H: {} },
   ui: { open: ['role', 'own', 'run', 'troops', 'orders', 'props', 'players'], pins: [], timeline: true, tlOpen: false, hidden: [], quick: 1, news: UI_NEWS, log: true, assist: false },
+  levelsNews: LEVELS_NEWS,
   levels: [
-    { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 18, enabled: true, echelon: '-' },
-    { key: 'pair', abbr: 'LP', label: 'l_pair', size: 2, minZoom: 17.3, enabled: true, echelon: '-' },
-    { key: 'team', abbr: 'MK', label: 'l_team', size: 3, minZoom: 16.7, enabled: true, echelon: 'A' },
-    { key: 'half', abbr: 'PJ', label: 'l_half', size: 4, minZoom: 16.2, enabled: true, echelon: 'A' },
+    { key: 'ind', abbr: '', label: 'l_ind', size: 1, minZoom: 17, enabled: true, echelon: '-' },
+    { key: 'pair', abbr: 'LP', label: 'l_pair', size: 2, minZoom: 16.7, enabled: true, echelon: '-' },
+    { key: 'team', abbr: 'MK', label: 'l_team', size: 3, minZoom: 16.4, enabled: true, echelon: 'A' },
+    { key: 'half', abbr: 'PJ', label: 'l_half', size: 4, minZoom: 16, enabled: true, echelon: 'A' },
     { key: 'group', abbr: 'GR', label: 'l_group', size: 6, minZoom: 15.8, enabled: false, echelon: 'A' },
   ],
 };
@@ -106,6 +113,8 @@ export function parseSettings(s: any): Settings {
     if (s && Array.isArray(s.levels)) {
       // vanemates seadetes võib mõni väli puududa
       const levels = DEFAULT_SETTINGS.levels.map((d) => ({ ...d, ...(s.levels.find((l: Level) => l.key === d.key) ?? {}) }));
+      if (s.levelsNews !== LEVELS_NEWS) levels.forEach((l, i) => { if (l.minZoom === OLD_ZOOM[l.key as Level['key']]) l.minZoom = DEFAULT_SETTINGS.levels[i].minZoom; });
+      s.levelsNews = LEVELS_NEWS;
       // vanemates seadetes oli üks linnuke "hybrid" pealiskihtide asemel
       const overlays = Array.isArray(s.overlays) ? s.overlays.map(String) : s.hybrid && s.basemap === 'foto' ? ['hybriid'] : [];
       // vanad seaded: vaikimisi aluskaart on nüüd topo
@@ -137,6 +146,8 @@ export function saveSettings(s: Settings) {
 let onSave: ((s: Settings) => void) | null = null;
 export function onSettingsSave(fn: (s: Settings) => void) { onSave = fn; }
 
+/** Üksikvõitleja märk: kaugemal väiksem, et 5–7 m vahega mehed üksteist ei kataks, aga lühend jääb loetavaks. */
+export const manSize = (s: Settings, lat: number, zoom: number) => Math.round(Math.min(sizeFor(s, 'part'), Math.max(16, 7 / metersPerPixel(lat, zoom))));
 /** Tingmärgi suurus pikslites antud liigi jaoks. */
 export const sizeFor = (s: Settings, k: RelKey | UnitTier) => Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX * 2, s.symbolSize * s.rel[k])));
 
