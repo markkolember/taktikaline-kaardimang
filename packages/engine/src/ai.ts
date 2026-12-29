@@ -7,8 +7,9 @@ import { droneAI } from './drones.js';
 import { runColumns } from './column.js';
 import { commitSecond, followPoint, holdPosts, linePoint, ride, staffFor, wingPoint } from './doctrine.js';
 import { sheetOf } from './enemy.js';
+import { SPACING, freeSpot } from './spacing.js';
 import { ahead, courseOf, flankPoint, holdPoint } from './commander.js';
-import { CONCEAL, Terrain, cellCenter, terrainAt } from './terrain.js';
+import { CONCEAL, Terrain, terrainAt } from './terrain.js';
 
 /**
  * Mängusisene arvuti: juhib vastast ja neid oma poole üksusi, mida ükski mängija ei juhi.
@@ -36,8 +37,6 @@ const LEVEL: Record<AiLevel, { think: number; memory: number; mass: boolean; smo
   /** Reageerib kiiresti, mäletab kaua, hoiab jõu koos. */
   hard: { think: 3, memory: 240, mass: true, smoke: true, drones: true, together: true },
 };
-/** Nii suur vahe (m) jäetakse oma üksuste vahele, kui neile kohta valitakse. */
-export const SPACING = 40;
 /** Kaitses loetakse selle raadiuse sees olev üksus positsioonil olevaks. */
 const HOLD_RADIUS = 500;
 const levelOf = (l?: AiLevel) => LEVEL[l ?? 'normal'];
@@ -307,22 +306,7 @@ function coverNear(g: GameState, u: Unit, x: number, y: number, r: number): Pt {
     const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d, c = CONCEAL[terrainAt(ter, px, py)] ?? 1;
     if (c < bc && passable(g, u, px, py) && gapTo(taken, px, py) >= SPACING) { bc = c; best = [px, py]; }
   }
-  return best ?? freeCell(g, u, x, y, taken) ?? [x, y];
-}
-
-/** Lähim vaba ruut, kuhu üksus pääseb: ringide kaupa punktist väljapoole, kuni 500 m. */
-function freeCell(g: GameState, u: Unit, x: number, y: number, taken: Pt[]): Pt | null {
-  const ter = g.scenario.terrain, cx = Math.floor(x / ter.cell), cy = Math.floor(y / ter.cell);
-  for (let r = 0; r * ter.cell <= 500; r++) {
-    let best: Pt | null = null, bd = Infinity;
-    for (let j = cy - r; j <= cy + r; j++) for (let i = cx - r; i <= cx + r; i++) {
-      if (Math.max(Math.abs(i - cx), Math.abs(j - cy)) !== r || i < 0 || j < 0 || i >= ter.w || j >= ter.h) continue;
-      const p = cellCenter(ter, j * ter.w + i), d = Math.hypot(p[0] - x, p[1] - y);
-      if (d < bd && passable(g, u, p[0], p[1]) && gapTo(taken, p[0], p[1]) >= SPACING) { bd = d; best = p; }
-    }
-    if (best) return best;
-  }
-  return null;
+  return best ?? freeSpot(g, u, [x, y]) ?? [x, y];
 }
 
 /** Eesmärk, mida vallutama saadetud üksus pole veel oma poolele saanud: missiooni sihtkohas ja üksus on selle juures. */

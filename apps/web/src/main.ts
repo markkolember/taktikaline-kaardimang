@@ -80,6 +80,8 @@ import { countdown, elapsed, passed, prepAct, prepLeft, remember, resume, type P
 import { ReplaySession, commandHtml, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
 import { centreUnits, manImage, metersPerPixel, moveArrow, watchArrow } from './soldierview';
 import { mergeUnits, tierOf, type ShowKey } from './aggregate';
+import { pushApart } from './declutter';
+import { ammoNote, supplyHtml, supplyLines, supplyNote, supplyOf } from './supply';
 import { TASKS, isTask, task, taskSvg } from './tasks';
 import { ORDERS, ORDER_GROUPS, canAim, canFireAt, SHELL_NAME, isFireAim, keyLabel, orderEnabled, type Aim, type OrderContext } from './orders';
 import { morph } from './morph';
@@ -824,13 +826,14 @@ function playSections(col?: Side): Section[] {
         ${x.why || x.end ? `<p class="small">${esc([x.why, x.end].filter(Boolean).join('. '))}</p>` : ''}
         <button data-fire="${esc(x.id)}" data-unit="${esc(x.unit)}" ${done || !session!.cmd.has(x.unit) || !v?.units.some((u) => u.id === x.unit) ? 'disabled' : ''}>${esc(t(done ? 'fireDoneT' : 'fireNow'))}</button></div>`;
     }).join('') : `<p class="small">${esc(t('noFires'))}</p>` };
+  const ammo: Section = { id: 'ammo', title: t('sec_ammo'), note: supplyNote(sc, own), body: supplyHtml(sc, own, esc) };
   const dmg: Section = { id: 'dmg', title: t('sec_dmg'), body: v ? damageHtml(reports, !!v.all, v.side, esc) : '' };
   const rep: Section = { id: 'rep', title: t('sec_rep'), body: `<div id="events">${reports.slice(-80).reverse().map(reportRow).join('')}</div>` };
   const brief: Section = { id: 'brief', title: t('sec_brief'), body: briefReadHtml(sides.flatMap(tiersOf).map((k) => [k, sc.briefs?.[k]]), nameOfUnit) };
   const common = !col || col === mainCol();
   return [
     roleSection(), ...(common ? [run, ...adminSection()] : []), brief,
-    { id: 'own', title: t('sec_own'), body: '', kids: [{ id: 'sit', title: t('sec_sit'), body: '', kids: gameSit(col) }, { id: 'bat', title: t('sec_bat'), body: '', kids: [fir, orders, mine] }] },
+    { id: 'own', title: t('sec_own'), body: '', kids: [{ id: 'sit', title: t('sec_sit'), body: '', kids: gameSit(col) }, { id: 'bat', title: t('sec_bat'), body: '', kids: [fir, orders, mine, ammo] }] },
     ...(common ? [{ id: 'log', title: t('sec_log'), body: '', kids: [rep, dmg] }] : []),
   ];
 }
@@ -2201,7 +2204,7 @@ function renderUnitInfo(body: HTMLElement) {
     ${gameSet.size > 1 ? `<p class="small">${esc(t('selectedN').replace('{n}', String(gameSet.size)))}</p>` : ''}
     ${meter(t('hp'), u.hp, 'hp')}
     ${own ? `<p>${men(u)}/${u.strength} ${esc(t('men'))}</p>
-      ${meter(t('ammo'), u.ammo ?? 0, 'am')}<p class="small">${esc(t('dosLeft'))}: ${((u.dos10 ?? 0) / 10).toLocaleString(lang() === 'en' ? 'en' : 'et')}</p>${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
+      ${meter(t('ammo'), u.ammo ?? 0, 'am')}${u.dos10 === undefined ? '' : `<p class="small">${supplyLines(supplyOf(session.scenario, u)).map(esc).join('<br>')}</p>`}${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
       <p class="small">${esc(t('task'))}: ${esc(unitStatus(u))}</p>
       ${spec.dismounted ? `<p class="small">${esc(digText(u))}</p>` : spec.armored && u.type !== 'boat' && (u.dug ?? 0) < 100 ? `<p class="small">${esc(t('hullHelp'))}</p>` : ''}
       ${spec.seats ? `<p class="small">${esc(seatsText(u))}</p>` : ''}${u.drones ? `<p class="small">${esc(droneText(u))}</p>` : ''}
@@ -2238,6 +2241,13 @@ const WATCH_ZOOM = 15;
 /** Üksused, mille nimi kataks lähedal oleva üksuse nime või märki: nende märk joonistatakse nimeta. Valitud üksus jääb alati nimega. */
 function crowded(list: MapUnit[], sel: Set<string>): Set<string> {
   const out = new Set<string>(), kept: { x: number; y: number; s: number }[] = [];
+  if (mode === 'play') {
+    // lahingus on märgid lahku lükatud: nimi on märgist vasakul ja jääb ära, kui seal on teise üksuse märk
+    const box = list.map((u) => { const q = map.project(u.pos); return { x: q.x, y: q.y, size: sizeFor(settings, tierOf(u.echelon)) }; }), by = pushApart(box);
+    const at = box.map((b, i) => ({ x: b.x + by[i][0], y: b.y + by[i][1], s: b.size }));
+    list.forEach((u, i) => { if (!sel.has(u.id) && at.some((b, j) => j !== i && b.x < at[i].x && at[i].x - b.x < at[i].s * 2.6 && Math.abs(b.y - at[i].y) < at[i].s)) out.add(u.id); });
+    return out;
+  }
   for (const u of [...list].sort((a, b) => +sel.has(b.id) - +sel.has(a.id))) {
     const p = map.project(u.pos), s = sizeFor(settings, tierOf(u.echelon));
     if (!sel.has(u.id) && kept.some((k) => Math.abs(k.x - p.x) < Math.max(k.s, s) * 1.8 && Math.abs(k.y - p.y) < Math.max(k.s, s) * 0.7)) out.add(u.id);
@@ -2258,6 +2268,7 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
       type: 'Feature', geometry: { type: 'Point', coordinates: d.pos },
       properties: {
         fid: u.id, ...(d.slots ? { slots: d.slots.join() } : {}), icon: img.id, ox: img.offset[0], oy: img.offset[1], sel: selected ? 1 : 0, r: size * 0.9, z: selected ? 1 : 0, op: u.opacity ?? 1,
+        ...(d.whole && !u.id.startsWith('drone:') ? { whole: size } : {}),
         ...(u.note && d.whole ? { hp: u.note, keep: sel.has(u.id) ? 1 : 0, hy: (size * 0.65) / 11 + 0.2 } : {}),
       },
     });
@@ -2305,7 +2316,20 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
       add(u, { pos: g.pos, sidc: unitSidc(u), designation: u.designation, whole: true }, sizeFor(settings, g.tier), g.members.some((m) => sel.has(m.id)));
     }
   }
+  if (mode === 'play') separate(out);
   return out;
+}
+
+/** Lahingus: kattuvad üksuste märgid lahku (declutter.ts), joon ja täpp näitavad tegelikku kohta. */
+function separate(list: Feature[]) {
+  const whole = list.filter((f) => f.properties!.whole), at = whole.map((f) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat));
+  pushApart(whole.map((f, i) => ({ x: at[i].x, y: at[i].y, size: f.properties!.whole }))).forEach(([dx, dy], i) => {
+    if (Math.hypot(dx, dy) < 3) return;
+    const p = whole[i].geometry as GeoJSON.Point, from = p.coordinates, to = map.unproject([at[i].x + dx, at[i].y + dy]).toArray();
+    whole[i].geometry = { type: 'Point', coordinates: to };
+    pairLinks.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [from, to] }, properties: { color: '#333333', solid: 1, lead: 1 } },
+      { type: 'Feature', geometry: { type: 'Point', coordinates: from }, properties: { color: '#333333' } });
+  });
 }
 
 /** Plaanis vaatavad võitlejad sinna, kuhu üksus läheb. */
@@ -4096,7 +4120,7 @@ function renderGame() {
       loss: Math.max(0, Math.min(10, Math.ceil((100 - u.hp) / 10 - 0.01))) / 10,
       alive: Math.ceil((look.roster.length * Math.max(0, u.hp)) / 100),
       stance: own ? u : undefined,
-      note: own ? `${Math.round(u.hp)}%${(u.supp ?? 0) >= PINNED ? ` · ${t('st_pinned')}` : ''}` : undefined,
+      note: own ? `${Math.round(u.hp)}%${(u.supp ?? 0) >= PINNED ? ` · ${t('st_pinned')}` : ''}${ammoNote(u.ammo)}` : undefined,
     };
   });
   for (const c of v.contacts) {

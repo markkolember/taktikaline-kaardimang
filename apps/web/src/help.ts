@@ -29,7 +29,7 @@ const H: Record<string, Txt> = {
   // --- mängu ajal
   'sec.run': { et: 'Mängu kell, paus, kiirus ja ajahüpe. Kiirust ja hüpet muudab ainult mängu looja või admin.', en: 'Game clock, pause, speed and time jump.' },
   'sec.orders': { et: 'Käsud valitud üksusele. Vali üksus kaardil või nimekirjast ja siis käsk; marsruudi puhul klõpsa kaardil punktid.', en: 'Orders for the selected unit.' },
-  'sec.units': { et: 'Sinu juhitavad üksused. Ribad näitavad: roheline – elujõud, kollane – laskemoon, punane – maha surutud.', en: 'Units you command. Bars: health, ammunition, suppression.' },
+  'sec.units': { et: 'Sinu juhitavad üksused. Ribad näitavad: roheline – elujõud, sinine – laskemoon, oranž – maha surutud.', en: 'Units you command. Bars: health, ammunition, suppression.' },
   'sec.fir': { et: 'Planeeritud tuleülesanded. „Ava tuli“ annab käsu kohe, kui üksus on alles ja sinu juhtida.', en: 'Planned fire tasks.' },
   'sec.dmg': { et: 'Kahjude hindamine: oma kahjud täpselt, vastase kahjud ainult selle järgi, mida oma üksused või droonid nägid.', en: 'Damage assessment.' },
   'sec.rep': { et: 'Ettekanded: mida üksused nägid ja mis juhtus. Klõps ettekandel viib kaardil selle kohta.', en: 'Reports. Click one to go there on the map.' },
@@ -173,6 +173,7 @@ const H: Record<string, Txt> = {
   'est.real': { et: 'Mäng algab nende üksustega. Poole oletused vastase kohta on katkendliku raami ja küsimärgiga.', en: 'The game starts with these units. A side’s estimates have a dashed frame and a question mark.' },
   'sec.ordFoeU': { et: 'Sinu oletus, kus vastase üksused võiksid olla ja mida teha: katkendliku raami ja küsimärgiga tingmärgid ning heledad manöövrinooled. Need ei osale mängus, ei dikteeri vastasele midagi ja teine pool neid ei näe.', en: 'Your guess of where enemy units may be and what they may do. They take no part in the game and the other side never sees them.' },
   'sec.ordAreas': { et: 'Kõrgema ülema antud alad: TAI (sihtmärgi huviala), NAI (nimetatud huviala, mida jälgida), koordineerimisala ja hävitusala (killzone). Vali tööriist, klõpsa kaardil nurgad ja vajuta Enter. Nime saab muuta paremal.', en: 'Areas given by the higher commander: TAI, NAI, coordination areas and kill zones. Pick a tool, click the corners and press Enter. Rename on the right.' },
+  'sec.ammo': { et: 'Iga üksuse laskemoon: kui palju on kaasas, kui palju on mängu algusest kulunud ja mitu päevavaru (DOS) on veel laos. Kaudtulel loetakse laske, otsetulel minuteid tuld. Üksus täiendab end oma algkohas (kuni 150 m), kui ta seisab ja minut aega on olnud rahulik. Päevanormi ja varu suurust saab enne mängu muuta: parem menüü, R1.', en: 'Ammunition of each unit: carried, used since the start and days of supply (DOS) in stock. A unit refills at its start position (within 150 m) when it stands still and it has been quiet for a minute. Set the norm and the stock before the game in the right menu, R1.' },
   'sec.ordHard': { et: 'Veetõkked, soo ja raba. Linnuke näitab samu alasid, mille järgi mäng liikumist arvutab. Puuduva ala saad juurde joonistada: vali tööriist, klõpsa nurgad ja vajuta Enter. Käsitsi joonistatud ala on märge kaardil, mängu liikumist see ei muuda.', en: 'Water, swamp and bog. The checkbox shows the same ground the game uses for movement. Hand-drawn areas are map marks only and do not change movement.' },
 };
 

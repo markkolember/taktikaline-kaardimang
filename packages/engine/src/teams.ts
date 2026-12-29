@@ -2,6 +2,7 @@ import type { GameState, Order, Pt, Side, Unit, UnitType } from './types.js';
 import { UNITS, canEnter } from './units.js';
 import { terrainAt } from './terrain.js';
 import { allUnits } from './transport.js';
+import { armsOf } from './arms.js';
 
 // --- Meeskonnad: jagu jaguneb väiksemateks osadeks, mida saab eraldi käsutada, ja ühineb uuesti ---
 
@@ -103,7 +104,7 @@ export function mergeTeams(g: GameState, u: Unit): Unit | null {
   const keep = near.find((x) => x.id === of) ?? u;
   const total = near.reduce((n, x) => n + x.strength!, 0);
   const mean = (f: (x: Unit) => number) => near.reduce((n, x) => n + f(x) * x.strength!, 0) / total;
-  const hp = mean((x) => x.hp), ammo = mean((x) => x.ammo), supp = mean((x) => x.supp), dug = mean((x) => x.dug);
+  const hp = mean((x) => x.hp), ammo = mean((x) => x.ammo), used = mean((x) => x.used ?? 0), dos = near.some((x) => x.dos !== undefined) ? mean((x) => x.dos ?? armsOf(g.scenario, x.type).dos) : undefined, supp = mean((x) => x.supp), dug = mean((x) => x.dug);
   const slots = near.flatMap((x) => x.part!.slots).sort((a, b) => a - b);
   const kit = near.reduce((k, x) => ({ fpv: k.fpv + (x.drones?.fpv ?? 0), isr: k.isr + (x.drones?.isr ?? 0) }), { fpv: 0, isr: 0 });
   if (kit.fpv || kit.isr) keep.drones = kit;
@@ -111,7 +112,7 @@ export function mergeTeams(g: GameState, u: Unit): Unit | null {
   // ühinetakse käsu saanud meeskonna juures ja jätkatakse tema teekonda
   Object.assign(keep, {
     x: u.x, y: u.y, path: u.path, route: u.route, pace: u.pace, roe: u.roe, mode: u.mode, digTo: u.digTo, mission: u.mission, manualUntil: u.manualUntil,
-    hp, ammo, supp, dug, strength: total, hitAt: Math.max(...near.map((x) => x.hitAt)),
+    hp, ammo, used, ...(dos === undefined ? {} : { dos }), supp, dug, strength: total, hitAt: Math.max(...near.map((x) => x.hitAt)),
     smoke: smokeCap(near.reduce((n, x) => n + x.smoke, 0)), attackedBy: [...new Set(near.flatMap((x) => x.attackedBy))],
   });
   if (slots.length === whole) { delete keep.part; keep.name = name; } else {

@@ -55,6 +55,8 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 #left .units .u small { display: block; font-size: 11px; opacity: .8; }
 #left .bars { display: block; margin-top: 3px; }
 #left .bars i { display: block; height: 3px; margin-top: 1px; border-radius: 2px; }
+#left .supply small { display: block; }
+#left .supply .low b { color: var(--acc); }
 .hp { background: #7bd88f; } .am { background: #6fb7ff; } .su { background: #ff8a3d; } .du { background: #c9a36a; }
 #left .units button.on .hp { background: #146c2e; } #left .units button.on .am { background: #0b4a8f; } #left .units button.on .su { background: #a52a00; }
 #left .row button { font-size: 11px; padding: 4px; justify-content: center; text-align: center; }

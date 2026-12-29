@@ -1,5 +1,5 @@
 import type { Pt, TerrainGrid, UnitType } from './types.js';
-import { cellAt, cellCenter } from './terrain.js';
+import { Terrain, cellAt, cellCenter } from './terrain.js';
 import { speedsOn } from './units.js';
 
 /**
@@ -62,6 +62,21 @@ export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNo
   const pts = simplify(g, type, from, cells.map((i) => cellCenter(g, i)));
   if (ok(cellAt(g, to[0], to[1]))) pts[pts.length - 1] = to;
   return pts;
+}
+
+/**
+ * Jalaväe teevalik: lage maa ja avatud tee on "kallimad" kui varjatud maastik, nii et jagu läheb lagendikust pigem metsa kaudu mööda,
+ * kui ring on kuni umbes kaks korda pikem. Kiirel liikumisel loeb aeg rohkem ja ring tehakse ainult siis, kui see on lühike.
+ * Järjekord on sama mis maastikuklassidel: lage, mets, soo, vesi, asula, suur tee, väike tee, kruusatee, metsarada.
+ */
+const FOOT = { careful: [3, 1, 1.8, 1, 1, 3.3, 3.3, 3, 1.3], fast: [1.8, 1, 1.4, 1, 1, 1.9, 1.9, 1.8, 1.1] } as const;
+const footCache = new WeakMap<object, Partial<Record<keyof typeof FOOT, Float32Array>>>();
+/** Lahtrite lisakulu jalaväele. `base` on vastase lehe enda teevalik (enemy.ts phaseCost): siis kehtivad mõlemad koos. */
+export function footCost(g: TerrainGrid, fast: boolean, base?: Float32Array): Float32Array {
+  const key = base ?? g.data, k = fast ? 'fast' : 'careful';
+  let by = footCache.get(key);
+  if (!by) footCache.set(key, (by = {}));
+  return (by[k] ??= Float32Array.from(g.data, (c, i) => (FOOT[k][c] ?? FOOT[k][Terrain.open]) * (base ? base[i] : 1)));
 }
 
 /** Jätab vahele punktid, kuhu saab otse minna sama maastikku mööda, et teekond poleks saehammas. */
