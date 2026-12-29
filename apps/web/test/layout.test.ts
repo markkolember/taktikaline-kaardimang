@@ -1301,7 +1301,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(await page.locator('#battle').isVisible()).toBe(false);
     if (!wide) await press('#radio .rhead');
     await press('[data-sp="30"]'); await press('#clockCtl [data-run="pause"]');
-    await expect.poll(() => page.locator('#radio .rep').count(), { timeout: 40_000 }).toBeGreaterThan(14);
+    await expect.poll(async () => `${Math.min(15, await page.locator('#radio .rep').count())} ${await page.locator('#clockBtn').textContent()} ${await page.locator('#clockCtl').textContent()}`, { timeout: 25_000 }).toMatch(/^15 /);
     await press('#clockCtl [data-run="pause"]');
     await expect.poll(async () => (await page.locator('.hud').textContent())!.includes('Paus')).toBe(true);
     const look = () => page.evaluate(() => {

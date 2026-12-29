@@ -285,7 +285,7 @@ function renderClock() {
   el.classList.toggle('late', now.late); el.classList.toggle('play', mode === 'play' && !realClock);
   // nupud vahetuvad ainult siis, kui kella seis muutub, muidu läheks klõps kaduma
   const html = clockCtl();
-  if (ctl.dataset.html !== html) { ctl.innerHTML = html; ctl.dataset.html = html; }
+  if (ctl.dataset.html !== html) { morph(ctl, html); ctl.dataset.html = html; }
 }
 
 // --- Planeerimise kella käik. Aeg läheb plaani sisse ja iga paari sekundi järel ka brauserisse eraldi ---
