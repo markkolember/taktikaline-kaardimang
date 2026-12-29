@@ -4,7 +4,8 @@ import { otherSide } from './types.js';
 import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
 import { UNITS, canEnter, speedsOn } from './units.js';
 import { armsOf, canShell, fireRange, loadOf, specOf } from './arms.js';
-import { findPath } from './path.js';
+import { findPath, footCost } from './path.js';
+import { betterEnd, followPace, onFoot, stepAside } from './spacing.js';
 import { routeOf } from './doctrine.js';
 import { lightAt } from './light.js';
 import { visionFactor } from './light.js';
@@ -281,7 +282,8 @@ function firePlans(g: GameState, vis: Record<Side, Set<string>>) {
 
 export function setPath(g: GameState, u: Unit, to: Pt): boolean {
   // arvuti juhitav vastane valib tee oma lehe järgi: mis teid ja maastikku ta eelistab või väldib (doctrine.ts)
-  const cost = routeOf(g, u), ter = g.scenario.terrain;
+  // jalavägi eelistab metsa ja muud varju lagedale (path.ts footCost)
+  const own = routeOf(g, u), ter = g.scenario.terrain, cost = onFoot(u) ? footCost(ter, u.pace === 'fast', own) : own;
   const p = (cost && findPath(ter, u.type, [u.x, u.y], to, 1_000_000, cost)) || findPath(ter, u.type, [u.x, u.y], to);
   if (!p) { u.path = []; return false; }
   u.path = p;
@@ -411,9 +413,16 @@ export function jump(g: GameState, until: number, sides: Side[], budgetMs = 50, 
 
 function move(g: GameState, dt: number) {
   const ter = g.scenario.terrain;
+  // sama punkti sattunud üksused lähevad ise lahku; kohalejõudmise ettekannet sellest ei tehta
+  const tidy = Math.floor(g.t / 5) !== Math.floor((g.t - dt) / 5);
   for (const u of g.units) {
+    const aside = tidy && u.supp < PINNED ? stepAside(g, u) : null;
+    if (aside && setPath(g, u, aside)) u.said.arrived = g.t + 60;
     const moving = u.path.length > 0 || u.route.length > 0;
     if (!u.path.length && u.route.length) setPath(g, u, u.route.shift()!);
+    // teekonna lõpus seisab juba oma üksus: minnakse tema kõrvale
+    const other = betterEnd(g, u);
+    if (other) setPath(g, u, other);
     stepFormation(u, dt);
     if (!u.path.length) {
       if (digIn(g, u, dt)) say(g, u, 'dugIn', 0, { dug: Math.floor(u.dug) });
@@ -423,7 +432,7 @@ function move(g: GameState, dt: number) {
     u.dug = 0;
     if (isArmor(u)) u.face = Math.atan2(u.path[0][1] - u.y, u.path[0][0] - u.x);
     const spec = UNITS[u.type];
-    let left = spec.speed * dt * PACE[u.pace].speed * (u.hp < 40 ? 0.7 : 1) * (1 - 0.7 * (u.supp / 100)) * obstacleAt(g, u)
+    let left = spec.speed * dt * PACE[u.pace].speed * (u.hp < 40 ? 0.7 : 1) * (1 - 0.7 * (u.supp / 100)) * obstacleAt(g, u) * followPace(g, u)
       * (u.type === 'boat' ? 1 : weatherMove(g.weather, isRoad(terrainAt(ter, u.x, u.y)) && terrainAt(ter, u.x, u.y) !== Terrain.track));
     while (left > 0 && u.path.length) {
       const [tx, ty] = u.path[0];
@@ -535,6 +544,7 @@ function coverAt(ter: Scenario['terrain'], t: Unit, trees = COVER[Terrain.forest
 function useAmmo(g: GameState, u: Unit, seconds: number) {
   const before = u.ammo;
   u.ammo = Math.max(0, u.ammo - (100 * seconds) / UNITS[u.type].ammoTime);
+  u.used = (u.used ?? 0) + before - u.ammo;
   if (before > 0 && u.ammo <= 0) say(g, u, 'ammoOut', 300);
   else if (before > 25 && u.ammo <= 25) say(g, u, 'ammoLow', 300);
 }
@@ -739,6 +749,8 @@ export interface UnitView {
   ammo?: number;
   /** Järelejäänud päevavarud kümnendiku täpsusega, korrutatud kümnega (server saadab täisarve). */
   dos10?: number;
+  /** Mängu algusest kulutatud laskemoon protsentides ühest täis varust. */
+  used?: number;
   /** Kaevumine 0–300: iga täis sada on üks tase. */
   dug?: number;
   digTo?: DigLevel;
@@ -833,7 +845,7 @@ export function heardBy(g: GameState, side: Side): (Sound & { id: string })[] {
 function ownView(g: GameState, u: Unit): UnitView {
   return {
     id: u.id, side: u.side, type: u.type, name: u.name, x: u.x, y: u.y, hp: u.hp, strength: u.strength!, firing: u.firing,
-    roe: u.roe, pace: u.pace, mode: u.mode, path: u.path, route: u.route, smoke: u.smoke, supp: Math.round(u.supp), ammo: Math.round(u.ammo), dos10: Math.round((u.dos ?? armsOf(g.scenario, u.type).dos) * 10),
+    roe: u.roe, pace: u.pace, mode: u.mode, path: u.path, route: u.route, smoke: u.smoke, supp: Math.round(u.supp), ammo: Math.round(u.ammo), used: Math.round(u.used ?? 0), dos10: Math.round((u.dos ?? armsOf(g.scenario, u.type).dos) * 10),
     dug: Math.round(u.dug * 100), digTo: u.digTo,
     ...(u.drones ? { drones: u.drones, isrIn: Math.max(0, Math.ceil(u.isrReady - g.t)) } : {}),
     fire: u.fire ? { x: u.fire.x, y: u.fire.y, shell: u.fire.shell, rounds: u.fire.rounds } : null,

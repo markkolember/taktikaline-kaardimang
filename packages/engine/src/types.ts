@@ -345,6 +345,8 @@ export interface Unit extends UnitPlan {
   ammo: number;
   /** Järelejäänud päevavarud (DOS), millest laskemoona täiendatakse. */
   dos?: number;
+  /** Mängu algusest kulutatud laskemoon protsentides ühest täis varust (100 = üks varu). */
+  used?: number;
   /** Kaevumine 0–3 (vt DigLevel): kasvab paigal olles ja vähendab kahju. */
   dug: number;
   /** Millise tasemeni kaevutakse. */
