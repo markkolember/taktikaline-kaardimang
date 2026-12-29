@@ -1111,7 +1111,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   }, 90_000);
 
   // Mänguproov 28.12.2026: aknad katsid lahingu ajal üksused, vastasel ei pakutud missioone ja sihtkohta pidi teist korda klõpsama.
-  it.each([[1400, 900], [390, 844]])('lahing: ettekanded ja abiline ei kata kaarti, paremklõps vastasel annab missiooni sinna, ekraan %i x %i', async (width, height) => {
+  it.each([[1400, 900], [390, 844]])('lahing: abiline ei kata kaarti, paremklõps vastasel annab missiooni sinna, ekraan %i x %i', async (width, height) => {
     const ctx = await fresh(`lahing${width}`, width, height), errors: string[] = [];
     const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
     const unit = (id: string, aff: string, dx: number) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff, echelon: 'B', hq: false, pos: [mid[0] + dx, mid[1]], designation: id, higher: '', info: '', roster: [], route: [], roe: 'hold' });
@@ -1132,7 +1132,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     /** Riba ei ulatu kaardi peale ja selle kõrgus ei sõltu sisust. */
     const bar = () => page.evaluate(() => {
       const m = document.querySelector('#map')!, c = m.getBoundingClientRect(), b = document.querySelector('#battle')!.getBoundingClientRect(), out: string[] = [];
-      for (const id of ['radio', 'advice']) {
+      for (const id of ['advice']) {
         const e = document.getElementById(id), r = e?.getBoundingClientRect();
         if (!e || !r) continue;
         if (m.contains(e) || r.top < c.bottom - 1) out.push(`${id} katab kaarti`);
@@ -1236,6 +1236,100 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const marks = () => page.evaluate(() => (window as any).tkm.map.queryRenderedFeatures({ layers: ['act-ring', 'act-text'] }).map((f: any) => f.properties.text));
     await expect.poll(marks, { timeout: 20_000 }).toContainEqual(expect.stringMatching(/laskmine|tule all/i));
     expect(await page.evaluate(() => { const l = (window as any).tkm.map.getStyle().layers.map((x: any) => x.id); return l.indexOf('act-text') < l.indexOf('sym'); })).toBe(true);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
+  // Markko 2026-12-29: kell, paus, nähtavus, mängija ning S1 ja S2 olid eri ridadel; kiirus peab olema ka kaardi paremas ülaservas.
+  it('lahing: kaardi ülaserva aknad on ühel real, kursori all suureneb ainult üks ja kiirus on ka kaardil', async () => {
+    const ctx = await fresh('uksrida', 1500, 900), errors: string[] = [];
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Rida' }));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
+    await page.waitForSelector('#mapspeed .spd');
+    const row = () => page.evaluate(() => {
+      const all = [...document.querySelectorAll('#mapshow .msh, .hud .tile, #whoami, #mapspeed, .maplibregl-ctrl-top-right .placefind')].map((e) => ({ id: e.id || e.className, r: e.getBoundingClientRect() })).filter((x) => x.r.width).sort((a, b) => a.r.left - b.r.left);
+      const out = all.slice(1).filter((x, i) => x.r.left < all[i].r.right - 0.5).map((x) => `${x.id} kattub eelmisega`), tiles = all.filter((x) => !x.id.includes('placefind'));
+      if (new Set(tiles.map((x) => Math.round(x.r.top))).size > 1) out.push('eri kõrgusel');
+      return { out, ids: tiles.map((x) => x.id), left: tiles.map((x) => Math.round(x.r.left)) };
+    });
+    // mõlemad menüüd lahti ja siis kinni, eri laiusega kaart
+    for (const [width, open] of [[1700, true], [1400, true], [1400, false], [1000, false], [830, false], [700, false], [640, false]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate((o: boolean) => { for (const c of ['hide-left', 'hide-right']) document.body.classList.toggle(c, !o); (window as any).tkm.map.resize(); }, open);
+      await page.mouse.move(width / 2, 500); await page.waitForTimeout(200);
+      const now = await row();
+      expect(now.out, `laius ${width}, menüüd ${open ? 'lahti' : 'kinni'}`).toEqual([]);
+      for (const x of ['whoami', 'mapspeed', 'tile el', 'showF', 'showH']) expect(now.ids.some((k: string) => k.includes(x)), x).toBe(true);
+      // teised aknad jäävad paigale
+      for (const sel of ['.hud .el', '#whoami', '#mapshow .showF']) {
+        await page.hover(sel); await page.waitForTimeout(50);
+        const size = await page.locator(`${sel}`).evaluate((e: HTMLElement) => { const b = e.querySelector('.big'); return b ? b.getBoundingClientRect().height : e.getBoundingClientRect().height; });
+        expect(size, `${sel} suureneb`).toBeGreaterThan(36);
+        const hov = await row(), i = now.ids.findIndex((x: string) => x.includes('mapspeed'));
+        expect(hov.left[i]).toBe(now.left[i]);
+        expect(hov.left.filter((x: number, k: number) => Math.abs(x - now.left[k]) > 2)).toEqual([]);
+      }
+    }
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await page.locator('#mapspeed [data-run]').last().click();
+    await expect.poll(() => page.locator('#mapspeed .spd').textContent()).toBe('1,5×');
+    expect(await page.locator('#clockCtl .spd').textContent()).toBe('1,5×');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
+  // Markko 2026-12-29: ettekanded kaardi peal vasakus servas, taust läbipaistev, keritav ning laius ja kõrgus muudetav.
+  it.each([[1400, 900], [390, 844]])('ettekanded: läbipaistev aken kaardi vasakus servas, keritav ja muudetava suurusega, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`ettekanne${width}`, width, height), errors: string[] = [], wide = width > 900;
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Ettekanded' }));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
+    await page.waitForSelector('#radio', { state: 'attached' });
+    await page.evaluate(() => { document.body.classList.add('hide-left', 'hide-right'); (window as any).tkm.map.resize(); document.querySelector('#toast')?.remove(); });
+    // eraldi riba all enam ei ole
+    expect(await page.locator('#battle').isVisible()).toBe(false);
+    if (!wide) await press('#radio .rhead');
+    await press('[data-sp="30"]'); await press('#clockCtl [data-run="pause"]');
+    await expect.poll(async () => `${Math.min(15, await page.locator('#radio .rep').count())} ${await page.locator('#clockBtn').textContent()} ${await page.locator('#clockCtl').textContent()}`, { timeout: 25_000 }).toMatch(/^15 /);
+    await press('#clockCtl [data-run="pause"]');
+    await expect.poll(async () => (await page.locator('.hud').textContent())!.includes('Paus')).toBe(true);
+    const look = () => page.evaluate(() => {
+      const e = document.querySelector('#radio')!, r = e.getBoundingClientRect(), m = document.querySelector('#map')!.getBoundingClientRect(), l = e.querySelector('.rlist')!;
+      return { in: r.left >= m.left && r.bottom <= m.bottom && r.top > m.top && r.right <= m.right, left: r.left - m.left, bottom: r.bottom, w: r.width, h: r.height, alpha: +getComputedStyle(e).backgroundColor.split(',')[3].replace(')', ''), top: l.scrollTop, end: l.scrollHeight - l.clientHeight, x: r.right, y: r.top, sideways: l.scrollWidth > l.clientWidth };
+    });
+    const a = await look();
+    expect(a.in).toBe(true); expect(a.left).toBeLessThan(60); expect(a.alpha).toBeLessThan(0.7); expect(a.sideways).toBe(false);
+    // rattaga kerimine liigutab ettekandeid, mitte kaarti
+    const zoom = () => page.evaluate(() => (window as any).tkm.map.getZoom()), z0 = await zoom();
+    expect(a.end).toBeGreaterThan(20); expect(a.top).toBeGreaterThan(a.end - 3);
+    await page.mouse.move(a.x - 60, a.bottom - 30); await page.mouse.wheel(0, -2000);
+    await expect.poll(async () => (await look()).top).toBe(0);
+    await page.mouse.wheel(0, 40); await expect.poll(async () => (await look()).top).toBeGreaterThan(0);
+    expect(await zoom()).toBe(z0);
+    // nurgast lohistades muutub suurus, vasak alumine nurk jääb paigale ja valik jääb pärast lehe värskendamist alles
+    const dx = wide ? 160 : -60, dy = wide ? 90 : 50;
+    await page.mouse.move(a.x - 1, a.y + 1); await page.mouse.down(); await page.mouse.move(a.x + dx, a.y - dy, { steps: 5 }); await page.mouse.up();
+    const b = await look();
+    expect(Math.abs(b.w - a.w - dx)).toBeLessThan(4); expect(Math.abs(b.h - a.h - dy)).toBeLessThan(4);
+    expect([b.left, b.bottom, b.in]).toEqual([a.left, a.bottom, true]);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tkm-settings')!).ui.logBox)).toEqual({ w: Math.round(b.w), h: Math.round(b.h) });
+    // üle kaardi suuremaks ei lähe
+    await page.mouse.move(b.x - 1, b.y + 1); await page.mouse.down(); await page.mouse.move(width - 5, 60, { steps: 5 }); await page.mouse.up();
+    expect((await look()).in).toBe(true);
+    // kinni jääb viimane ettekanne
+    await press('#radio .rhead');
+    expect(await page.locator('#radio .rep').count()).toBe(1); expect((await look()).h).toBeLessThan(130);
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);

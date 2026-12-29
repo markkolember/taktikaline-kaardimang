@@ -1,7 +1,7 @@
 // Markko 2026-12-29: seal, kus midagi toimub, on punane ring märkega; sisse suumides on iga mees oma ikooniga.
 import { describe, expect, it } from 'vitest';
 import type { SideView } from '@tkm/engine';
-import { Linger, actionText, actionsOf, groupActions } from '../src/actionmarks';
+import { Linger, actionFeatures, actionText, ringRadius, actionsOf, groupActions } from '../src/actionmarks';
 import { DEFAULT_SETTINGS, manSize, parseSettings, splitUnit } from '../src/settings';
 
 const unit = (id: string, side: 'b' | 'r', x: number, o: object = {}) => ({ id, side, type: 'inf', name: id, x, y: 0, hp: 100, strength: 8, firing: false, ...o });
@@ -19,6 +19,12 @@ describe('punased ringid', () => {
   it('lähestikku toimuv on üks ring mitme märkega, kuuldu jääb eraldi', () => {
     const m = groupActions([{ key: '1', kind: 'shoot', x: 0, y: 0 }, { key: '2', kind: 'hit', x: 20, y: 0 }, { key: '3', kind: 'heardFire', x: 10, y: 0 }], 50);
     expect(m.map((x) => actionText(x.kinds))).toEqual(['Tule all · laskmine', 'Kuuldud laskmine']);
+  });
+  it('igal ringil on märge ja see on väljaspool ringi, et mees selle ette ei jääks', () => {
+    for (const z of [12, 15, 17, 17.5, 19]) for (const f of actionFeatures([{ x: 0, y: 0, kinds: ['shoot'], heard: false }], (x, y) => [x, y], () => [], z)) {
+      expect(f.properties!.text).toBe('Laskmine');
+      expect(f.properties!.off * 13).toBeGreaterThan(ringRadius(z));
+    }
   });
   it('ring püsib hetke, pausil jääb seisma ja uues mängus algab tühjalt', () => {
     const l = new Linger(1000), a = [{ key: 'a', kind: 'shoot' as const, x: 0, y: 0 }];

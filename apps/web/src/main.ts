@@ -285,7 +285,7 @@ function renderClock() {
   el.classList.toggle('late', now.late); el.classList.toggle('play', mode === 'play' && !realClock);
   // nupud vahetuvad ainult siis, kui kella seis muutub, muidu läheks klõps kaduma
   const html = clockCtl();
-  if (ctl.dataset.html !== html) { ctl.innerHTML = html; ctl.dataset.html = html; }
+  if (ctl.dataset.html !== html) { morph(ctl, html); ctl.dataset.html = html; }
 }
 
 // --- Planeerimise kella käik. Aeg läheb plaani sisse ja iga paari sekundi järel ka brauserisse eraldi ---
@@ -556,7 +556,15 @@ function myNode(): OrgNode | null {
   const role = session?.role ?? currentRole();
   return role && role.kind === 'side' ? commandNode(orgNodes(), role) ?? squadOf(orgNodes(), role) : null;
 }
-const drawShowMenus = () => renderShowMenus($('map'), settings, session instanceof ReplaySession ? null : myNode(), esc, () => { saveSettings(settings); drawShowMenus(); renderPlanMap(); renderGame(); });
+/** Üks rida kaardi ülaservas: S1, S2, kell, kestus, punktid, ilm, kes ma olen ja paremas servas kiirus (Markko 2026-12-29). */
+function topRow(): HTMLElement {
+  let el = document.getElementById('maprow');
+  if (!el) { el = document.createElement('div'); el.id = 'maprow'; $('map').appendChild(el); }
+  return el;
+}
+/** Rea aken: real lühike tekst, kursori all kasvab ainult see aken ja näitab kogu teksti suurelt. Teised ei liigu. */
+const rowTile = (small: string, big = small, cls = '') => `<div class="tile ${cls}"><span class="sm">${small}</span><span class="big" aria-hidden="true">${big}</span></div>`;
+const drawShowMenus = () => renderShowMenus(topRow(), settings, session instanceof ReplaySession ? null : myNode(), esc, () => { saveSettings(settings); drawShowMenus(); renderPlanMap(); renderGame(); });
 // kaardikihi linnukesed käsu punktide sees: analüüs ja maastiku läbitavus
 $('left').addEventListener('change', (e) => {
   const x = e.target as HTMLInputElement, k = x.dataset.an as AnalysisKey | undefined;
@@ -2038,17 +2046,17 @@ function gotoReport(n: number) {
   if (e?.at && session) map.easeTo({ center: toLngLat(session.scenario.bbox, e.at[0], e.at[1]), zoom: Math.max(map.getZoom(), 14) });
 }
 
-/** Ettekanded ja abilise vihjed on ribal kaardi all, mitte kaardi peal: seal kataksid need üksusi ja võtaksid nende klõpsud endale. */
+/** Ettekanded on läbipaistvas aknas kaardi vasakus servas (Markko 2026-12-29), abilise vihjed ribal kaardi all. */
 let logOpen = false;
 function renderRadio() {
   const open = isNarrow() ? logOpen : settings.ui.log !== false, bar = $('battle');
   const battle = mode === 'play' && !!session && !!state;
-  bar.hidden = !battle && !ui.assist;
-  bar.classList.toggle('open', battle && open);
+  bar.hidden = !ui.assist;
   bar.classList.toggle('plan', !battle);
   renderAdvisor();
   // telefonis on logi kinni (näha on viimane sündmus ja kaotused), kuni mängija selle avab
-  renderEventLog(bar, mode === 'play' && session && state ? { view: state.view, reports, open } : null, reportRow, {
+  renderEventLog($('map'), battle ? { view: state!.view, reports, open, box: ui.logBox } : null, reportRow, {
+    size: (b) => { ui.logBox = b; saveSettings(settings); renderRadio(); },
     open: () => { if (isNarrow()) logOpen = !logOpen; else { settings.ui.log = settings.ui.log === false; saveSettings(settings); } renderRadio(); },
     pick: gotoReport,
   }, esc);
@@ -3936,7 +3944,7 @@ function quitGame() {
   session = null; state = null; mode = 'plan'; peers = { b: 0, r: 0, a: 0 };
   removeFog(); closeLook();
   document.getElementById('banner')?.remove();
-  document.getElementById('hud')?.remove();
+  document.getElementById('hud')?.remove(); document.getElementById('mapspeed')?.remove();
   fixing = false; renderWho();
   closeUnitMenu();
   renderRadio();
@@ -4158,7 +4166,7 @@ function renderGame() {
   setData(map, 'blasts', v.blasts.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: ll(s.x, s.y) }, properties: { eta: s.eta } })));
   // punased ringid: kuni umbes 55 piksli kaugusel toimuv on üks ring; salvestist kerides on näha ainult see hetk
   const now = actionsOf(v, settings.showE.sounds), acts = session instanceof ReplaySession || v.over ? now : lately.add(now, v.t, performance.now(), state.paused);
-  setData(map, 'actions', actionFeatures(groupActions(acts, 55 * metersPerPixel(map.getCenter().lat, map.getZoom())), ll, circle));
+  setData(map, 'actions', actionFeatures(groupActions(acts, Math.max(20, 55 * metersPerPixel(map.getCenter().lat, map.getZoom()))), ll, circle, map.getZoom()));
   setData(map, 'sounds', (settings.showE.sounds ? v.sounds : []).filter((x, k, l) => l.findIndex((y) => y.kind === x.kind && y.x === x.x && y.y === x.y) === k).map((x) => {
     const img = bubbleImage(x.kind);
     ensureImage(map, img);
@@ -4218,19 +4226,31 @@ function drawFog(light: number) {
 function renderWho() {
   let el = document.getElementById('whoami');
   if (!session || session instanceof ReplaySession || session.tom?.phase === 'wait') { el?.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.id = 'whoami'; $('map').appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'whoami'; topRow().appendChild(el); }
   const r = session.role, eye = state?.eye, adm = r.kind === 'admin';
   const sees = eye && mode === 'play' ? ` · ${t('youSee')}: ${t(`eye_${eye.vision}`)}${adm && eye.vision !== 'all' ? ` (${t(eye.side === 'b' ? 'sideB' : 'sideR')})` : ''}` : '';
   const text = (adm ? t('whoAdmin') : `${t(eye ? 'whoBoth' : 'whoPlayer')} · ${roleLabel(r)}`) + sees;
   el.className = adm ? 'adm' : r.kind === 'side' ? `p-${r.side}` : '';
-  if (el.textContent !== text) el.textContent = text;
+  el.classList.add('tile');
+  morph(el, `<span class="sm">${esc(text)}</span><span class="big" aria-hidden="true">${esc(text)}</span>`);
 }
 function renderHud(light: number) {
   let el = document.getElementById('hud');
-  if (!el) { el = document.createElement('div'); el.id = 'hud'; el.className = 'hud'; $('map').appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'hud'; el.className = 'hud'; topRow().appendChild(el); }
   const v = state!.view;
-  const html = `<div title="${esc(t('clockGame'))}"><small class="lb">${esc(t('hudClock'))}</small> ${clockAt(v.t)} <small>${esc(t(light > 0.95 ? 'day' : light > 0.05 ? 'dusk' : 'night'))}</small></div><div title="${esc(t('hudElapsedH'))}"><small class="lb">${esc(t('hudElapsed'))}</small> ${fmtTime(v.t)}${state!.paused ? ' · ' + esc(t('pause')) : ''}</div><div style="color:var(--blue)">${v.score.b}</div><div style="color:var(--red)">${v.score.r}</div><div>${state!.jumping ? '»' : `${state!.speed}×`}</div><div class="wx">${esc(weatherText(v.weather, false))}</div>`;
-  if (el.innerHTML !== html) el.innerHTML = html;
+  const lb = (k: Key) => `<small class="lb">${esc(t(k))}</small> `, sky = `<small>${esc(t(light > 0.95 ? 'day' : light > 0.05 ? 'dusk' : 'night'))}</small>`;
+  const time = `<b>${fmtTime(v.t)}</b>`, still = state!.paused ? ` · ${esc(t('pause'))}` : '', wx = esc(weatherText(v.weather, false));
+  const score = (sep: string, name: boolean) => (['b', 'r'] as Side[]).map((x) => `<span class="t-${x}">${name ? `${esc(t(x === 'b' ? 'sideB' : 'sideR'))} ` : ''}${v.score[x]}</span>`).join(sep);
+  morph(el, rowTile(`${clockAt(v.t)} ${sky}`, `${lb('hudClock')}${clockAt(v.t)} ${sky}`, 'ck') + rowTile(`${time}${still}`, `${lb('hudElapsed')}${time}${still}`, 'el')
+    + rowTile(score(' : ', false), score(' : ', true), 'pt') + (state!.jumping ? rowTile('»', esc(t('jumping')), 'jp') : '') + rowTile(wx, wx, 'wx'));
+  // kiirus on ka kaardi paremas ülaservas; järelarutelul on oma kerimisriba
+  const ctl = speedCtl();
+  let sp = document.getElementById('mapspeed');
+  if (!ctl) sp?.remove();
+  else {
+    if (!sp) { sp = document.createElement('div'); sp.id = 'mapspeed'; topRow().appendChild(sp); }
+    morph(sp, ctl);
+  }
 }
 
 // ---------------------------------------------------------------- mida siit näeb
