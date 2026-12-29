@@ -45,7 +45,8 @@ import { pickRole, roleBarHtml, roleLine } from './rolepick';
 import { openTacticEditor } from './tacticedit';
 import { enemySheet, loadEnemies, openEnemyEditor } from './enemyedit';
 import { codeHtml, infoCode } from './labels';
-import { renderAdvice } from './adviser';
+import { assistUrgent, renderAssist, type AssistState } from './adviser';
+import { battleTodo, planTips, planTodo, tomTodo } from './nextstep';
 import { applyRelief, loadOwnMaps } from './relief';
 import { createSky, skyText } from './sky';
 import { anyPin, panelClick, sectionsHtml, type Section } from './panels';
@@ -302,11 +303,12 @@ const roleTint = () => { const r = session?.role ?? currentRole(); return r?.kin
 /** Rolli nimi sildil: mängu juht sama nimega nagu väljal A. */
 const roleName = (r: Role | null) => (r?.kind === 'admin' ? t('playAdmin') : roleLabel(r));
 function renderTop() {
+  const todo = mode === 'plan' && !session ? planTodo(store.plan, planCtx()) : [];
   $('top').innerHTML = `
     <h1>${esc(t('appTitle'))}</h1>
     <div class="tabs">
       <button id="mPlan" class="${mode === 'plan' ? 'on' : ''}">${esc(t('plan'))}</button>
-      <button id="mPlay" class="${mode === 'play' ? 'on' : ''}">${esc(t('play'))}</button>
+      <button id="mPlay" class="${mode === 'play' ? 'on' : todo.length ? 'notyet' : ''}" ${todo.length ? `title="${esc(t('nxTodo').replace('{n}', String(todo.length)))}"` : ''}>${esc(t('play'))}</button>
     </div>
     <button id="clockBtn" title="${esc(t('clockSwitch'))}"></button><span id="clockCtl"></span>
     <label for="planName" class="small pn">${esc(t('planNameL'))}</label><input id="planName" value="${esc(store.plan.name)}" title="${esc(t('planNameH'))}" ${mode === 'play' || session ? 'disabled' : ''}>
@@ -321,7 +323,7 @@ function renderTop() {
   $('clockBtn').onclick = () => { realClock = !realClock; renderClock(); };
   renderClock();
   $('mPlan').onclick = () => { if (mode === 'play') quitGame(); };
-  $('mPlay').onclick = () => { joinAt = 0; openSec('players'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); };
+  $('mPlay').onclick = () => { if (todo.length) openAssist(true); joinAt = 0; openSec('players'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); };
   document.getElementById('saveNow')?.addEventListener('click', () => { openSec('games'); if (document.body.classList.contains('hide-right')) togglePanel('right', true); renderRight(); $('right').querySelector('#saveInfo')?.scrollIntoView({ block: 'center' }); });
   $('tlBtn').onclick = () => { ui.timeline = !ui.timeline; saveSettings(settings); renderTop(); renderTimeline(); };
   $<HTMLInputElement>('planName').onchange = (e) => store.change((p) => (p.name = (e.target as HTMLInputElement).value.slice(0, 80)));
@@ -1874,7 +1876,6 @@ function renderConfig(body: HTMLElement) {
     <label><input type="checkbox" id="c3d" ${s.relief ? 'checked' : ''}> ${esc(t('relief'))}${info('relief')}</label>
     ${s.relief ? `<label>${esc(t('exag'))}: <b id="cExV">${s.exag}×</b>${info('exag')}</label><input type="range" id="cEx" min="1" max="6" step="0.5" value="${s.exag}" style="width:100%" aria-label="${esc(t('exag'))}">` : ''}
     ${s.relief ? `<label><input type="checkbox" id="cBld" ${s.buildings3d ? 'checked' : ''}> ${esc(t('buildings3d'))}${info('buildings3d')}</label>` : ''}
-    <label><input type="checkbox" id="cAss" ${s.assist ? 'checked' : ''}> ${esc(t('assistOn'))}${info('assist')}</label>
     <h3>${esc(t('symbolSize'))}: <b id="cSizeV">${s.symbolSize}</b> px${info('symbolSize')}</h3>
     <input type="range" id="cSize" min="${SIZE_MIN}" max="${SIZE_MAX}" step="1" value="${s.symbolSize}" style="width:100%" aria-label="${esc(t('symbolSize'))}">
     <label>${esc(t('relSize'))}</label>
@@ -1896,7 +1897,6 @@ function renderConfig(body: HTMLElement) {
   if (ex) ex.oninput = () => { s.exag = +ex.value; $('cExV').textContent = `${s.exag}×`; saveSettings(s); applyRelief(map, s, false); };
   const bld = document.getElementById('cBld') as HTMLInputElement | null;
   if (bld) bld.onchange = () => { s.buildings3d = bld.checked; saveSettings(s); applyRelief(map, s, false); };
-  $<HTMLInputElement>('cAss').onchange = (e) => { s.assist = (e.target as HTMLInputElement).checked; saveSettings(s); renderAdvisor(); };
   $<HTMLInputElement>('cSize').oninput = (e) => { s.symbolSize = +(e.target as HTMLInputElement).value; $('cSizeV').textContent = String(s.symbolSize); changed(); };
   body.querySelectorAll<HTMLInputElement>('[data-rel]').forEach((c) => (c.oninput = () => {
     const k = c.dataset.rel as RelKey;
@@ -2025,8 +2025,10 @@ function gotoReport(n: number) {
 let logOpen = false;
 function renderRadio() {
   const open = isNarrow() ? logOpen : settings.ui.log !== false, bar = $('battle');
-  bar.hidden = !(mode === 'play' && session && state);
-  bar.classList.toggle('open', open);
+  const battle = mode === 'play' && !!session && !!state;
+  bar.hidden = !battle && !ui.assist;
+  bar.classList.toggle('open', battle && open);
+  bar.classList.toggle('plan', !battle);
   renderAdvisor();
   // telefonis on logi kinni (näha on viimane sündmus ja kaotused), kuni mängija selle avab
   renderEventLog(bar, mode === 'play' && session && state ? { view: state.view, reports, open } : null, reportRow, {
@@ -2105,13 +2107,46 @@ function drawCompass() {
   renderCompass($('map'), info, () => map.easeTo({ bearing: 0 }));
 }
 
-/** Abilise vihjed mängu ajal (adviser.ts); järelarutelus ja admini vaates neid ei ole. */
-function renderAdvisor() {
-  const live = mode === 'play' && !!session && !(session instanceof ReplaySession);
-  renderAdvice({ on: live && settings.assist, list: live ? state?.advice ?? [] : [], t: state?.view.t ?? 0, code: session?.scenario.id ?? '', esc,
-    pick: (id) => { const u = state?.view.units.find((k) => k.id === id); if (!u) return; selectUnits([id], false); const at = toLngLat(session!.scenario.bbox, u.x, u.y); map.easeTo({ center: at }); },
-    off: () => { settings.assist = false; saveSettings(settings); renderAdvisor(); toast(t('assistOffDone')); } });
+// --- Abiline (adviser.ts, nextstep.ts): nupust avanev soovitus, millega järgmisena tegeleda ---
+
+const planCtx = () => ({ side: sideOfPlan(), areaLock: rulesLock(), canAdd: mayAdd, saved: !!store.plan.op || savedKind() === 'saved' });
+/** Pool, kellena planeeritakse; mängu juhil puudub. */
+const sideOfPlan = (): Side | null => { const as = store.plan.op?.as; if (as) return as === 'a' ? null : as; const r = currentRole(); return r?.kind === 'side' ? r.side : null; };
+function assistState(): AssistState {
+  if (inTom()) return { code: session!.scenario.id, t: 0, advice: [], todo: null, items: tomTodo(store.plan, session!.tom!, session!.role.kind === 'side' ? session!.side : null, session!.isHost) };
+  if (session) {
+    const v = state?.view, replay = session instanceof ReplaySession, side = session.role.kind === 'side';
+    const items = v ? battleTodo({ over: !!v.over, paused: !!state!.paused, canPause: canPause(), replay, own: side ? commandedUnits() : [] }) : [];
+    return { code: session.scenario.id, t: v?.t ?? 0, advice: v && !v.over && !replay ? state!.advice ?? [] : [], todo: null, items };
+  }
+  const p = store.plan, c = planCtx(), todo = planTodo(p, c);
+  return { code: `plan:${p.op?.id ?? ''}:${p.name}`, t: 0, advice: [], todo, items: todo.length ? [] : [...planTips(p, c), { id: 'start', text: 'nxStart', start: true }] };
 }
+function openAssist(on: boolean) {
+  if (ui.assist === on) return;
+  ui.assist = on; saveSettings(settings);
+  renderRadio();
+}
+function renderAdvisor() {
+  const b = $('assistBtn'), s = assistState(), urgent = !ui.assist && assistUrgent(s);
+  b.innerHTML = `<i aria-hidden="true">💡</i><span>${esc(t('assist'))}</span>`;
+  b.title = t(urgent ? 'assistNew' : ui.assist ? 'assistOff' : 'assistOn');
+  b.setAttribute('aria-label', `${t('assist')}. ${b.title}`); b.setAttribute('aria-expanded', String(ui.assist));
+  b.classList.toggle('on', ui.assist); b.classList.toggle('new', urgent);
+  renderAssist(ui.assist ? s : null, esc, { close: () => openAssist(false), go: ({ item, unit }) => {
+    if (item?.start) return void openNewGame();
+    if (item?.where) return showPlace(item.where);
+    if (!unit) return;
+    if (mode === 'play') {
+      const u = state?.view.units.find((k) => k.id === unit);
+      if (u) { selectUnits([unit], false); map.easeTo({ center: toLngLat(session!.scenario.bbox, u.x, u.y) }); }
+      return;
+    }
+    const f = store.find(unit);
+    if (f?.kind === 'symbol') { setActive([unit]); if (isNarrow()) { togglePanel('left', false); togglePanel('right', false); } map.easeTo({ center: f.pos }); }
+  } });
+}
+$('assistBtn').onclick = () => openAssist(!ui.assist);
 
 /** Aeg tundides ja minutites, näiteks "2 h 30 min". */
 const hoursText = (min: number) => { const m = Math.max(1, Math.round(min)), h = Math.floor(m / 60); return [h ? `${h} h` : '', m % 60 || !h ? `${m % 60} min` : ''].filter(Boolean).join(' '); };
@@ -3457,7 +3492,8 @@ async function openNewGame(op?: GameDraft['op']) {
   const go = async (): Promise<boolean> => {
     const name = ng.name.trim(), side = (document.getElementById('gSide') as HTMLSelectElement | null)?.value as Side ?? sideOfRole(currentRole());
     if (!name) { toast(t('err_noName')); return false; }
-    if (!ng.op && !store.plan.area) { toast(t('needArea')); return false; }
+    const miss = ng.op ? [] : planTodo(store.plan, planCtx());
+    if (miss.length) { toast(t(miss[0].text)); return false; }
     const kind = playMode === 'aa' ? 'watch' : playMode === 'ah' ? 'ai' : 'host', help = playMode === 'hha', own = { name, pub: ng.pub };
     keepH = ng.keepH;
     if (ng.op) {
@@ -3686,7 +3722,7 @@ function onTom(e: TomEvent) {
     }
     renderLeft(); renderRight();
   }
-  renderTomWait(); renderClock();
+  renderTomWait(); renderClock(); renderAdvisor();
 }
 
 /** Mustand läheb serverisse hiljemalt poole sekundi pärast, et lukustamisel oleks seal viimane seis. */
@@ -4375,13 +4411,13 @@ placePanels();
 function renderAll() {
   renderTop(); renderLeft(); renderFlyout(); renderRight(); renderMapButtons(); renderHandles(); renderTimeline();
   if (mode === 'plan') renderPlanMap(); else renderGame();
-  renderTerrainOverlay(); renderTomWait(); renderClock(); renderScrub();
+  renderTerrainOverlay(); renderTomWait(); renderClock(); renderScrub(); renderRadio();
 }
 
 store.onChange(() => {
   if (mode !== 'plan') return;
   renderPlanMap(); renderTerrainOverlay();
-  if (!drag) { renderLeft(); renderRight(); renderTop(); renderTimeline(); }
+  if (!drag) { renderLeft(); renderRight(); renderTop(); renderTimeline(); renderAdvisor(); }
   queueSaved();
 });
 store.onChange(() => drafts.touch(store.replaced));

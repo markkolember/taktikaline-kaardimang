@@ -1094,13 +1094,17 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       return { out, map: Math.round(c.height), log: document.querySelectorAll('#radio .rep').length };
     });
     await page.waitForSelector('#radio');
+    // Abiline avaneb ainult nupust (Markko 2026-12-28)
+    expect(await page.locator('#advice').count()).toBe(0);
+    await page.click('#assistBtn');
     const early = await bar();
     expect(early.out).toEqual([]);
     // mäng algab pausil; poole mängu minuti järel on nii ettekandeid kui ka abilise vihje
     const paused = async () => (await page.locator('.hud').textContent())!.includes('Paus');
     await page.keyboard.press('Space'); await expect.poll(paused).toBe(false);
     await press('[data-sp="5"]');
-    await page.waitForSelector('#advice .adv', { timeout: 30_000 });
+    // vihje mängumootorilt, mitte ainult üldine soovitus
+    await page.waitForSelector('#advice .adv[data-id*=":"]', { timeout: 30_000 });
     await page.keyboard.press('Space'); await expect.poll(paused).toBe(true);
     expect((await bar()).log).toBeGreaterThan(0);
     const mark = (id: string) => page.evaluate(async (x: string) => {
@@ -1138,6 +1142,77 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.waitForSelector('#unitMenu [data-ms]');
     await press('#unitMenu [data-ms="move"]');
     expect(await page.locator('#toast').textContent()).toContain('Klõpsa kaardil');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
+  // Markko 2026-12-28: abiline avaneb klõpsuga, ütleb järgmise sammu ja loeb üles, mis on tegemata, kuni mängu alustada ei saa.
+  it.each([[1500, 900], [950, 700], [390, 844], [320, 640]])('abiline: järgmine samm ja tegemata sammud kuni mängu saab alustada, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`abiline${width}`, width, height), errors: string[] = [];
+    const ready = presetPlan('defend', blankTerrain()), bb = ready.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+    const unit = (id: string, aff: string) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff, echelon: 'B', hq: false, pos: mid, designation: id, higher: '', info: '', roster: [], route: [], roe: 'free' });
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...ready, name: 'Abiline', area: null, briefs: {}, layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [] }));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('#saveNow', { state: 'attached' });
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    const next = () => page.locator('#advice .next .tx').textContent(), todo = () => page.locator('#advice .todo li').allTextContents();
+    const change = (o: object) => page.evaluate((x: any) => (window as any).tkm.store.change((p: any) => Object.assign(p, x)), o);
+    /** Riba on tervenisti ekraanil, ei kata kaarti ja järgmine samm on kerimata loetav. */
+    const fits = () => page.evaluate(() => {
+      const b = document.querySelector('#battle')!.getBoundingClientRect(), m = document.querySelector('#map')!.getBoundingClientRect(), a = document.querySelector('#advice')!, out: string[] = [];
+      if (b.bottom > innerHeight + 1) out.push('riba ulatub ekraanist välja');
+      if (b.top < m.bottom - 1) out.push('riba katab kaarti');
+      if (m.height < 200) out.push('kaardile ei jää ruumi');
+      if (a.scrollWidth > a.clientWidth + 1) out.push('abiline on laiem kui riba');
+      for (const e of a.querySelectorAll('.next button')) { const r = e.getBoundingClientRect(); if (r.bottom > b.bottom + 1 || r.right > innerWidth + 1) out.push(`„${e.textContent}“ ei ole näha`); }
+      return out;
+    });
+
+    // kinni: riba ei ole; klõps avab, teine klõps sulgeb
+    expect(await page.locator('#battle').isVisible()).toBe(false);
+    expect(await topbar(page)).toEqual([]);
+    await page.click('#assistBtn');
+    expect(await page.locator('#assistBtn').getAttribute('aria-expanded')).toBe('true');
+    await page.click('#assistBtn');
+    expect(await page.locator('#battle').isVisible()).toBe(false);
+
+    // „Mäng“ ei ole veel võimalik: nupp on tuhm ja klõps toob tegemata sammud ette
+    expect(await page.locator('#mPlay').getAttribute('class')).toBe('notyet');
+    await press('#mPlay');
+    expect(await next()).toBe('Määra kaardil mänguala.');
+    expect(await todo()).toEqual(['Määra kaardil mänguala.', 'Pane sinised üksused mängualale.', 'Pane punased üksused mängualale.']);
+    expect(await fits()).toEqual([]);
+    await page.click('#advice .next [data-go]:not(.tx)');
+    await page.waitForSelector('#spot', { state: 'attached' });
+    await expect.poll(() => page.locator('#gArea').evaluate((e: HTMLElement) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }), { timeout: 3000 }).toBe(true);
+
+    // sammud kaovad loendist, kui need on tehtud
+    await change({ area: ready.area });
+    expect(await todo()).toEqual(['Pane sinised üksused mängualale.', 'Pane punased üksused mängualale.']);
+    await change({ features: [unit('sinine', 'F')] });
+    expect(await next()).toBe('Pane punased üksused mängualale.');
+    // mängu alustamise aken ütleb sama
+    await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
+    await expect.poll(() => page.locator('#toast').textContent()).toBe('Pane punased üksused mängualale.');
+    await page.locator('dialog.newgame [data-x]').click();
+    await change({ features: [unit('sinine', 'F'), unit('punane', 'H')] });
+    expect(await page.locator('#mPlay').getAttribute('class')).toBe('');
+    expect(await page.locator('#advice .todo > b').textContent()).toContain('Mängu saab alustada');
+    // soovitused on nüüd ees, aga neid saab vahele jätta
+    expect(await next()).toContain('Kirjuta kõrgema ülema käsk');
+    expect(await page.locator('#advice .todo > button.on').evaluate((e: HTMLElement) => e.getBoundingClientRect().bottom <= document.querySelector('#battle')!.getBoundingClientRect().bottom)).toBe(true);
+    expect(await fits()).toEqual([]);
+    while (await page.locator('#advice .next [data-ok]').count()) await page.locator('#advice .next [data-ok]').click();
+    await page.locator('#advice .next [data-go="start"]').last().click();
+    await page.waitForSelector('#ngGo'); await press('#ngGo');
+    await page.waitForSelector('#gQuit', { state: 'attached' });
+    // lahing algab pausil: üksus on käsuta ja mäng tuleb käima panna
+    await expect.poll(next, { timeout: 10_000 }).toContain('seisab ilma käsuta');
+    await page.locator('#advice .next [data-ok]').click();
+    expect(await next()).toContain('Mäng on pausil');
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);
