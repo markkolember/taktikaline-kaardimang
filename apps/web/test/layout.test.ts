@@ -1062,6 +1062,54 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 150_000);
 
+  // Markko 29.12.2026: „liiga seljas on üksused“ ja „laskemoona kulu ja DOS, kus on“
+  it.each([[1400, 900], [390, 844]])('lahing: lähestikku üksuste märgid ei kattu ja on klõpsatavad, laskemoon ja DOS on menüüs, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`vahed${width}`, width, height), errors: string[] = [];
+    const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+    const unit = (id: string, aff: string, dx: number, dy: number) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff, echelon: 'B', hq: false, pos: [mid[0] + dx, mid[1] + dy], designation: id, higher: '', info: '', roster: [], route: [], roe: 'hold' });
+    // kuus jagu 40 m vahega ja kaks täpselt samas punktis
+    const own = [...Array.from({ length: 6 }, (_, i) => unit(`j${i}`, 'F', i * 0.0007, 0)), unit('j6', 'F', 0, -0.002), unit('j7', 'F', 0, -0.002)];
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));
+      localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...base0, name: 'Vahed', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [...own, unit('punane', 'H', 0.02, 0)] }));
+    const page = await ctx.newPage();
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
+    await page.waitForSelector('#gQuit', { state: 'attached' });
+    await page.evaluate((c: number[]) => { document.body.classList.add('hide-left', 'hide-right'); const m = (window as any).tkm.map; m.resize(); m.jumpTo({ center: [c[0] + 0.0015, c[1] - 0.0005], zoom: 14 }); }, mid);
+    const marks = () => page.evaluate(async () => {
+      const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(), d = await m.getSource('symbols').getData();
+      return d.features.filter((f: any) => f.properties.icon && /^j/.test(f.properties.fid)).map((f: any) => { const q = m.project(f.geometry.coordinates); return { id: f.properties.fid, size: f.properties.whole, x: q.x + r.left, y: q.y + r.top }; });
+    }) as Promise<{ id: string; size: number; x: number; y: number }[]>;
+    await expect.poll(async () => (await marks()).length).toBe(8);
+    await page.waitForTimeout(500);
+    const list = await marks();
+    expect(list.flatMap((a, i) => list.slice(i + 1).filter((b) => Math.abs(a.x - b.x) < a.size * 1.5 && Math.abs(a.y - b.y) < a.size).map((b) => `${a.id} ja ${b.id} kattuvad`))).toEqual([]);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/margid-${width}.png` });
+    // klõps märgil valib just selle üksuse, ka nihutatud märgi puhul
+    const picked = async () => (await page.evaluate(async () => (await (window as any).tkm.map.getSource('symbols').getData()).features.filter((f: any) => f.properties.icon && f.properties.sel).map((f: any) => f.properties.fid))) as string[];
+    for (const id of ['j2', 'j7']) {
+      const at = (await marks()).find((x) => x.id === id)!;
+      await page.mouse.click(at.x, at.y);
+      await expect.poll(picked).toEqual([id]);
+    }
+    // vasak menüü D3.9: iga üksuse kulu, kaasas olev moon ja päevavaru
+    await page.evaluate(() => document.body.classList.remove('hide-left'));
+    for (const s of ['own', 'bat', 'ammo']) if (!(await page.locator(`#left [data-s="${s}"].open`).count())) await press(`#left [data-sec="${s}"]`);
+    const rows = page.locator('#left .supply button');
+    expect(await rows.count()).toBe(8);
+    expect(await rows.first().textContent()).toMatch(/Kaasas: 15\/15 min tuld \(1 DOS\)Kulunud: 0 min tuld \(0 DOS\)Varu laos: 3 DOS/);
+    expect(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#left .supply button, #left .supply small')].filter((e) => e.scrollWidth > e.clientWidth + 1).length)).toBe(0);
+    if (process.env.SHOTS) { await rows.first().scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/dos-${width}.png` }); }
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
   // Mänguproov 28.12.2026: aknad katsid lahingu ajal üksused, vastasel ei pakutud missioone ja sihtkohta pidi teist korda klõpsama.
   it.each([[1400, 900], [390, 844]])('lahing: ettekanded ja abiline ei kata kaarti, paremklõps vastasel annab missiooni sinna, ekraan %i x %i', async (width, height) => {
     const ctx = await fresh(`lahing${width}`, width, height), errors: string[] = [];

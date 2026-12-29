@@ -4,6 +4,7 @@ export * from './elevation.js';
 export * from './units.js';
 export * from './arms.js';
 export * from './path.js';
+export * from './spacing.js';
 export * from './light.js';
 export * from './sight.js';
 export * from './weather.js';
