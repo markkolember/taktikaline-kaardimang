@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  parseShell, gameAt, AI_LEVELS, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
+  mergeSide, plannedStarts, presentStarts, parseShell, gameAt, AI_LEVELS, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
   type AiLevel, type Replay, type Command, type Scenario, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { AiSide, ClientMsg, NewGame, Peers, ServerMsg } from './protocol.js';
@@ -347,6 +347,7 @@ export class Rooms {
         }
         return;
       }
+      if (m.t === 'foeStart') return this.send(ws, { t: 'foeStart', points: this.foeStart(room, player, m.side) });
       if (m.t === 'snapshot') return this.snapshot(room, player, String(m.name ?? ''));
       if (m.t === 'attach') return this.attach(room, player, m.attach, m.take === true);
       if (m.t === 'fix') return this.fix(room, player, m.fix);
@@ -702,6 +703,15 @@ export class Rooms {
       p.tomLast = key; p.tomAt = now;
       this.send(p.ws, { t: 'tom', tom });
     }
+  }
+
+  /** Vastase alguspunktid: TOM-i planeerimisel tema viimase mustandi järgi, lahingus ainult need, kust üksus ei ole ära liikunud. Enne kella käivitumist on olukord peidus. */
+  private foeStart(room: Room, p: Player, as?: Side): [number, number][] {
+    const foe: Side = (p.role.kind === 'side' ? p.role.side : as) === 'r' ? 'b' : 'r', { tom } = room, sc = room.game.scenario;
+    if (!tom || !tomPlanning(tom.phase)) return presentStarts(room.game, foe);
+    const part = tom.sides[foe]?.part;
+    // lahtimõtlemise ajal on mustandis ainult tekst, üksused on algplaani kohtadel
+    return plannedStarts(openScenario(tom, part ? mergeSide(sc, foe, part) : sc), foe);
   }
 
   private tomMessage(room: Room, player: Player, m: Extract<ClientMsg, { t: 'plan' | 'ready' }>) {

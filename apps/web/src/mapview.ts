@@ -11,7 +11,7 @@ import { registerLest } from './lest';
 import { addHeads } from './soldierview';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
-export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'actions', 'look', 'watch', 'analysis'] as const;
+export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'actions', 'look', 'watch', 'analysis', 'foestart'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 /** Nihe kahest arvulisest omadusest. Massiivi omaduseks panna ei saa: MapLibre muudab selle paani uuesti lugedes
@@ -206,6 +206,15 @@ function addOverlayLayers(map: MLMap) {
     layout: { 'text-field': ['get', 'hp'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': offsetOf('hx', 'hy'), 'text-padding': 1, 'text-allow-overlap': !!sel },
     paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+
+  // vastase alguspunktid ja rünnakusuund (foestart.ts): kõige peal ja kollase äärega, et need muust eristuksid
+  const fs = (role: string): any => ['==', ['get', 'role'], role];
+  map.addLayer({ id: 'fs-fill', type: 'fill', source: 'foestart', filter: fs('fill'), paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'opacity'] } });
+  map.addLayer({ id: 'fs-case', type: 'line', source: 'foestart', filter: fs('line'), paint: { 'line-color': '#f2b631', 'line-width': ['+', ['get', 'width'], 6], 'line-opacity': 0.7 } });
+  for (const dash of [0, 1]) map.addLayer({ id: `fs-line${dash}`, type: 'line', source: 'foestart', filter: ['all', fs('line'), ['==', ['get', 'dash'], dash]], paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], ...(dash ? { 'line-dasharray': [3, 2] } : {}) } });
+  map.addLayer({ id: 'fs-ring', type: 'circle', source: 'foestart', filter: fs('start'), paint: { 'circle-radius': 13, 'circle-color': '#fff', 'circle-opacity': 0.75, 'circle-stroke-color': '#f2b631', 'circle-stroke-width': 4 } });
+  map.addLayer({ id: 'fs-dot', type: 'circle', source: 'foestart', filter: fs('start'), paint: { 'circle-radius': 7, 'circle-color': ['get', 'color'] } });
+  map.addLayer({ id: 'fs-label', type: 'symbol', source: 'foestart', filter: fs('label'), layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-allow-overlap': true }, paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#fff', 'text-halo-width': 2 } });
 
   // joonistamine ja tippude käepidemed
   map.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': ['coalesce', ['get', 'color'], '#f2b631'], 'line-width': 2, 'line-dasharray': [2, 2] } });

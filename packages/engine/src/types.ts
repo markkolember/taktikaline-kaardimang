@@ -335,6 +335,8 @@ export interface Unit extends UnitPlan {
   /** Kes viimati tema pihta tulistas (enesekaitse jaoks). */
   attackedBy: string[];
   home: Pt;
+  /** On alguspunktist ära liikunud (startpoints.ts). */
+  gone?: true;
   /** Allesjäänud suitsugranaadid. */
   smoke: number;
   pace: Pace;

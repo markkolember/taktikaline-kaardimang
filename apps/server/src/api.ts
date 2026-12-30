@@ -596,6 +596,7 @@ export class Api {
         const name = String(b.name ?? '').trim().slice(0, 80) || 'Operatsioon';
         try {
           if (act === 'get') return send(200, this.ops.get(Number(b.id), u, b.role));
+          if (act === 'start') return send(200, { points: this.ops.foeStart(Number(b.id), u, b.role) });
           if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000), { rev: Number.isInteger(b.rev) ? b.rev : null, from: Number.isInteger(b.from) ? b.from : null }) });
           if (act === 'meta') { this.ops.meta(Number(b.id), b); return send(200, { ops: this.ops.list(true) }); }
           if (act === 'free') { this.ops.free(Number(b.id)); return send(200, { ok: true }); }
