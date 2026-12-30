@@ -4,7 +4,7 @@ import {
 } from '@tkm/engine';
 import { SHELL_NAME } from './orders';
 import { reportLevel } from './reports';
-import { api } from './account';
+import { api, currentRole } from './account';
 import { t, type Key } from './i18n';
 import { esc } from './orderbook';
 import type { Session } from './session';
@@ -129,7 +129,7 @@ export class ReplaySession implements Session {
 
 /** Laeb salvestise serverist. Server annab selle ainult osalejale või adminile ja alles pärast mängu lõppu. */
 export async function loadReplay(code: string): Promise<ReplaySession> {
-  const r = await api<any>('/api/aar', { code });
+  const r = await api<any>('/api/aar', { code, role: currentRole() });
   return new ReplaySession({ scenario: parseScenario(r.head.scenario), ai: r.head.ai ?? [], command: r.head.command, frames: r.frames, plan: r.head.plan ?? [], hide: r.head.hide, over: { winner: r.info.winner ?? null, reason: r.info.reason } }, r.name, code);
 }
 

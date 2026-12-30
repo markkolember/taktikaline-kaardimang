@@ -11,7 +11,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  AI_LEVELS, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  AI_LEVELS, isSideMark, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, copyBrief, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BBox, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsRad, milsTo, crewOf, type Formation, partSlots, rootOf, type MissionKind, type Order, type Stance, lineTime,
 } from '@tkm/engine';
@@ -68,7 +68,7 @@ import { copyText, formHtml as newGameHtml, gamesHtml, joinCodeHtml, loadView, s
 import { DraftSync, type Link } from './draft';
 import { baseOf, getBases, markSaved, retitle, nextName, saveState, setBases } from './saved';
 import { estimateHtml, estimated, foeAff, foeReal, ownAff, realHtml } from './estimate';
-import { canChange, canEdit, canPlace, canSetUp, sideNow, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
+import { canChange, canEdit, canPlace, canSetUp, concealed, sideNow, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
@@ -1107,7 +1107,7 @@ function fillUnitMenu() {
         ...(sides.length ? [['pick', 'pickArea'] as [string, Key]] : []), ['symbol', 'addSymbol'], ['undo', 'undo'], ['redo', 'redo'], ...(store.plan.area ? [['look', 'look'] as [string, Key]] : [])], esc);
     } else if (ids.length > 1) {
       el.innerHTML = planGroupMenu(t('selectedN').replace('{n}', String(ids.length)), st + matesHtml() + groupRow(ids.length, esc), { mission: plannedSel().length > 0, route: movable().some((x) => ids.includes(x.id) && x.route.length > 0), here: !!menuTo }, esc);
-    } else if (f.kind === 'graphic') el.innerHTML = graphicMenu(graphicTitle(f.gtype, f), { can: canChange(store.plan, f) && !store.locked, name: f.label, color: f.color, bend: canBend(f) }, esc);
+    } else if (f.kind === 'graphic') el.innerHTML = graphicMenu(graphicTitle(f.gtype, f), { can: canChange(store.plan, f) && !store.locked, name: f.label, color: f.color, bend: canBend(f), sided: isSideMark(f.gtype) }, esc);
     else el.innerHTML = unitMenuFrame([f.designation, f.app6 ? app6Name(f.app6) : nameOf(entry(f.key))].filter(Boolean).join(' '), menuTab,
       planUnitMenu(menuTab, { can: canPlace(store.plan, f) && !store.locked, side: planSide(), name: f.designation, mission: plannedSel().length > 0, route: f.route.length > 0, here: !!menuTo }, esc), esc, realHtml(f, sideNow(store.plan), esc) + (menuTab === 'plan' ? estimateHtml(store.plan, f, orgNodes(), canPlace(store.plan, f) && !store.locked, esc) : '') + st + matesHtml() + groupRow(ids.length, esc));
   }
@@ -1875,11 +1875,12 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
     <select id="gType">${sameShape.map((g) => `<option value="${g}" ${g === f.gtype ? 'selected' : ''}>${esc(graphicTitle(g, f))}</option>`).join('')}</select>
     <label>${esc(t('label'))}</label><input id="gLabel" value="${esc(f.label)}">
     <label>${esc(t('color'))}</label>
-    <select id="gColor">${(['b', 'r', 'k'] as const).map((c) => `<option value="${c}" ${c === f.color ? 'selected' : ''}>${esc(t(('c_' + c) as Key))}</option>`).join('')}</select>
+    <select id="gColor">${(!isSideMark(f.gtype) ? ['b', 'r', 'k'] as const : f.color === 'k' ? ['k', 'b', 'r'] as const : ['b', 'r'] as const).map((c) => `<option value="${c}" ${c === f.color ? 'selected' : ''}>${esc(t(c === 'k' && isSideMark(f.gtype) ? 'noSideS' : ('c_' + c) as Key))}</option>`).join('')}</select>
+    ${isSideMark(f.gtype) && f.color === 'k' ? `<p class="warnp">${esc(t('noSide'))}</p>` : ''}
     ${isWork(f.gtype) ? `<p class="small">${esc(t('worksColor'))}</p>` : ''}
     <h3>${esc(t('vertices'))} (MGRS)</h3>
     ${f.coords.map((p, i) => `<input data-vi="${i}" value="${esc(toMgrs(p))}" style="margin-bottom:3px">`).join('')}`;
-  $<HTMLSelectElement>('gType').onchange = (ev) => upd((x: GraphicFeature) => (x.gtype = (ev.target as HTMLSelectElement).value as GraphicType));
+  $<HTMLSelectElement>('gType').onchange = (ev) => upd((x: GraphicFeature) => { x.gtype = (ev.target as HTMLSelectElement).value as GraphicType; if (x.color === 'k' && isSideMark(x.gtype)) x.color = planSide(); });
   $<HTMLInputElement>('gLabel').onchange = (ev) => upd((x: GraphicFeature) => (x.label = (ev.target as HTMLInputElement).value.slice(0, 60)));
   $<HTMLSelectElement>('gColor').onchange = (ev) => upd((x: GraphicFeature) => recolour(store.plan, x, (ev.target as HTMLSelectElement).value as 'b'));
   body.querySelectorAll<HTMLInputElement>('[data-vi]').forEach((inp) => (inp.onchange = () => {
@@ -2097,7 +2098,7 @@ function situation(): Situation | null {
   const { key: area, grid } = planTerrain(a);
   return {
     side, area, grid, ll: (x, y) => toLngLat(a.bbox, x, y), foes: list(otherSide(side)), own: list(side),
-    goals: p.features.flatMap((f) => (f.kind === 'graphic' && f.gtype === 'objective' && f.coords.length ? [at([f.coords.reduce((n, c) => n + c[0], 0) / f.coords.length, f.coords.reduce((n, c) => n + c[1], 0) / f.coords.length])] : [])),
+    goals: p.features.flatMap((f) => (f.kind === 'graphic' && f.gtype === 'objective' && f.coords.length && !concealed(p, f) ? [at([f.coords.reduce((n, c) => n + c[0], 0) / f.coords.length, f.coords.reduce((n, c) => n + c[1], 0) / f.coords.length])] : [])),
   };
 }
 const drawAnalysis = () => renderAnalysis(map, settings.analysis, settings.analysis.length ? situation() : null, () => { renderPlanMap(); renderGame(); });
@@ -2370,7 +2371,7 @@ function renderPlanMap() {
   // reservis olevat märki kaardil ei ole
   const me = currentRole(), isEst = (f: Plan['features'][number]) => !!f.est;
   // mängija ei näe teise poole vastase analüüsi ka siis, kui samas brauseris on mõlema poole plaan
-  const vis = p.features.filter((f) => layerVisible(f.layer) && !(f.kind === 'symbol' && f.reserve)
+  const vis = p.features.filter((f) => layerVisible(f.layer) && !(f.kind === 'symbol' && f.reserve) && !concealed(p, f)
     && !(f.est && ((me?.kind === 'side' && f.est !== me.side) || (!settings.estMap && f.est === planSide()))));
   const graphics = vis.filter((f): f is GraphicFeature => f.kind === 'graphic').sort((a, b) => +isEst(a) - +isEst(b));
   const symbols = vis.filter((f): f is SymbolFeature => f.kind === 'symbol');
@@ -2389,7 +2390,7 @@ function renderPlanMap() {
   setData(map, 'watch', symbols.filter((s) => s.watch !== undefined).flatMap((s) => watchArrow(s.pos, s.watch!, map.getZoom(), sizeFor(settings, tierOf(s.echelon)) * 0.9, 45)));
   const frame = areaBox ?? p.area?.bbox;
   setData(map, 'area', frame ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: bboxRing(frame) }, properties: {} }] : []);
-  const sel = store.find(selected);
+  const found = store.find(selected), sel = found && !concealed(p, found) ? found : null;
   // TOM: kui kaugele valitud üksust algkohast nihutada tohib
   const from = tomFrom(sel?.id), lim = session?.tom?.set.moveM;
   setData(map, 'rings', from && lim && inTom() && canPlace(p, sel!) ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: circle(from, lim, 64) }, properties: { color: '#f2b631' } }] : []);
@@ -2983,7 +2984,7 @@ async function openMine(id: number): Promise<boolean> {
 /** Teise kasutaja avalikust plaanist tehakse oma koopia ja avatakse see. */
 async function openShared(id: number, fresh = false): Promise<boolean> {
   if (!(await settle('open'))) return false;
-  const r = await api<{ plan: PlanMeta & { data: unknown }; created: boolean }>('/api/plans/copy', { id, fresh });
+  const r = await api<{ plan: PlanMeta & { data: unknown }; created: boolean }>('/api/plans/copy', { id, fresh, role: currentRole() });
   // koopia ei võta kaasa looja planeerimise kella
   openPlan(r.created ? { ...r.plan, data: { ...(r.plan.data as object), prep: undefined } } : r.plan);
   toast(t(r.created ? 'shCopied' : 'shOpened').replace('{n}', r.plan.name));
@@ -4210,7 +4211,7 @@ function renderGame() {
   }) : [];
   // oma poole ja ühised joonised plaanist ning leitud vastase kaitserajatised
   const known = new Map<string, Graphic>();
-  for (const g of scn.graphics ?? []) if (v.all || (g.est ?? g.color) === v.side || g.color === 'k') known.set(g.id, g);
+  for (const g of scn.graphics ?? []) if (v.all || seesMark(g, v.side)) known.set(g.id, g);
   for (const g of v.works) known.set(g.id, g);
   const drawings = [...known.values()].filter((g) => g.pts.length && shows(g.gtype, g.color, v.side) && (settings.showHard || !isObstacle(g.gtype))).flatMap((g) =>
     graphicToGeoJSON({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.outer ? { outer: g.outer } : {}), ...(g.sched ? { sched: g.sched } : {}), ...(g.up ? { up: true as const } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, coords: g.pts.map((p) => ll(p[0], p[1])) }));
@@ -4371,7 +4372,7 @@ function lookout(): (Lookout & { bbox: [number, number, number, number]; aim?: P
   if (pos[0] < bbox[0] || pos[0] > bbox[2] || pos[1] < bbox[1] || pos[1] > bbox[3]) return null;
   const at = (ll: LngLat) => { const [x, y] = toLocal(bbox, ll[0], ll[1]); return { x, y }; };
   const { x, y } = at(pos);
-  const vis = p.features.filter((k) => layerVisible(k.layer) && !(k.kind === 'symbol' && k.reserve));
+  const vis = p.features.filter((k) => layerVisible(k.layer) && !concealed(p, k) && !(k.kind === 'symbol' && k.reserve));
   const objs = vis.flatMap((k) => (k.kind === 'graphic' && k.gtype === 'objective' && k.coords.length ? [{ ...at([0, 1].map((i) => k.coords.reduce((n, c) => n + c[i] / k.coords.length, 0)) as LngLat), name: `OBJ ${k.label}`, color: '#f2b631' }] : []));
   const nameOfSymbol = (k: SymbolFeature) => [k.designation, k.app6 ? '' : nameOf(entry(k.key))].filter(Boolean).join(' ');
   return { bbox, grid: planTerrain(p.area).grid, x, y, name: (f?.kind === 'symbol' && nameOfSymbol(f)) || t('lookPoint'), vision: UNITS[type ?? 'inf'].vision, light: lightAt(planLight(p), 0),

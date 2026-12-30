@@ -81,11 +81,20 @@ export function firesOf(sc: Pick<Scenario, 'briefs'>, s: Side): FireTask[] {
 
 // --- Mida pool tohib näha: vastase üksused, joonised ja käsk jäetakse välja ---
 
+/** Joonised, millel on alati oma pool: vastutusala, piirjoon ja kontrollalad. Vastaspool neid ei näe üheski vaates. */
+const SIDE_MARKS = ['area', 'boundary', 'tai', 'nai', 'coord', 'killzone'];
+export const isSideMark = (gtype: string) => SIDE_MARKS.includes(gtype);
+type Mark = { gtype: string; color: string; est?: Side; up?: boolean };
+/** Kas pool tohib joonist näha: enda oma, enda hinnang või ühine must. Must vastutusala on ilma pooleta (vana plaan) ja seda näeb ainult mängu juht. */
+export const seesMark = (g: Mark, side: Side) => (g.est ?? g.color) === side || (g.color === 'k' && !isSideMark(g.gtype));
+/** Teise poole vastutusala või kõrgema ülema antud märk: peidus ka seal, kus muud vastase joonised on näha (jagatud kiht, enda plaan, järelarutelu). */
+export const foreignMark = (g: Mark, side: Side) => !seesMark(g, side) && (isSideMark(g.gtype) || !!g.up);
+
 export function scenarioForSide(sc: Scenario, side: Side): Scenario {
   const mine = tiersOf(side);
   return {
     ...sc, tactics: undefined, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined, enemy: sc.enemy?.[side] ? { [side]: sc.enemy[side] } : undefined,
-    units: sc.units.filter((u) => u.side === side), ...(sc.reserve ? { reserve: sc.reserve.filter((u) => u.side === side) } : {}), graphics: sc.graphics?.filter((w) => (w.est ?? w.color) === side || w.color === 'k'),
+    units: sc.units.filter((u) => u.side === side), ...(sc.reserve ? { reserve: sc.reserve.filter((u) => u.side === side) } : {}), graphics: sc.graphics?.filter((w) => seesMark(w, side)),
     briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).filter(([k]) => mine.includes(k as BriefTier))),
   };
 }
