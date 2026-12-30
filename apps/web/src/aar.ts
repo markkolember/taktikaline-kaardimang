@@ -91,6 +91,8 @@ export class ReplaySession implements Session {
     const to = dir > 0 ? ts.find((x) => x > this.t + 1) ?? this.end : [...ts].reverse().find((x) => x < this.t - 1) ?? 0;
     this.seek(to);
   }
+  /** Kerib minuti tagasi või edasi. Planeerimise ajal liigub ühe sammu, algusest tagasi viib planeerimisse. */
+  skip(dir: 1 | -1) { if (this.step !== null || (dir < 0 && this.t < 1)) this.jumpKey(dir); else this.seek(this.t + dir * 60); }
   watch(who: Who) { this.who = who; this.side = who === 'r' ? 'r' : 'b'; this.emit(); }
 
   order() { /* salvestises käske ei anta */ }

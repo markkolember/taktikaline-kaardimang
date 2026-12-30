@@ -77,6 +77,7 @@ import { echelonName } from './rood';
 import { presetPlan, presetsHtml } from './presets';
 import { Linger, actionFeatures, actionsOf, groupActions } from './actionmarks';
 import { countdown, elapsed, passed, prepAct, prepLeft, remember, resume, type PrepAct } from './planclock';
+import { overHtml, trimReports } from './endex';
 import { ReplaySession, commandHtml, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
 import { centreUnits, manImage, metersPerPixel, moveArrow, watchArrow } from './soldierview';
 import { mergeUnits, tierOf, type ShowKey } from './aggregate';
@@ -96,6 +97,7 @@ import { FogLayer, GridLayer } from './gridlayer';
 import { FOV, TURN, areaGrid, drawSketch, eyeIcon, lookArea, lookBoxHtml, seenShare, type Lookout } from './lookout';
 import { MAX_AREA_M, scanTerrain, terrainCanvas } from './terrainScan';
 import {
+  planFromScenario,
   GAME_KEY, LocalSession, NetSession, gameTypeOf, gameUnits, scenarioFromPlan, type Peers, type Session, type StateMsg, type TomEvent,
   type NewGame,
 } from './session';
@@ -258,18 +260,50 @@ function clockNow(): { html: string; late: boolean } {
   const stage = s ? s.phase === 'plan' : store.plan.prep?.stage === 'plan', still = s ? s.paused && s.phase !== 'wait' : !!store.plan.prep && !store.plan.prep.run;
   return { html: `${say(t(stage ? 'clkPlan' : 'clkThink'), c.text)}${still ? ` <small>${esc(t('pause'))}</small>` : ''}`, late: c.late };
 }
-/** Lahingu ajal kella kõrval: paus, aeglasemalt, praegune kiirus ja kiiremini. Järelarutelul on oma kerimisriba. */
+/** Kas läbi saanud mängu saab kerida: salvestis on serveris ja külaline seda avada ei saa. */
+const canRewind = () => session instanceof ReplaySession || (session instanceof NetSession && !!state?.view.over && !currentUser()?.guest);
+/**
+ * Lahingu ajal kella kõrval: paus, aeglasemalt, praegune kiirus, kiiremini ja ENDEX (Markko 2026-12-30). Kui mäng on läbi,
+ * kerivad samad nupud mängu tagasi ja edasi. i-täht selgitab mõlemat.
+ */
 function speedCtl(): string {
-  if (!session || !state || session instanceof ReplaySession || state.view.over) return '';
-  const i = SPEEDS.indexOf(state.speed), now = `${state.speed.toLocaleString(lang() === 'en' ? 'en' : 'et')}×`, host = session.isHost;
+  if (!session || !state) return '';
   const b = (attr: string, text: string, title: string, on: boolean) => `<button ${attr} title="${esc(title)}" aria-label="${esc(title)}" ${on ? '' : 'disabled'}>${text}</button>`;
+  const help = info('clockrun', t('runHelpT'));
+  if (session instanceof ReplaySession || state.view.over) {
+    if (!canRewind()) return againBtns() + help;
+    const still = !(session instanceof ReplaySession) || state.paused;
+    return b('data-rw="play"', still ? '▶' : '❚❚', t(still ? 'aarPlay' : 'pause'), true)
+      + b('data-rw="-1"', '◀◀', t('rwBack'), true) + `<b class="spd">1 min</b>` + b('data-rw="1"', '▶▶', t('rwOn'), true) + againBtns() + help;
+  }
+  const i = SPEEDS.indexOf(state.speed), now = `${state.speed.toLocaleString(lang() === 'en' ? 'en' : 'et')}×`, host = session.isHost;
   return b('data-run="pause"', state.paused ? '▶' : '❚❚', t(state.paused ? 'resume' : 'pause'), canPause())
-    + b(`data-run="${SPEEDS[i - 1]}"`, '◀◀', t('slower'), host && i > 0) + `<b class="spd" title="${esc(t(host ? 'speed' : 'speedHost'))}">${now}</b>` + b(`data-run="${SPEEDS[i + 1]}"`, '▶▶', t('faster'), host && i < SPEEDS.length - 1);
+    + b(`data-run="${SPEEDS[i - 1]}"`, '◀◀', t('slower'), host && i > 0) + `<b class="spd" title="${esc(t(host ? 'speed' : 'speedHost'))}">${now}</b>` + b(`data-run="${SPEEDS[i + 1]}"`, '▶▶', t('faster'), host && i < SPEEDS.length - 1)
+    + (canEnd() ? endexBtn() : '') + help;
 }
+const endexBtn = () => `<button data-endex class="${endSure ? 'sure' : ''}" title="${esc(t('endexH'))}">${endSure ? esc(t('endexSure')) : 'ENDEX'}</button>`;
 document.addEventListener('click', (e) => {
-  const v = (e.target as HTMLElement).closest?.<HTMLElement>('[data-run]')?.dataset.run;
-  if (v && mode === 'play') session?.control(v === 'pause' ? { paused: !state?.paused } : { speed: +v });
+  const d = (e.target as HTMLElement).closest?.<HTMLElement>('[data-run],[data-rw],[data-endex],[data-again]')?.dataset;
+  if (!d || mode !== 'play') return;
+  if (d.run) session?.control(d.run === 'pause' ? { paused: !state?.paused } : { speed: +d.run });
+  if (d.rw) void rewind(d.rw);
+  if (d.endex !== undefined) askEnd();
+  if (d.again) void (d.again === 'plan' ? planAgain() : startOver());
 });
+/** Läbi saanud mängust uuesti (Markko 2026-12-30): tagasi plaani juurde või sama algseis kohe uueks mänguks. Külaline ise mänge ei tee. */
+const againBtns = () => (currentUser()?.guest ? '' : `<button data-again="plan" title="${esc(t('planAgainH'))}">${esc(t('planAgain'))}</button><button data-again="game" title="${esc(t('gameAgainH'))}">${esc(t('gameAgain'))}</button>`);
+/** Läbi saanud mängu kerimine ülaribalt. Esimene vajutus avab mängu salvestise lõpuseisust, sealt edasi käib kõik selle peal. */
+let rewinding = false;
+async function rewind(what: string) {
+  if (rewinding) return;
+  if (session instanceof NetSession && canRewind()) {
+    rewinding = true;
+    try { await openReplay(session.code, true); } finally { rewinding = false; }
+  }
+  const s = session;
+  if (!(s instanceof ReplaySession)) return;
+  if (what === 'play') s.control({ paused: !state?.paused }); else s.skip(+what as 1 | -1);
+}
 /** Kella nupud oma plaani juures; mängutoas juhib aega TOM-i osa vasakus menüüs. `all` = otsustusprotsessi osa, kus on ka algusesse viimine. */
 function clockCtl(all = false): string {
   if (mode === 'play' && !all) return speedCtl();
@@ -543,11 +577,21 @@ const editBar = () => `<div class="tools tbar">${[
   btn('aUndo', t('undo'), false, ICON.undo), btn('aRedo', t('redo'), false, ICON.redo)].join('')}</div>`;
 
 /** Lahingu lõpetab mängu looja või admin, sest ajapiirangut ei ole (sama reegel on serveris). */
-let endSure = false;
+let endSure = false, endAt = 0;
+/** Lõpetamist tagasi võtta ei saa, seega küsib esimene vajutus üle. Topeltklõps ei loe kinnituseks. */
+function askEnd() {
+  const show = () => { renderClock(); renderQuick(); refreshPanels(); };
+  if (!canEnd()) return;
+  if (!endSure) {
+    endSure = true; endAt = Date.now(); show();
+    const at = endAt;
+    setTimeout(() => { if (endSure && endAt === at) { endSure = false; show(); } }, 5000);
+  } else if (Date.now() - endAt > 600) { endSure = false; session?.control({ end: true }); }
+}
 const canEnd = () => !!session?.isHost && !(session instanceof ReplaySession) && mode === 'play' && !!state && !state.view.over;
 
 /** Aega juhib mängu looja; TOM-is saab lahingut peatada ainult admin. */
-const canPause = () => !!session?.isHost && !(session.tom && !state?.paused && !currentUser()?.admin);
+const canPause = () => !!session?.isHost && !state?.view.over && !(session.tom && !state?.paused && !currentUser()?.admin);
 
 // --- Mida kaardil näidatakse (showmenu.ts): omad ja vastane eraldi ---
 
@@ -934,7 +978,7 @@ function renderQuick() {
   if (el.hidden) return;
   const ready = s?.write ? { on: s.ready[session!.side], label: t(s.ready[session!.side] ? 'tomReadyOn' : s.phase === 'think' ? 'tomReadyThink' : 'tomReadyPlan') } : undefined;
   quickRows = mode === 'play'
-    ? quickPlayHtml(orderContext(), { paused: state?.paused !== false, canPause: canPause(), multi: multiSelect, pick: picker.armed }, esc)
+    ? quickPlayHtml(orderContext(), { paused: state?.paused !== false, canPause: canPause(), endex: canEnd() ? endexBtn() : '', multi: multiSelect, pick: picker.armed }, esc)
     : quickPlanHtml({ tool, foe: drawFoe, side: planSide(), both: twoMenus(), edit: !store.locked && s?.phase !== 'think', look: !!look, ready, group: { n: activeIds().length, sides: (['b', 'r'] as Side[]).filter((x) => movable(x).length), multi: planMulti, pick: picker.armed, aim: dirAim } }, esc);
   el.classList.toggle('shut', !ui.quick);
   morph(el, quickFrame(ui.quick, quickRows, esc));
@@ -1736,6 +1780,48 @@ async function playAgain(game: string, at: number) {
   enterGame();
   toast(t('againDone').replace('{t}', clockAt(at)));
 }
+// --- Uuesti pärast mängu lõppu: mängitud mäng ja selle salvestis jäävad alles ---
+
+/** Mäng, mis alustati praegu redaktoris olevast plaanist. Kohe, kui plaani muudetakse, see enam ei kehti. */
+const PLAN_OF = 'tkm-planof';
+const gameCode = () => (session instanceof ReplaySession ? session.game : session instanceof NetSession ? session.code : '');
+/** Sama algseis ja plaan algusest peale uueks mänguks. Peidetud plaani reeglit kontrollib server. */
+async function startOver() {
+  const old = session, role = currentRole();
+  if (!old || !role || rewinding) return;
+  if (old instanceof LocalSession) {
+    const next = new LocalSession(structuredClone(old.scenario), old.side, old.role, orgNodes());
+    quitGame(); session = next; return enterGame();
+  }
+  const code = gameCode(), was = old instanceof ReplaySession ? old.replay.ai : peers.ai === 'both' ? (['b', 'r'] as Side[]) : peers.ai ? [peers.ai] : [];
+  const ai = !was.length ? undefined : role.kind === 'side' ? otherSide(role.side) : was.length > 1 ? 'both' : was[0], same = sessionStorage.getItem(PLAN_OF) === code;
+  rewinding = true;
+  try {
+    const next = await NetSession.hostReplay(code, 0, role, ai, keepH);
+    quitGame(); session = next;
+    if (same) sessionStorage.setItem(PLAN_OF, next.code);
+    enterGame();
+    toast(ai ? t('gameAgainDone') : t('gameAgainCode').replace('{c}', next.code));
+  } catch (e) { toast(netError(e)); } finally { rewinding = false; }
+}
+/** Tagasi planeerima. Redaktoris olev algplaan jääb sinna; teise inimese või vana mängu algseisust tehakse uus nimeta salvestamata plaan. */
+async function planAgain() {
+  if (!session || rewinding) return;
+  const code = gameCode();
+  if (session instanceof LocalSession || sessionStorage.getItem(PLAN_OF) === code) { quitGame(); return toast(t('planAgainDone')); }
+  rewinding = true;
+  try {
+    const s = session instanceof ReplaySession ? session : await loadReplay(code), me = currentRole();
+    if (s !== session) s.close();
+    const plan = planFromScenario(s.scenario, me?.kind === 'side' ? me.side : null);
+    quitGame();
+    if (!(await settle('open'))) return;
+    setServerPlan(null); selected = null;
+    store.reset({ ...plan, name: `${plan.name} ${t('planAgainName')}`.slice(0, 80) });
+    toast(t(s.replay.hide?.length ? 'planAgainHid' : 'planAgainNew'));
+  } catch (e) { toast(errText(e)); } finally { rewinding = false; }
+}
+
 /** Plaani failid, pilt ja printimine. */
 function renderFile(body: HTMLElement) {
   const b = (id: string, label: Key, ok: boolean) => `<button id="${id}" ${ok ? '' : 'disabled'}>${esc(t(label))}</button>`, plan = mode === 'plan' && !session;
@@ -2024,11 +2110,9 @@ function renderPlayers(body: HTMLElement) {
       <p class="small">${esc(t('players'))}: <span style="color:var(--blue)">${esc(t('sideB'))} ${peers.b}</span> · <span style="color:var(--red)">${esc(t('sideR'))} ${peers.r}</span>${peers.a ? ` · ${esc(t('roleAdmin'))} ${peers.a}` : ''}</p>` : ''}
     ${session instanceof ReplaySession ? '' : `<p class="small">${esc(roleLabel(session.role))}</p>`}
     <div class="score"><div class="b">${esc(t('sideB'))} ${v?.score.b ?? 0}</div><div class="r">${esc(t('sideR'))} ${v?.score.r ?? 0}</div></div>
-    ${canEnd() ? `<button id="gEnd" style="width:100%;margin-top:6px">${esc(t(endSure ? 'deleteSure' : 'endNow'))}</button>` : ''}
+    ${canEnd() ? `<button data-endex id="gEnd" style="width:100%;margin-top:6px">${esc(t(endSure ? 'deleteSure' : 'endNow'))}</button>` : ''}
     <button id="gQuit" style="width:100%;margin-top:6px">${esc(t(session instanceof ReplaySession ? 'aarClose' : currentUser()?.guest ? 'gsLeave' : 'quit'))}</button>
     ${v ? `<h3>${esc(t('weather'))}</h3><p class="small">${esc(weatherText(v.weather))}</p><p class="small">${esc(skyText(session.scenario, v.t))}</p>` : ''}`);
-  const end = document.getElementById('gEnd');
-  if (end) end.onclick = () => { if (!endSure) { endSure = true; end.textContent = t('deleteSure'); setTimeout(() => { endSure = false; renderRight(); }, 4000); return; } endSure = false; session?.control({ end: true }); };
   $('gQuit').onclick = quitGame;
 }
 
@@ -3663,6 +3747,7 @@ async function startGame(kind: 'ai' | 'host' | 'watch', side: Side, help?: boole
       }
     }
   } catch (e) { return toast(netError(e)); }
+  sessionStorage.setItem(PLAN_OF, gameCode());
   enterGame();
 }
 /** Mäng serveris olevast operatsioonist. */
@@ -3672,6 +3757,8 @@ async function startOp(op: number, kind: 'ai' | 'host' | 'watch', side: Side, to
   const as = kind === 'ai' && tom ? commander(role, side) : role;
   try { session = await NetSession.hostOp(op, as, kind === 'watch' ? 'both' : kind === 'ai' ? otherSide(side) : undefined, keepH, aiPick ?? undefined, help, own, as !== role); } catch (e) { return toast(netError(e)); }
   if (as !== role) { session.control({ eye: { vision: 'all', side } }); toast(t('adminPlays')); }
+  // loendist alustatud valmis mängu plaani redaktoris ei ole
+  if (store.plan.op?.id === op) sessionStorage.setItem(PLAN_OF, gameCode());
   enterGame();
 }
 /** Uus mäng salvestatud olukorrast. */
@@ -3829,7 +3916,8 @@ async function loadSample(b: HTMLElement) {
 
 // --- Järelarutelu: lõppenud mängu salvestis ---
 
-async function openReplay(code: string) {
+/** `atEnd` = kerimine ülaribalt kohe pärast mängu: alustatakse sellest seisust, mis on ees. */
+async function openReplay(code: string, atEnd = false) {
   let s: ReplaySession;
   try { s = await loadReplay(code); } catch (e) { return toast(errText(e)); }
   if (session) quitGame();
@@ -3837,7 +3925,7 @@ async function openReplay(code: string) {
   openSec('aar', 'aarplan', 'aarord', 'rep');
   enterPlay();
   // TOM-i puhul algab esitus planeerimisest
-  if (s.plan.length) s.showStep(0); else s.seek(0);
+  if (atEnd) s.seek(s.end); else if (s.plan.length) s.showStep(0); else s.seek(0);
 }
 
 /** Kerimise riba kaardi all. Lohistamise ajal välja ei muudeta (morph jätab aktiivse välja puutumata). */
@@ -3889,7 +3977,7 @@ function enterPlay() {
     const fresh = m.view.events.filter((x) => x.n > lastN);
     // järelarutelus sisaldab iga seis kõiki ettekandeid kuni selle hetkeni, ka tagasi kerides
     if (session instanceof ReplaySession) reports = m.view.events;
-    else if (fresh.length) reports = [...reports, ...fresh].slice(-400);
+    else if (fresh.length) reports = trimReports([...reports, ...fresh]);
     for (const id of gameSet) if (!m.view.units.some((u) => u.id === id)) gameSet.delete(id);
     if (gameSel && !m.view.units.some((u) => u.id === gameSel)) gameSel = [...gameSet].at(-1) ?? null;
     const mu = man && m.view.units.find((x) => x.id === man!.id);
@@ -3944,7 +4032,7 @@ function quitGame() {
   session = null; state = null; mode = 'plan'; peers = { b: 0, r: 0, a: 0 };
   removeFog(); closeLook();
   document.getElementById('banner')?.remove();
-  document.getElementById('hud')?.remove(); document.getElementById('mapspeed')?.remove();
+  document.getElementById('hud')?.remove();
   fixing = false; renderWho();
   closeUnitMenu();
   renderRadio();
@@ -3955,25 +4043,22 @@ function quitGame() {
   renderTomWait(); renderClock(); renderScrub();
   // pärast TOM-i tuleb kasutaja enda plaan tagasi
   store.temp = false; store.locked = false;
-  if (ownPlan) { const p = ownPlan; ownPlan = null; selected = null; store.reset(p); }
+  if (ownPlan) {
+    // sama plaan tuleb tagasi muutmata, seega kehtib ka märge, mis mäng sellest alustati
+    const p = ownPlan, of = sessionStorage.getItem(PLAN_OF);
+    ownPlan = null; selected = null; store.reset(p);
+    if (of) sessionStorage.setItem(PLAN_OF, of);
+  }
   renderAll();
 }
 
 function showOver() {
-  const v = state!.view, o = v.over!;
-  // lõppenud mängus on kogu kaart avatud; ainult admini rollil pole oma poolt, kelle võitu näidata
-  const title = session!.role.kind === 'admin'
-    ? (o.winner ? t(o.winner === 'b' ? 'sideB' : 'sideR') : t('draw'))
-    : o.winner === v.side ? t('win') : o.winner ? t('lose') : t('draw');
-  const m = v.summary;
-  const row = (k: Key, f: (x: NonNullable<typeof m>['b']) => string) => (m ? `<tr><th>${esc(t(k))}</th><td>${f(m.b)}</td><td>${f(m.r)}</td></tr>` : '');
   document.getElementById('banner')?.remove();
   const el = document.createElement('div');
   el.id = 'banner';
-  el.innerHTML = `<div><h2>${esc(title)}</h2><p>${esc(t(`over_${o.reason}`))}</p>
-    ${m ? `<table class="sum"><tr><td></td><td class="b">${esc(t('sideB'))}</td><td class="r">${esc(t('sideR'))}</td></tr>
-      ${row('score', (x) => String(x.score))}${row('unitsLost', (x) => `${x.unitsLost}/${x.units}`)}${row('menLost', (x) => `${x.menLost}/${x.men}`)}</table>` : ''}
-    <div class="row">${session instanceof NetSession && !currentUser()?.guest ? `<button id="bnAar">${esc(t('aarTitle'))}</button>` : ''}<button id="bnMap">${esc(t('lookMap'))}</button><button id="bnOk" class="on">${esc(t('quit'))}</button></div></div>`;
+  // klõps ülariba kerimisnupul läheb siit edasi salvestisse
+  el.innerHTML = `<div>${overHtml(state!.view, session!.role.kind === 'admin', reports, clockAt, esc)}${canRewind() ? `<p class="small">${esc(t('endexNext'))}</p>` : ''}
+    <div class="row">${session instanceof NetSession && !currentUser()?.guest ? `<button id="bnAar">${esc(t('aarTitle'))}</button>` : ''}<button id="bnMap">${esc(t('lookMap'))}</button>${againBtns()}<button id="bnOk" class="on">${esc(t('gsLeave'))}</button></div></div>`;
   $('map').appendChild(el);
   $('bnMap').onclick = () => el.remove();
   $('bnOk').onclick = quitGame;
@@ -4243,14 +4328,6 @@ function renderHud(light: number) {
   const score = (sep: string, name: boolean) => (['b', 'r'] as Side[]).map((x) => `<span class="t-${x}">${name ? `${esc(t(x === 'b' ? 'sideB' : 'sideR'))} ` : ''}${v.score[x]}</span>`).join(sep);
   morph(el, rowTile(`${clockAt(v.t)} ${sky}`, `${lb('hudClock')}${clockAt(v.t)} ${sky}`, 'ck') + rowTile(`${time}${still}`, `${lb('hudElapsed')}${time}${still}`, 'el')
     + rowTile(score(' : ', false), score(' : ', true), 'pt') + (state!.jumping ? rowTile('»', esc(t('jumping')), 'jp') : '') + rowTile(wx, wx, 'wx'));
-  // kiirus on ka kaardi paremas ülaservas; järelarutelul on oma kerimisriba
-  const ctl = speedCtl();
-  let sp = document.getElementById('mapspeed');
-  if (!ctl) sp?.remove();
-  else {
-    if (!sp) { sp = document.createElement('div'); sp.id = 'mapspeed'; topRow().appendChild(sp); }
-    morph(sp, ctl);
-  }
 }
 
 // ---------------------------------------------------------------- mida siit näeb
@@ -4485,6 +4562,7 @@ store.onChange(() => {
   queueSaved();
 });
 store.onChange(() => drafts.touch(store.replaced));
+store.onChange(() => { if (!session && !store.temp) sessionStorage.removeItem(PLAN_OF); });
 
 map.on('load', () => {
   refreshGrid = initMgrsGrid(map, () => settings.mgrs, 'night');

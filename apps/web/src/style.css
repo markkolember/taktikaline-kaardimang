@@ -36,7 +36,7 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: none; color: var(--acc
 #clockBtn b { font-size: 16px; font-variant-numeric: tabular-nums; } #clockBtn small { color: var(--dim); } #clockBtn * { pointer-events: none; }
 #clockBtn { display: flex; align-items: center; gap: 6px; } #clockBtn b { white-space: nowrap; } #clockCtl { flex: none; display: flex; gap: 4px; } #clockCtl:empty { display: none; }
 /* lahingu ajal: paus ja kiirus kella kõrval */
-#clockCtl { align-items: center; } #clockCtl [data-run] { min-width: 36px; padding: 6px 8px; } #clockCtl .spd { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+#clockCtl { align-items: center; } #clockCtl [data-run], #clockCtl [data-rw] { min-width: 36px; padding: 6px 8px; } #clockCtl .spd { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
 /* aeg on üle: punane taust ja plussmärk */
 #clockBtn.late { background: #b3261e; border-color: #ff8b80; color: #fff; } #clockBtn.late small { color: #fff; }
 
@@ -169,12 +169,13 @@ button.rep:hover { background: var(--panel2); }
 /* Lahingu riba kaardi all: ettekanded ja abiline kõrvuti. Kõrgus ei sõltu sisust, muidu hüppaks kaart lahingu ajal klõpsu alt ära. */
 #battle { flex: none; display: flex; gap: 10px; height: 62px; padding: 4px 10px; background: var(--panel); border-top: 1px solid var(--line); overflow: hidden; } #battle[hidden] { display: none; }
 /* Ettekanded: läbipaistev aken kaardi vasakus servas, alumine vasak nurk on paigal. Kõrgemale kui kompassi alla ei ulatu. */
-#radio { position: absolute; left: 52px; bottom: 10px; z-index: 5; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); width: 360px; max-width: calc(100% - 108px); max-height: calc(100% - 175px); box-sizing: border-box; padding: 4px 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 8px; background: rgba(18,25,29,.6); } #radio.open { height: 230px; }
-#radio .rhead { text-align: left; border: 0; background: transparent; padding: 2px; min-height: 0; font-size: 12px; font-weight: 700; white-space: nowrap; } #radio .rhead i::before { content: '▸ '; font-style: normal; } #radio.open .rhead i::before { content: '▾ '; }
-#radio .rtally { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; font-size: 12px; white-space: nowrap;  } #radio .rtally span { flex: none; } #radio .rtally .b { color: var(--blue); } #radio .rtally .r { color: var(--red); }
-#radio .rlist { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.45) transparent; } #radio .rlist[hidden] { display: none; } #radio .rtally { text-shadow: 0 0 3px #000, 0 0 2px #000; font-weight: 600; } #radio .rep { color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; } #radio .rep:not([class*='side-']) time { color: #d5dde2; } #radio button.rep:hover { background: rgba(255,255,255,.16); }
+#radio { position: absolute; left: 52px; bottom: 10px; z-index: 5; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); width: 360px; max-width: calc(100% - 108px); max-height: calc(100% - 175px); box-sizing: border-box; padding: 4px 8px; border: 1px solid rgba(20,30,36,.35); border-radius: 8px; background: rgba(255,255,255,.68); color: #10181c; } #radio.open { height: 230px; }
+/* Ettekanded: hele läbipaistev taust ja tume kiri (Markko 2026-12-30), et kiri oleks loetav nii heledal kaardil kui ka ortofotol. */
+#radio .rhead { color: inherit; text-align: left; border: 0; background: transparent; padding: 2px; min-height: 0; font-size: 12px; font-weight: 700; white-space: nowrap; } #radio .rhead i::before { content: '▸ '; font-style: normal; } #radio.open .rhead i::before { content: '▾ '; }
+#radio .rtally { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; font-size: 12px; white-space: nowrap;  } #radio .rtally span { flex: none; } #radio .rtally .b, #radio .rep.side-b time { color: #083f82; } #radio .rtally .r, #radio .rep.side-r time { color: #8a0c05; }
+#radio .rlist { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(16,24,28,.5) transparent; } #radio .rlist[hidden] { display: none; } #radio .rtally { text-shadow: 0 0 3px #fff, 0 0 2px #fff; font-weight: 600; } #radio .rep { color: inherit; border-left-color: #7d8b92; text-shadow: 0 0 3px #fff, 0 0 2px #fff; } #radio .rep:not([class*='side-']) time { color: #36444b; } #radio .rep.warn { border-left-color: #b87800; } #radio .rep.bad { border-left-color: #c8190d; background: rgba(200,25,13,.12); } #radio .rep.good { border-left-color: #1d8a3a; } #radio button.rep:hover { background: rgba(16,24,28,.14); }
 /* suuruse muutmine: parem serv, ülaserv ja nende nurk */
-#radio .rz { display: none; position: absolute; touch-action: none; } #radio.open .rz { display: block; } #radio .rz.e { right: -5px; top: 14px; bottom: 0; width: 10px; cursor: ew-resize; } #radio .rz.n { left: 0; right: 14px; top: -5px; height: 10px; cursor: ns-resize; } #radio .rz.ne { right: -5px; top: -5px; width: 22px; height: 22px; cursor: nesw-resize; } #radio .rz.ne::after { content: ''; position: absolute; right: 7px; top: 7px; width: 9px; height: 9px; border: solid rgba(255,255,255,.8); border-width: 2px 2px 0 0; }
+#radio .rz { display: none; position: absolute; touch-action: none; } #radio.open .rz { display: block; } #radio .rz.e { right: -5px; top: 14px; bottom: 0; width: 10px; cursor: ew-resize; } #radio .rz.n { left: 0; right: 14px; top: -5px; height: 10px; cursor: ns-resize; } #radio .rz.ne { right: -5px; top: -5px; width: 22px; height: 22px; cursor: nesw-resize; } #radio .rz.ne::after { content: ''; position: absolute; right: 7px; top: 7px; width: 9px; height: 9px; border: solid rgba(16,24,28,.7); border-width: 2px 2px 0 0; }
 /* kompass kaardi ülanurgas, kaardi nuppude kõrval */
 #compass { position: absolute; left: 52px; top: 8px; z-index: 4; width: 96px; pointer-events: none; }
 #compass button { display: block; width: 96px; height: 96px; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; }
@@ -240,6 +241,8 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 #dirring button { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; touch-action: none; cursor: grab; min-height: 28px; padding: 2px 10px; border-radius: 14px; font-size: 12px; font-weight: 700; white-space: nowrap; background: var(--acc); color: #0b1216; border: 2px solid #0b1216; } #dirring button[data-dir="look"] { background: #3aa0ff; }
 #dirring output { position: absolute; transform: translate(-50%, -50%); padding: 1px 6px; border-radius: 4px; background: rgba(18,25,29,.9); font-size: 12px; } #dirring output[hidden] { display: none; }
 #maphint { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(560px, calc(100% - 24px)); padding: 6px 8px 6px 12px; font-size: 13px; line-height: 1.35; background: rgba(18,25,29,.94); border: 1px solid var(--line); border-radius: 8px; } #maphint button { flex: none; }
+/* lahingus on ettekanded all vasakul: vihje on siis kõrgemal, et see neid ei kataks */
+#map:has(#radio) #maphint { bottom: auto; top: 56px; } @container map (max-width: 620px) { #map:has(#radio) #maphint { top: 45%; } }
 #unitMenu .stage { display: block; color: var(--acc); font-size: 12px; margin-top: 2px; }
 #unitMenu .mates { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 6px 0; } #unitMenu .mates small { color: var(--dim); }
 #unitMenu .grp { font-size: 11px; color: var(--dim); margin-top: 4px; }
@@ -264,6 +267,12 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 #toast { position: fixed; inset: auto auto 24px 50%; margin: 0; color: var(--ink); transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--acc); border-radius: 8px; padding: 8px 14px; display: none; pointer-events: none; z-index: 50; }
 #banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); z-index: 20; }
 #banner > div { background: var(--panel); border: 1px solid var(--acc); border-radius: 12px; padding: 24px 28px; text-align: center; max-width: 420px; }
+#banner > div { max-height: calc(100% - 16px); box-sizing: border-box; overflow-y: auto; } #banner h3 { margin: 12px 0 4px; font-size: 14px; } #banner .sum { margin: 0 auto; }
+#banner .keys { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; text-align: left; font-size: 13px; } #banner .keys li { padding: 3px 0; border-top: 1px solid var(--line); } #banner .keys time { color: var(--dim); margin-right: 4px; }
+[data-endex] { white-space: nowrap; } #clockCtl [data-endex] { font-weight: 700; border-color: var(--red); } [data-endex].sure { background: var(--red); color: #1c0605; } #quick [data-endex] { display: none; }
+#clockCtl .info { flex: none; width: 22px; height: 22px; font-size: 13px; }
+#banner .row button { flex: none; } #banner .row { flex-wrap: wrap; justify-content: center; margin-top: 12px; }
+#clockCtl [data-again] { white-space: nowrap; padding: 6px 8px; }
 #banner h2 { color: var(--acc); font-size: 30px; margin: 0 0 8px; }
 /* keset vaba riba, mis jääb kompassi ja kihtide nupu vahele */
 .hud { position: absolute; top: 8px; left: 156px; right: 80px; width: fit-content; margin: 0 auto; z-index: 4; display: flex; gap: 6px; }
@@ -526,7 +535,7 @@ button.on:has(> svg.arw) { background: var(--acc); } button.on > svg.arw { color
 .tile { position: relative; } .tile .big { display: none; position: absolute; left: -1px; top: -1px; z-index: 9; padding: 8px 14px; border: 1px solid var(--acc); border-radius: 8px; background: #12191d; color: var(--ink); font-size: 19px; font-weight: 700; line-height: 1.25; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
 .tile .big small { font-size: 14px; } .tile .big .lb { display: inline; } .tile:hover .big { display: block; }
 #whoami.adm .big { background: var(--acc); color: #201600; } #whoami.p-b .big { background: var(--blue); color: #06131f; } #whoami.p-r .big { background: var(--red); color: #1c0605; }
-#mapspeed { display: none; } #mapshow .msh em { font-style: normal; }
+#mapshow .msh em { font-style: normal; }
 @container map (max-width: 620px) { #whoami { overflow: visible; } #whoami .sm { display: block; overflow: hidden; text-overflow: ellipsis; } }
 @container map (min-width: 621px) {
   #maprow { position: absolute; left: 156px; right: 118px; top: 8px; bottom: 36px; z-index: 6; display: flex; align-items: flex-start; gap: 4px; pointer-events: none; }
@@ -538,17 +547,14 @@ button.on:has(> svg.arw) { background: var(--acc); } button.on > svg.arw { color
   .hud .tile, #maprow > #whoami { box-sizing: border-box; height: 32px; padding: 0 7px; font-size: 12px; line-height: 30px; pointer-events: auto; }
   .hud .wx { flex: 0 1 auto; min-width: 0; overflow: visible; } .hud .wx .sm, #whoami .sm { display: block; overflow: hidden; text-overflow: ellipsis; }
   #maprow > #whoami { position: relative; inset: auto; flex: 0 1 auto; min-width: 44px; margin: 0; overflow: visible; }
-  #mapspeed { display: flex; flex: none; align-items: center; height: 32px; margin-left: auto; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: rgba(18,25,29,.9); pointer-events: auto; transform-origin: top right; }
-  #mapspeed:hover { transform: scale(1.35); z-index: 9; background: #12191d; } #mapspeed button { min-height: 30px; min-width: 30px; padding: 0 6px; border: 0; background: transparent; font-size: 12px; } #mapspeed .spd { min-width: 30px; text-align: center; font-size: 13px; }
 }
 #maprow > :hover { z-index: 9; }
-/* järjekord: S1, S2, kell, kestus, punktid, ilm, mängija ja paremas servas kiirus */
-#maprow > #whoami { order: 1; } #mapspeed { order: 2; } .wx .big, #whoami .big { left: auto; right: -1px; }
-/* kitsam kaart: esmalt läheb ära ilm ja S1/S2 pikem nimi, siis paus kiiruse juurest, punktid ja kellaaeg (kell ja paus on ka ülaribal) */
+/* järjekord: S1, S2, kell, kestus, punktid, ilm ja mängija */
+#maprow > #whoami { order: 1; } .wx .big, #whoami .big { left: auto; right: -1px; }
+/* kitsam kaart: esmalt läheb ära ilm ja S1/S2 pikem nimi, siis punktid ja kellaaeg (kell, paus ja kiirus on ülaribal) */
 @container map (min-width: 621px) and (max-width: 1180px) { .hud .wx, .hud .ck .sm small { display: none; } #maprow > .hud { flex: none; } #mapshow .msh em, #mapshow .msh:not(.on) .info { display: none; }
   /* nime lõpp tuleb kursori all nupu kõrvale, naabreid nihutamata */
   #mapshow .msh:hover em { display: block; position: absolute; left: calc(100% - 4px); top: -1px; height: 32px; box-sizing: border-box; padding: 0 8px 0 3px; border: solid var(--line); border-width: 1px 1px 1px 0; border-radius: 0 6px 6px 0; background: #12191d; line-height: 30px; white-space: pre; } }
-@container map (min-width: 621px) and (max-width: 860px) { #mapspeed [data-run="pause"] { display: none; } }
 @container map (min-width: 621px) and (max-width: 780px) { .hud .ck, .hud .pt, #mapshow .msh .info { display: none; } }
 @container map (min-width: 621px) and (max-width: 700px) { #mapshow .msh .tt { font-size: 0; } #mapshow .msh:hover em { font-size: 12px; } #maprow > #whoami { min-width: 30px; } }
 /* Poole nimi on alati poole värvi: sinine on oma, punane on vastane */
@@ -621,5 +627,5 @@ button.mini { font-size: 11px; padding: 2px 8px; }
 @media (max-width: 900px) { #top .role { order: -1; } }
 /* päris väikeses telefonis jääb kell Abilise ja küsimärgi kõrval kerimata tervenisti näha */
 /* väikesel telefonil on paus kiirmenüüs ja mängu kellaaeg kaardi ülaservas, et kiiruse nupud mahuksid kerimata ära */
-@media (max-width: 420px) { #clockBtn.play b ~ b, #clockCtl [data-run="pause"] { display: none; } #clockBtn.play b { font-size: 14px; } #clockCtl [data-run] { min-width: 32px; padding: 6px 5px; } #clockCtl .spd { min-width: 28px; font-size: 13px; } }
+@media (max-width: 420px) { #clockBtn.play b ~ b, #clockCtl [data-run="pause"], #clockCtl [data-endex] { display: none; } #quick [data-endex] { display: inline-flex; } #clockBtn.play b { font-size: 14px; } #clockCtl [data-run], #clockCtl [data-rw] { min-width: 32px; padding: 6px 5px; } #clockCtl .spd { min-width: 28px; font-size: 13px; } }
 @media (max-width: 360px) { #top { padding: 4px 3px; } #clockBtn { padding: 6px 5px; gap: 4px; } #clockBtn small { font-size: 11px; } #assistBtn, #helpBtn { width: 34px; margin: 0 2px; } }
