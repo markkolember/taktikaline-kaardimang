@@ -31,6 +31,7 @@ import {
   type RelKey,
 } from './settings';
 import { ownScope, renderShowMenus } from './showmenu';
+import { foeArrows, toggleFoeStart, type FoeStart } from './foestart';
 import { battleRow, emptyMenu, graphicMenu, groupRow, matesRow, planGroupMenu, stageRow, planUnitMenu, playUnitMenu, unitMenuFrame, type MenuTab } from './unitmenu';
 import { areaHandles, areaSize, boxOf, outside, stretch, tooSmall, type AreaHandle } from './areabox';
 import { canBend, canDrop, graphicHandles, mergesWith } from './bend';
@@ -608,7 +609,25 @@ function topRow(): HTMLElement {
 }
 /** Rea aken: real lühike tekst, kursori all kasvab ainult see aken ja näitab kogu teksti suurelt. Teised ei liigu. */
 const rowTile = (small: string, big = small, cls = '') => `<div class="tile ${cls}"><span class="sm">${small}</span><span class="big" aria-hidden="true">${big}</span></div>`;
-const drawShowMenus = () => renderShowMenus(topRow(), settings, session instanceof ReplaySession ? null : myNode(), esc, () => { saveSettings(settings); drawShowMenus(); renderPlanMap(); renderGame(); });
+const drawShowMenus = () => renderShowMenus(topRow(), settings, session instanceof ReplaySession ? null : myNode(), esc, () => { saveSettings(settings); drawShowMenus(); renderPlanMap(); renderGame(); }, canFoeStart() ? () => toggleFoeStart(map, loadFoeStart, () => (session ? 1000 : store.plan.op ? 5000 : 500), toast) : undefined);
+
+// --- Lüliti „VA algpositsioon“ (foestart.ts) ---
+const canFoeStart = () => !(session instanceof ReplaySession) && session?.tom?.phase !== 'wait';
+/** Vastase alguspunktid ja suunad praegu. Jagatud plaanis ja mängus tulevad punktid serverist, sest brauseris teise poole plaani ei ole. */
+async function loadFoeStart(): Promise<FoeStart> {
+  if (!canFoeStart()) return { side: 'r', points: [], arrows: [], routes: [], real: false };
+  const p = store.plan, inPlay = mode === 'play' && !!session, me = session?.role ?? currentRole();
+  // tegelikku suunda näeb ainult mängu juht, ka siis, kui mängija enda tehtud plaanis on mõlemad pooled
+  const real = inPlay ? me?.kind === 'admin' || state?.eye?.vision === 'all' : !sideNow(p);
+  const own = inPlay ? state?.view.side ?? session!.side : planSide(), side = otherSide(own), sc = inPlay ? session!.scenario : null;
+  const foe = p.features.filter((f): f is SymbolFeature => !sc && f.kind === 'symbol' && f.aff === foeAff(own) && !f.est && !f.reserve && !!gameTypeOf(f));
+  const graphics = sc ? (sc.graphics ?? []).map((g) => ({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, ...(g.est ? { est: g.est } : {}), label: g.label, coords: g.pts.map((x) => toLngLat(sc.bbox, x[0], x[1])) }) as GraphicFeature)
+    : p.features.filter((f): f is GraphicFeature => f.kind === 'graphic');
+  const routes = !real ? [] : sc ? sc.units.filter((u) => u.side === side && u.route.length).map((u) => [[u.x, u.y] as Pt, ...u.route].map((x) => toLngLat(sc.bbox, x[0], x[1])))
+    : foe.filter((f) => f.route.length).map((f) => [f.pos, ...f.route]);
+  const points = session ? await session.foeStart!(own) : p.op && p.op.as !== 'a' ? (await api<{ points: LngLat[] }>('/api/ops/start', { id: p.op.id, role: currentRole() })).points : foe.map((f) => f.pos);
+  return { side, points, arrows: foeArrows(graphics, side, real), routes, real };
+}
 // kaardikihi linnukesed käsu punktide sees: analüüs ja maastiku läbitavus
 $('left').addEventListener('change', (e) => {
   const x = e.target as HTMLInputElement, k = x.dataset.an as AnalysisKey | undefined;

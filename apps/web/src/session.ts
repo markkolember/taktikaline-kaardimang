@@ -1,9 +1,9 @@
 import {
-  TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, encodeTerrain, withGo, endGame, fixUnit, jump, otherSide, parseScenario, serializeScenario, step, toLngLat, toLocal, viewAll, viewFor,
+  TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, encodeTerrain, withGo, endGame, fixUnit, jump, otherSide, parseScenario, presentStarts, serializeScenario, step, toLngLat, toLocal, viewAll, viewFor,
   type Advice, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Pt, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import { ruleCommand, type AiLevel, type Odds, type TomPhase, type TomSettings } from '@tkm/engine';
-import { emptyPlan, uid, type GraphicFeature, type Plan, type SymbolFeature } from './plan';
+import { emptyPlan, uid, type GraphicFeature, type LngLat, type Plan, type SymbolFeature } from './plan';
 import { t } from './i18n';
 import { entry } from './symbols';
 
@@ -45,6 +45,8 @@ export interface Session {
   fix?(f: Fix): void;
   /** Ajutine allutamine; `take` = võtan enda alla. */
   attach?(a: Attach, take?: boolean): void;
+  /** Vastase alguspunktid praegu: ainult asukohad ja ainult need, kust üksus ei ole ära liikunud. `own` on oma pool (mängu juhil see, kelle vaadet ta vaatab). */
+  foeStart?(own: Side): Promise<LngLat[]>;
   close(): void;
 }
 
@@ -238,6 +240,7 @@ export class LocalSession implements Session {
     this.emit();
   }
   fix(f: Fix) { if (!this.paused || !fixUnit(this.g, f)) return this.onInfo('error', 'badFix'); this.emit(); }
+  foeStart(own: Side) { return Promise.resolve(presentStarts(this.g, otherSide(own))); }
   close() { clearInterval(this.timer); }
 }
 
@@ -258,6 +261,8 @@ export class NetSession implements Session {
   private ws: WebSocket;
   private closed = false;
   private retry: number | null = null;
+  /** Kes ootavad vastase alguspunkte. */
+  private asked: ((points: LngLat[]) => void)[] = [];
 
   private constructor(url: string) { this.ws = new WebSocket(url); }
 
@@ -369,6 +374,7 @@ export class NetSession implements Session {
       this.onState({ eye: m.eye, odds: m.odds, view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping, jumpThrough: !!m.jumpThrough, advice: m.advice });
     } else if (m.t === 'scene') { this.scenario = parseJoined(m.scenario); this.cmd = new Set(m.cmd); }
     else if (m.t === 'saved') this.onInfo('saved', String(m.name));
+    else if (m.t === 'foeStart') this.asked.splice(0).forEach((f) => f(m.points));
     else if (m.t === 'peers') this.onInfo('peers', undefined, m.peers);
     else if (m.t === 'cmd') this.cmd = new Set(m.cmd);
     else if (m.t === 'tom' && this.tom) { const before = this.tom; this.tom = { ...m.tom, at: performance.now() }; this.onTom?.({ kind: 'tom', before }); }
@@ -381,6 +387,15 @@ export class NetSession implements Session {
   order(o: Order) { this.send({ t: 'order', order: o }); }
   attach(attach: Attach, take = false) { this.send({ t: 'attach', attach, take }); }
   fix(fix: Fix) { this.send({ t: 'fix', fix }); }
+  foeStart(own: Side): Promise<LngLat[]> {
+    if (this.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('noServer'));
+    return new Promise((ok, no) => {
+      const wait = (points: LngLat[]) => { clearTimeout(late); ok(points); };
+      const late = setTimeout(() => { this.asked = this.asked.filter((f) => f !== wait); no(new Error('noServer')); }, 6000);
+      this.asked.push(wait);
+      this.send({ t: 'foeStart', side: own });
+    });
+  }
   snapshot(name: string) { this.send({ t: 'snapshot', name }); }
   /** TOM: poole plaani mustand ja etapiga valmisolek. */
   sendPlan(p: { data: unknown; part: unknown }) { this.send({ t: 'plan', ...p }); }

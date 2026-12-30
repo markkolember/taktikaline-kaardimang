@@ -834,8 +834,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   }, 90_000);
 
   /** Uus konto oma brauseriaknas, et teise testi mustand ette ei tuleks. */
-  const fresh = async (user: string, width: number, height: number, admin = false) => {
-    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
+  const fresh = async (user: string, width: number, height: number, admin = false, more = {}) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce', ...more });
     await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } });
     if (admin) expect(spawnSync('npm', ['run', 'admin', '--', 'admin', user, '--default-password'], { cwd: root, env }).status).toBe(0);
     else expect((await ctx.request.post(`${base}/api/admin/users`, { data: { username: user } })).ok()).toBe(true);
@@ -1266,7 +1266,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       await page.mouse.move(width / 2, 500); await page.waitForTimeout(200);
       const now = await row();
       expect(now.out, `laius ${width}, menüüd ${open ? 'lahti' : 'kinni'}`).toEqual([]);
-      for (const x of ['whoami', 'tile el', 'showF', 'showH']) expect(now.ids.some((k: string) => k.includes(x)), x).toBe(true);
+      for (const x of ['whoami', 'tile el', 'showF', 'showH', 'msh fs']) expect(now.ids.some((k: string) => k.includes(x)), x).toBe(true);
       // kiirus on ainult ülaribal ja paus koos sellega hiirega vajutatav
       expect(await page.locator('#map [data-run]').count()).toBe(0);
       expect(await page.evaluate(() => [...document.querySelectorAll('#clockCtl [data-run], #clockCtl .spd')].map((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }))).toEqual([true, true, true, true]);
@@ -1565,4 +1565,61 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await ctx.close();
   }, 150_000);
+
+  // Markko 2026-12-30: lüliti näitab vastase alguspunkte; mängija ei tohi näha vastase tegelikku plaani, rünnakusuund on tema enda poole oletus.
+  it.each([[1400, 900], [390, 844]])('VA algpositsioon: klõps näitab alguspunkti ja oletatud suunda, teine peidab, ka lahingus, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`algus${width}`, width, height, false, { hasTouch: width < 900 }), errors: string[] = [];
+    const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], east = [mid[0] + (bb[2] - bb[0]) / 8, mid[1]];
+    const unit = (id: string, aff: string, pos: number[]) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff, echelon: 'B', hq: false, pos, designation: id, higher: '', info: '', roster: [], route: aff === 'H' ? [mid] : [], roe: 'hold' });
+    const arrow = (id: string, dy: number, o = {}) => ({ id, kind: 'graphic', layer: 'l', gtype: 'axis', color: 'r', label: id, coords: [east, [mid[0], mid[1] + dy]], ...o });
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...base0, name: 'Algus', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [unit('sinine', 'F', mid), unit('punane', 'H', east), arrow('PARIS', 0.004), arrow('OLETUS', -0.004, { est: 'b' })] }));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForFunction(() => (window as any).tkm?.map.getSource('foestart'), null, { timeout: 30_000 });
+    await page.evaluate(() => { document.body.classList.add('hide-left', 'hide-right'); (window as any).tkm.map.resize(); });
+    const shown = () => page.evaluate(async () => {
+      const d = await (window as any).tkm.map.getSource('foestart').getData();
+      return { points: d.features.filter((f: any) => f.properties.role === 'start').length, names: d.features.filter((f: any) => f.properties.role === 'label').map((f: any) => f.properties.text), lines: d.features.filter((f: any) => f.properties.role === 'line').length };
+    });
+    const btn = page.locator('[data-foestart]'), press = () => (width < 900 ? btn.tap() : btn.click());
+    expect(await shown()).toEqual({ points: 0, names: [], lines: 0 });
+    const check = async (at: string) => {
+      await press();
+      await expect.poll(async () => (await shown()).points, { message: at }).toBe(1);
+      const s = await shown();
+      expect(s.lines, at).toBeGreaterThan(0);
+      expect(JSON.stringify(s.names), at).not.toContain('PARIS');
+      expect(await btn.getAttribute('aria-pressed')).toBe('true');
+      expect(await page.locator('#toast').textContent()).toContain('Vastase alguspunkte: 1');
+      if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/algus-${at}-${width}.png` });
+      await press();
+      await expect.poll(async () => (await shown()).points).toBe(0);
+      expect(await btn.getAttribute('aria-pressed')).toBe('false');
+    };
+    await check('plaan');
+    // vastast ei ole: midagi ei näidata ja seda öeldakse
+    await page.evaluate(() => (window as any).tkm.store.change((p: any) => { p.features = p.features.filter((f: any) => f.id === 'sinine'); }));
+    await press(); await expect.poll(() => page.locator('#toast').textContent()).toContain('ei ole praegu alguspunktides');
+    expect((await shown()).points).toBe(0);
+    // lüliti jääb sisse: hiljem lisatud vastane ilmub ise
+    await page.evaluate(() => (window as any).tkm.store.undo());
+    await expect.poll(async () => (await shown()).points).toBe(1);
+    await press();
+    const go = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await go('#mPlay'); await go('#gStart'); await page.waitForSelector('#ngGo'); await go('#ngGo');
+    await page.waitForSelector('.hud', { state: 'attached' });
+    await page.evaluate(() => { document.body.classList.add('hide-left', 'hide-right'); (window as any).tkm.map.resize(); });
+    await check('lahing');
+    // nupp mahub kaardile ega kattu naabritega (kursor eemal, sest selle all aken suureneb)
+    if (width > 900) { await page.mouse.move(width / 2, height / 2); await page.waitForTimeout(100); }
+    const over = await page.evaluate(() => {
+      const r = (e: Element) => e.getBoundingClientRect(), me = r(document.querySelector('#mapshow .msh.fs')!), m = r(document.querySelector('#map')!);
+      return { inside: me.left >= m.left && me.right <= m.right, hit: [...document.querySelectorAll('#mapshow .msh:not(.fs), .hud .tile, #whoami, #compass, .maplibregl-ctrl-top-right')].filter((e) => { const b = r(e); return b.width && me.left < b.right - 0.5 && b.left < me.right - 0.5 && me.top < b.bottom - 0.5 && b.top < me.bottom - 0.5; }).map((e) => e.id || e.className) };
+    });
+    expect(over).toEqual({ inside: true, hit: [] });
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
 });

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { flatTerrain, serializeScenario, type Scenario } from '@tkm/engine';
+import { flatTerrain, serializeScenario, toLngLat, type Scenario } from '@tkm/engine';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/auth.js';
 import { planForSide } from '../src/ops.js';
@@ -375,5 +375,25 @@ describe('planForSide: vastase analüüs', () => {
     const d = { layers: [{ id: 'l', name: 'Plaan', owner: 'a' }], features: [{ id: 'e', kind: 'graphic', layer: 'l', color: 'r', est: 'b' }], briefs: {} };
     expect(planForSide(d, 'b').features).toHaveLength(1);
     expect(planForSide(d, 'r').features).toHaveLength(0);
+  });
+
+  it('mängija saab vastase plaanist ainult alguspunktid', async () => {
+    const boss = await login('alguse-juht', true), ann = await login('alguse-ann'), rob = await login('alguse-rob');
+    const op = (await call('/api/ops/publish', { name: 'Algus', data, scenario: serializeScenario(scenario) }, boss)).data.op, ask = (role: unknown, who: string) => call('/api/ops/start', { id: op.id, role }, who);
+    // kätte andmata mäng on nagu olematu
+    expect((await ask(red, rob)).status).toBe(404);
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
+    const first = await ask(red, rob);
+    // vastus on ainult asukohtade loend: ei nime, liiki, marsruuti ega joonist
+    expect(first.data).toEqual({ points: [toLngLat(scenario.bbox, 300, 300)] });
+    // sinise salvestatud uus algkoht jõuab punaseni, tema kaevik ja mõte mitte
+    expect((await call('/api/ops/side', { id: op.id, role: blue, rev: null, data: sideData, part: part(2500) }, ann)).status).toBe(200);
+    const next = await ask(red, rob);
+    expect(Object.keys(next.data)).toEqual(['points']);
+    expect(next.data.points).toEqual([toLngLat(scenario.bbox, 2500, 300)]);
+    // poole lukk kehtib ka siin: sinise mängija punase rollis küsida ei saa
+    await ask(blue, ann);
+    expect((await ask(red, ann)).data.error).toBe('sideLocked');
+    expect((await call('/api/ops/start', { id: op.id, role: red })).status).toBe(401);
   });
 });
