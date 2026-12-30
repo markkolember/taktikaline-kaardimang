@@ -22,6 +22,8 @@ export type ClientMsg =
   | { t: 'plan'; data: any; part: unknown }
   /** TOM: pool on etapiga valmis. Kui kõik on valmis, algab järgmine etapp kohe. */
   | { t: 'ready'; ready: boolean }
+  /** Vastase alguspunktid nupu „VA algpositsioon“ jaoks. `side` on oma pool ja loeb ainult mängu juhil. Vastus on 'foeStart'. */
+  | { t: 'foeStart'; side?: Side }
   /** Salvestab mängu hetkeseisu nimega (mängu looja või admin). Vastus on 'saved'. */
   | { t: 'snapshot'; name: string }
   /** Ajutine allutamine. `take` = võtan üksuse enda alla (muidu annab seda see, kes üksust praegu käsutab). */
@@ -56,6 +58,8 @@ export type ServerMsg =
   | { t: 'sidePlan'; side: Side; data: any }
   /** Admini vaade muutus: stsenaarium selles ulatuses, mida uues vaates näha tohib. */
   | { t: 'scene'; scenario: ScenarioFile; cmd: string[] }
+  /** Ainult asukohad [pikkus, laius]: muud teise poole plaanist mängija ei saa. */
+  | { t: 'foeStart'; points: [number, number][] }
   | { t: 'saved'; name: string }
   | { t: 'cmd'; cmd: string[] }
   | { t: 'state'; view: SideView; paused: boolean; speed: number; /** Ajahüpe on pooleli. */ jumping?: boolean; /** Hüpe ei peatu sündmuste peale. */ jumpThrough?: boolean; /** Jõudude suhe adminile. */ odds?: Odds; /** Abilise vihjed sellele mängijale. */ advice?: Advice[]; /** Ainult admin-kontole: tema enda vaade. */ eye?: Eye }

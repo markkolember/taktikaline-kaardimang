@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { drawConditions, emptyBrief, flatTerrain, localMin, parseTom, serializeScenario, type Scenario } from '@tkm/engine';
+import { drawConditions, emptyBrief, flatTerrain, localMin, parseTom, serializeScenario, toLngLat, type Scenario } from '@tkm/engine';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/auth.js';
 
@@ -256,5 +256,36 @@ describe('taktikaline otsustusmäng', () => {
     a.send({ t: 'ready', ready: true });
     await a.until((m) => m.t === 'state' && m.view.t > 0);
     a.ws.close();
+  });
+
+  it('vastase alguspunkt: enne kella peidus, siis mustandi järgi, lahingus kaob liikuma läinud üksusega', async () => {
+    const boss = await login('algus-boss', true), ann = await login('algus-ann'), rob = await login('algus-rob');
+    const op = (await call('/api/ops/publish', { name: 'TOM algus', data: plan, scenario: serializeScenario(scenario) }, boss)).data.op;
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
+    expect((await call('/api/ops/start', { id: op.id, role: blue }, ann)).data.error).toBe('tomOp');
+    const a = await client(ann), b = await client(rob);
+    a.send({ t: 'create', op: op.id, role: blue });
+    const j = await a.until((m) => m.t === 'joined');
+    b.send({ t: 'join', code: j.code, role: red });
+    await b.until((m) => m.t === 'joined');
+    const r = room(), ask = async () => { const n = a.inbox.filter((m) => m.t === 'foeStart').length; a.send({ t: 'foeStart', side: 'r' }); for (let i = 0; i < 200; i++) { const l = a.inbox.filter((m) => m.t === 'foeStart'); if (l.length > n) return l.at(-1); await pause(10); } throw new Error('vastust ei tulnud'); };
+    expect(await ask()).toEqual({ t: 'foeStart', points: [] });
+    a.send({ t: 'control', paused: false });
+    await a.until((m) => m.t === 'tom' && m.tom.phase === 'think');
+    // mängija ei saa poolt ise valida: `side` väljast hoolimata tulevad punase punktid
+    expect((await ask()).points).toEqual([toLngLat(scenario.bbox, 4700, 2700)]);
+    r.tom.left = 0; a.send({ t: 'control', next: true });
+    await a.until((m) => m.t === 'tom' && m.tom.phase === 'plan');
+    b.send(draft({ x: 4600, route: [[4000, 2700]] }, 'r1', 'SALAJANE')); await pause();
+    expect((await ask()).points).toEqual([toLngLat(scenario.bbox, 4600, 2700)]);
+    expect(JSON.stringify(a.inbox)).not.toMatch(/SALAJANE/);
+    r.tom.left = 0; a.send({ t: 'control', next: true });
+    await a.until((m) => m.t === 'state');
+    r.paused = true;
+    const u = r.game.units.find((x: any) => x.id === 'r1');
+    expect((await ask()).points).toHaveLength(1);
+    u.x = u.home[0] - 200;
+    expect((await ask()).points).toEqual([]);
+    a.ws.close(); b.ws.close();
   });
 });

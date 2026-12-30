@@ -19,6 +19,7 @@ import { heightAt } from './elevation.js';
 import { runAI, thinkInterval } from './ai.js';
 import { assessDamage, digIn, hitTotal, hurt, noteBlast, noteDamage, protection, type Hits } from './damage.js';
 import { DRONE_HEARD, ISR_SEE, flyDrones, launch, orderDrop } from './drones.js';
+import { markLeft } from './startpoints.js';
 import { allUnits, bailOut, dismount, mount, shareCargoDamage } from './transport.js';
 import { runMissions, startMission } from './mission.js';
 import { mergeTeams, resolvePart, rootOf, shareOf, splitUnit } from './teams.js';
@@ -322,6 +323,7 @@ export function step(g: GameState, dt = TICK) {
   if (g.over) return;
   g.t += dt;
   move(g, dt);
+  markLeft(g);
   // tuul viib suitsu edasi
   const [sx, sy] = smokeDrift(g.weather);
   g.smokes = g.smokes.filter((s) => s.until > g.t);

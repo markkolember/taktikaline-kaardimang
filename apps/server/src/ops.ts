@@ -1,5 +1,5 @@
 import {
-  commandNode, mergeSide, parseBrief, parseRole, parseScenario, parseSidePart, parseTom, serializeScenario, tiersOf, type OrgNode, type Scenario, type Side, type TomSettings,
+  commandNode, mergeSide, parseBrief, parseRole, parseScenario, parseSidePart, parseTom, plannedStarts, serializeScenario, tiersOf, type OrgNode, type Scenario, type Side, type TomSettings,
 } from '@tkm/engine';
 import type { Db } from './db.js';
 
@@ -111,6 +111,16 @@ export class Ops {
     const side = this.sideOf(rawRole, false);
     this.claim(id, user, side);
     return { op: meta, data: planForSide(JSON.parse(op.data), side), sides: { [side]: part(side) } };
+  }
+
+  /** Vastase alguspunktid selle plaani järgi, mis on praegu serveris. Teise poole plaanist ei saa mängija siit midagi muud. */
+  foeStart(id: number, user: { id: number; admin: boolean }, rawRole: unknown): [number, number][] {
+    const op = this.find(id, user.admin);
+    if (JSON.parse(op.data).tom?.on === true) fail('tomOp');
+    const side = this.sideOf(rawRole, false), foe = side === 'b' ? 'r' : 'b';
+    this.claim(id, user, side);
+    const sc = parseScenario(JSON.parse(op.scenario)), p = this.db.opSide(id, foe);
+    return plannedStarts(p ? mergeSide(sc, foe, parseSidePart(JSON.parse(p.part))) : sc, foe);
   }
 
   /**
