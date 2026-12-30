@@ -1137,7 +1137,7 @@ function recolour(p: Plan, x: GraphicFeature, c: GraphicFeature['color']) {
   const me = sideNow(p);
   x.color = c;
   if (x.est === c || c === 'k') delete x.est;
-  else if (me && c !== me && !isWork(x.gtype)) x.est = me;
+  else if (me && c !== me) x.est = me;
 }
 /** Kelle saab ühe klõpsuga koos valida: sama rühm, sama kompanii ja kõik, keda kasutaja juhib. */
 function mates(): { name: string; ids: string[] }[] {

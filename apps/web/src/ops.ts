@@ -1,4 +1,4 @@
-import { BRIEF_TIERS, commandNode, emptyBrief, foreignMark, isSideMark, serializeScenario, tierSide, type Role, type Side } from '@tkm/engine';
+import { BRIEF_TIERS, commandNode, emptyBrief, foreignMark, isSideMark, seesMark, serializeScenario, tierSide, type Role, type Side } from '@tkm/engine';
 import { api, currentRole, orgNodes } from './account';
 import { foeReal } from './estimate';
 import { validatePlan, type Layer, type LngLat, type OpLink, type Plan, type SymbolFeature } from './plan';
@@ -30,8 +30,8 @@ export const sideNow = (p: Plan): Side | null => {
   const role = currentRole();
   return role?.kind === 'side' ? role.side : null;
 };
-/** Teise poole vastutusala (või ala, millel poolt ei ole): mängijale seda ei näidata, ka siis, kui samas plaanis on mõlema poole joonised. */
-export const concealed = (p: Plan, f: Plan['features'][number]) => { const side = sideNow(p); return f.kind === 'graphic' && !!side && foreignMark(f, side); };
+/** Joonis, mida mängijale ei näidata. Enda plaanis on need kõik teise poole joonised; valmis mängus on server need juba välja jätnud ja mõlemale jagatud kihi märgid jäävad näha. */
+export const concealed = (p: Plan, f: Plan['features'][number]) => { const side = sideNow(p); return f.kind === 'graphic' && !!side && (p.op ? foreignMark(f, side) : !seesMark(f, side)); };
 /** Märgi muutmine ja kustutamine: teise poole päris üksused on lukus ka enda plaanis. */
 export const canChange = (p: Plan, f: Plan['features'][number]) => canEdit(p, f.layer) && !foeReal(p, f, sideNow(p));
 /** Mängu seadistamine (K): enda plaanis paneb kasutaja kaardi serva ka vastase päris üksused, muidu ei oleks tal kelle vastu mängida. */

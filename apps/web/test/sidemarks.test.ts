@@ -21,6 +21,16 @@ describe('vastutusalad enda plaanis', () => {
     role.now = { kind: 'side', side: 'r', node: 'r' }; expect(seen(p)).toEqual(['punA', 'punP', 'punF', 'siht']);
     role.now = { kind: 'admin' }; expect(seen(p)).toHaveLength(marks.length);
   });
+  it('teise poole nooled, kaevikud ja etapijooned on peidus, aga jäävad plaani alles; enda hinnang ja must on näha', () => {
+    const p = plan(g('sinN', 'axis', 'b'), g('punN', 'axis', 'r'), g('punK', 'trench', 'r'), g('punE', 'phase', 'r'), g('punT', 't_screen', 'r'), g('oletus', 'axis', 'r', { est: 'b' }), g('miin', 'minefield', 'k')), was = structuredClone(p);
+    role.now = { kind: 'side', side: 'b', node: 'b' }; expect(seen(p)).toEqual(['sinN', 'oletus', 'miin']);
+    role.now = { kind: 'side', side: 'r', node: 'r' }; expect(seen(p)).toEqual(['punN', 'punK', 'punE', 'punT', 'miin']);
+    role.now = { kind: 'admin' }; expect(seen(p)).toHaveLength(7);
+    expect(p).toEqual(was);
+    // valmis mängus jääb mõlemale jagatud kihi kaevik näha, vastutusala mitte
+    const op = { ...plan(g('punK', 'trench', 'r'), g('punA', 'area', 'r')), op: { id: 1, name: 'x', as: 'b' as const, rev: null } };
+    role.now = { kind: 'side', side: 'b', node: 'b' }; expect(seen(op)).toEqual(['punK']);
+  });
   it('ilma pooleta ala poole enda kihil on selle poole oma', () => {
     const p = composeOp({ id: 1, name: 'x' }, 'r', { ...plan(), layers: [] }, { r: { data: { layers: [{ id: 'l', name: 'l', visible: true }], features: [g('vana', 'area', 'k')] }, rev: 1 } });
     expect(p.features).toMatchObject([{ id: 'vana', color: 'r' }]);

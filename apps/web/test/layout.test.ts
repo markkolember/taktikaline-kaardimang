@@ -1407,7 +1407,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
 
   // Mänguproov 28.12.2026: punase plaani tehes jäi märkide aknas valituks sinine ja punase üksused tulid oletatavad.
   // Markko 2026-12-30: sinised ei tohi näha punaste vastutusala ega vastupidi. Ala ei ole mängija kaardil ja sellele ei saa ka klõpsata.
-  it.each([['b', 'SINI', 'Oled: Sinine'], ['r', 'PUNA', 'Oled: Punane'], ['a', 'SINI PUNA', 'Mängu juht']])('vastutusalad kaardil: roll %s näeb ainult %s ala', async (who, want, label) => {
+  it.each([['b', 'SINI', 'Oled: Sinine'], ['r', 'PUNA KAEVIK', 'Oled: Punane'], ['a', 'SINI PUNA KAEVIK', 'Mängu juht']])('vastutusalad kaardil: roll %s näeb ainult %s ala', async (who, want, label) => {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
     await ownAdmin(ctx, `alad${who}`);
     const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, w = bb[2] - bb[0], h = bb[3] - bb[1], mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
@@ -1416,15 +1416,15 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.addInitScript(([p, r]: string[]) => {
       if (localStorage.getItem('tkm-plan')) return;
       localStorage.setItem('tkm-role', r); localStorage.setItem('tkm-plan', p);
-    }, [JSON.stringify({ ...base0, name: 'Alad', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [area('SINI', 'b', -1 / 8), area('PUNA', 'r', 1 / 8)] }), JSON.stringify(who === 'a' ? { kind: 'admin' } : { kind: 'side', side: who, node: who })]);
+    }, [JSON.stringify({ ...base0, name: 'Alad', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [area('SINI', 'b', -1 / 8), area('PUNA', 'r', 1 / 8), { ...area('KAEVIK', 'r', 1 / 4), gtype: 'strongpoint', up: undefined, resp: undefined }] }), JSON.stringify(who === 'a' ? { kind: 'admin' } : { kind: 'side', side: who, node: who })]);
     const page = await ctx.newPage(), errors: string[] = [];
     page.on('pageerror', (e: Error) => errors.push(e.message));
     await page.goto(base); await page.waitForSelector('#roleBtn'); await page.waitForTimeout(2500);
     expect(await page.locator('#roleBtn').textContent()).toContain(label);
-    const at = await page.evaluate(() => { const c = document.querySelector('#map canvas')!.getBoundingClientRect(); return { x: c.left + c.width / 2, y: c.top + c.height / 2, step: (c.width - 80) / 8 }; });
+    const at = await page.evaluate(() => { const c = document.querySelector('#map canvas')!.getBoundingClientRect(); return { x: c.left + c.width / 2, y: c.top + c.height / 2, step: 92 }; }); // mänguala on lehe avamisel 740 px lai ka siis, kui mängu juhi teine menüü kaarti kitsendab
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/alad-${who}.png` });
     const seen: string[] = [];
-    for (const [id, dx] of [['SINI', -1], ['PUNA', 1]] as const) {
+    for (const [id, dx] of [['SINI', -1], ['PUNA', 1], ['KAEVIK', 2]] as const) {
       // klõps ala nimel avab selle menüü ainult siis, kui ala on kaardil
       await page.mouse.click(at.x + dx * at.step, at.y); await page.waitForTimeout(500);
       const name = page.locator('#umName');
