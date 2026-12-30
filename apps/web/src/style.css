@@ -242,7 +242,7 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 #dirring output { position: absolute; transform: translate(-50%, -50%); padding: 1px 6px; border-radius: 4px; background: rgba(18,25,29,.9); font-size: 12px; } #dirring output[hidden] { display: none; }
 #maphint { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(560px, calc(100% - 24px)); padding: 6px 8px 6px 12px; font-size: 13px; line-height: 1.35; background: rgba(18,25,29,.94); border: 1px solid var(--line); border-radius: 8px; } #maphint button { flex: none; }
 /* lahingus on ettekanded all vasakul: vihje on siis kõrgemal, et see neid ei kataks */
-#map:has(#radio) #maphint { bottom: auto; top: 56px; } @container map (max-width: 620px) { #map:has(#radio) #maphint { top: auto; bottom: 186px; } }
+#map:has(#radio) #maphint { bottom: auto; top: 56px; } @container map (max-width: 620px) { #map:has(#radio) #maphint { top: auto; bottom: 186px; } } @media (min-width: 901px) { @container map (max-width: 620px) { #map:has(#radio) #maphint { bottom: 250px; } } }
 #unitMenu .stage { display: block; color: var(--acc); font-size: 12px; margin-top: 2px; }
 #unitMenu .mates { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 6px 0; } #unitMenu .mates small { color: var(--dim); }
 #unitMenu .grp { font-size: 11px; color: var(--dim); margin-top: 4px; }
