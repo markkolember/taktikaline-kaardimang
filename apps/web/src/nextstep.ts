@@ -51,7 +51,7 @@ const TOM = (find: string): Where => ({ side: 'left', open: ['tom'], find });
 export function tomTodo(p: Plan, s: TomStatus, side: Side | null, host: boolean): NextItem[] {
   if (s.phase === 'wait') return [{ id: 'clock', text: host ? 'nxTomStart' : 'nxTomWait' }];
   if (!side) return [{ id: 'lead', text: 'nxTomLead', where: TOM('.sec[data-s="tom"]') }];
-  if (!s.write) return [{ id: 'read', text: 'nxTomRead', where: sec('left', 'ord') }];
+  if (!s.write) return [{ id: 'read', text: s.text ? 'nxTomText' : 'nxTomRead', where: sec('left', 'ord') }];
   if (s.ready[side]) return [{ id: 'foe', text: 'nxTomFoe' }];
   const b = p.briefs[side as BriefTier], out: NextItem[] = [];
   if (![...SOLVE_MAKE, ...SOLVE_TELL].some((k) => b?.text[k])) out.push({ id: 'sol', text: 'nxTomSol', where: sec('left', 'sol'), skip: true });

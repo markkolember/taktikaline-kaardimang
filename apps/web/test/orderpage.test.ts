@@ -4,8 +4,9 @@ vi.mock('../src/account', () => ({ currentRole: () => null, orgNodes: () => [], 
 import { defaultOrg, emptyBrief, type Brief, type OrgNode } from '@tkm/engine';
 import { unitTag } from '../src/higher';
 import { markDone, pageBlocks, pageHtml, pageText, pageTitle } from '../src/orderpage';
-import { intentHtml } from '../src/orderbook';
-import { emptyPlan, type Plan } from '../src/plan';
+import { higherOf, higherPointHtml, intentHtml, orderTextHtml } from '../src/orderbook';
+import { signature } from '../src/saved';
+import { emptyPlan, giveOrder, type Plan } from '../src/plan';
 import { pairScroll, type Section } from '../src/panels';
 
 const org: OrgNode[] = [...defaultOrg(), { id: 'kolmas', side: 'b', parent: 'b.1', kind: 'plt', name: '3. rühm', lead: false, sort: 3 }];
@@ -46,4 +47,17 @@ it('täidetud ridadel on ✓ ja D pealkirjas täidetud ridade arv', () => {
 it('teine menüü kerib sama rea juurde ka siis, kui read on eri kõrgusega', () => {
   expect([0, 50, 100, 150, 400].map((x) => pairScroll([0, 100, 200, 500], [0, 300, 350, 700], x, 9999))).toEqual([0, 150, 300, 325, 583]);
   expect(pairScroll([0, 100], [0, 100], 80, 40)).toBe(40);
+});
+// Markko 2026-12-31: ülema käsk tuleb ise osasse B
+it('otsese ülema käsk on B-s mängu juhi oma asemel, ei muuda mängija salvestuse seisu ja midagi ei kao', () => {
+  const p: Plan = { ...emptyPlan(), op: { id: 1, name: 'x', as: 'b', rev: 5, post: 'b.1.1' }, briefs: { ab: { ...emptyBrief(), text: { pUp: 'JUHT' } }, b: { ...emptyBrief(), text: { order: 'MINU' }, up: { by: '1k kü', text: { pUp: 'ISE' } } } } };
+  const tr = { edit: 'b', read: 'ab', canEdit: true, canWeather: true } as const, given = (firePlan: string, at: number) => ({ brief: { ...emptyBrief(), text: { firePlan } }, at });
+  giveOrder(p, given('TULI 1', 6)); const sig = signature(p);
+  giveOrder(p, given('TULI 2', 7)); expect(signature(p)).toBe(sig);
+  const h = higherOf(p, 'b', tr, false), top = orderTextHtml(p, h, 'b', tr, false).higher;
+  expect(h.can).toBe(false); expect(higherPointHtml('bat', h, String)).toContain('TULI 2'); expect(top).toContain('JUHT'); expect(top).toContain('ISE'); expect(p.briefs.b!.text.order).toBe('MINU');
+  giveOrder(p, null); expect(p.briefs.ab!.text.pUp).toBe('JUHT'); expect(p.op).toEqual({ id: 1, name: 'x', as: 'b', rev: 5, post: 'b.1.1' });
+  // ülem on TOM-is kohal, aga ei ole veel kirjutanud: tema eest mängija ei kirjuta, varem kirjutatu on näha
+  delete p.briefs.ab; p.op!.boss = 'mari'; const w = higherOf(p, 'b', tr, false);
+  expect(w.can).toBe(false); expect(orderTextHtml(p, w, 'b', tr, false).higher).toContain('mari'); expect(higherPointHtml('up', w, String)).toContain('ISE');
 });

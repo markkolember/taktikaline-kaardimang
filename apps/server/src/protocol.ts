@@ -41,7 +41,7 @@ export interface Peers { b: number; r: number; a: number; ai?: AiSide }
 
 /** TOM-i hetkeseis ühele mängijale. `left` on sekundites, `write` ütleb, kas see mängija kirjutab oma poole plaani. */
 export interface TomStatus {
-  phase: TomPhase; left: number; paused: boolean; write: boolean; writer: string; ready: Record<Side, boolean>; set: TomSettings; name: string;
+  phase: TomPhase; left: number; paused: boolean; write: boolean; writer: string; /** Kirjutab ainult oma käsku, kaart on kirjutaja oma. */ text?: boolean; /** Otsene ülem, kes on mängus: tema käsk tuleb osasse B ise. */ boss?: string; ready: Record<Side, boolean>; set: TomSettings; name: string;
 }
 
 /**

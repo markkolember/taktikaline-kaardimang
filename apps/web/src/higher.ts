@@ -32,10 +32,10 @@ export function unitTag(org: OrgNode[], role: Role | null): string {
 export const higherTag = (org: OrgNode[], role: Role | null): string => { const n = superiorOf(org, role); return n ? leadTag(n) : ''; };
 
 /** Rida B alguses. `self`: käsu kirjutas mängija ise, väärtus on siis selle käsu märge (võib olla tühi). */
-export function higherHtml(org: OrgNode[], role: Role | null, self: string | undefined, esc: Esc): string {
+export function higherHtml(org: OrgNode[], role: Role | null, self: string | undefined, esc: Esc, came?: string): string {
   const n = superiorOf(org, role), tag = self || (n ? leadTag(n) : '');
   const about = n && tag === leadTag(n) ? `${n.name}, ${t(`lead_${n.kind}` as Key).toLowerCase()}. ${t('byStep')}` : tag ? t('byStep') : t(role?.kind === 'side' ? 'byNone' : 'byLead');
-  return `<p class="byline">${tag ? `<b class="bytag">${esc(tag)}</b>` : ''}<span>${esc(about)}</span></p>${self === undefined ? '' : `<p class="byline self"><span>${esc(t('bySelf'))}</span></p>`}`;
+  return `<p class="byline">${tag ? `<b class="bytag">${esc(tag)}</b>` : ''}<span>${esc(about)}</span></p>${self === undefined ? '' : `<p class="byline self"><span>${esc(t('bySelf'))}</span></p>`}${came ? `<p class="byline came"><span>${esc(t('byCame').replace('{t}', came))}</span></p>` : ''}`;
 }
 
 /** Joonise kiri kaardil koos märkega. */

@@ -1,5 +1,5 @@
 import {
-  BRIEF_TIERS, commandNode, foreignMark, isSideMark, mergeSide, seesMark, parseBrief, parseRole, parseScenario, parseSidePart, parseTom, plannedStarts, serializeScenario, tiersOf, type OrgNode, type Scenario, type Side, type TomSettings,
+  BRIEF_TIERS, commandNode, foreignMark, isSideMark, mergeSide, seesMark, parseBrief, parseRole, parseScenario, parseSidePart, parseTom, plannedStarts, serializeScenario, tiersOf, jointOrder, openOrders, orderFor, postOf, putOrder, type OrgNode, type Scenario, type Side, type TomSettings,
 } from '@tkm/engine';
 import type { Db } from './db.js';
 import { higherTier, tierParts } from './orderlog.js';
@@ -122,13 +122,22 @@ export class Ops {
     const { admin } = user;
     const op = this.find(id, admin);
     const meta = { id: op.id, name: op.name, updated: op.updated };
-    const part = (s: Side) => { const p = this.db.opSide(id, s); return p ? { data: JSON.parse(p.data), rev: p.updated, by: p.by } : null; };
+    const part = (s: Side) => { const p = this.db.opSide(id, s); return p ? { data: openOrders(JSON.parse(p.data)), rev: p.updated, by: p.by } : null; };
     if (admin && (rawRole as any)?.kind === 'admin') return { op: meta, data: JSON.parse(op.data), sides: { b: part('b'), r: part('r') } };
     // TOM-i olukord avaneb mängijale alles siis, kui kell käivitub
     if (JSON.parse(op.data).tom?.on === true) fail('tomOp');
     const side = this.sideOf(rawRole, false);
     this.claim(id, user, side);
     return { op: meta, data: planForSide(JSON.parse(op.data), side), sides: { [side]: part(side) } };
+  }
+
+  /** Otsese ülema praegune käsk alluvale, kellel mäng on lahti. Samad piirangud mis mängu avamisel. */
+  given(id: number, user: { id: number; admin: boolean }, rawRole: unknown) {
+    const op = this.find(id, user.admin);
+    if (JSON.parse(op.data).tom?.on === true) fail('tomOp');
+    const side = this.sideOf(rawRole, false), p = this.db.opSide(id, side);
+    this.claim(id, user, side);
+    return { order: p ? orderFor(JSON.parse(p.data).orders, this.org(), parseRole(rawRole)) : null };
   }
 
   /** Käskude arhiiv: pool näeb kõrgema ülema käsku ja enda oma, mängu juht mõlema poole omi. Samad piirangud mis plaani avamisel. */
@@ -175,21 +184,33 @@ export class Ops {
     return op;
   }
 
-  /** Poole plaan. `rev` on versioon, mille pealt mängija muutis: teise mängija vahepealset tööd ei kirjutata üle. */
-  saveSide(id: number, rawRole: unknown, data: any, part: unknown, rev: number | null, user: { id: number; username: string; admin: boolean }) {
-    const side = this.sideOf(rawRole, true);
+  /**
+   * Poole plaan. `rev` on versioon, mille pealt mängija muutis: teise mängija vahepealset tööd ei kirjutata üle.
+   * Iga ülema käsk on eraldi, seega saavad ülem ja alluv oma käsku kirjutada korraga. Kaart (üksused ja joonised) on poolel ühine:
+   * vahepeal muudetud kaardi peale saab salvestada ainult see, kes ise kaarti ei muutnud (`map` false), ja tema saab uue kaardi kaasa (`fresh`).
+   */
+  saveSide(id: number, rawRole: unknown, data: any, part: unknown, rev: number | null, user: { id: number; username: string; admin: boolean }, map = true) {
+    const side = this.sideOf(rawRole, true), post = postOf(this.org(), parseRole(rawRole))!;
     if (JSON.parse(this.find(id, user.admin).data).tom?.on === true) fail('tomOp');
     // salvestamine ise poolt ei lukusta: poole vahetusel salvestab leht enne senise poole töö ja see lukustaks vana poole uuesti
     this.claim(id, user, side, false);
     if (!data || !Array.isArray(data.features) || !Array.isArray(data.layers)) fail('badPlan');
-    const cur = this.db.opSide(id, side);
-    if ((cur?.updated ?? null) !== (rev ?? null)) fail('opChanged');
+    const row = this.db.opSide(id, side), cur = row ? { data: JSON.parse(row.data), part: JSON.parse(row.part) } : null;
+    const fresh = (row?.updated ?? null) !== (rev ?? null), base = rev ?? 0;
+    // vana salvestuse kohta ei ole teada, kas muutus kaart või käsk
+    const mapRev = cur ? cur.data.mapRev ?? row!.updated : 0;
+    if (fresh && (!cur || !cur.data.orders || (cur.data.orders[post]?.at ?? 0) > base || (map && mapRev > base))) fail('opChanged');
     let clean;
     try { clean = parseSidePart(part); } catch { return fail('badPlan'); }
-    const scope = `o:${id}`, old = cur && !this.db.orders.has(scope, side) ? JSON.parse(cur.data) : null;
-    if (old) this.db.orders.record(scope, tierParts(side, old.brief, old.features), null, { at: cur!.updated });
-    this.db.orders.record(scope, tierParts(side, data.brief, data.features), user.username);
-    return this.db.saveOpSide(id, side, JSON.stringify({ ...data, brief: parseBrief(data.brief) }), JSON.stringify(clean), user.username);
+    const at = Math.max(Date.now(), (row?.updated ?? 0) + 1), orders = putOrder(cur, post, { brief: data.brief, local: clean.brief }, at);
+    const keep = fresh && !map, chart = ({ layers, features, moves }: any) => ({ layers, features, moves: moves ?? {} }), next = chart(keep ? cur!.data : data);
+    if (keep) clean = parseSidePart(cur!.part);
+    clean = { ...clean, brief: jointOrder(orders, this.org(), 'local') };
+    const now = { ...next, orders, brief: jointOrder(orders, this.org()), mapRev: cur && JSON.stringify(chart(cur.data)) === JSON.stringify(next) ? mapRev : at };
+    const scope = `o:${id}`;
+    if (cur && !this.db.orders.has(scope, side)) this.db.orders.record(scope, tierParts(side, cur.data.brief, cur.data.features), null, { at: row!.updated });
+    this.db.orders.record(scope, tierParts(side, now.brief, now.features), user.username);
+    return { ...this.db.saveOpSide(id, side, JSON.stringify(now), JSON.stringify(clean), user.username, at), ...(fresh ? { fresh } : {}) };
   }
 
   /** Mängu stsenaarium: admini plaan ja selle peal mõlema poole oma plaan. Käiv mäng on koopia: algseadistust see ei muuda. */

@@ -20,7 +20,7 @@ export interface Peers { b: number; r: number; a: number; ai?: AiSide }
 
 /** TOM-i seis serverist; `at` on kohaliku kella hetk, millal see tuli (kell käib vahepeal brauseris edasi). */
 export interface TomStatus {
-  phase: TomPhase; left: number; paused: boolean; write: boolean; writer: string; ready: Record<Side, boolean>; set: TomSettings; name: string; at: number;
+  phase: TomPhase; left: number; paused: boolean; write: boolean; writer: string; /** Kirjutab ainult oma käsku, kaart on kirjutaja oma. */ text?: boolean; /** Otsene ülem, kes on mängus. */ boss?: string; ready: Record<Side, boolean>; set: TomSettings; name: string; at: number;
 }
 /** 'tom' seis muutus, 'plan' algplaan ja mustandid, 'side' kaaslase muudatus, 'scenario' olukord avanes, lahing algas või ühendus taastus. */
 export type TomEvent = { kind: 'tom'; before: TomStatus } | { kind: 'plan'; data: any; sides: Partial<Record<Side, any>> } | { kind: 'side'; side: Side; data: any } | { kind: 'scenario' };

@@ -1619,6 +1619,73 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 60_000);
 
+  // Markko 2026-12-31: kui kompaniiülem kirjutab käsu (D), tuleb see ise tema rühmaülema osasse B; rühmaülema enda tekst ei kao
+  it('ülema käsk tuleb ise alluva osasse B: valmis mängus ja TOM-is', async () => {
+    const boss = await browser.newContext(); await ownAdmin(boss, 'vooboss');
+    const data = (tom: boolean) => ({ ...presetPlan('defend', blankTerrain()), name: tom ? 'Voog TOM' : 'Voog', tom: { on: tom, thinkMin: 15, planMin: 30, moveM: 300, clock: 'plan', weather: 'plan' }, briefs: { ab: { text: { pEnv: 'JUHI KÄSK' }, tasks: [], fires: [], timeline: [] } } });
+    const errors: string[] = [], watch = await boss.newPage(); await watch.goto(base);
+    // stsenaariumi paneb kokku brauser ise: mängu juht avab plaani ja salvestab selle valmis mänguks
+    const publish = async (tom: boolean) => {
+      const plan = data(tom), units = plan.features.filter((f: any) => f.kind === 'symbol').map((f: any, i: number) => ({ id: f.id, side: f.aff === 'H' ? 'r' : 'b', type: 'inf', name: f.designation || `Ü${i}`, x: 500 + i * 60, y: 500, route: [] }));
+      const r = await boss.request.post(`${base}/api/ops/publish`, { data: { name: plan.name, data: plan, scenario: { version: 1, width: 5000, height: 4000, id: 's', name: plan.name, bbox: plan.area!.bbox, terrain: plan.area!.terrain, durationMin: 60, seed: 1, objectives: [], graphics: [], briefs: plan.briefs, units } } });
+      expect(r.status(), await r.text()).toBe(200);
+      const { op } = await r.json(); await boss.request.post(`${base}/api/ops/meta`, { data: { id: op.id, shared: true } }); return op.id as number;
+    };
+    const player = async (name: string, node: string, op?: number, hash = '') => {
+      const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' }); await ownAdmin(ctx, name);
+      await ctx.addInitScript(([n, p]: string[]) => { if (localStorage.getItem('tkm-role')) return; localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: n })); if (p) localStorage.setItem('tkm-plan', p); },
+        [node, op ? JSON.stringify({ ...data(false), op: { id: op, name: 'Voog', as: 'b', rev: null, post: '-' } }) : '']);
+      const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+      await page.goto(base + hash); return page;
+    };
+    const all = async (page: any) => { for (let i = 0; i < 80; i++) if (!await page.evaluate(() => { const b = document.querySelector<HTMLElement>('#left [data-sec][aria-expanded="false"]'); b?.click(); return !!b; })) break; else await page.waitForTimeout(20); };
+    const own = '#left [data-s="own"] textarea[data-bt="order"]', type = async (page: any, sel: string, v: string) => { await page.locator(sel).first().evaluate((e: HTMLTextAreaElement, x: string) => { e.focus(); e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); e.blur(); }, v); await page.waitForTimeout(150); };
+    const save = async (page: any) => { await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#right [data-sec][aria-expanded="false"]')].forEach((b) => b.click())); await page.locator('#fOpSave').first().evaluate((e: HTMLElement) => e.click()); const over = page.locator('[data-ask="over"]'); await page.waitForTimeout(400); if (await over.count()) await over.click(); await page.waitForTimeout(600); };
+    const higher = (page: any) => page.locator('#left [data-s="ord"]').textContent();
+
+    const op = await publish(false), sub = await player('voorühm', 'b.1.1', op), top = await player('vookomp', 'b.1', op);
+    for (const p of [sub, top]) { await p.waitForFunction(() => JSON.parse(localStorage.getItem('tkm-plan')!).op?.post !== '-'); await all(p); }
+    expect(await higher(sub)).toContain('JUHI KÄSK');
+    await type(sub, own, 'RÜHMA ENDA KÄSK'); await type(top, own, 'KOMPANII KÄSK'); await save(top);
+    // alluval on mäng lahti: käsk tuleb ise, tema enda pooleli tekst jääb, ka pärast tagasivõtmist ja lehe värskendamist
+    await sub.waitForFunction(() => document.querySelector('#left [data-s="ord"]')!.textContent!.includes('KOMPANII KÄSK'), undefined, { timeout: 25_000 });
+    expect(await sub.locator(own).inputValue()).toBe('RÜHMA ENDA KÄSK'); expect(await higher(sub)).toContain('JUHI KÄSK');
+    expect(await sub.locator('#left [data-s="ord"] textarea').count()).toBe(0);
+    await sub.locator('[id="aUndo"]').first().evaluate((e: HTMLElement) => e.click()); expect(await higher(sub)).toContain('KOMPANII KÄSK');
+    await sub.locator('[id="aRedo"]').first().evaluate((e: HTMLElement) => e.click());
+    if (process.env.PILT) { await sub.evaluate(() => document.querySelector('#left [data-s="ord"]')!.scrollIntoView()); await sub.screenshot({ path: `${process.env.PILT}/alluv.png` }); }
+    await save(sub); await sub.reload(); await sub.waitForTimeout(1500); await all(sub);
+    expect(await sub.locator(own).inputValue()).toBe('RÜHMA ENDA KÄSK'); expect(await higher(sub)).toContain('KOMPANII KÄSK');
+    const saved = (await (await boss.request.post(`${base}/api/ops/get`, { data: { id: op, role: { kind: 'admin' } } })).json()).sides.b.data;
+    expect([saved.orders['b.1'].brief.text.order, saved.orders['b.1.1'].brief.text.order]).toEqual(['KOMPANII KÄSK', 'RÜHMA ENDA KÄSK']);
+    for (const p of [sub, top]) await p.context().close();
+
+    // TOM: mängu juht loob mängu ja viib etappe edasi
+    const tom = await publish(true), code: string = await watch.evaluate((id: number) => new Promise((ok) => {
+      const ws = (window as any).juht = new WebSocket(location.origin.replace('http', 'ws') + '/ws');
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'create', op: id, role: { kind: 'admin' }, pub: true }));
+      ws.onmessage = (e: MessageEvent) => { const m = JSON.parse(e.data); if (m.t === 'joined') ok(m.code); };
+    }), tom), step = () => watch.evaluate(() => (window as any).juht.send(JSON.stringify({ t: 'control', next: true })));
+    const c = await player('tomkomp', 'b.1', undefined, `/#join=${code}`), p = await player('tomrühm', 'b.1.1', undefined, `/#join=${code}`);
+    for (const x of [c, p]) await x.locator('[data-ask="go"]').click();
+    if (process.env.PILT) { await c.waitForTimeout(3000); await c.screenshot({ path: `${process.env.PILT}/tom.png` }); }
+    for (const x of [c, p]) await x.waitForSelector('#left [data-s="tom"]', { state: 'attached' });
+    await step(); await p.waitForSelector('#left [data-s="own"]', { state: 'attached' }); await step(); await p.waitForTimeout(500);
+    for (const x of [c, p]) await all(x);
+    expect(await p.locator('#left [data-s="tom"]').textContent()).toContain('kirjuta oma üksuse käsk');
+    await type(p, own, 'RÜHM TOM-IS'); await type(c, own, 'KOMPANII TOM-IS');
+    await p.waitForFunction(() => document.querySelector('#left [data-s="ord"]')!.textContent!.includes('KOMPANII TOM-IS'));
+    expect([await p.locator(own).inputValue(), await c.locator(own).inputValue()]).toEqual(['RÜHM TOM-IS', 'KOMPANII TOM-IS']);
+    // alluv kaarti ei muuda: joonistamise nuppe tal ei ole, ülemal on
+    expect([await p.locator('#left [data-draw]').count(), await c.locator('#left [data-draw]').count() > 0]).toEqual([0, true]);
+    // ülem lahkub: alluvast saab plaani kirjutaja ja mõlema tekst jääb alles
+    await c.context().close(); await p.waitForSelector('#tomReady', { state: 'attached' });
+    expect(await p.locator(own).inputValue()).toBe('RÜHM TOM-IS'); expect(await higher(p)).toContain('KOMPANII TOM-IS');
+    expect(await p.locator('#left [data-draw]').count()).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+    await p.context().close(); await boss.close();
+  }, 150_000);
+
   // Markko 2026-12-31: kui ülem ei ole käsku andnud, kirjutab mängija selle ise; kõik B-s tehtu on märkega „1k kü“ menüüs ja kaardil
   it('mängija kirjutab ülema käsu ise: B1 ja B3 tööriistad panevad kaardile märke, D omad mitte, teine pool ei näe', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce', deviceScaleFactor: process.env.PILT ? 2 : 1 });

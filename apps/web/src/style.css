@@ -640,7 +640,7 @@ button.mini { font-size: 11px; padding: 2px 8px; }
 @media (max-width: 360px) { #top { padding: 4px 3px; } #clockBtn { padding: 6px 5px; gap: 4px; } #clockBtn small { font-size: 11px; } #assistBtn, #helpBtn { width: 34px; margin: 0 2px; } }
 
 /* kelle käsk: 1 aste kõrgema ülema märge B osas ja märgi menüüs */
-.byline { display: flex; gap: 6px; align-items: baseline; margin: 4px 0; font-size: 12px; color: var(--dim); } .byline.self { color: var(--acc); }
+.byline { display: flex; gap: 6px; align-items: baseline; margin: 4px 0; font-size: 12px; color: var(--dim); } .byline.self, .byline.came { color: var(--acc); }
 .bytag { flex: none; padding: 1px 6px; border: 1px solid var(--acc); border-radius: 4px; color: var(--acc); font-size: 12px; }
 dialog.orderlog { width: min(600px, 94vw); min-width: 0; } .orderlog .code { margin-right: 6px; } .orderlog button.on .code { color: inherit; border-color: currentColor; background: none; } .orderlog td:first-child { white-space: nowrap; } .orderlog #olBody .row { flex-wrap: wrap; } .orderlog .oltext { overflow-wrap: anywhere; } .orderlog .olmap { width: 100%; max-height: 50vh; border: 1px solid var(--line); border-radius: 6px; }
 

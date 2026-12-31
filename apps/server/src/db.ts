@@ -592,9 +592,9 @@ export class Db {
   setOpPlayer(op: number, user: number, side: string) { this.sql.prepare('INSERT OR IGNORE INTO op_players (op, user, side) VALUES (?, ?, ?)').run(op, user, side); }
   /** Vabastab poole valiku: ühel mängijal või (ilma `user`-ita) kõigil. */
   freeOpPlayer(op: number, user?: number) { this.sql.prepare('DELETE FROM op_players WHERE op = ? AND (? IS NULL OR user = ?)').run(op, user ?? null, user ?? null); }
-  saveOpSide(op: number, side: string, data: string, part: string, by: string) {
+  saveOpSide(op: number, side: string, data: string, part: string, by: string, at = Date.now()) {
     // versiooninumber peab alati kasvama, ka siis, kui salvestatakse kaks korda samal millisekundil
-    const updated = Math.max(Date.now(), (this.opSide(op, side)?.updated ?? 0) + 1);
+    const updated = Math.max(at, (this.opSide(op, side)?.updated ?? 0) + 1);
     this.sql.prepare(`INSERT INTO op_sides (op, side, data, part, updated, by_user) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(op, side) DO UPDATE SET data = excluded.data, part = excluded.part, updated = excluded.updated, by_user = excluded.by_user`).run(op, side, data, part, updated, by);
     return { rev: updated, by };
