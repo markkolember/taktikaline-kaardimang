@@ -2,13 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { copyName, shortName } from './names.js';
 import { randomBytes, randomInt } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { isEnemyKey, parseEnemy, ORG_KINDS, coverReplay, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
+import { isEnemyKey, parseEnemy, ORG_KINDS, coverReplay, parseRole, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, guestName, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
   type Guest,
 } from './auth.js';
-import { Ops } from './ops.js';
+import { Ops, dropForeign, publicFor } from './ops.js';
 import type { GuestGame, JoinGame, OpenGame } from './rooms.js';
 import { WeatherSource } from './weather.js';
 import { MapFiles } from './maps.js';
@@ -31,6 +31,12 @@ const PLAN_MAX = 2 * 1024 * 1024, PLANS_PER_USER = 200;
 const ASK_AFTER = 7 * 24 * 3600_000, EXTEND = 30 * 24 * 3600_000;
 
 /** Veateated on koodid (brauser tõlgib need i18n sõnastiku järgi, võti err_<kood>). */
+/** Kelle poolel kasutaja lõppenud mängus oli. Vanemas kirjes on ainult nimed; kui poolt ei leia, siis null. */
+const playedSide = (d: any, u: { id: number; username: string }): Side | null => {
+  const s = d.sides?.[u.id] ?? d.players?.find((p: any) => p.name === u.username)?.side;
+  return s === 'b' || s === 'r' ? s : null;
+};
+
 class HttpError extends Error { constructor(public status: number, code: string) { super(code); } }
 
 async function body(req: IncomingMessage, limit = 64 * 1024): Promise<any> {
@@ -542,9 +548,11 @@ export class Api {
         const u = need(), b = await body(req), src = this.db.publicPlan(Number(b.id));
         if (!src) throw new HttpError(404, 'noPlan');
         const had = b.fresh === true ? null : this.db.publicPlans(u.id).find((p) => p.id === src.id)?.copy, old = had ? this.db.plan(u.id, had) : null;
-        if (old) return send(200, { plan: { ...old, data: JSON.parse(old.data) }, created: false });
+        // teise poole vastutusalad avajale kaasa ei lähe
+        const pub = publicFor(JSON.parse(src.data), b.role, u.admin), was = old && JSON.parse(old.data);
+        if (old && !pub.lacks(was)) return send(200, { plan: { ...old, data: was }, created: false });
         if (this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
-        const { op: _op, ...data } = JSON.parse(src.data), name = copyName(src.name, u.username, new Date());
+        const { op: _op, ...data } = pub.data, name = copyName(src.name, u.username, new Date());
         const meta = this.db.savePlan(u.id, null, name, JSON.stringify({ ...data, name }), { src: src.id, srcRev: src.updated })!;
         return send(200, { plan: { ...meta, data: { ...data, name } }, created: true });
       }
@@ -638,7 +646,7 @@ export class Api {
       }
       // järelarutelu: mõlema poole vaated, seega alles pärast mängu lõppu ja ainult osalejatele ning adminile
       if (route === 'POST /api/aar') {
-        const u = need(), file = this.replayFile(u, String((await body(req)).code ?? '')), { r } = file;
+        const u = need(), b = await body(req), file = this.replayFile(u, String(b.code ?? '')), { r } = file;
         let { head, parts } = file;
         // teise inimese salvestatud plaani järgi mänginud arvuti: mängija saab ainult selle, mida ta lahingus nägi
         const h = JSON.parse(head), hide: Side[] = u.admin ? [] : h.hide ?? [];
@@ -648,7 +656,14 @@ export class Api {
           head = JSON.stringify({ ...h, scenario: serializeScenario(x.scenario), command: x.command, plan: x.plan });
           parts = [JSON.stringify(x.frames)];
         }
-        const { who: _who, summary: _summary, ...info } = r.data;
+        // teise poole vastutusalasid ei näe mängija ka pärast mängu; mõlema omad on ainult mängu juhil (admini konto, kes ei ole poolt valinud)
+        const role = parseRole(b.role);
+        if (!u.admin || role?.kind === 'side') {
+          const side = u.admin && role?.kind === 'side' ? role.side : playedSide(r.data, u);
+          const x = JSON.parse(head);
+          head = JSON.stringify({ ...x, scenario: { ...x.scenario, graphics: dropForeign((x.scenario.graphics ?? []).map((g: any) => ({ ...g, kind: 'graphic' })), side).map(({ kind: _kind, ...g }) => g) } });
+        }
+        const { who: _who, summary: _summary, sides: _sides, ...info } = r.data;
         // jupid on JSON-massiivid: need liidetakse üheks ilma lahti lugemata
         const json = `{"name":${JSON.stringify(r.name)},"ended":${r.ended},"info":${JSON.stringify(info)},"head":${head},"frames":[${parts.map((x) => x.slice(1, -1)).join()}]}`;
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-encoding': 'gzip' }).end(gzipSync(json));

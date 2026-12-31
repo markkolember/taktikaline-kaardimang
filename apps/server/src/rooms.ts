@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  mergeSide, plannedStarts, presentStarts, parseShell, gameAt, AI_LEVELS, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
+  mergeSide, plannedStarts, presentStarts, parseShell, gameAt, AI_LEVELS, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, foreignMark, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
   type AiLevel, type Replay, type Command, type Scenario, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { AiSide, ClientMsg, NewGame, Peers, ServerMsg } from './protocol.js';
@@ -683,7 +683,10 @@ export class Rooms {
   private scenarioFor(room: Room, p: Player) {
     const sc = room.tom ? openScenario(room.tom, room.game.scenario) : room.game.scenario;
     const eye = room.tom && tomPlanning(room.tom.phase) ? null : this.eyeOf(room, p);
-    if (eye) return serializeScenario(eye.vision === 'all' ? sc : scenarioForSide(sc, eye.side));
+    const side = p.role.kind === 'side' ? p.role.side : null;
+    if (eye) return serializeScenario(eye.vision !== 'all' ? scenarioForSide(sc, eye.side)
+      // poole valinud admin näeb kõiki üksusi, aga mitte teise poole vastutusalasid; mõlemad on näha ainult mängu juhile
+      : side ? { ...sc, graphics: sc.graphics?.filter((g) => !foreignMark(g, side)) } : sc);
     return serializeScenario(p.role.kind === 'admin' ? sc : scenarioForSide(sc, p.role.side));
   }
 
@@ -800,7 +803,7 @@ export class Rooms {
   /** Mängu kirje: nimi on plaani nimi, osalejad ja lahingu alguse aeg. Pooleli mängul on `running` ja lõpptulemust ei ole. */
   private saveResult(room: Room) {
     const g = room.game, at = (room.started ??= Date.now());
-    const data = { started: at, minutes: Math.round(g.t / 60), ai: g.ai, who: room.who, ...(room.tom ? { tom: room.tom.used } : {}),
+    const data = { started: at, minutes: Math.round(g.t / 60), ai: g.ai, who: room.who, sides: room.sides, ...(room.tom ? { tom: room.tom.used } : {}),
       players: [...room.players].map((p) => ({ name: p.account.username, side: p.role.kind === 'admin' ? 'a' : p.role.side })),
       ...(g.over ? { winner: g.over.winner, reason: g.over.reason, summary: viewAll(g, g.eventN).summary } : { running: true, winner: null }) };
     try { this.opts.onResult?.(gameName(g.scenario.name, room.names, new Date(at)), data, room.code); } catch (e) { console.error('Mängu kirje salvestamine ebaõnnestus:', (e as Error).message); }

@@ -1,4 +1,4 @@
-import { BRIEF_TIERS, commandNode, emptyBrief, serializeScenario, tierSide, type Role, type Side } from '@tkm/engine';
+import { BRIEF_TIERS, commandNode, emptyBrief, foreignMark, isSideMark, seesMark, serializeScenario, tierSide, type Role, type Side } from '@tkm/engine';
 import { api, currentRole, orgNodes } from './account';
 import { foeReal } from './estimate';
 import { validatePlan, type Layer, type LngLat, type OpLink, type Plan, type SymbolFeature } from './plan';
@@ -30,6 +30,8 @@ export const sideNow = (p: Plan): Side | null => {
   const role = currentRole();
   return role?.kind === 'side' ? role.side : null;
 };
+/** Joonis, mida mängijale ei näidata. Enda plaanis on need kõik teise poole joonised; valmis mängus on server need juba välja jätnud ja mõlemale jagatud kihi märgid jäävad näha. */
+export const concealed = (p: Plan, f: Plan['features'][number]) => { const side = sideNow(p); return f.kind === 'graphic' && !!side && (p.op ? foreignMark(f, side) : !seesMark(f, side)); };
 /** Märgi muutmine ja kustutamine: teise poole päris üksused on lukus ka enda plaanis. */
 export const canChange = (p: Plan, f: Plan['features'][number]) => canEdit(p, f.layer) && !foeReal(p, f, sideNow(p));
 /** Mängu seadistamine (K): enda plaanis paneb kasutaja kaardi serva ka vastase päris üksused, muidu ei oleks tal kelle vastu mängida. */
@@ -63,7 +65,9 @@ export function composeOp(op: { id: number; name: string; updated?: number }, as
     }
     layers.push(...part.data.layers.map((l) => ({ ...l, owner: s })));
     // poole pandud vastase üksus on tema oletus ka siis, kui see on salvestatud enne vastava tunnuse lisamist
-    features.push(...part.data.features.map((f) => (f.kind === 'symbol' && !f.est && f.aff === AFF[s === 'b' ? 'r' : 'b'] ? { ...f, est: s } : f)));
+    features.push(...part.data.features.map((f) => (f.kind === 'symbol' && !f.est && f.aff === AFF[s === 'b' ? 'r' : 'b'] ? { ...f, est: s }
+      // ilma pooleta vastutusala poole enda kihil on selle poole oma
+      : f.kind === 'graphic' && f.color === 'k' && isSideMark(f.gtype) ? { ...f, color: s } : f)));
     briefs[s] = part.data.brief;
   }
   // igal poolel on alati vähemalt üks oma kiht, kuhu joonistada

@@ -2,7 +2,7 @@
  * KIHT: FRONTEND. Kaardi ajajooned (ajaga etapijooned) Timeline’i jaoks. Timeline loeb need otse joonistelt,
  * nii et joone lisamine, aja muutmine ja kustutamine on seal kohe näha.
  */
-import { lineTime, whenText, type Side } from '@tkm/engine';
+import { isSideMark, lineTime, whenText, type Side } from '@tkm/engine';
 import { areaTimes, phaseName } from './sched';
 
 export interface TimeLine { side: Side; /** Ülevalt määratud (B1) või poole enda joon. */ up: boolean; start: number; text: string }
@@ -21,7 +21,7 @@ export function timeLines(graphics: LineLike[], start: number, date?: string): T
       if (from) events.push([from, `${whenText(from, start, date)} ${who}`]);
       if (until && (s.until || s.next)) events.push([until, `${whenText(until, start, date)} ${who} ${s.next ? `→ ${s.next}` : 'lõpp'}`]);
     }
-    const sides: Side[] = g.color === 'k' ? ['b', 'r'] : [g.color as Side];
+    const sides: Side[] = g.color === 'k' ? (isSideMark(g.gtype) ? [] : ['b', 'r']) : [g.color as Side];
     return events.flatMap(([when, text]) => {
       const at = lineTime(when, start, date);
       return at === null ? [] : sides.map((side) => ({ side, up: !!g.up, start: at, text }));

@@ -1464,6 +1464,36 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   }, 90_000);
 
   // Mänguproov 28.12.2026: punase plaani tehes jäi märkide aknas valituks sinine ja punase üksused tulid oletatavad.
+  // Markko 2026-12-30: sinised ei tohi näha punaste vastutusala ega vastupidi. Ala ei ole mängija kaardil ja sellele ei saa ka klõpsata.
+  it.each([['b', 'SINI', 'Oled: Sinine'], ['r', 'PUNA KAEVIK', 'Oled: Punane'], ['a', 'SINI PUNA KAEVIK', 'Mängu juht']])('vastutusalad kaardil: roll %s näeb ainult %s ala', async (who, want, label) => {
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    await ownAdmin(ctx, `alad${who}`);
+    const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, w = bb[2] - bb[0], h = bb[3] - bb[1], mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+    const area = (id: string, color: string, dx: number) => { const x = mid[0] + dx * w, a = w / 16, b = h / 10;
+      return { id, kind: 'graphic', layer: 'l', gtype: 'area', color, up: true, label: id, resp: `${id} vastutaja`, coords: [[x - a, mid[1] - b], [x + a, mid[1] - b], [x + a, mid[1] + b], [x - a, mid[1] + b]] }; };
+    await ctx.addInitScript(([p, r]: string[]) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', r); localStorage.setItem('tkm-plan', p);
+    }, [JSON.stringify({ ...base0, name: 'Alad', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [area('SINI', 'b', -1 / 8), area('PUNA', 'r', 1 / 8), { ...area('KAEVIK', 'r', 1 / 4), gtype: 'strongpoint', up: undefined, resp: undefined }] }), JSON.stringify(who === 'a' ? { kind: 'admin' } : { kind: 'side', side: who, node: who })]);
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('#roleBtn'); await page.waitForTimeout(2500);
+    expect(await page.locator('#roleBtn').textContent()).toContain(label);
+    const at = await page.evaluate(() => { const c = document.querySelector('#map canvas')!.getBoundingClientRect(); return { x: c.left + c.width / 2, y: c.top + c.height / 2, step: 92 }; }); // mänguala on lehe avamisel 740 px lai ka siis, kui mängu juhi teine menüü kaarti kitsendab
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/alad-${who}.png` });
+    const seen: string[] = [];
+    for (const [id, dx] of [['SINI', -1], ['PUNA', 1], ['KAEVIK', 2]] as const) {
+      // klõps ala nimel avab selle menüü ainult siis, kui ala on kaardil
+      await page.mouse.click(at.x + dx * at.step, at.y); await page.waitForTimeout(500);
+      const name = page.locator('#umName');
+      if (await name.count() && await name.inputValue() === id) seen.push(id);
+      await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    }
+    expect(seen.join(' ')).toBe(want);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 60_000);
+
   it('punase plaanis avaneb märkide aken punase poolega ja pandud üksus on päris', async () => {
     const ctx = await fresh('punanemark', 1400, 900);
     await ctx.addInitScript((p: string) => {

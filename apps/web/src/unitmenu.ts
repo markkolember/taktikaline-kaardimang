@@ -49,10 +49,10 @@ export const emptyMenu = (stage: string, list: [id: string, label: Key][], esc: 
 const nameRow = (value: string, can: boolean, esc: Esc) => `<label class="umname">${esc(t('label'))}<input id="umName" maxlength="60" value="${esc(value)}" placeholder="${esc(t('um_namePh'))}" ${can ? '' : 'disabled'}></label>`;
 
 /** Joonise menüü: nimi, värv, painutamise õpetus ja kustutamine. */
-export const graphicMenu = (title: string, s: { can: boolean; name: string; color: string; bend: boolean }, esc: Esc) =>
+export const graphicMenu = (title: string, s: { can: boolean; name: string; color: string; bend: boolean; /** Vastutusala: pool on kohustuslik, musta värvi ei ole. */ sided?: boolean }, esc: Esc) =>
   `<header><b>${esc(title)}</b><button data-um="close" aria-label="${esc(t('close'))}">✕</button></header>${nameRow(s.name, s.can, esc)}
-  <div class="tools">${(['b', 'r', 'k'] as const).map((c) => `<button data-umc="${c}" class="${c === s.color ? 'on' : ''}" ${s.can ? '' : 'disabled'}><span>${esc(t(`c_${c}`))}</span></button>`).join('')}
-  ${act('info', 'um_info', esc)}${act('delete', 'del', esc, !s.can, 'danger')}</div>${s.bend && s.can ? `<p class="small">${esc(t('bendHelp'))}</p>` : ''}`;
+  <div class="tools">${(s.sided ? (['b', 'r'] as const) : (['b', 'r', 'k'] as const)).map((c) => `<button data-umc="${c}" class="${c === s.color ? 'on' : ''}" ${s.can ? '' : 'disabled'}><span>${esc(t(`c_${c}`))}</span></button>`).join('')}
+  ${act('info', 'um_info', esc)}${act('delete', 'del', esc, !s.can, 'danger')}</div>${s.sided && s.color === 'k' ? `<p class="warnp">${esc(t('noSide'))}</p>` : ''}${s.bend && s.can ? `<p class="small">${esc(t('bendHelp'))}</p>` : ''}`;
 
 /** Mängu ajal: käsud samast loendist mis menüüdes. */
 export function playUnitMenu(tab: MenuTab, c: OrderContext, esc: Esc, here = false): string {

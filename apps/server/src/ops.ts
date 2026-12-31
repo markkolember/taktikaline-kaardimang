@@ -1,5 +1,5 @@
 import {
-  commandNode, mergeSide, parseBrief, parseRole, parseScenario, parseSidePart, parseTom, plannedStarts, serializeScenario, tiersOf, type OrgNode, type Scenario, type Side, type TomSettings,
+  commandNode, foreignMark, isSideMark, mergeSide, seesMark, parseBrief, parseRole, parseScenario, parseSidePart, parseTom, plannedStarts, serializeScenario, tiersOf, type OrgNode, type Scenario, type Side, type TomSettings,
 } from '@tkm/engine';
 import type { Db } from './db.js';
 
@@ -10,6 +10,21 @@ import type { Db } from './db.js';
 
 const fail = (code: string): never => { throw new Error(code); };
 
+/** Plaani märgid ilma teise poole vastutusaladeta. Kui poolt ei ole teada (`null`), jäävad välja mõlema poole omad. */
+export const dropForeign = (features: any[], side: Side | null) =>
+  features.filter((f) => f?.kind !== 'graphic' || !(side ? foreignMark(f, side) : isSideMark(f.gtype) || f.up));
+
+/**
+ * Avaliku plaani andmed avajale: mängija saab ainult oma poole vastutusalad, mängu juht (admini konto) mõlema omad.
+ * `lacks` ütleb, kas varasemast koopiast on selle poole alad puudu (koopia tehti siis, kui avaja oli teine pool).
+ */
+export function publicFor(data: any, rawRole: unknown, admin: boolean) {
+  const role = parseRole(rawRole), all = admin && role?.kind === 'admin', side = role?.kind === 'side' ? role.side : null;
+  const features: any[] = all ? data.features : dropForeign(data.features, side);
+  const own = features.filter((f) => f?.kind === 'graphic' && (isSideMark(f.gtype) || f.up) && (all || (side && seesMark(f, side))));
+  return { data: { ...data, features }, lacks: (old: any) => { const had = new Set((old.features ?? []).map((f: any) => f.id)); return own.length > 0 && !own.some((f) => had.has(f.id)); } };
+}
+
 // --- Admini plaanist poolele nähtav osa: vastase märgid ja käsk jäävad välja, kui kiht pole mõlemale jagatud ---
 
 export function planForSide(data: any, side: Side) {
@@ -18,7 +33,8 @@ export function planForSide(data: any, side: Side) {
   const open = (l: any) => l.shared === true || l.shared === side, closed = (l: any) => l.shared === foe;
   const shared = new Set((data.layers ?? []).filter(open).map((l: any) => l.id));
   const hidden = new Set((data.layers ?? []).filter(closed).map((l: any) => l.id));
-  const features = (data.features ?? []).filter((f: any) => !hidden.has(f.layer) && (shared.has(f.layer) || (f.kind === 'symbol' ? (f.est ? f.est === side : f.aff !== foeAff) : (f.est ?? f.color) !== foe)));
+  // vastutusalad ja ülevalt antud märgid on ainult oma poolele, ka siis, kui need on jagatud kihil
+  const features = dropForeign(data.features ?? [], side).filter((f: any) => !hidden.has(f.layer) && (shared.has(f.layer) || (f.kind === 'symbol' ? (f.est ? f.est === side : f.aff !== foeAff) : (f.est ?? f.color) !== foe)));
   const used = new Set(features.map((f: any) => f.layer));
   return {
     ...data, features,
