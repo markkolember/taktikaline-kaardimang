@@ -1,5 +1,5 @@
 /**
- * KIHT: FRONTEND. Vastase üksused planeerimisel: millised on päris (mäng algab neist) ja millised ainult mängija oletus (`est`, menüü B2).
+ * KIHT: FRONTEND. Vastase üksused planeerimisel: millised on päris (mäng algab neist) ja millised ainult mängija oletus (`est`, menüü D1.1b).
  * Siin on reegel, keda valitud pool muuta ei tohi, ning üksuse menüü osa, mis ütleb, kumb see on, ja näitab hinnangut struktuuri kohta.
  */
 import { chain, type OrgNode, type Side } from '@tkm/engine';

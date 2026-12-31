@@ -38,7 +38,8 @@ export function planTodo(p: Plan, c: PlanCtx): NextItem[] {
 export function planTips(p: Plan, c: PlanCtx): NextItem[] {
   const out: NextItem[] = [], sides: Side[] = c.side ? [c.side] : ['b', 'r'];
   const own = p.features.filter((f): f is SymbolFeature => f.kind === 'symbol' && !f.reserve && !!gameTypeOf(f) && sides.includes(f.aff === 'F' ? 'b' : 'r') && (f.aff === 'F' || f.aff === 'H'));
-  if (sides.some((s) => tiersOf(s).every((k) => briefEmpty(p.briefs[k])))) out.push({ id: 'order', text: 'nxOrder', where: sec('left', 'ord'), skip: true });
+  // kõrgemalt käsku ei pruugi olla: tühja B kohta midagi ei öelda, meelde tuletatakse ainult oma käsku
+  if (sides.some((s) => tiersOf(s).every((k) => briefEmpty(p.briefs[k])))) out.push({ id: 'order', text: 'nxOrder', where: sec('left', 'own'), skip: true });
   if (own.length && !own.some((f) => f.task || f.route.length) && !sides.some((s) => tiersOf(s).some((k) => p.briefs[k]?.tasks.length))) out.push({ id: 'tasks', text: 'nxTasks', unit: own[0].id, skip: true });
   if (!c.saved) out.push({ id: 'save', text: 'nxSave', where: sec('right', 'games'), skip: true });
   return out;

@@ -47,6 +47,9 @@ describe('soovitused', () => {
   it('käsk, ülesanded ja salvestamine, kuni need on tehtud', () => {
     const p = plan({ features: [unit('1', 'F'), unit('2', 'H')] });
     expect(ids(planTips(p, { ...ctx, saved: false }))).toEqual(['order', 'tasks', 'save']);
+    // kõrgemalt käsku ei pruugi olla: soovitus viib oma käsu juurde ja mängu alustamist tühi käsk ei takista
+    expect(planTips(p, ctx)[0]).toMatchObject({ where: { open: ['own'] }, skip: true });
+    expect(planTodo(p, ctx).some((x) => x.id === 'order')).toBe(false);
     p.features = [unit('1', 'F', { task: 'defend' }), unit('2', 'H')];
     p.briefs.ab = { text: { mission: 'x' }, tasks: [], fires: [], timeline: [] };
     expect(planTips(p, ctx)).toEqual([]);

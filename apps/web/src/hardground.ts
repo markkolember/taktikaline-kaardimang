@@ -1,5 +1,5 @@
 /**
- * KIHT: FRONTEND. Raskesti läbitav maastik (B5): veetõkked ja soo samast ruudustikust, mille järgi mäng liikumist arvutab.
+ * KIHT: FRONTEND. Raskesti läbitav maastik (D0.6): veetõkked ja soo samast ruudustikust, mille järgi mäng liikumist arvutab.
  * Ruudustik soodel ja rabadel vahet ei tee, mõlemad on „soo“.
  */
 import { Terrain, type TerrainGrid } from '@tkm/engine';
