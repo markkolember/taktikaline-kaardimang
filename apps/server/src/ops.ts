@@ -1,7 +1,8 @@
 import {
-  commandNode, foreignMark, isSideMark, mergeSide, seesMark, parseBrief, parseRole, parseScenario, parseSidePart, parseTom, plannedStarts, serializeScenario, tiersOf, type OrgNode, type Scenario, type Side, type TomSettings,
+  BRIEF_TIERS, commandNode, foreignMark, isSideMark, mergeSide, seesMark, parseBrief, parseRole, parseScenario, parseSidePart, parseTom, plannedStarts, serializeScenario, tiersOf, type OrgNode, type Scenario, type Side, type TomSettings,
 } from '@tkm/engine';
 import type { Db } from './db.js';
+import { higherTier, tierParts } from './orderlog.js';
 
 /**
  * Operatsioonid: ühine plaan kahes kihis. Admini algplaan on tabelis ops ja kummagi poole enda plaan tabelis op_sides.
@@ -108,6 +109,7 @@ export class Ops {
     const x = { ...(name ? { name } : {}), ...(typeof b.about === 'string' ? { about: b.about.trim().slice(0, 1000) } : {}),
       ...(typeof b.shared === 'boolean' ? { shared: b.shared } : {}), ...(b.org === true ? { org: JSON.stringify(this.org()) } : {}) };
     if (!this.db.setOp(id, x)) fail('noOp');
+    if (b.shared === true) this.db.orders.reveal(`o:${id}`);
   }
 
   /** Mänguga kaasas olev struktuur, mille admin tahab kasutusele võtta. */
@@ -129,6 +131,23 @@ export class Ops {
     return { op: meta, data: planForSide(JSON.parse(op.data), side), sides: { [side]: part(side) } };
   }
 
+  /** Käskude arhiiv: pool näeb kõrgema ülema käsku ja enda oma, mängu juht mõlema poole omi. Samad piirangud mis plaani avamisel. */
+  orders(id: number, user: { id: number; admin: boolean }, rawRole: unknown, version: unknown) {
+    const op = this.find(id, user.admin), scope = `o:${id}`;
+    if (user.admin && (rawRole as any)?.kind === 'admin') return this.db.orders.answer(scope, BRIEF_TIERS, version);
+    if (JSON.parse(op.data).tom?.on === true) fail('tomOp');
+    const side = this.sideOf(rawRole, false);
+    this.claim(id, user, side);
+    return this.db.orders.answer(scope, tiersOf(side), version, true);
+  }
+  /** Admini käsud pooltele. Enne esimest muudatust läheb arhiivi ka see, mis seni kehtis. */
+  private logBase(id: number, data: any, by: string | null, o: { at?: number; seen: boolean }) {
+    for (const s of ['b', 'r'] as Side[]) {
+      const p = planForSide(data, s), tier = higherTier(s);
+      this.db.orders.record(`o:${id}`, tierParts(tier, p.briefs[tier], p.features), by, o);
+    }
+  }
+
   /** Vastase alguspunktid selle plaani järgi, mis on praegu serveris. Teise poole plaanist ei saa mängija siit midagi muud. */
   foeStart(id: number, user: { id: number; admin: boolean }, rawRole: unknown): [number, number][] {
     const op = this.find(id, user.admin);
@@ -143,13 +162,16 @@ export class Ops {
    * Admini algplaani avaldamine. Poolte plaanid jäävad alles. `rev` on salvestus, mille pealt admin muutis: vahepeal mujal
    * salvestatud algseisu üle ei kirjutata. Uus mäng (id puudub) saab mängust `from` kaasa poolte plaanid.
    */
-  publish(id: number | null, name: string, data: any, scenario: unknown, about = '', o: { rev?: number | null; from?: number | null } = {}) {
+  publish(id: number | null, name: string, data: any, scenario: unknown, about = '', o: { rev?: number | null; from?: number | null; by?: string } = {}) {
     if (!data || data.version !== 1 || !Array.isArray(data.features)) fail('badPlan');
     let sc: Scenario;
     try { sc = parseScenario(scenario); } catch { return fail('badPlan'); }
     if (id != null && o.rev != null && (this.db.op(id)?.updated ?? o.rev) !== o.rev) fail('baseChanged');
+    const was = id == null ? null : this.db.op(id);
+    if (was && !this.db.orders.has(`o:${id}`, 'ab') && !this.db.orders.has(`o:${id}`, 'ar')) this.logBase(was.id, JSON.parse(was.data), null, { at: was.updated, seen: !!was.shared });
     const op = this.db.saveOp(id, name, JSON.stringify(data), JSON.stringify(serializeScenario(sc)), about) ?? fail('noOp');
-    if (id == null && o.from != null) this.db.copyOpSides(o.from, op.id);
+    if (id == null && o.from != null) { this.db.copyOpSides(o.from, op.id); this.db.orders.copy(`o:${o.from}`, `o:${op.id}`); }
+    this.logBase(op.id, data, o.by ?? '', { seen: !!was?.shared });
     return op;
   }
 
@@ -164,6 +186,9 @@ export class Ops {
     if ((cur?.updated ?? null) !== (rev ?? null)) fail('opChanged');
     let clean;
     try { clean = parseSidePart(part); } catch { return fail('badPlan'); }
+    const scope = `o:${id}`, old = cur && !this.db.orders.has(scope, side) ? JSON.parse(cur.data) : null;
+    if (old) this.db.orders.record(scope, tierParts(side, old.brief, old.features), null, { at: cur!.updated });
+    this.db.orders.record(scope, tierParts(side, data.brief, data.features), user.username);
     return this.db.saveOpSide(id, side, JSON.stringify({ ...data, brief: parseBrief(data.brief) }), JSON.stringify(clean), user.username);
   }
 

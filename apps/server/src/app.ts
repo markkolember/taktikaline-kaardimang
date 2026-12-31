@@ -60,6 +60,11 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     freshNames: (x) => db.freshNames(x),
     usedCode: (code) => !!db.resultOf(code),
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
+    orders: {
+      fromPlan: (...a) => db.gameOrders(...a), record: (code, parts, by) => db.orders.record(`g:${code}`, parts, by), answer: (code, ...a) => db.orders.answer(`g:${code}`, ...a),
+      // TOM-is teevad pooled plaani mängutoas otsast peale, kaasa läheb ainult kõrgema ülema käsk
+      fromOp: (op, code, tom) => db.orders.copy(`o:${op}`, `g:${code}`, { visible: true, ...(tom ? { tiers: ['ab', 'ar'] } : {}) }),
+    },
     snaps: { put: (...a) => db.addSnap(...a), get: (...a) => db.snap(...a) },
     loadReplay: (account, code) => api.replayFor(account, code),
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });

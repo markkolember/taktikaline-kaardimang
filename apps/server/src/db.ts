@@ -2,8 +2,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { ENEMY_KEYS, defaultEnemy, parseEnemy, type EnemyKey, type EnemySheet, CHILD_KINDS, defaultOrg, parseKit, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { BRIEF_TIERS, parseBrief, ENEMY_KEYS, defaultEnemy, parseEnemy, type EnemyKey, type EnemySheet, CHILD_KINDS, defaultOrg, parseKit, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
 import { sha256 } from './auth.js';
+import { OrderLog, planParts } from './orderlog.js';
 import { freshTitles, renameGame, renameJson, renameTitle, short } from './rename.js';
 
 export interface User {
@@ -45,6 +46,8 @@ const toUser = (r: UserRow | undefined): User | null => (r ? {
  */
 export class Db {
   readonly sql: DatabaseSync;
+  /** Käskude varasemad versioonid (orderlog.ts). */
+  readonly orders: OrderLog;
 
   constructor(dataDir: string | ':memory:') {
     if (dataDir !== ':memory:') mkdirSync(dataDir, { recursive: true });
@@ -52,6 +55,7 @@ export class Db {
     // Tavaline päevik (mitte WAL): vähem faile ja kirjutamist; FULL tagab, et katkestus ei riku andmeid.
     this.sql.exec('PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
     this.migrate();
+    this.orders = new OrderLog(this.sql);
   }
 
   private migrate() {
@@ -233,20 +237,57 @@ export class Db {
    * Uus mustand eelmise asemele. Eelmine jääb varasemaks seisuks, kui viimasest seisust on 10 minutit möödas või `keep` on antud
    * (avati midagi muud või kustutati suur osa). Alles on viimased 10.
    */
-  saveDraft(owner: number, data: string, link: string | null, keep: boolean): number {
+  saveDraft(owner: number, data: string, link: string | null, keep: boolean, o: { by?: string; replaced?: boolean; state?: number } = {}): number {
     const cur = this.draft(owner), now = Math.max(Date.now(), (cur?.updated ?? 0) + 1);
     const last = (this.sql.prepare('SELECT MAX(at) AS at FROM draft_states WHERE owner = ?').get(owner) as { at: number | null }).at ?? 0;
     this.sql.exec('BEGIN');
     try {
-      if (cur && (keep || cur.updated - last >= DRAFT_STEP_MS)) this.keepDraft(owner, cur.data, cur.link, cur.updated);
+      const kept = cur && (keep || cur.updated - last >= DRAFT_STEP_MS) ? this.keepDraft(owner, cur.data, cur.link, cur.updated) : null;
+      if (o.by) this.logDraft(owner, cur, kept, data, link, now, { ...o, by: o.by });
       this.sql.prepare('INSERT INTO drafts (owner, data, link, updated) VALUES (?, ?, ?, ?) ON CONFLICT(owner) DO UPDATE SET data = excluded.data, link = excluded.link, updated = excluded.updated').run(owner, data, link, now);
       this.sql.exec('COMMIT');
     } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
     return now;
   }
-  keepDraft(owner: number, data: string, link: string | null, at: number) {
-    this.sql.prepare('INSERT INTO draft_states (owner, data, link, at) VALUES (?, ?, ?, ?)').run(owner, data, link, at);
+  /** Mille juurde mustandi käsu versioonid kuuluvad. Valmis mängu mustandil neid ei ole: seal tekib versioon mängu salvestamisel. */
+  private draftScope(owner: number, data: any, link: string | null): string | null {
+    if (data?.op) return null;
+    const id = link ? JSON.parse(link).planId : null;
+    return Number.isInteger(id) && this.sql.prepare('SELECT 1 FROM plans WHERE owner = ? AND id = ?').get(owner, id) ? `p:${id}` : `d:${owner}`;
+  }
+  private logDraft(owner: number, cur: { data: string; link: string | null; updated: number } | null, kept: number | null, data: string, link: string | null, now: number, o: { by: string; replaced?: boolean; state?: number }) {
+    const was = cur && JSON.parse(cur.data), x = JSON.parse(data), from = cur && this.draftScope(owner, was, cur.link), to = this.draftScope(owner, x, link), own = `d:${owner}`;
+    // redaktorisse avati midagi muud: salvestamata plaani arhiiv jääb selle varasema seisu juurde ja tuleb sealt koos temaga tagasi
+    if (o.replaced && from === own && kept !== null) this.orders.move(own, `s:${kept}`);
+    // eelmise plaani jäägid ei tohi uue plaani arhiivi sattuda
+    if (o.replaced && to === own) this.orders.remove(own);
+    if (!to) return;
+    if (o.replaced && to === own && o.state !== undefined && this.draftState(owner, o.state)) this.orders.copy(`s:${o.state}`, own);
+    if (!this.orders.has(to)) {
+      const plan = to === own ? null : this.plan(owner, Number(to.slice(2)));
+      if (plan) this.orders.record(to, planParts(JSON.parse(plan.data)), null, { at: plan.updated });
+      else if (from === to && !o.replaced) this.orders.record(to, planParts(was), null, { at: cur!.updated });
+    }
+    this.orders.record(to, planParts(x), o.by, { at: now });
+  }
+  /** Oma plaan salvestati. Uus plaan saab kaasa selle arhiivi, mille pealt ta tehti. */
+  logPlan(owner: number, id: number, data: any, by: string, fresh: boolean) {
+    if (data?.op) return;
+    const cur = fresh ? this.draft(owner) : null, from = cur && this.draftScope(owner, JSON.parse(cur.data), cur.link);
+    if (from === `d:${owner}`) this.orders.move(from, `p:${id}`); else if (from) this.orders.copy(from, `p:${id}`);
+    this.orders.record(`p:${id}`, planParts(data), by);
+  }
+  /** Mäng tehti oma plaanist: selle arhiiv läheb mänguga kaasa, kui serveris olev mustand on seesama plaan. */
+  gameOrders(owner: number, code: string, briefs: unknown) {
+    const cur = this.draft(owner), was = cur && JSON.parse(cur.data), from = cur && this.draftScope(owner, was, cur.link);
+    const texts = (b: any) => JSON.stringify(BRIEF_TIERS.map((k) => parseBrief(b?.[k]).text));
+    if (from && texts(was.briefs) === texts(briefs)) this.orders.copy(from, `g:${code}`);
+  }
+  keepDraft(owner: number, data: string, link: string | null, at: number): number {
+    const id = Number(this.sql.prepare('INSERT INTO draft_states (owner, data, link, at) VALUES (?, ?, ?, ?)').run(owner, data, link, at).lastInsertRowid);
     this.sql.prepare('DELETE FROM draft_states WHERE owner = ? AND id NOT IN (SELECT id FROM draft_states WHERE owner = ? ORDER BY id DESC LIMIT ?)').run(owner, owner, DRAFT_STATES);
+    this.sql.exec("DELETE FROM order_versions WHERE scope LIKE 's:%' AND NOT EXISTS (SELECT 1 FROM draft_states WHERE 's:' || id = scope)");
+    return id;
   }
   draftStates(owner: number): { id: number; at: number; name: string; count: number }[] {
     return this.sql.prepare("SELECT id, at, json_extract(data, '$.name') AS name, json_array_length(data, '$.features') AS count FROM draft_states WHERE owner = ? ORDER BY at DESC, id DESC").all(owner) as any;
@@ -332,6 +373,7 @@ export class Db {
       this.sql.prepare('UPDATE users SET username = ?, pw_default = 0 WHERE id = ?').run(name, id);
       this.sql.prepare('INSERT OR REPLACE INTO old_names (hash, user) VALUES (?, ?)').run(sha256(short(old)), id);
       this.sql.prepare('UPDATE op_sides SET by_user = ? WHERE by_user = ?').run(name, old);
+      this.orders.rename(old, name);
       this.sql.prepare('UPDATE alerts SET text = REPLACE(text, ?, ?) WHERE by_user = ?').run(`(${old}, `, `(${name}, `, id);
       // tekstid, milles nimi võib olla. Plaanidest ainult enda omad ja mängude tulemustest need, kus ta ise mängis; muutmise aeg jääb samaks, et koopiad oma algse plaaniga seotuks jääksid.
       const json = (x: string) => renameJson(x, old, name) ?? x, title = (x: string) => renameTitle(x, old, name), game = (x: string) => renameGame(x, old, name);
@@ -491,7 +533,11 @@ export class Db {
   publicPlan(id: number): { id: number; name: string; updated: number; data: string } | null {
     return (this.sql.prepare('SELECT id, name, updated, data FROM plans WHERE id = ? AND shared = 1').get(id) as any) ?? null;
   }
-  deletePlan(owner: number, id: number) { return this.sql.prepare('DELETE FROM plans WHERE owner = ? AND id = ?').run(owner, id).changes > 0; }
+  deletePlan(owner: number, id: number) {
+    const ok = this.sql.prepare('DELETE FROM plans WHERE owner = ? AND id = ?').run(owner, id).changes > 0;
+    if (ok) this.orders.remove(`p:${id}`);
+    return ok;
+  }
 
   // ------------------------------------------------------------ salvestatud olukorrad
   /** Oma salvestatud olukorrad; admin näeb kõigi omi. */
@@ -532,7 +578,10 @@ export class Db {
   copyOpSides(from: number, to: number) {
     this.sql.prepare('INSERT OR IGNORE INTO op_sides (op, side, data, part, updated, by_user) SELECT ?, side, data, part, updated, by_user FROM op_sides WHERE op = ?').run(to, from);
   }
-  deleteOp(id: number) { return this.sql.prepare('DELETE FROM ops WHERE id = ?').run(id).changes > 0; }
+  deleteOp(id: number) {
+    this.orders.remove(`o:${id}`);
+    return this.sql.prepare('DELETE FROM ops WHERE id = ?').run(id).changes > 0;
+  }
   opSide(op: number, side: string): { data: string; part: string; updated: number; by: string } | null {
     return (this.sql.prepare('SELECT data, part, updated, by_user AS by FROM op_sides WHERE op = ? AND side = ?').get(op, side) as any) ?? null;
   }
@@ -557,6 +606,7 @@ export class Db {
     if (this.sql.prepare('UPDATE results SET ended = ?, name = ?, data = ? WHERE game = ?').run(Date.now(), name, JSON.stringify(data), game).changes) return;
     const id = Number(this.sql.prepare('INSERT INTO results (ended, name, data, game) VALUES (?, ?, ?, ?)').run(Date.now(), name, JSON.stringify(data), game).lastInsertRowid);
     this.sql.prepare('DELETE FROM replay WHERE game IN (SELECT game FROM results WHERE id <= ?)').run(id - 500);
+    this.sql.prepare("DELETE FROM order_versions WHERE scope IN (SELECT 'g:' || game FROM results WHERE id <= ?)").run(id - 500);
     this.sql.prepare('DELETE FROM results WHERE id <= ?').run(id - 500);
   }
   /** Tulemused. `aar` on mängu kood, kui antud kasutaja tohib selle järelarutelu avada (osales mängus või on admin). */
@@ -599,10 +649,11 @@ export class Db {
     return this.sql.prepare('SELECT code, name, expires FROM games WHERE expires <= ? ORDER BY expires').all(before) as any;
   }
   extendGame(code: string, expires: number) { return this.sql.prepare('UPDATE games SET expires = ? WHERE code = ?').run(expires, code).changes > 0; }
-  /** Kustutab aegunud mängu koos tulemuse ja järelarutelu salvestisega. */
+  /** Kustutab aegunud mängu koos tulemuse, järelarutelu salvestise ja käskude arhiiviga. */
   deleteGame(code: string) {
     const ok = this.sql.prepare('DELETE FROM games WHERE code = ? AND expires <= ?').run(code, Date.now()).changes > 0;
     if (ok) for (const table of ['results', 'replay']) this.sql.prepare(`DELETE FROM ${table} WHERE game = ?`).run(code);
+    if (ok) this.orders.remove(`g:${code}`);
     return ok;
   }
 
