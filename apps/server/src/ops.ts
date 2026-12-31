@@ -10,9 +10,9 @@ import type { Db } from './db.js';
 
 const fail = (code: string): never => { throw new Error(code); };
 
-/** Plaani märgid ilma teise poole vastutusaladeta. Kui poolt ei ole teada (`null`), jäävad välja mõlema poole omad. */
+/** Plaani märgid ilma teise poole vastutusaladeta ja ülema käsu juurde pandud üksusteta. Kui poolt ei ole teada (`null`), jäävad välja mõlema poole omad. */
 export const dropForeign = (features: any[], side: Side | null) =>
-  features.filter((f) => f?.kind !== 'graphic' || !(side ? foreignMark(f, side) : isSideMark(f.gtype) || f.up));
+  features.filter((f) => f?.kind === 'symbol' ? !f.up || (!!side && (f.est ?? (f.aff === 'H' ? 'r' : 'b')) === side) : f?.kind !== 'graphic' || !(side ? foreignMark(f, side) : isSideMark(f.gtype) || f.up));
 
 /**
  * Avaliku plaani andmed avajale: mängija saab ainult oma poole vastutusalad, mängu juht (admini konto) mõlema omad.

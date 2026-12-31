@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { flatTerrain, serializeScenario, type Scenario } from '@tkm/engine';
 import { createApp } from '../src/app.js';
+import { dropForeign } from '../src/ops.js';
 import { hashPassword } from '../src/auth.js';
 
 let dir = '', base = '', app: ReturnType<typeof createApp>;
@@ -98,4 +99,13 @@ it('avalik plaan: avaja koopias on ainult tema poole vastutusalad, omaniku plaan
   expect(none).not.toMatch(/VASTUTAJA|POOLETA/);
   both(await copy(adm, lead));
   both((await call('/api/plans/get', { id }, own)).data);
+});
+
+it('ülema käsu juurde pandud üksused ja jooned lähevad ainult oma poolele', () => {
+  const s = (id: string, aff: string, o = {}) => ({ id, kind: 'symbol', aff, up: true, by: '1k kü', ...o });
+  const all = [s('sinOma', 'F'), s('sinOletus', 'H', { est: 'b' }), s('punOma', 'H'), s('punOletus', 'F', { est: 'r' }), { id: 'pariis', kind: 'symbol', aff: 'H' }, { id: 'nool', kind: 'graphic', gtype: 'axis', color: 'r', est: 'b', up: true, by: '1k kü' }];
+  const ids = (side: 'b' | 'r' | null) => dropForeign(all, side).map((f: any) => f.id);
+  expect(ids('b')).toEqual(['sinOma', 'sinOletus', 'pariis', 'nool']);
+  expect(ids('r')).toEqual(['punOma', 'punOletus', 'pariis']);
+  expect(ids(null)).toEqual(['pariis']);
 });

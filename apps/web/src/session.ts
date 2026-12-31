@@ -52,8 +52,8 @@ export interface Session {
 
 /** Millise mänguüksusena tingmärk osaleb: kasutaja valik, muidu märgi enda vaikeväärtus. */
 export function gameTypeOf(f: SymbolFeature): UnitType | null {
-  // oletatav vastase üksus ei ole päris üksus: mängu, arvutivastast ega koosseise see ei mõjuta
-  if (f.est) return null;
+  // oletatav vastase üksus ja ülema käsu märk ei ole päris üksused: mängu, arvutivastast ega koosseise see ei mõjuta
+  if (f.est || f.up) return null;
   if (f.game) return f.game === 'none' ? null : f.game;
   return (f.app6 ? app6GameType(f.app6) : entry(f.key).game) ?? null;
 }
@@ -122,7 +122,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     });
   const graphics = plan.features
     .filter((f): f is GraphicFeature => f.kind === 'graphic' && (f.gtype !== 'objective' || !!f.up))
-    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.up ? { up: true as const } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.outer ? { outer: g.outer } : {}), ...(g.sched ? { sched: g.sched } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
+    .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.up ? { up: true as const } : {}), ...(g.by ? { by: g.by } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.outer ? { outer: g.outer } : {}), ...(g.sched ? { sched: g.sched } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: withGo(decodeTerrain(plan.area.terrain), plan.go), ...(plan.go ? { go: plan.go } : {}), ...(plan.enemy ? { enemy: plan.enemy } : {}), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin, ...(plan.arms ? { arms: plan.arms } : {}), ...(plan.odds ? { odds: plan.odds } : {}),

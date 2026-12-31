@@ -1,4 +1,4 @@
-import { firesOf, lightAt, orderEvents, sunTimes, tiersOf, type Brief, type BriefTier, type Side } from '@tkm/engine';
+import { firesOf, lightAt, orderEvents, sunTimes, higherBrief, type Brief, type BriefTier, type Side } from '@tkm/engine';
 import { info } from './help';
 import { t } from './i18n';
 import { codeHtml, sectionCode } from './labels';
@@ -50,7 +50,7 @@ function dayHtml(d: TimelineData, mix: (l: number) => string): string {
 
 /** Ühe poole sündmused liikide kaupa. */
 function eventRows(d: TimelineData, side: Side, start: number): [string, string, Bar[]][] {
-  const [adm, own] = tiersOf(side).map((k) => d.briefs[k]);
+  const own = d.briefs[side], adm = higherBrief(d.briefs, side).brief;
   const when = (a: number, b: number) => (b > a ? `${hhmm(a)}–${hhmm(b)}` : hhmm(a));
   const items = (b: Brief | undefined, indirect: boolean): Bar[] => (b?.timeline ?? []).filter((x) => x.indirect === indirect).map((x) => ({
     start: x.start, end: x.end, text: x.text || '…', title: `${when(x.start, x.end)} ${x.text}${x.who ? ` (${x.who})` : ''}` }));

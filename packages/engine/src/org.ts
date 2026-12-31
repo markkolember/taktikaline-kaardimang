@@ -235,3 +235,10 @@ export function addBrigade(nodes: OrgNode[], side: Side, name: string, newId: st
     ...nodes.map((n) => (n.id === root.id ? { ...n, id: newId, parent: side, sort: 1 } : n.parent === root.id ? { ...n, parent: newId } : n)),
   ];
 }
+
+/** Rollist 1 aste kõrgem üksus, kelle ülem annab talle käsu. Ülemal on see tema üksuse ülemus, tavalisel võitlejal tema enda üksus. */
+export function superiorOf(nodes: OrgNode[], role: Role | null): OrgNode | null {
+  if (role?.kind !== 'side') return null;
+  const find = (id: string | null | undefined) => nodes.find((x) => x.id === id && x.side === role.side) ?? null, n = find(role.node);
+  return n && (n.kind === 'pos' && n.lead ? find(find(n.parent)?.parent) : find(n.parent));
+}

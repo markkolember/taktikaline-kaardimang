@@ -638,3 +638,7 @@ button.mini { font-size: 11px; padding: 2px 8px; }
 /* väikesel telefonil on paus kiirmenüüs ja mängu kellaaeg kaardi ülaservas, et kiiruse nupud mahuksid kerimata ära */
 @media (max-width: 420px) { #clockBtn.play b ~ b, #clockCtl [data-run="pause"], #clockCtl [data-endex] { display: none; } #quick [data-endex] { display: inline-flex; } #clockBtn.play b { font-size: 14px; } #clockCtl [data-run], #clockCtl [data-rw] { min-width: 32px; padding: 6px 5px; } #clockCtl .spd { min-width: 28px; font-size: 13px; } }
 @media (max-width: 360px) { #top { padding: 4px 3px; } #clockBtn { padding: 6px 5px; gap: 4px; } #clockBtn small { font-size: 11px; } #assistBtn, #helpBtn { width: 34px; margin: 0 2px; } }
+
+/* kelle käsk: 1 aste kõrgema ülema märge B osas ja märgi menüüs */
+.byline { display: flex; gap: 6px; align-items: baseline; margin: 4px 0; font-size: 12px; color: var(--dim); } .byline.self { color: var(--acc); }
+.bytag { flex: none; padding: 1px 6px; border: 1px solid var(--acc); border-radius: 4px; color: var(--acc); font-size: 12px; }
