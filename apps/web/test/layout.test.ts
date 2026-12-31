@@ -1786,4 +1786,50 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);
+
+  // Markko 2026-12-31: iga käsu muudatus jääb kellaajaga arhiivi ja vana versiooni saab lugeda, plaanis ja mängus.
+  it.each([[1400, 900], [390, 844]])('käskude arhiiv: muudetud käsu vana versioon avaneb menüüst, ka mängus, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`arhiiv${width}`, width, height, false, { hasTouch: width < 900 }), errors: string[] = [];
+    const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], d = (bb[2] - bb[0]) / 8;
+    const unit = (id: string, aff: string, x: number) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff, echelon: 'B', hq: false, pos: [mid[0] + x, mid[1]], designation: id, higher: '', info: '', roster: [], route: [], roe: 'hold' });
+    const area = { id: 'a', kind: 'graphic', layer: 'l', gtype: 'area', color: 'b', label: 'ALA 1', coords: [[mid[0], mid[1]], [mid[0] + d, mid[1]], [mid[0], mid[1] + d / 2]] };
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...base0, name: 'Arhiiv', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [unit('sinine', 'F', 0), unit('punane', 'H', d), area], briefs: { ab: { ...emptyBrief(), text: { pSit: 'VANA OLUKORD' } } } }));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('#left section', { state: 'attached' });
+    const go = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    // esimene seis jõuab serverisse, siis muutub käsu teine osa (sama osa uus versioon tekib alles 1 minuti pärast, seda kontrollib serveri test)
+    await page.waitForFunction(() => /\d\d:\d\d/.test(document.querySelector('#saveNow')?.textContent ?? ''), null, { timeout: 15_000 });
+    await page.evaluate(() => (window as any).tkm.store.change((p: any) => { p.briefs.ab.text.pUp = 'UUS TAHE'; }));
+    const open = async () => {
+      if (!(await page.locator('[data-olog]').count())) for (const id of ['ord', 'brief']) if (await page.locator(`#left [data-sec="${id}"]`).count()) await go(`#left [data-sec="${id}"]`);
+      await go('[data-olog]'); await page.waitForSelector('dialog.orderlog table, dialog.orderlog #olBody > p:not(.small)');
+    };
+    const check = async (at: string) => {
+      await open(); await go('[data-olb="ord"]');
+      const rows = page.locator('dialog.orderlog tr'), list = (await rows.allTextContents()).join('|');
+      expect(list, at).toContain('B1Olukord'); expect(list, at).toContain('B2');
+      await rows.filter({ hasText: 'Olukord' }).locator('button').click();
+      await expect.poll(() => page.locator('.oltext').textContent()).toContain('VANA OLUKORD');
+      await go('[data-olback]'); await go('[data-olb="own"]');
+      await rows.filter({ hasText: 'Kaardijoonised' }).locator('button').click();
+      await expect.poll(() => page.locator('.oltext').textContent()).toContain('ALA 1');
+      expect(await page.locator('.olmap polyline').count()).toBe(1);
+      await go('[data-olback]'); await go('[data-olb="ord"]');
+      const wide = await page.evaluate(() => { const e = document.querySelector('dialog.orderlog')!; return e.scrollWidth - e.clientWidth; });
+      const cut = await page.evaluate(() => [...document.querySelectorAll('dialog.orderlog button')].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent));
+      expect(cut, `${at}: nupu kiri ei tohi nupust välja ulatuda`).toEqual([]);
+      expect(wide, `${at}: aken ei tohi külgsuunas keritav olla`).toBeLessThanOrEqual(1);
+      if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/arhiiv-${at}-${width}.png` });
+      await go('dialog.orderlog [data-x]');
+    };
+    await check('plaan');
+    await go('#mPlay'); await go('#gStart'); await page.waitForSelector('#ngGo'); await go('#ngGo');
+    await page.waitForSelector('.hud', { state: 'attached' });
+    await check('mang');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
 });

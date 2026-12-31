@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { copyName, shortName } from './names.js';
 import { randomBytes, randomInt } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { isEnemyKey, parseEnemy, ORG_KINDS, coverReplay, parseRole, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
+import { BRIEF_TIERS, tiersOf, isEnemyKey, parseEnemy, ORG_KINDS, coverReplay, parseRole, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, guestName, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
@@ -533,6 +533,7 @@ export class Api {
         if (open && b.data.op) throw new HttpError(400, 'opPlanPublic');
         const meta = this.db.savePlan(u.id, id, name, data, { shared: open });
         if (!meta) throw new HttpError(404, 'noPlan');
+        this.db.logPlan(u.id, meta.id, b.data, u.username, id == null);
         return send(200, { plan: meta });
       }
       if (route === 'POST /api/plans/share') {
@@ -589,7 +590,17 @@ export class Api {
         const was = cur && JSON.parse(cur.data), data = JSON.stringify(b.sameArea === true && was ? { ...b.data, area: was.area } : b.data);
         if (data.length > PLAN_MAX) throw new HttpError(413, 'tooBig');
         const cut = !!was && was.features.length >= 4 && b.data.features.length < was.features.length / 2;
-        return send(200, { rev: this.db.saveDraft(u.id, data, link, b.keep === true || cut), fixed });
+        return send(200, { rev: this.db.saveDraft(u.id, data, link, b.keep === true || cut, { by: u.username, replaced: b.opened === true, ...(Number.isInteger(b.state) ? { state: b.state as number } : {}) }), fixed });
+      }
+
+      // ------------------------------------------------ käskude arhiiv: oma plaani (`plan`, puudumisel mustandi) või valmis mängu (`op`) nimekiri; `id` = ühe versiooni sisu. Mängu oma käib mänguühenduse kaudu (rooms.ts)
+      if (route === 'POST /api/orders') {
+        const u = need(), b = await body(req), role = parseRole(b.role);
+        if (b.op != null) {
+          try { return send(200, this.ops.orders(Number(b.op), u, b.role, b.id)); } catch (e) { throw new HttpError(403, (e as Error).message); }
+        }
+        if (b.plan != null && !this.db.plan(u.id, Number(b.plan))) throw new HttpError(404, 'noPlan');
+        return send(200, this.db.orders.answer(b.plan != null ? `p:${Number(b.plan)}` : `d:${u.id}`, role?.kind === 'side' ? tiersOf(role.side) : BRIEF_TIERS, b.id));
       }
 
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
@@ -605,7 +616,7 @@ export class Api {
         try {
           if (act === 'get') return send(200, this.ops.get(Number(b.id), u, b.role));
           if (act === 'start') return send(200, { points: this.ops.foeStart(Number(b.id), u, b.role) });
-          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000), { rev: Number.isInteger(b.rev) ? b.rev : null, from: Number.isInteger(b.from) ? b.from : null }) });
+          if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000), { rev: Number.isInteger(b.rev) ? b.rev : null, from: Number.isInteger(b.from) ? b.from : null, by: u.username }) });
           if (act === 'meta') { this.ops.meta(Number(b.id), b); return send(200, { ops: this.ops.list(true) }); }
           if (act === 'free') { this.ops.free(Number(b.id)); return send(200, { ok: true }); }
           if (act === 'org') {

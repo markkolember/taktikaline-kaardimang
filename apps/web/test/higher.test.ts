@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const role = vi.hoisted(() => ({ now: null as any }));
 vi.mock('../src/account', () => ({ currentRole: () => role.now, orgNodes: () => [], api: async () => ({}) }));
-import { defaultOrg, type OrgNode, type Role } from '@tkm/engine';
+import { bookOf, partName, versionHtml } from '../src/orderlog';
+import { defaultOrg, splitOrder, type OrgNode, type Role } from '@tkm/engine';
 import { higherHtml, higherTag, tagged } from '../src/higher';
 import { concealed } from '../src/ops';
 import { applyField, higherOf } from '../src/orderbook';
@@ -36,6 +37,17 @@ describe('ülema märge', () => {
     role.now = at('b'); expect(p.features.map((f) => concealed(p, f))).toEqual([false, false]);
     role.now = { kind: 'side', side: 'r', node: 'r' }; expect(p.features.map((f) => concealed(p, f))).toEqual([true, true]);
     role.now = { kind: 'admin' }; expect(p.features.map((f) => concealed(p, f))).toEqual([false, false]);
+  });
+});
+
+describe('arhiiv', () => {
+  it('ise kirjutatud ülema käsk ja B märgid on arhiivis osa B all koos märkega', () => {
+    const v = (part: any) => ({ id: 1, tier: 'b' as const, part, at: 0, by: 'x', now: true, empty: false }), host = { unit: String, mark: (m: any) => m.id };
+    const parts = splitOrder({ text: {}, up: { by: '1k kü', text: { pSit: 'ÜLEMA TEKST' } } }, [{ id: 'nool', kind: 'graphic', gtype: 'axis', color: 'b', label: '', up: true, by: '1k kü', coords: [[25, 59], [25.1, 59]] }], true);
+    expect([bookOf(v('up:sit')), bookOf(v('up:map')), bookOf(v('sit'))]).toEqual(['ord', 'ord', 'own']);
+    expect(partName(v('up:sit'))).toEqual({ code: 'B1', name: 'Olukord' }); expect(partName(v('up:map')).code).toBe('B');
+    const text = versionHtml(v('up:sit'), parts['up:sit'], host); expect(text).toContain('ÜLEMA TEKST'); expect(text).toContain('1k kü');
+    expect(versionHtml(v('up:map'), parts['up:map'], host)).toContain('nool · 1k kü');
   });
 });
 

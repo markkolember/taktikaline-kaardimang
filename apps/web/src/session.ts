@@ -3,6 +3,7 @@ import {
   type Advice, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Pt, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import { ruleCommand, type AiLevel, type Odds, type TomPhase, type TomSettings } from '@tkm/engine';
+import type { OrderQuery } from './orderlog';
 import { emptyPlan, uid, type GraphicFeature, type LngLat, type Plan, type SymbolFeature } from './plan';
 import { t } from './i18n';
 import { entry } from './symbols';
@@ -14,7 +15,7 @@ export interface StateMsg { view: SideView; paused: boolean; speed: number; jump
 /** Kumba poolt juhib arvuti; `both` on arvuti mäng arvuti vastu. */
 export type AiSide = Side | 'both';
 /** Uue mängu nimi ja kas see on kõigi liitumise loendis. */
-export interface NewGame { name?: string; pub?: boolean }
+export interface NewGame { name?: string; pub?: boolean; /** Mäng tehakse redaktoris olevast oma plaanist: käskude arhiiv tuleb kaasa. */ archive?: boolean }
 export interface Peers { b: number; r: number; a: number; ai?: AiSide }
 
 /** TOM-i seis serverist; `at` on kohaliku kella hetk, millal see tuli (kell käib vahepeal brauseris edasi). */
@@ -47,6 +48,8 @@ export interface Session {
   attach?(a: Attach, take?: boolean): void;
   /** Vastase alguspunktid praegu: ainult asukohad ja ainult need, kust üksus ei ole ära liikunud. `own` on oma pool (mängu juhil see, kelle vaadet ta vaatab). */
   foeStart?(own: Side): Promise<LngLat[]>;
+  /** Käskude arhiiv (orderlog.ts): nimekiri või ühe versiooni sisu. Ainult serveris olevas mängus. */
+  orderLog?: OrderQuery;
   close(): void;
 }
 
@@ -263,6 +266,7 @@ export class NetSession implements Session {
   private retry: number | null = null;
   /** Kes ootavad vastase alguspunkte. */
   private asked: ((points: LngLat[]) => void)[] = [];
+  private logAsked: ((m: Awaited<ReturnType<OrderQuery>>) => void)[] = [];
 
   private constructor(url: string) { this.ws = new WebSocket(url); }
 
@@ -328,6 +332,7 @@ export class NetSession implements Session {
   }
 
   private listen() {
+    this.logAsked = [];
     this.ws.onmessage = (e) => this.handle(e.data);
     this.ws.onerror = () => {};
     this.ws.onclose = () => { if (!this.closed) this.reconnect(); };
@@ -374,6 +379,7 @@ export class NetSession implements Session {
       this.onState({ eye: m.eye, odds: m.odds, view: m.view, paused: m.paused, speed: m.speed, jumping: !!m.jumping, jumpThrough: !!m.jumpThrough, advice: m.advice });
     } else if (m.t === 'scene') { this.scenario = parseJoined(m.scenario); this.cmd = new Set(m.cmd); }
     else if (m.t === 'saved') this.onInfo('saved', String(m.name));
+    else if (m.t === 'orders') this.logAsked.shift()?.(m);
     else if (m.t === 'foeStart') this.asked.splice(0).forEach((f) => f(m.points));
     else if (m.t === 'peers') this.onInfo('peers', undefined, m.peers);
     else if (m.t === 'cmd') this.cmd = new Set(m.cmd);
@@ -387,6 +393,15 @@ export class NetSession implements Session {
   order(o: Order) { this.send({ t: 'order', order: o }); }
   attach(attach: Attach, take = false) { this.send({ t: 'attach', attach, take }); }
   fix(fix: Fix) { this.send({ t: 'fix', fix }); }
+  orderLog(id?: number): ReturnType<OrderQuery> {
+    if (this.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('noServer'));
+    return new Promise((ok, no) => {
+      // vastused tulevad küsimise järjekorras; hilinenud vastus läheb tühja, mitte järgmisele küsijale
+      const late = setTimeout(() => no(new Error('noServer')), 6000);
+      this.logAsked.push((m) => { clearTimeout(late); ok(m); });
+      this.send({ t: 'orders', ...(id === undefined ? {} : { id }) });
+    });
+  }
   foeStart(own: Side): Promise<LngLat[]> {
     if (this.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('noServer'));
     return new Promise((ok, no) => {
