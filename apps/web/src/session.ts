@@ -1,9 +1,10 @@
 import {
-  TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, withGo, endGame, fixUnit, jump, otherSide, parseScenario, presentStarts, serializeScenario, step, toLocal, viewAll, viewFor,
-  type Advice, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
+  TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, encodeTerrain, withGo, endGame, fixUnit, jump, otherSide, parseScenario, presentStarts, serializeScenario, step, toLngLat, toLocal, viewAll, viewFor,
+  type Advice, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Pt, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import { ruleCommand, type AiLevel, type Odds, type TomPhase, type TomSettings } from '@tkm/engine';
-import type { GraphicFeature, LngLat, Plan, SymbolFeature } from './plan';
+import { emptyPlan, uid, type GraphicFeature, type LngLat, type Plan, type SymbolFeature } from './plan';
+import { t } from './i18n';
 import { entry } from './symbols';
 
 export interface StateMsg { view: SideView; paused: boolean; speed: number; jumping?: boolean; jumpThrough?: boolean; advice?: Advice[]; /** Admini enda vaade (tavalisel mängijal puudub). */ eye?: Eye; /** Jõudude suhe adminile. */ odds?: Odds }
@@ -129,6 +130,31 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     vision: plan.vision, weatherMode: plan.weatherMode, weather: plan.weather,
     briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),
     seed: Math.floor(Math.random() * 2 ** 31),
+  };
+}
+
+/**
+ * Mängu algseisust tagasi plaan, mida saab muuta ja uuesti mängida. Stsenaariumis ei ole kihte ega tekste kaardil, seega on tulemus lihtsam
+ * kui algne plaan. `me` on mängija pool: teise poole hinnanguid (oletatavad nooled) talle ei anta.
+ */
+export function planFromScenario(sc: Scenario, me: Side | null): Plan {
+  const { bbox } = sc, ll = (p: Pt) => toLngLat(bbox, p[0], p[1]), base = emptyPlan();
+  const layers = (['b', 'r'] as Side[]).map((s) => ({ id: uid(), name: t(s === 'b' ? 'tomLayBlue' : 'tomLayRed'), visible: true })), layer = (s: Side) => layers[s === 'b' ? 0 : 1].id;
+  const unit = (u: Scenario['units'][number], reserve: boolean): SymbolFeature => ({
+    id: u.id, kind: 'symbol', layer: layer(u.side), key: u.look?.key || GAME_KEY[u.type], ...(u.look?.app6 ? { app6: u.look.app6 } : {}), aff: u.side === 'b' ? 'F' : 'H', echelon: u.look?.echelon ?? '-', hq: false,
+    pos: ll([u.x, u.y]), designation: u.look?.designation ?? '', higher: '', info: '', roster: [...(u.roster ?? [])] as SymbolFeature['roster'], route: u.route.map(ll), roe: u.roe ?? 'free', game: u.type,
+    ...(u.task ? { task: u.task } : {}), ...(u.dig ? { dig: u.dig } : {}), ...(u.dugIn ? { dugIn: true } : {}), ...(u.drones ? { drones: u.drones } : {}), ...(u.org ? { org: u.org } : {}), ...(u.att ? { att: u.att } : {}),
+    ...(u.watch !== undefined ? { watch: u.watch } : {}), ...(u.front !== undefined ? { front: u.front } : {}), ...(u.el ? { el: u.el } : {}), ...(reserve ? { reserve: true } : {}),
+  });
+  // stsenaarium teab eesmärgi keskpunkti, kaardil on see ala
+  const goals = sc.objectives.map((o): GraphicFeature => ({ id: o.id, kind: 'graphic', layer: layers[0].id, gtype: 'objective', color: 'k', label: o.name, coords: ([[-120, -100], [120, -100], [120, 100], [-120, 100]] as Pt[]).map(([dx, dy]) => ll([o.x + dx, o.y + dy])) }));
+  const drawn = (sc.graphics ?? []).filter((g) => !g.est || !me || g.est === me).map(({ pts, label, ...g }) => ({ ...g, kind: 'graphic', layer: layer(g.est ?? (g.color === 'r' ? 'r' : 'b')), label: label ?? '', coords: pts.map(ll) }) as GraphicFeature);
+  const keep = <K extends keyof Scenario & keyof Plan>(...ks: K[]) => Object.fromEntries(ks.filter((k) => sc[k] !== undefined).map((k) => [k, structuredClone(sc[k])]));
+  return {
+    ...base, layers, activeLayer: layers[0].id, name: sc.name, area: { bbox, terrain: encodeTerrain(sc.terrain) },
+    ...keep('durationMin', 'digMin', 'odds', 'arms', 'go', 'enemy', 'startMin', 'month', 'date', 'aiLevel', 'doctrine', 'tactics', 'friendlyAi', 'defaultMode', 'vision', 'weatherMode', 'weather'),
+    features: [...goals, ...drawn, ...sc.units.map((u) => unit(u, false)), ...(sc.reserve ?? []).map((u) => unit(u, true))],
+    briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: ll(f.to) })) }])),
   };
 }
 

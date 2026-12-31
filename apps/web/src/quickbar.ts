@@ -30,12 +30,12 @@ export const quickFrame = (state: QuickState, rows: QuickRows, esc: Esc) =>
   <div class="qwrap"><div id="quickRow">${(state === 2 ? rows.filter(Boolean) : [rows.join('')]).map((r) => `<div class="qrow">${r}</div>`).join('')}</div></div>`;
 
 /** Mängu ajal: kes on valitud ja kõik talle sobivad käsud. */
-export function quickPlayHtml(c: OrderContext, s: { paused: boolean; canPause: boolean; multi: boolean; pick: boolean }, esc: Esc): QuickRows {
+export function quickPlayHtml(c: OrderContext, s: { paused: boolean; canPause: boolean; /** ENDEX-i nupp telefonile, kus ülaribal selleks ruumi ei ole. */ endex?: string; multi: boolean; pick: boolean }, esc: Esc): QuickRows {
   const n = c.units.length, who = n > 1 ? t('selectedN').replace('{n}', String(n)) : n ? c.units[0].name : t('quickNone');
   const orders = (list: typeof ORDER_GROUPS) => list.map((g) => group(esc(t(g.label)), ORDERS.filter((o) => o.group === g.id && (o.visible?.(c) ?? true)).map((o) =>
     button(`data-o="${o.id}"`, esc(o.label(c)), { on: !!o.active?.(c), off: !orderEnabled(o, c), key: esc(keyLabel(o.key)) })).join(''))).join('');
   const moves = (g: (typeof ORDER_GROUPS)[number]) => ['move', 'ride', 'pace'].includes(g.id);
-  return [group(esc(who), button('data-q="pause"', esc(t(s.paused ? 'resume' : 'pause')), { on: !s.paused, off: !s.canPause }) + button('data-q="all"', esc(t('selectAll')))
+  return [group(esc(who), button('data-q="pause"', esc(t(s.paused ? 'resume' : 'pause')), { on: !s.paused, off: !s.canPause }) + (s.endex ?? '') + button('data-q="all"', esc(t('selectAll')))
     + button('data-q="pick"', esc(t('pickArea')), { on: s.pick, title: esc(t('pickAreaH')) }) + button('data-q="multi"', esc(t('multi')), { on: s.multi, title: esc(t('multiH')) }))
     + orders(ORDER_GROUPS.filter(moves)), orders(ORDER_GROUPS.filter((g) => !moves(g)))];
 }

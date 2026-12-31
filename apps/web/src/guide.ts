@@ -33,8 +33,8 @@ const PICK: Step = {
 const BATTLE: Step = {
   id: 'battle', go: command, title: { et: 'Juhi lahingut', en: 'Command the battle' },
   text: {
-    et: 'Vali üksus kaardil või osas {s:units}. Siis klõpsa kaardil sihtkohta: sinna lähevad kõik valitud. Teised käsud on osas {s:orders} ja kaardi all. Paus ja kiirus (◀◀ 1× ▶▶) on ülaribal kella kõrval ning osas {s:run}; neid saab muuta mängu looja.',
-    en: 'Select a unit on the map or in {s:units}. Then click the destination on the map: all selected units go there. Other orders are in {s:orders} and below the map. Pause and speed (◀◀ 1× ▶▶) are next to the clock in the top bar and in {s:run}; the creator of the game controls them.',
+    et: 'Vali üksus kaardil või osas {s:units}. Siis klõpsa kaardil sihtkohta: sinna lähevad kõik valitud. Teised käsud on osas {s:orders} ja kaardi all. Paus ja kiirus (◀◀ 1× ▶▶) on ülaribal kella kõrval ning osas {s:run}; neid saab muuta mängu looja. Mängu lõpetab {k:endexBtn} samas kõrval (telefonis kaardi all) ja näitab lühikokkuvõtet. Nuppe selgitab i-täht nende järel.',
+    en: 'Select a unit on the map or in {s:units}. Then click the destination on the map: all selected units go there. Other orders are in {s:orders} and below the map. Pause and speed (◀◀ 1× ▶▶) are next to the clock in the top bar and in {s:run}; the creator of the game controls them. {k:endexBtn} next to them (below the map on a phone) ends the game and shows a short summary. The i after the buttons explains them.',
   },
 };
 
@@ -60,8 +60,8 @@ const STEPS: Step[] = [
     en: 'Press {k:startGame} in {s:players}. To play another person, send them the code shown after starting. To enter someone else’s game, type its code under {k:ngJoinCode} and press {k:join}.' } },
   BATTLE,
   { id: 'review', title: { et: 'Vaata mäng üle', en: 'Review the game' }, go: (c) => (c.at === 'plan' ? { side: 'right', open: ['replay'], find: '#fRes' } : c.at === 'replay' ? sec('left', 'aar') : { et: 'Avaneb, kui mäng on läbi.', en: 'Opens when the game is over.' }), text: {
-    et: 'Vajuta osas {s:replay} nuppu {k:replayBtn} ja vali mängu juures {k:aarTitle}. Sealt saad mängu ka uuesti alustada.',
-    en: 'Press {k:replayBtn} in {s:replay} and choose {k:aarTitle} next to the game. You can also play it again from there.' } },
+    et: 'Kohe pärast mängu lõppu keri seda ülaribal: ◀◀ on minut tagasi, ▶▶ minut edasi ja ▶ esitab mängu. {k:planAgain} viib tagasi algplaani juurde, {k:gameAgain} alustab sama plaaniga uue mängu.\nHiljem vajuta osas {s:replay} nuppu {k:replayBtn} ja vali mängu juures {k:aarTitle}. Sealt saad uue mängu alustada ka mängu keskelt.',
+    en: 'Right after the game, scroll it in the top bar: ◀◀ is one minute back, ▶▶ one minute forward and ▶ plays the game. {k:planAgain} takes you back to the starting plan, {k:gameAgain} starts a new game with the same plan.\nLater press {k:replayBtn} in {s:replay} and choose {k:aarTitle} next to the game. There you can also start a new game from any moment.' } },
 ];
 
 /** Koodiga liitunud külalisel ei ole plaane ega salvestusi: ainult see, mida ta päriselt teha saab. */

@@ -1195,7 +1195,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   }, 90_000);
 
   // Markko 2026-12-29: kiiruse nuppu ei leidnud üles, sisse suumides ei olnud mehi näha ja toimuva kohal ei olnud punast ringi.
-  it.each([[1400, 900], [950, 700], [390, 844], [320, 640]])('lahing: kiirus ülaribal, mehed ikoonidega ja punane ring märkega, ekraan %i x %i', async (width, height) => {
+  it.each([[1400, 900], [950, 700], [620, 800], [390, 844], [320, 640]])('lahing: kiirus ülaribal, mehed ikoonidega ja punane ring märkega, ekraan %i x %i', async (width, height) => {
     const ctx = await fresh(`kiirus${width}`, width, height), errors: string[] = [];
     const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
     const unit = (id: string, aff: string, dx: number) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff, echelon: 'B', hq: false, pos: [mid[0] + dx, mid[1]], designation: id, higher: '', info: '', roster: [], route: [], roe: 'free' });
@@ -1240,8 +1240,9 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 90_000);
 
-  // Markko 2026-12-29: kell, paus, nähtavus, mängija ning S1 ja S2 olid eri ridadel; kiirus peab olema ka kaardi paremas ülaservas.
-  it('lahing: kaardi ülaserva aknad on ühel real, kursori all suureneb ainult üks ja kiirus on ka kaardil', async () => {
+  // Markko 2026-12-29: kell, paus, nähtavus, mängija ning S1 ja S2 olid eri ridadel.
+  // Markko 2026-12-30: kiiruse riba kaardil kustutada, sest see on juba üleval kella juures.
+  it('lahing: kaardi ülaserva aknad on ühel real, kursori all suureneb ainult üks ja kiirus on ainult ülaribal', async () => {
     const ctx = await fresh('uksrida', 1500, 900), errors: string[] = [];
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
@@ -1251,9 +1252,9 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.goto(base); await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
     const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
     await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
-    await page.waitForSelector('#mapspeed .spd');
+    await page.waitForSelector('#clockCtl .spd'); await page.waitForSelector('#whoami');
     const row = () => page.evaluate(() => {
-      const all = [...document.querySelectorAll('#mapshow .msh, .hud .tile, #whoami, #mapspeed, .maplibregl-ctrl-top-right .placefind')].map((e) => ({ id: e.id || e.className, r: e.getBoundingClientRect() })).filter((x) => x.r.width).sort((a, b) => a.r.left - b.r.left);
+      const all = [...document.querySelectorAll('#mapshow .msh, .hud .tile, #whoami, .maplibregl-ctrl-top-right .placefind')].map((e) => ({ id: e.id || e.className, r: e.getBoundingClientRect() })).filter((x) => x.r.width).sort((a, b) => a.r.left - b.r.left);
       const out = all.slice(1).filter((x, i) => x.r.left < all[i].r.right - 0.5).map((x) => `${x.id} kattub eelmisega`), tiles = all.filter((x) => !x.id.includes('placefind'));
       if (new Set(tiles.map((x) => Math.round(x.r.top))).size > 1) out.push('eri kõrgusel');
       return { out, ids: tiles.map((x) => x.id), left: tiles.map((x) => Math.round(x.r.left)) };
@@ -1265,24 +1266,76 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       await page.mouse.move(width / 2, 500); await page.waitForTimeout(200);
       const now = await row();
       expect(now.out, `laius ${width}, menüüd ${open ? 'lahti' : 'kinni'}`).toEqual([]);
-      for (const x of ['whoami', 'mapspeed', 'tile el', 'showF', 'showH', 'msh fs']) expect(now.ids.some((k: string) => k.includes(x)), x).toBe(true);
+      for (const x of ['whoami', 'tile el', 'showF', 'showH', 'msh fs']) expect(now.ids.some((k: string) => k.includes(x)), x).toBe(true);
+      // kiirus on ainult ülaribal ja paus koos sellega hiirega vajutatav
+      expect(await page.locator('#map [data-run]').count()).toBe(0);
+      expect(await page.evaluate(() => [...document.querySelectorAll('#clockCtl [data-run], #clockCtl .spd')].map((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }))).toEqual([true, true, true, true]);
       // teised aknad jäävad paigale
       for (const sel of ['.hud .el', '#whoami', '#mapshow .showF']) {
         await page.hover(sel); await page.waitForTimeout(50);
         const size = await page.locator(`${sel}`).evaluate((e: HTMLElement) => { const b = e.querySelector('.big'); return b ? b.getBoundingClientRect().height : e.getBoundingClientRect().height; });
         expect(size, `${sel} suureneb`).toBeGreaterThan(36);
-        const hov = await row(), i = now.ids.findIndex((x: string) => x.includes('mapspeed'));
-        expect(hov.left[i]).toBe(now.left[i]);
+        const hov = await row();
         expect(hov.left.filter((x: number, k: number) => Math.abs(x - now.left[k]) > 2)).toEqual([]);
       }
     }
     await page.setViewportSize({ width: 1500, height: 900 });
-    await page.locator('#mapspeed [data-run]').last().click();
-    await expect.poll(() => page.locator('#mapspeed .spd').textContent()).toBe('1,5×');
-    expect(await page.locator('#clockCtl .spd').textContent()).toBe('1,5×');
+    await page.locator('#clockCtl [data-run]').last().click();
+    await expect.poll(() => page.locator('#clockCtl .spd').textContent()).toBe('1,5×');
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);
+
+  // Markko 2026-12-30: ENDEX nupureas lõpetab mängu ja näitab kokkuvõtet, kerimine jääb tööle; „Planeeri uuesti“ ja „Alusta mängu uuesti“.
+  it.each([[1400, 900], [390, 844]])('ENDEX: kinnitus, kokkuvõte, kerimine ja uuesti alustamine, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`endex${width}`, width, height), errors: string[] = [], wide = width > 900;
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Lõpp' }));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
+    const code = () => page.evaluate(() => sessionStorage.getItem('tkm-code')), clock = () => page.locator('#clockBtn').textContent();
+    // telefonis on ENDEX kiirmenüüs, sest ülaribale see ei mahu
+    const end = page.locator(wide ? '#clockCtl [data-endex]' : '#quick [data-endex]'); await end.waitFor();
+    expect(await page.locator(wide ? '#quick [data-endex]' : '#clockCtl [data-endex]').isVisible()).toBe(false);
+    await press('[data-sp="30"]'); await press('#clockCtl [data-run="pause"]');
+    await expect.poll(clock, { timeout: 30_000 }).toMatch(/0[3-9]:\d\d|10:0[3-9]/);
+    // topeltklõps mängu ei lõpeta, teine teadlik vajutus lõpetab
+    await end.evaluate((e: HTMLElement) => { e.click(); e.click(); });
+    await expect.poll(() => end.textContent()).toBe('Lõpetan? Vajuta uuesti');
+    await page.waitForTimeout(700); expect(await page.locator('#banner').count()).toBe(0);
+    await end.click(); await page.waitForSelector('#banner');
+    const text = await page.locator('#banner').innerText();
+    for (const x of ['ENDEX', 'Kestnud', 'Punktid', 'Kaotatud mehi', 'Mis juhtus']) expect(text).toContain(x);
+    expect(await page.evaluate(() => { const r = document.querySelector('#banner > div')!.getBoundingClientRect(), m = document.querySelector('#map')!.getBoundingClientRect(); return r.top >= m.top && r.bottom <= m.bottom; })).toBe(true);
+    // kerimine pärast lõppu
+    const first = await code(), at = clock, over = await at();
+    await page.locator('#clockCtl [data-rw="-1"]').click(); await page.waitForSelector('#aarbar');
+    const back = await at(); expect(back).not.toBe(over);
+    await page.locator('#clockCtl [data-rw="-1"]').click(); await expect.poll(at).not.toBe(back);
+    await page.locator('#clockCtl [data-rw="1"]').click(); await expect.poll(at).toBe(back);
+    await press('#clockCtl [data-info]'); expect(await page.locator('.infopop').textContent()).toContain('ENDEX'); await page.keyboard.press('Escape');
+    // sama mäng algusest: uus kood, kell nullis, vana salvestis alles
+    await press('#clockCtl [data-again="game"]'); await expect.poll(code).toMatch(/^(?!null)/);
+    const second = await code(); expect(second).not.toBe(first);
+    await expect.poll(clock).toMatch(/00:00/); await end.waitFor();
+    // tagasi algplaani juurde
+    const finish = async () => { await press('[data-endex]'); await page.waitForTimeout(700); await press('[data-endex]'); await page.waitForSelector('#banner'); };
+    await finish(); await press('#banner [data-again="plan"]');
+    await expect.poll(() => page.locator('#planName').inputValue()).toBe('Lõpp');
+    // vana mäng teises brauseris või pärast plaani muutmist: algseisust saab uue plaani
+    await page.evaluate(() => { for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close(); });
+    await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo'); await end.waitFor();
+    await page.evaluate(() => sessionStorage.removeItem('tkm-planof')); await finish(); await press('#banner [data-again="plan"]');
+    await page.waitForFunction(() => document.querySelector('dialog[open]') || (document.querySelector('#planName') as HTMLInputElement).value === 'Lõpp uuesti');
+    if (await page.locator('dialog[open]').count()) await page.locator('dialog[open] button').nth(1).click();
+    await expect.poll(() => page.locator('#planName').inputValue()).toBe('Lõpp uuesti');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 120_000);
 
   // Markko 2026-12-29: ettekanded kaardi peal vasakus servas, taust läbipaistev, keritav ning laius ja kõrgus muudetav.
   it.each([[1400, 900], [390, 844]])('ettekanded: läbipaistev aken kaardi vasakus servas, keritav ja muudetava suurusega, ekraan %i x %i', async (width, height) => {
@@ -1309,7 +1362,12 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       return { in: r.left >= m.left && r.bottom <= m.bottom && r.top > m.top && r.right <= m.right, left: r.left - m.left, bottom: r.bottom, w: r.width, h: r.height, alpha: +getComputedStyle(e).backgroundColor.split(',')[3].replace(')', ''), top: l.scrollTop, end: l.scrollHeight - l.clientHeight, x: r.right, y: r.top, sideways: l.scrollWidth > l.clientWidth };
     });
     const a = await look();
-    expect(a.in).toBe(true); expect(a.left).toBeLessThan(60); expect(a.alpha).toBeLessThan(0.7); expect(a.sideways).toBe(false);
+    expect(a.in).toBe(true); expect(a.left).toBeLessThan(60); expect(a.alpha).toBeLessThan(0.7);
+    // Markko 2026-12-30: hele taust, kirjad sellel tumedad
+    const shade = (sel: string, k: 'color' | 'backgroundColor') => page.locator(sel).first().evaluate((e: HTMLElement, p: string) => Math.max(...(getComputedStyle(e) as any)[p].match(/[\d.]+/g).slice(0, 3).map(Number)), k);
+    expect(await shade('#radio', 'backgroundColor')).toBeGreaterThan(230);
+    for (const x of ['#radio .rep', '#radio .rep time', '#radio .rhead', '#radio .rtally .b', '#radio .rtally .r']) expect(await shade(x, 'color'), x).toBeLessThan(145);
+    expect(a.sideways).toBe(false);
     // rattaga kerimine liigutab ettekandeid, mitte kaarti
     const zoom = () => page.evaluate(() => (window as any).tkm.map.getZoom()), z0 = await zoom();
     expect(a.end).toBeGreaterThan(20); expect(a.top).toBeGreaterThan(a.end - 3);
