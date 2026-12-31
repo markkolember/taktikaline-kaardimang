@@ -52,7 +52,7 @@ import { applyRelief, loadOwnMaps } from './relief';
 import { createSky, skyText } from './sky';
 import { anyPin, pairScroll, panelClick, sectionsHtml, type Section } from './panels';
 import {
-  applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, copyBarHtml, environmentHtml, filledFields, firesHtml, hasPoint, higherOf, higherPointHtml, mainField, orderTextHtml, ownBarHtml, newFire, planLight, pointHtml, pts, sideUnits, solutionHtml, tasksHtml, textFields,
+  applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, copyBarHtml, environmentHtml, filledFields, firesHtml, hasPoint, higherOf, higherPointHtml, intentHtml, mainField, orderTextHtml, ownBarHtml, newFire, planLight, pointHtml, pts, sideUnits, solutionHtml, tasksHtml, textFields,
   hhmm, triggerText, weatherText, type CopyBar, type Tiers,
 } from './orderbook';
 import { higherHtml, higherTag } from './higher';
@@ -582,7 +582,7 @@ function planSections(col?: Side): Section[] {
     kid('dng', 'sec_dng', layer('foeDanger') + textFields(p, tr, 'enemyDng'), foeArrows('labDng')),
     kid('ours', 'sec_ours', textFields(p, tr, 'own', 'attach') + sit.ours, add(own, 'addOwn')),
   ]);
-  const up = point('up', pointHtml(p, 'up', tr), draw('objective'), undefined, layers.above);
+  const up = point('up', intentHtml(p, tr, higher.brief, higher.self), draw('objective'), undefined, layers.above);
   const rows = (list: string[]) => (list.length ? list.map((x) => `<p class="small">${x}</p>`).join('') : '');
   const battle = point('bat', mainField(p, 'bat', tr) + textFields(p, tr, 'intent', 'info'), '', [
     kid('troops', 'sec_troops', tasksHtml(p, tr, units), add(own, 'addOwn') + btn('fTasks', `${t('tasksGroup')} ▸`, fly === 'tasks')),
@@ -1457,8 +1457,10 @@ function emulateOrder() {
 }
 /** Minu käsk ühel lehel: ainult lugemiseks, kopeerimiseks ja printimiseks. */
 function showOrderPage() {
-  const p = store.plan, tr = tiers(), side = planSide(), b = p.briefs[tr.edit];
-  if (!b) return;
+  const p = store.plan, tr = tiers(), side = planSide(), own = p.briefs[tr.edit], up = higherOf(p, side, tr, soloPlan()).brief?.text.pUp;
+  if (!own) return;
+  // D2 näitab ülema tahet osast B2: see on ka lehel, kui seda ei ole kopeeritud
+  const b = up && !own.text.pUp ? { ...own, text: { ...own.text, pUp: `${t('emuB')}: ${up}` } } : own;
   const names = new Map(sideUnits(p, side).map((u) => [u.id, u.name])), l = pageBlocks(b, (x) => names.get(x) ?? nodeName(x) ?? '–', p.startMin), title = pageTitle(orgNodes(), session?.role ?? currentRole(), side, new Date()), html = pageHtml(l);
   const dlg = dialog(`<h2>${esc(title)}</h2><div class="page" tabindex="0">${html}</div><div class="row"><button data-opcopy>${esc(t('cpCopy'))}</button><button data-opprint>${esc(t('opPrint'))}</button><button data-x autofocus class="on">${esc(t('close'))}</button></div>`);
   dlg.classList.add('orderpage');

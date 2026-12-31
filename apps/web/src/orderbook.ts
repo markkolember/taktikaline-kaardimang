@@ -96,8 +96,16 @@ export const environmentHtml = (p: Plan, tr: Tiers) => `
   <h4>${esc(t('environment'))}</h4><p class="small">${esc(terrainText(p))}</p><p class="small">${esc(t('startTime'))} ${hhmm(p.startMin)} · ${esc(daylightText(planLight(p)))}</p><p class="small">${esc(skyText(planLight(p), 0))}</p>
   ${weatherForm(p, tr.canWeather)}
   ${fields(p, 'env', tr)}`;
-/** Punktid, kus on ainult tekst: kõrgema ülema tahe, tagamine, side ja koordineerimised. */
-export const pointHtml = (p: Plan, id: 'up' | 'sup' | 'sig' | 'coo', tr: Tiers) => fields(p, id, tr);
+/** Punktid, kus on ainult tekst: tagamine, side ja koordineerimised. */
+export const pointHtml = (p: Plan, id: 'sup' | 'sig' | 'coo', tr: Tiers) => fields(p, id, tr);
+/** D2: ülema tahe tuleb osast B2 iseenesest ja mängija lisab ainult oma ülesande. Täpsemad väljad on näha siis, kui neis on teksti; kopeeritud või ise kirjutatud tahe asendab B2 oma. */
+export function intentHtml(p: Plan, tr: Tiers, higher: Brief | undefined, by = ''): string {
+  const other = (tr.edit.slice(0, -1) + (tr.edit.endsWith('b') ? 'r' : 'b')) as BriefTier, mine = tr.both ? [tr.edit, other] : [tr.edit];
+  const own = p.briefs[tr.edit]?.text, x = ORDER_POINTS.find((y) => y.id === 'up')!.texts.filter((k) => k !== 'mission');
+  // sama kihi käsk (mängu juht kirjutab ülema käsku ise) on kohe väljana olemas
+  const above = own?.pUp || higher === p.briefs[tr.edit] ? '' : x.filter((k) => higher?.text[k]).map((k) => esc(higher!.text[k]).replace(/\n/g, '<br>')).join('<br>');
+  return `${above ? `<blockquote class="b2"><b>${codeHtml('B2')}${esc(by || t('sec_ordUp'))}</b>${above}</blockquote>` : ''}${x.filter((k) => mine.some((y) => p.briefs[y]?.text[k])).map((k) => field(p, k, tr)).join('')}${textFields(p, tr, 'mission')}`;
+}
 /** Kõrgema ülema käsk menüüs: kust tekst tuleb, kas seda tohib kirjutada ja kuhu kirjutatu läheb. */
 export interface Higher { brief?: Brief; /** Mängija ise kirjutatud käsu märge; puudub, kui käsu andis mängu juht. */ self?: string; can: boolean; tier: BriefTier; /** Kirjutatakse poole enda kihti, sest ülema kiht on ühises mängus mängu juhi oma. */ inOwn: boolean }
 /** Mängija tohib ülema käsu ise kirjutada seni, kuni mängu juht seda andnud ei ole. */

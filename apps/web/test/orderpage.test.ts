@@ -4,6 +4,8 @@ vi.mock('../src/account', () => ({ currentRole: () => null, orgNodes: () => [], 
 import { defaultOrg, emptyBrief, type Brief, type OrgNode } from '@tkm/engine';
 import { unitTag } from '../src/higher';
 import { markDone, pageBlocks, pageHtml, pageText, pageTitle } from '../src/orderpage';
+import { intentHtml } from '../src/orderbook';
+import { emptyPlan, type Plan } from '../src/plan';
 import { pairScroll, type Section } from '../src/panels';
 
 const org: OrgNode[] = [...defaultOrg(), { id: 'kolmas', side: 'b', parent: 'b.1', kind: 'plt', name: '3. rühm', lead: false, sort: 3 }];
@@ -23,6 +25,16 @@ describe('käsk ühel lehel', () => {
     expect(text).toContain('1. jagu: ründab. Miks: et murda'); expect(text).toContain('10:30–10:40 liikumine'); expect(text).not.toContain('lahendus');
     expect(pageHtml(l)).toContain('&lt;b&gt;jagu'); expect(pageBlocks(emptyBrief(), String, 600)).toEqual([]);
   });
+});
+it('D2 näitab B2 teksti ja mängija väli on ainult oma ülesanne; kopeeritud tahe asendab B2 oma', () => {
+  const p: Plan = { ...emptyPlan(), briefs: { ab: { ...emptyBrief(), text: { pUp: 'VÕTA SILD' } } } }, tr = { edit: 'b', read: 'ab', canEdit: true, canWeather: true } as const;
+  const keys = (h: string) => [...h.matchAll(/data-bt="(\w+)"/g)].map((x) => x[1]), html = intentHtml(p, tr, p.briefs.ab, '1k kü');
+  expect(html.match(/VÕTA SILD/g)).toHaveLength(1); expect(html).toContain('1k kü'); expect(keys(html)).toEqual(['mission']);
+  p.briefs.b = { ...emptyBrief(), text: { pUp: 'B-st: VÕTA SILD', upEnd: 'sild käes' } };
+  expect(keys(intentHtml(p, tr, p.briefs.ab))).toEqual(['pUp', 'upEnd', 'mission']); expect(intentHtml(p, tr, p.briefs.ab)).not.toContain('class="b2"');
+  // mängu juhi menüüs on väljad mõlemal poolel samad ja punaste tekst ei ole sinise menüüs
+  expect(keys(intentHtml({ ...p, briefs: { r: { ...emptyBrief(), text: { upKey: 'PUNANE' } } } }, { ...tr, both: true }, undefined))).toEqual(['upKey', 'mission']);
+  expect(intentHtml({ ...p, briefs: { r: { ...emptyBrief(), text: { upKey: 'PUNANE' } } } }, { ...tr, both: true }, undefined)).not.toContain('PUNANE');
 });
 it('täidetud ridadel on ✓ ja D pealkirjas täidetud ridade arv', () => {
   const s = (id: string, ...kids: Section[]): Section => ({ id, title: id, body: '', ...(kids.length ? { kids } : {}) });
