@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
   mergeSide, plannedStarts, presentStarts, parseShell, gameAt, AI_LEVELS, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, foreignMark, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
-  type AiLevel, type Replay, type Command, type Scenario, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
+  BRIEF_TIERS, tiersOf, type BriefTier, type AiLevel, type Replay, type Command, type Scenario, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { AiSide, ClientMsg, NewGame, Peers, ServerMsg } from './protocol.js';
 import { Limiter } from './auth.js';
 import { gameName } from './names.js';
 import type { OpGame } from './ops.js';
+import { tierParts, type OrderVersion, type Parts } from './orderlog.js';
 import { renameIn, renameTitle } from './rename.js';
 import { nextPhase, newTom, openScenario, parseTomState, planFor, saveDraft, lockPlan, tomStatus, writerOf, type Tom } from './tom.js';
 
@@ -154,6 +155,13 @@ export interface RoomsOptions {
   freshNames?: (x: unknown) => void;
   /** Seisvate ja aegunud mängude hoidla andmebaasis. */
   store?: GameStore;
+  /** Käskude arhiiv: kaasa plaanist või valmis mängust, TOM-i mustandi muudatused ja lugemine. */
+  orders?: {
+    fromPlan(owner: number, code: string, briefs: unknown): void;
+    fromOp(op: number, code: string, tom: boolean): void;
+    record(code: string, parts: Parts, by: string): void;
+    answer(code: string, tiers: BriefTier[], id: unknown): { list: OrderVersion[] } | { data: string | null };
+  };
   snaps?: SnapStore;
   /** Lõppenud mängu salvestis, kui konto tohib seda avada. */
   loadReplay?: (account: Account, code: string) => Replay | null;
@@ -223,6 +231,7 @@ export class Rooms {
    * Kirjutab ainult siis, kui midagi muutus, et kettale kirjutataks võimalikult vähe.
    */
   private save(force = false) {
+    this.logOrders();
     if (!this.file) return;
     const rooms = [...this.rooms.values()];
     if (!force && !this.removed && !rooms.some((r) => r.dirty)) return;
@@ -235,6 +244,24 @@ export class Rooms {
     } catch (e) {
       console.error('Mängude salvestamine ebaõnnestus:', (e as Error).message);
     }
+  }
+
+  // --- Käskude arhiiv: TOM-i mustand tuleb iga tähega, arhiivi läheb see salvestamise sammuga ---
+
+  private edited = new Map<string, { room: Room; side: Side; by: string }>();
+  private logOrders() {
+    for (const { room, side, by } of this.edited.values()) {
+      const d = room.tom?.sides[side]?.data;
+      try { if (d) this.opts.orders?.record(room.code, tierParts(side, d.brief, d.features), by); } catch (e) { console.error('Käsu arhiivimine ebaõnnestus:', (e as Error).message); }
+    }
+    this.edited.clear();
+  }
+  /** Pool näeb ainult oma käskude arhiivi, mängu juht mõlemat. Enne TOM-i kella käivitumist on olukord mängijatele peidus. */
+  private orderLog(room: Room, p: Player, id: unknown) {
+    this.logOrders();
+    const tiers = p.lead ? BRIEF_TIERS : p.role.kind === 'side' ? tiersOf(p.role.side) : [];
+    if (!tiers.length || !this.opts.orders || (room.tom?.phase === 'wait' && p.role.kind !== 'admin')) return { list: [] };
+    return this.opts.orders.answer(room.code, tiers, id);
   }
 
   // --- Hoidla: mäng läheb mälust andmebaasi ja tuleb koodi peale tagasi ---
@@ -348,6 +375,7 @@ export class Rooms {
         return;
       }
       if (m.t === 'foeStart') return this.send(ws, { t: 'foeStart', points: this.foeStart(room, player, m.side) });
+      if (m.t === 'orders') return this.send(ws, { t: 'orders', ...this.orderLog(room, player, m.id) });
       if (m.t === 'snapshot') return this.snapshot(room, player, String(m.name ?? ''));
       if (m.t === 'attach') return this.attach(room, player, m.attach, m.take === true);
       if (m.t === 'fix') return this.fix(room, player, m.fix);
@@ -528,6 +556,7 @@ export class Rooms {
     };
     const p = this.addPlayer(ws, account, room, role, lead);
     this.rooms.set(code, room);
+    if (fromOp) this.opts.orders?.fromOp(Number(from.op), code, !!room.tom); else if (own.archive === true) this.opts.orders?.fromPlan(account.id, code, (from.scenario as any)?.briefs);
     for (const s of sides) this.planEnemy(room, s);
     // operatsiooni puhul ei tohi looja vastase plaani näha, seega saab ta ainult oma poole osa
     if (fromOp) this.sendJoined(room, p); else this.send(ws, { t: 'created', code, role, cmd: [...p.cmd] });
@@ -729,7 +758,11 @@ export class Rooms {
       try { part = parseSidePart(m.part); } catch { throw new Error('badPlan'); }
       if (!m.data || !Array.isArray(m.data.features) || !Array.isArray(m.data.layers)) throw new Error('badPlan');
       const base = room.game.scenario, was = tom.sides[side]?.part;
+      // uue kirjutaja töö ei tohi minna eelmise nime alla
+      const other = this.edited.get(room.code + side);
+      if (other && other.by !== player.account.username) this.logOrders();
       saveDraft(tom, base, side, m.data, part);
+      this.edited.set(room.code + side, { room, side, by: player.account.username });
       const now = tom.sides[side]!.part;
       notePlan(tom.log, base, { t: tom.used, phase: tom.phase, side, by: player.account.username }, planActs(base, side, was, now), now);
       for (const p of room.players) if (p !== player && (p.role.kind === 'admin' || p.role.side === side)) this.send(p.ws, { t: 'sidePlan', side, data: tom.sides[side]!.data });
@@ -743,6 +776,8 @@ export class Rooms {
 
   /** Järgmine etapp. Viimase lõpus läheb plaan lukku ja algab lahing. */
   private advance(room: Room) {
+    // lukustamisel mustandid kaovad: viimane muudatus läheb enne arhiivi
+    this.logOrders();
     const tom = room.tom!, opening = tom.phase === 'wait';
     nextPhase(tom);
     if (opening && (tom.set.weather !== 'plan' || tom.set.clock !== 'plan')) {

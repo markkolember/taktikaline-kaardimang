@@ -10,6 +10,7 @@ export * from './sight.js';
 export * from './weather.js';
 export * from './sky.js';
 export * from './brief.js';
+export * from './history.js';
 export * from './ordercopy.js';
 export * from './ordertimes.js';
 export * from './works.js';

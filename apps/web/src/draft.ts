@@ -52,6 +52,8 @@ export class DraftSync {
   private since = 0;
   /** Eelmine seis tuleb kindlasti alles jätta: redaktorisse avati midagi muud. */
   private keep = false;
+  /** Redaktorisse avati midagi muud, `state` = varasem seis: käskude arhiiv algab uuesti või tuleb selle seisuga kaasa. */
+  private opened: { state?: number } | null = null;
   private area: unknown = null;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -97,7 +99,7 @@ export class DraftSync {
   /** Plaan muutus. `replaced` = redaktorisse avati midagi muud. */
   touch(replaced = false) {
     if (!this.user || this.host.busy()) return;
-    if (replaced) this.keep = true;
+    if (replaced) { this.keep = true; this.opened = {}; }
     const now = Date.now();
     this.since ||= now;
     clearTimeout(this.timer);
@@ -121,19 +123,19 @@ export class DraftSync {
     const p = structuredClone(this.host.plan()), link = structuredClone(this.host.link()), mark = markOf(p, link), rev = this.tag?.rev ?? null;
     if (rev !== null && mark === this.tag!.mark) { this.set('ok'); return true; }
     if (rev === null && isEmpty(p)) return true;
-    const keep = this.keep;
-    this.keep = false;
+    const keep = this.keep, opened = this.opened;
+    this.keep = false; this.opened = null;
     // maastik on plaani suurim osa ja muutub harva: sama maastikku uuesti ei saadeta
     const area = p.area ? JSON.stringify(p.area) : null, same = !!area && area === this.area && rev !== null;
     try {
-      const r = await api<{ rev: number; fixed?: boolean }>('/api/draft/save', { rev, link, keep, sameArea: same, data: same ? { ...p, area: null } : p });
+      const r = await api<{ rev: number; fixed?: boolean }>('/api/draft/save', { rev, link, keep, ...(opened ? { opened: true, ...opened } : {}), sameArea: same, data: same ? { ...p, area: null } : p });
       this.area = area;
       this.setTag(r.rev, mark);
       this.set('ok');
       if (r.fixed) this.host.renamed();
       return true;
     } catch (e) {
-      this.keep ||= keep;
+      this.keep ||= keep; this.opened ??= opened;
       const code = (e as Error).message;
       if (code === 'draftChanged') return this.sync();
       this.set(code === 'tooBig' ? 'big' : 'wait');
@@ -176,7 +178,7 @@ export class DraftSync {
   }
   private take(p: Plan, d: ServerDraft, mark: string) {
     this.host.take(p, d.link);
-    this.keep = false; this.area = null; this.since = 0;
+    this.keep = false; this.opened = null; this.area = null; this.since = 0;
     clearTimeout(this.timer);
     this.setTag(d.rev, mark);
     this.set('ok');
@@ -192,7 +194,7 @@ export class DraftSync {
     if (!(await this.flush())) return false;
     const { state } = await api<{ state: { data: unknown; link: Link | null } }>('/api/draft/state', { id });
     this.host.take(validatePlan(state.data), state.link);
-    this.keep = true;
+    this.keep = true; this.opened = { state: id };
     return this.flush();
   }
 }

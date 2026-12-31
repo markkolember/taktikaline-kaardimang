@@ -55,6 +55,7 @@ import {
   applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, copyBarHtml, environmentHtml, firesHtml, hasPoint, higherPointHtml, mainField, orderTextHtml, newFire, planLight, pointHtml, pts, sideUnits, solutionHtml, tasksHtml, textFields,
   hhmm, triggerText, weatherText, type CopyBar, type Tiers,
 } from './orderbook';
+import { openOrderLog, type Book, type OrderQuery } from './orderlog';
 import { estMarks, estUnits, middle, timeField, upMarks, upMenuParts, whenInput } from './upmap';
 import { sheetHtml, type SheetKind } from './sheets';
 import { timeLines } from './timelines';
@@ -481,9 +482,30 @@ function twoMenusHtml(): string {
   return (['b', 'r'] as Side[]).map((s) => {
     const shut = colShut(s), name = esc(t(s === 'b' ? 'sideB' : 'sideR')), act = mode === 'plan' && s === briefSide;
     return `<div class="lcol c-${s}${shut ? ' shut' : ''}${act ? ' act' : ''}" data-side="${s}"><button class="lhead" data-col="${s}" aria-expanded="${!shut}" title="${esc(t('colToggle'))}"><i></i><span>${name}</span>${act && !shut && !store.locked ? `<small>${esc(t('colActive'))}</small>` : ''}</button>${
-      shut ? '' : `<div class="lbody">${sectionsHtml(sideSections(s), ui, { pin: t('pin') }, esc)}</div>`}</div>`;
+      shut ? '' : `<div class="lbody">${sectionsHtml(withLog(sideSections(s), s), ui, { pin: t('pin') }, esc)}</div>`}</div>`;
   }).join('');
 }
+// --- Käskude arhiiv (orderlog.ts): nupp käsu, lahenduskäigu ja minu käsu juures; mängu ajal käsu lugemise all ---
+
+const LOG_BOOK: Record<string, Book> = { ord: 'ord', sol: 'sol', own: 'own', brief: 'own' };
+const hasLog = () => (session ? !!session.orderLog && !(session instanceof ReplaySession) : !!currentUser() && !currentUser()!.guest);
+const withLog = (list: Section[], side: Side): Section[] => (!hasLog() ? list : list.map((x) => (LOG_BOOK[x.id] && (mode === 'plan' || x.id === 'brief')
+  ? { ...x, body: `${x.body}<div class="cpbar"><button data-olog="${LOG_BOOK[x.id]}" data-side="${side}">${esc(t('olBtn'))}</button></div>` } : x)));
+async function showOrderLog(book: Book, side: Side) {
+  const op = session ? null : store.plan.op;
+  // mustand serverisse: nimekirjas on siis ka viimane muudatus
+  if (!session && !op) await soon(drafts.flush());
+  const plan = serverPlanId, role = currentRole();
+  const ask: OrderQuery = session ? (id) => session!.orderLog!(id) : (id) => api('/api/orders', { ...(op ? { op: op.id } : { plan }), role, id });
+  const names = new Map((session && !inTom() ? session.scenario.units : [...sideUnits(store.plan, 'b'), ...sideUnits(store.plan, 'r')]).map((u) => [u.id, u.name]));
+  await openOrderLog(ask, side, book, !!op, { dialog, date: dateText, unit: (id) => names.get(id) ?? '–', fail: (e) => toast(errText(e)),
+    mark: (m) => (m.kind === 'graphic' ? strikeName(m.gtype, m.est ? 'foe' : 'own') ?? graphicName(m.gtype) : `${m.app6 ? app6Name(m.app6) : nameOf(entry(m.key))} (${t('estShort')})`) });
+}
+$('left').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-olog]');
+  if (b) void showOrderLog(b.dataset.olog as Book, b.dataset.side as Side);
+});
+
 /** Menüü, mida kasutaja puudutab, määrab poole enne, kui klõps või tekst ise käsitletakse: nii läheb iga muudatus õigesse käsku. */
 function activateCol(s: Side) {
   if (mode !== 'plan' || s === briefSide || !twoMenus()) return;
@@ -1052,7 +1074,7 @@ function renderLeft() {
   document.body.classList.toggle('duo', two);
   document.body.classList.toggle('shut1', shut === 1);
   document.body.classList.toggle('shut2', shut === 2);
-  morph(el, two ? twoMenusHtml() : sectionsHtml(list, ui, { pin: t('pin') }, esc));
+  morph(el, two ? twoMenusHtml() : sectionsHtml(withLog(list, mode === 'plan' ? planSide() : state?.view.side ?? session?.side ?? planSide()), ui, { pin: t('pin') }, esc));
   renderQuick();
   renderSide();
   renderWho();
@@ -3762,6 +3784,9 @@ async function startGame(kind: 'ai' | 'host' | 'watch', side: Side, help?: boole
     return startOp(p.op!.id, kind, side, (go === 'asis' ? baseOf(p, null)?.tom ?? p.tom.on : p.tom.on) && kind !== 'watch', help, own);
   }
   if (store.plan.weatherMode === 'real') await fetchWeather();
+  // käskude arhiiv läheb mänguga kaasa serveris olevast mustandist
+  await soon(drafts.flush());
+  own = { ...own, archive: true };
   let scn;
   try { scn = { ...scenarioFromPlan(store.plan), ...(own?.name ? { name: own.name } : {}) }; } catch (e) { return toast(t((e as Error).message as Key)); }
   try {
