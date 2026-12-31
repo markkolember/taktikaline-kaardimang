@@ -7,9 +7,12 @@
 /** Menüüde osad. Plaanis ja mängus on samal asjal sama tähis. */
 const SECTIONS: Record<string, string> = {
   // vasak serv: käsk ja selle etapid
-  role: 'A', ord: 'B', ordMap: 'B1', ordFoeU: 'B2', ordFoe: 'B3', ordAreas: 'B4', ordHard: 'B5', brief: 'B', sol: 'C', tom: 'C0', make: 'C1', tell: 'C2', own: 'D',
+  role: 'A', ord: 'B', ordEnv: 'B0', ordSit: 'B1', ordUp: 'B2', ordBat: 'B3', ordSup: 'B4', ordSig: 'B5',
+  // kaardikihid minu käsu ridade tööriistade juures
+  ordHard: 'D0.6', ordFoeU: 'D1.1b', ordFoe: 'D1.1c', ordMap: 'D2.6', ordAreas: 'D3.2b', ordCoord: 'D6.2',
+  brief: 'B', sol: 'C', tom: 'C0', make: 'C1', tell: 'C2', own: 'D',
   env: 'D0', sit: 'D1', foe: 'D1.1', coa: 'D1.2', dng: 'D1.3', ours: 'D1.4', up: 'D2',
-  bat: 'D3', troops: 'D3.1', pos: 'D3.2', man: 'D3.3', time: 'D3.4', fire: 'D3.5', fir: 'D3.5', drones: 'D3.8', orders: 'D3.6', units: 'D3.7', ammo: 'D3.9', sup: 'D4', sig: 'D5',
+  bat: 'D3', troops: 'D3.1', pos: 'D3.2', man: 'D3.3', time: 'D3.4', fire: 'D3.5', fir: 'D3.5', drones: 'D3.8', orders: 'D3.6', units: 'D3.7', ammo: 'D3.9', sup: 'D4', sig: 'D5', coo: 'D6',
   // vasak serv ainult mängu ajal ja järelarutelus
   run: 'G', adm: 'H', log: 'I', rep: 'I1', dmg: 'I2', aar: 'J', aarcmd: 'J1', aarplan: 'J2', aarord: 'J3', aarcmp: 'J4', aardmg: 'J5',
   // parem serv
@@ -23,7 +26,7 @@ const TEXTS: Record<string, string> = {
   terrain: 'D0.1', choke: 'D0.2', weather: 'D0.3', restrict: 'D0.4', civil: 'D0.5',
   enemy: 'D1.1a', enemyCoa: 'D1.2a', enemyDng: 'D1.3a', own: 'D1.4a', attach: 'D1.4b',
   upAim: 'D2.1', upKey: 'D2.2', upEnd: 'D2.3', mission: 'D2.4', limits: 'D2.5',
-  intent: 'D3a', info: 'D3b', reserve: 'D3.2a', concept: 'D3.3a', coord: 'D3.4a', support: 'D4.1', medic: 'D4.2', signal: 'D5.1', command: 'D5.2',
+  intent: 'D3a', info: 'D3b', reserve: 'D3.2a', concept: 'D3.3a', coord: 'D6.1', support: 'D4.1', medic: 'D4.2', signal: 'D5.1', command: 'D5.2',
   sEnemy: 'C1.1', sKeyFoe: 'C1.2', sKeyOwn: 'C1.3', sPos: 'C1.5', sHeavy: 'C1.6', sKill: 'C1.7', sEng: 'C1.8', sFire: 'C1.9', sNeeds: 'C1.10',
   sC1: 'C2.1', sC2: 'C2.2', sC3: 'C2.3', sC4: 'C2.4', sC5: 'C2.5', sHvt: 'C2.6', sHpt: 'C2.7', sIsr: 'C2.8', sFpv: 'C2.9',
 };

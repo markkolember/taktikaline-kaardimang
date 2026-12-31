@@ -601,7 +601,7 @@ body.hide-left.pins-left.duo #left .lcol { max-height: 100%; }
 #left .sec .dropb { flex: none; width: 28px; border: 0; background: transparent; color: var(--dim); justify-content: center; padding: 0; }
 #left .sec .dropb.on { color: var(--acc); }
 .sec > .drop { padding: 2px 8px 8px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.sec > .drop h4 { margin: 8px 0 4px; }
+.sec > .drop h4, .uptools h4 { margin: 8px 0 4px; }
 /* Laiad tabelid kaardi kohal: tuletoetuse maatriks ja FPV/ISR plaan */
 #sheet { position: fixed; left: 2vw; right: 2vw; bottom: 2vh; max-height: 72vh; z-index: 30; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
 #sheet header { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); } #sheet header button { margin-left: auto; width: auto; }

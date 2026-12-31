@@ -59,7 +59,7 @@ export function eventsInText(text: string, start: number, h = start): OrderEvent
   return out;
 }
 
-/** Kõik ajad ühest käsust: vabatekst, punktid 0–5 ja üksuste ülesanded. Lahenduskäik ei ole käsk ja jääb välja. Sama sündmus kahes kohas on üks kord. */
+/** Kõik ajad ühest käsust: vabatekst, punktid 0–6 ja üksuste ülesanded. Lahenduskäik ei ole käsk ja jääb välja. Sama sündmus kahes kohas on üks kord. */
 export function orderEvents(b: Brief | undefined, start: number): OrderEvent[] {
   if (!b) return [];
   const texts = (['order', ...ORDER_POINTS.flatMap((x) => [...x.texts])] as BriefText[]).map((k) => b.text[k] ?? '').filter(Boolean);

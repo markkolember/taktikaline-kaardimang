@@ -5,7 +5,7 @@
 import { isSideMark, lineTime, whenText, type Side } from '@tkm/engine';
 import { areaTimes, phaseName } from './sched';
 
-export interface TimeLine { side: Side; /** Ülevalt määratud (B1) või poole enda joon. */ up: boolean; start: number; text: string }
+export interface TimeLine { side: Side; /** Ülevalt määratud (D2.6) või poole enda joon. */ up: boolean; start: number; text: string }
 interface LineLike { id: string; gtype: string; color: string; est?: Side; up?: boolean; when?: string; label: string; resp?: string; sched?: { stage?: string; from?: string; until?: string; line?: string; next?: string } }
 
 export function timeLines(graphics: LineLike[], start: number, date?: string): TimeLine[] {

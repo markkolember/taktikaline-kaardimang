@@ -8,19 +8,23 @@ export const BRIEF_TIERS: BriefTier[] = ['ab', 'ar', 'b', 'r'];
 export const tiersOf = (s: Side): BriefTier[] => (s === 'b' ? ['ab', 'b'] : ['ar', 'r']);
 export const tierSide = (k: BriefTier): Side => (k === 'ab' || k === 'b' ? 'b' : 'r');
 
-// --- Käsu väljad: kõrgema üksuse lahinguplaan punktide 0–5 järgi ja mängija lahenduskäik ---
+// --- Käsu väljad: kõrgema üksuse lahinguplaan punktide 0–6 järgi ja mängija lahenduskäik ---
 
 /** Kõrgema üksuse lahinguplaani punktid. `tasks`, `timeline` ja `fires` näitavad, millised loendid punkti juurde kuuluvad. */
 export const ORDER_POINTS = [
-  { id: 'env', no: '0', texts: ['terrain', 'choke', 'weather', 'restrict', 'civil'] },
-  { id: 'sit', no: '1', texts: ['enemy', 'enemyCoa', 'enemyDng', 'own', 'attach'] },
-  { id: 'up', no: '2', texts: ['upAim', 'upKey', 'upEnd', 'mission', 'limits'] },
-  { id: 'bat', no: '3', texts: ['intent', 'concept', 'reserve', 'info'], tasks: true },
-  { id: 'time', no: '3.1', texts: ['coord'], timeline: true },
+  { id: 'env', no: '0', texts: ['pEnv', 'terrain', 'choke', 'weather', 'restrict', 'civil'] },
+  { id: 'sit', no: '1', texts: ['pSit', 'enemy', 'enemyCoa', 'enemyDng', 'own', 'attach'] },
+  { id: 'up', no: '2', texts: ['pUp', 'upAim', 'upKey', 'upEnd', 'mission', 'limits'] },
+  { id: 'bat', no: '3', texts: ['pBat', 'intent', 'concept', 'reserve', 'info'], tasks: true },
+  { id: 'time', no: '3.1', texts: [], timeline: true },
   { id: 'fire', no: '3.2', texts: [], fires: true },
-  { id: 'sup', no: '4', texts: ['support', 'medic'] },
-  { id: 'sig', no: '5', texts: ['signal', 'command'] },
+  { id: 'sup', no: '4', texts: ['pSup', 'support', 'medic'] },
+  { id: 'sig', no: '5', texts: ['pSig', 'signal', 'command'] },
+  { id: 'coo', no: '6', texts: ['coord'] },
 ] as const;
+/** Punkti tekst ühe väljana: kõrgema ülema käsus (menüüd B0–B5) on igal punktil üks tekstiväli. Täpsemad väljad on samas punktis selle järel. */
+export const POINT_TEXT = { env: 'pEnv', sit: 'pSit', up: 'pUp', bat: 'pBat', sup: 'pSup', sig: 'pSig' } as const;
+export type MainPoint = keyof typeof POINT_TEXT;
 export type PointId = (typeof ORDER_POINTS)[number]['id'];
 
 /** Lahenduskäik: KOOSTA (sina teed plaani) ja KIRJELDA (viis olulisimat järeldust, sihtmärgid HVT ja HPT ning droonide ISR ja FPV kasutus). Ülesanded jagudele on käsu loendis `tasks`. */
@@ -28,10 +32,11 @@ export const SOLVE_MAKE = ['sEnemy', 'sKeyFoe', 'sKeyOwn', 'sPos', 'sHeavy', 'sK
 export const SOLVE_TELL = ['sC1', 'sC2', 'sC3', 'sC4', 'sC5', 'sHvt', 'sHpt', 'sIsr', 'sFpv'] as const;
 
 export type BriefText = 'order' | (typeof ORDER_POINTS)[number]['texts'][number] | (typeof SOLVE_MAKE)[number] | (typeof SOLVE_TELL)[number];
-/** Kõik käsu tekstiväljad: vabatekst, punktid 0–5 ja lahenduskäik. */
+/** Kõik käsu tekstiväljad: vabatekst, punktid 0–6 ja lahenduskäik. */
 export const BRIEF_TEXTS: readonly BriefText[] = ['order', ...ORDER_POINTS.flatMap((x) => [...x.texts]), ...SOLVE_MAKE, ...SOLVE_TELL];
-/** Vaba tekstina kirjutatud terve käsk ('order') võib olla pikem kui üks punkt. */
-export const briefMax = (k: BriefText) => (k === 'order' ? 12_000 : 4000);
+const LONG: readonly string[] = ['order', ...Object.values(POINT_TEXT)];
+/** Vaba tekstina kirjutatud terve käsk ('order') või terve punkt võib olla pikem kui üks täpsem väli. */
+export const briefMax = (k: BriefText) => (LONG.includes(k) ? 12_000 : 4000);
 
 export const emptyBrief = (): Brief => ({ text: {}, tasks: [], fires: [], timeline: [] });
 export const briefEmpty = (b: Brief | undefined) => !b || (!Object.values(b.text).some(Boolean) && !b.tasks.length && !b.fires.length && !b.timeline.length && !b.drones?.length);

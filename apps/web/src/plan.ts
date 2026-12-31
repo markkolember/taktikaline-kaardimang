@@ -46,7 +46,7 @@ export interface SymbolFeature {
   front?: number;
   /** Reservis: ei ole kaardil ega osale mängus. */
   reserve?: boolean;
-  /** Poole oletus vastase üksusest (menüü B2): ainult kaardil, mängus ei osale ja teine pool seda ei näe. */
+  /** Poole oletus vastase üksusest (menüü D1.1b): ainult kaardil, mängus ei osale ja teine pool seda ei näe. */
   est?: Side;
   /** Taktikalehe element, kuhu üksus kuulub. */
   el?: string;
@@ -54,13 +54,13 @@ export interface SymbolFeature {
   game?: UnitType | 'none';
 }
 
-/** Kõrgema ülema kontrollalad (B4): TAI, NAI, koordineerimisala ja hävitusala. */
+/** Kõrgema ülema kontrollalad (D3.2b ja D6.2): TAI, NAI, koordineerimisala ja hävitusala. */
 export type CtrlGraphic = 'tai' | 'nai' | 'coord' | 'killzone';
 export const CTRL_AREAS: CtrlGraphic[] = ['tai', 'nai', 'coord', 'killzone'];
 export const isCtrl = (g: GraphicType): g is CtrlGraphic => (CTRL_AREAS as GraphicType[]).includes(g);
 /** Nimi kaardil, kui alale oma nime pole antud. */
 export const CTRL_SHORT: Record<CtrlGraphic, string> = { tai: 'TAI', nai: 'NAI', coord: 'KOORD', killzone: 'KZ' };
-/** Käsitsi joonistatud raskesti läbitavad alad (B5): veetõke, soo, raba, muu. */
+/** Käsitsi joonistatud raskesti läbitavad alad (D0.6): veetõke, soo, raba, muu. */
 export type ObstacleGraphic = 'ob_water' | 'ob_swamp' | 'ob_bog' | 'ob_other';
 export const OB_AREAS: ObstacleGraphic[] = ['ob_water', 'ob_swamp', 'ob_bog', 'ob_other'];
 export const isObstacle = (g: string): g is ObstacleGraphic => (OB_AREAS as string[]).includes(g);
@@ -93,7 +93,7 @@ export interface GraphicFeature {
   color: 'b' | 'r' | 'k';
   /** Kelle hinnang vastase tegevusest see on: teise poole värviga joonis, mida näeb ainult hindaja. */
   est?: Side;
-  /** Kõrgema ülema käsuga ülevalt määratud märk (menüü B1, upmap.ts). */
+  /** Kõrgema ülema käsuga ülevalt määratud märk (menüü D2.6, upmap.ts). */
   up?: true;
   /** Kes vastutusala sees vastutab (üksuse nimi vaba tekstina). */
   resp?: string;
