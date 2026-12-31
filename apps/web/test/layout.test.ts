@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { blankTerrain } from './blank';
 import { presetPlan } from '../src/presets';
+import { emptyBrief } from '@tkm/engine';
 
 const root = resolve(import.meta.dirname, '../../..');
 
@@ -1493,6 +1494,51 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await ctx.close();
   }, 60_000);
+
+  // Markko 2026-12-31: mõlemad käsumenüüd on ühesugused, samad read, väljad ja nupud samas järjekorras; ainult sisu on kummagi poole oma.
+  it('mängu juhi sinise ja punase käsumenüü read, väljad ja nupud on ühesugused ka siis, kui käsk on ainult ühel', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    await ownAdmin(ctx, 'samad');
+    const base0 = presetPlan('defend', blankTerrain());
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...base0, name: 'Samad', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [], briefs: { ar: { ...emptyBrief(), text: { order: 'PUNASTE KÄSK', upAim: 'PUNASTE TAHE', signal: 'PUNASTE SIDE' } } } }));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('.lcol.c-r .lbody'); await page.waitForTimeout(1500);
+    // klõps ühes menüüs avab ja sulgeb sama osa ka teises
+    const opened = () => page.evaluate(() => ['b', 'r'].map((s) => [...document.querySelectorAll<HTMLElement>(`.lcol.c-${s} [data-sec][aria-expanded="true"]`)].map((e) => e.dataset.sec).join()));
+    for (const [side, sec] of [['b', 'ord'], ['r', 'ord.drop'], ['r', 'sol'], ['b', 'sol']]) {
+      const was = (await opened())[0].split(',').includes(sec);
+      await page.locator(`.c-${side} [data-sec="${sec}"]`).evaluate((e: HTMLElement) => e.click()); await page.waitForTimeout(100);
+      const [l, m] = await opened();
+      expect(m, sec).toBe(l); expect(l.split(',').includes(sec), sec).toBe(!was);
+    }
+    // „Admini käsk“ või „plaan“ valitakse samuti mõlemas korraga
+    const tier = () => page.evaluate(() => ['b', 'r'].map((s) => document.querySelector<HTMLElement>(`.lcol.c-${s} [data-s="ord"] [data-bs].on`)?.dataset.bs));
+    expect(await tier()).toEqual(['ab', 'ar']);
+    await page.locator('.c-r [data-s="ord"] [data-bs="r"]').evaluate((e: HTMLElement) => e.click()); await page.waitForTimeout(100); expect(await tier()).toEqual(['b', 'r']);
+    await page.locator('.c-b [data-s="ord"] [data-bs="ab"]').evaluate((e: HTMLElement) => e.click()); await page.waitForTimeout(100); expect(await tier()).toEqual(['ab', 'ar']);
+    // kõik osad ja kolmnurgad lahti mõlemas menüüs
+    for (let i = 0; i < 80; i++) {
+      const more = await page.evaluate(() => { const b = document.querySelector<HTMLElement>('#left .lcol [data-sec][aria-expanded="false"]'); b?.click(); return !!b; });
+      if (!more) break;
+      await page.waitForTimeout(30);
+    }
+    const rows = (s: string) => page.evaluate((side: string) => [...document.querySelectorAll<HTMLElement>(`.lcol.c-${side} .lbody :is(.sh, .dropb, h4, label, button, textarea, select, input)`)]
+      .map((e) => [e.tagName, e.matches('.sh') ? 'osa' : '', /^(TEXTAREA|SELECT|INPUT)$/.test(e.tagName) ? e.getAttribute('aria-label') ?? '' : e.textContent!.trim().replace(/\s+/g, ' ').replace(/sinis|punas/gi, 'POOL')].join('|')), s);
+    const b = await rows('b'), r = await rows('r');
+    for (const code of ['A', 'B', 'B1', 'B5', 'C', 'C1', 'C2', 'D', 'D0', 'D1.1', 'D3.1', 'D5']) expect(b.some((x) => new RegExp(`^(BUTTON\\|osa|H4\\|)\\|${code.replace('.', '\\.')}\\D`).test(x)), code).toBe(true);
+    expect(r).toEqual(b);
+    // sisu on poole oma: punaste käsk ei ole sinise menüüs, sinise kopeerimise nupp on hall
+    const text = (s: string) => page.evaluate((side: string) => [...document.querySelectorAll<HTMLTextAreaElement>(`.lcol.c-${side} textarea`)].map((x) => x.value).join(' '), s);
+    expect(await text('r')).toContain('PUNASTE KÄSK'); expect(await text('b')).not.toContain('PUNASTE');
+    expect(await page.locator('.c-b [data-cp="copy"][data-pt="all"]').isDisabled()).toBe(true);
+    expect(await page.locator('.c-r [data-cp="copy"][data-pt="all"]').isDisabled()).toBe(false);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
 
   it('punase plaanis avaneb märkide aken punase poolega ja pandud üksus on päris', async () => {
     const ctx = await fresh('punanemark', 1400, 900);

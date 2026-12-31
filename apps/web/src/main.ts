@@ -53,7 +53,7 @@ import { createSky, skyText } from './sky';
 import { anyPin, panelClick, sectionsHtml, type Section } from './panels';
 import {
   applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, copyBarHtml, environmentHtml, firesHtml, hasPoint, orderTextHtml, newFire, planLight, pointHtml, pts, sideUnits, solutionHtml, tasksHtml, textFields,
-  hhmm, triggerText, weatherText, type Tiers,
+  hhmm, triggerText, weatherText, type CopyBar, type Tiers,
 } from './orderbook';
 import { estMarks, estUnits, middle, timeField, upMarks, upMenuHtml, whenInput } from './upmap';
 import { sheetHtml, type SheetKind } from './sheets';
@@ -174,7 +174,7 @@ let areaDraw: { place: boolean; back?: () => void } = { place: false };
 let areaSel = false, areaBox: BBox | null = null, areaDrag: { h: AreaHandle; moved: boolean } | null = null;
 let busy = '';
 /** Avab menüü osa (ka alammenüü korral tuleb nimetada mõlemad). */
-function openSec(...ids: string[]) { for (const id of ids.flatMap((x) => [x, `r:${x}`])) if (!ui.open.includes(id)) ui.open.push(id); }
+function openSec(...ids: string[]) { for (const id of ids) if (!ui.open.includes(id)) ui.open.push(id); }
 
 let session: Session | null = null;
 let state: StateMsg | null = null;
@@ -445,6 +445,11 @@ function tiers(): Tiers {
   const side = as === 'a' ? briefSide : as, adm: BriefTier = side === 'b' ? 'ab' : 'ar';
   return { edit: as === 'a' ? adm : side, read: as === 'a' ? side : adm, canEdit: !store.locked, canWeather: !session && (!store.plan.op || as === 'a') };
 }
+/** Sama teise poole kohta; `briefSide` jääb nii, nagu oli. */
+function tiersFor(s: Side): Tiers {
+  const was = briefSide; briefSide = s;
+  try { return tiers(); } finally { briefSide = was; }
+}
 const planSide = (): Side => (tiers().edit.endsWith('r') ? 'r' : 'b');
 
 // --- Mängu juhi kaks menüüd kõrvuti: sinise käsk vasakul, punase käsk paremal ---
@@ -464,7 +469,7 @@ function toggleCol(s: Side) {
   else { ui.hidden = colShut(s) ? ui.hidden.filter((x) => x !== `col-${s}`) : [...ui.hidden, `col-${s}`]; saveSettings(settings); }
   renderLeft();
 }
-/** Plaani menüü ühe poole kohta. Joonistamise nupud on esile tõstetud ainult selles menüüs, mille käsku praegu kirjutatakse. */
+/** Plaani menüü ühe poole kohta: read tulevad mõlemale ühest kirjeldusest (planSections), ainult andmed on poole omad. Joonistamise nupud on esile tõstetud ainult selles menüüs, mille käsku praegu kirjutatakse. */
 function sideSections(s: Side): Section[] {
   if (mode === 'play') return playSections(s);
   const was = { briefSide, tool, placing, fly };
@@ -472,12 +477,11 @@ function sideSections(s: Side): Section[] {
   try { return planSections(s); } finally { ({ briefSide, tool, placing, fly } = was); }
 }
 function twoMenusHtml(): string {
-  // esimesel korral on punase menüü samad osad lahti mis sinisel
-  if (!ui.open.some((x) => x.startsWith('r:'))) ui.open.push(...ui.open.map((x) => `r:${x}`));
+  // osa avamine, sulgemine ja kinnitamine kehtib mõlemas menüüs korraga (Markko 2026-12-31)
   return (['b', 'r'] as Side[]).map((s) => {
     const shut = colShut(s), name = esc(t(s === 'b' ? 'sideB' : 'sideR')), act = mode === 'plan' && s === briefSide;
     return `<div class="lcol c-${s}${shut ? ' shut' : ''}${act ? ' act' : ''}" data-side="${s}"><button class="lhead" data-col="${s}" aria-expanded="${!shut}" title="${esc(t('colToggle'))}"><i></i><span>${name}</span>${act && !shut && !store.locked ? `<small>${esc(t('colActive'))}</small>` : ''}</button>${
-      shut ? '' : `<div class="lbody">${sectionsHtml(sideSections(s), ui, { pin: t('pin') }, esc, s === 'r' ? 'r:' : '')}</div>`}</div>`;
+      shut ? '' : `<div class="lbody">${sectionsHtml(sideSections(s), ui, { pin: t('pin') }, esc)}</div>`}</div>`;
   }).join('');
 }
 /** Menüü, mida kasutaja puudutab, määrab poole enne, kui klõps või tekst ise käsitletakse: nii läheb iga muudatus õigesse käsku. */
@@ -504,8 +508,13 @@ function planSections(col?: Side): Section[] {
   const who = solo || (isAdm && !col) ? `<div class="row side2">${sides.flatMap((x) => (solo ? [`a${x}`, x] : [`a${x}`]) as BriefTier[]).map((k) => `<button data-bs="${k}" class="${tr.edit === k ? 'on' : ''}">${esc(t(`tier_${k}`))}</button>`).join('')}</div>` : '';
   // iga punkti all kopeerimise nupud: kõrgema üksuse käsust oma plaani, lõikelauale ja sealt siia
   const has = (k: BriefTier, id: PointId | 'all') => hasPoint(p.briefs[k], id) || ((id === 'time' || id === 'all') && phaseLines(p, k, solo).length > 0);
-  const cp = (id: PointId | 'all') => copyBarHtml(id, { mine: canOwn && hasPoint(p.briefs[adm], id) || canOwn && !solo && has(adm, id), copy: has(tr.edit, id) || has(tr.read, id),
-    paste: tr.canEdit && !!clip && (hasPoint(clip.brief, id) || ((id === 'time' || id === 'all') && clip.lines.length > 0)) });
+  const cpOf = (id: PointId | 'all', tr: Tiers, own: Side): CopyBar => {
+    const adm: BriefTier = own === 'b' ? 'ab' : 'ar', canOwn = tr.canEdit && (solo || tr.edit === own);
+    return { mine: canOwn && hasPoint(p.briefs[adm], id) || canOwn && !solo && has(adm, id), copy: has(tr.edit, id) || has(tr.read, id),
+      paste: tr.canEdit && !!clip && (hasPoint(clip.brief, id) || ((id === 'time' || id === 'all') && clip.lines.length > 0)) };
+  };
+  // mängu juhi kaks menüüd on ridahaaval ühesugused: nupp, mida vajab üks pool, on teisel samas kohas hallina
+  const cp = (id: PointId | 'all') => copyBarHtml(id, cpOf(id, tr, own), col && cpOf(id, tiersFor(otherSide(own)), otherSide(own)));
   /** Rea tööriistad on kolmnurga taga; lahtimõtlemise ajal kaarti ei muudeta ja ribasid ei ole. */
   const drop = (x: string) => (x && !think ? { label: t('dropOpen'), html: `<div class="tools">${x}</div>` } : undefined);
   const point = (id: PointId, body: string, tools = '', kids?: Section[]): Section => ({ id, title: t(`sec_${id}`), body: `${cp(id)}${body}`, kids, drop: drop(tools) });
@@ -1038,7 +1047,7 @@ function renderLeft() {
   const el = $('left');
   if (mode === 'play' && !session) return;
   const two = twoMenus(), list = two ? sideSections('b') : mode === 'plan' ? planSections() : playSections(), shut = two ? (['b', 'r'] as Side[]).filter(colShut).length : 0;
-  document.body.classList.toggle('pins-left', anyPin(list, ui.pins) || (two && anyPin(sideSections('r'), ui.pins, 'r:')));
+  document.body.classList.toggle('pins-left', anyPin(list, ui.pins) || (two && anyPin(sideSections('r'), ui.pins)));
   document.body.classList.toggle('duo', two);
   document.body.classList.toggle('shut1', shut === 1);
   document.body.classList.toggle('shut2', shut === 2);
@@ -1277,7 +1286,7 @@ $('left').addEventListener('change', (e) => { if (mode === 'plan') applyField(e.
 $('left').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');
   if (!b || mode !== 'plan' || sitClick(b)) return;
-  if (b.dataset.bs) { const k = b.dataset.bs as BriefTier; briefSide = tierSide(k); briefOwn[briefSide] = !k.startsWith('a'); placing = null; renderLeft(); renderPlanMap(); return renderTimeline(); }
+  if (b.dataset.bs) { const k = b.dataset.bs as BriefTier; briefSide = tierSide(k); for (const x of twoMenus() ? ['b', 'r'] as Side[] : [briefSide]) briefOwn[x] = !k.startsWith('a'); placing = null; renderLeft(); renderPlanMap(); return renderTimeline(); }
   if (b.dataset.b === 'weather') return void fetchWeather();
   if (b.dataset.cp) return copyOrder(b.dataset.cp as 'mine', b.dataset.pt as PointId | 'all');
   // tingmärgi valik avaneb kohe õige poolega; telefonis läheb menüü eest ära, et valik ja kaart oleksid korraga näha
