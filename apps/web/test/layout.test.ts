@@ -1271,12 +1271,17 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       expect(await page.locator('#map [data-run]').count()).toBe(0);
       expect(await page.evaluate(() => [...document.querySelectorAll('#clockCtl [data-run], #clockCtl .spd')].map((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }))).toEqual([true, true, true, true]);
       // teised aknad jäävad paigale
-      for (const sel of ['.hud .el', '#whoami', '#mapshow .showF']) {
+      for (const sel of ['.hud .el', '#whoami', '#mapshow .showF', '#mapshow .fs']) {
         await page.hover(sel); await page.waitForTimeout(50);
         const size = await page.locator(`${sel}`).evaluate((e: HTMLElement) => { const b = e.querySelector('.big'); return b ? b.getBoundingClientRect().height : e.getBoundingClientRect().height; });
         expect(size, `${sel} suureneb`).toBeGreaterThan(36);
         const hov = await row();
         expect(hov.left.filter((x: number, k: number) => Math.abs(x - now.left[k]) > 2)).toEqual([]);
+        // suurenenud aken ei kata kella, punkte ega teisi naabreid (serveri kontroll 2026-12-31)
+        expect(await page.evaluate((x: string) => {
+          const me = document.querySelector(x)!, b = me.querySelector('.big')!.getBoundingClientRect(), m = me.getBoundingClientRect();
+          return [...document.querySelectorAll('#mapshow .msh, .hud .tile, #whoami, .maplibregl-ctrl-top-right > *')].filter((e) => e !== me && !e.contains(me)).filter((e) => { const r = e.getBoundingClientRect(); return r.width && [b, m].some((q) => q.left < r.right - 0.5 && r.left < q.right - 0.5 && q.top < r.bottom - 0.5 && r.top < q.bottom - 0.5); }).map((e) => e.id || e.className);
+        }, sel), `${sel} katab, laius ${width}`).toEqual([]);
       }
     }
     await page.setViewportSize({ width: 1500, height: 900 });
@@ -1311,6 +1316,11 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const text = await page.locator('#banner').innerText();
     for (const x of ['ENDEX', 'Kestnud', 'Punktid', 'Kaotatud mehi', 'Mis juhtus']) expect(text).toContain(x);
     expect(await page.evaluate(() => { const r = document.querySelector('#banner > div')!.getBoundingClientRect(), m = document.querySelector('#map')!.getBoundingClientRect(); return r.top >= m.top && r.bottom <= m.bottom; })).toBe(true);
+    // lõpu nupud ei lükka „Logi välja“ nuppu peitu (serveri kontroll 2026-12-31)
+    if (wide) for (const w of [1920, 1600, 1500, 1400]) {
+      await page.setViewportSize({ width: w, height }); await page.waitForTimeout(100);
+      expect(await page.evaluate(() => { const top = document.querySelector('#top')!.getBoundingClientRect(); return ['#logoutBtn', '#roleBtn', '#clockCtl [data-again="game"]'].filter((x) => { const r = document.querySelector(x)!.getBoundingClientRect(); return !r.width || r.right > top.right + 0.5 || r.left < top.left; }); }), `laius ${w}`).toEqual([]);
+    }
     // kerimine pärast lõppu
     const first = await code(), at = clock, over = await at();
     await page.locator('#clockCtl [data-rw="-1"]').click(); await page.waitForSelector('#aarbar');
