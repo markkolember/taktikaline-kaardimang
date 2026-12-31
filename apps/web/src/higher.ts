@@ -15,6 +15,19 @@ export function leadTag(n: OrgNode): string {
   const no = /\d+(\.\d+)*/.exec(n.name)?.[0], k = n.kind as Exclude<OrgKind, 'pos'>;
   return `${no ? `${no}${t(`by1_${k}` as Key)}` : n.name} ${t(`by2_${k}` as Key)}`.slice(0, 40);
 }
+/** Rolli enda üksus kompaniist alates: 1. kompanii 3. rühma ülemal „1k 3r“. Tühi, kui ametikohta valitud ei ole. */
+export function unitTag(org: OrgNode[], role: Role | null): string {
+  if (role?.kind !== 'side') return '';
+  const find = (id: string | null) => org.find((x) => x.id === id && x.side === role.side), out: string[] = [];
+  let n = find(role.node);
+  if (n?.kind === 'pos') n = find(n.parent);
+  for (; n; n = find(n.parent)) {
+    if ((n.kind === 'bn' || n.kind === 'bde') && out.length) break;
+    const no = /\d+(\.\d+)*/.exec(n.name)?.[0];
+    out.unshift(no ? `${no}${t(`by1_${n.kind}` as Key)}` : n.name);
+  }
+  return out.join(' ');
+}
 /** Valitud rolli ülema märge; tühi, kui roll on valimata, mängija on mängu juht või struktuuris kõrgemat üksust ei ole. */
 export const higherTag = (org: OrgNode[], role: Role | null): string => { const n = superiorOf(org, role); return n ? leadTag(n) : ''; };
 

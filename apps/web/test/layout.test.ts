@@ -1573,6 +1573,52 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 90_000);
 
+  // Markko 2026-12-31: „Emuleeri“ viib B ja C ühe klõpsuga D õigetele väljadele, mõlemas menüüs ühtemoodi, ja tulbad kerivad koos
+  it('mängu juht: Emuleeri täidab ainult oma poole käsu, tagasi saab ühe klõpsuga, menüüd kerivad koos ja käsk on ühel lehel', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    await ownAdmin(ctx, 'emuleerija');
+    const text = (x: object) => ({ text: x, tasks: [], fires: [], timeline: [] });
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Emu', briefs: { ab: text({ pEnv: 'SOO', pSit: 'VASTANE IDAS' }), b: text({ sPos: 'KÜNGAS', sFire: 'TULI' }), ar: text({ pSit: 'PUNASTE OLUKORD\n'.repeat(30) }) } }));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('.lcol.c-r .lbody'); await page.waitForTimeout(1200);
+    for (let i = 0; i < 80; i++) if (!await page.evaluate(() => { const b = document.querySelector<HTMLElement>('#left .lcol [data-sec][aria-expanded="false"]'); b?.click(); return !!b; })) break; else await page.waitForTimeout(20);
+    const click = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click()), briefs = () => page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).briefs);
+    expect(await page.locator('.c-r [data-emu]').isDisabled()).toBe(false);
+    await click('.c-b [data-emu]'); await page.waitForTimeout(400);
+    const one = await briefs();
+    expect(one.b.text).toMatchObject({ pEnv: 'B-st: SOO', pSit: 'B-st: VASTANE IDAS', sPos: 'KÜNGAS' }); expect(one.b.text.posPlan).toBe('C-st, Jagude positsioonid: KÜNGAS'); expect(one.b.text.firePlan).toBe('C-st: TULI');
+    expect(one.r?.text ?? {}).toEqual({}); expect(one.ar.text.pSit).toContain('PUNASTE');
+    expect(await page.locator('.c-b [data-s="pos"] textarea[data-bt="posPlan"]').inputValue()).toContain('KÜNGAS');
+    expect(await page.locator('.c-r [data-s="own"] textarea[data-bt="posPlan"]').inputValue()).toBe('');
+    // samad väljad mõlemas menüüs, ✓ ja arv
+    const fields = (c: string) => page.locator(`.c-${c} textarea`).evaluateAll((l: HTMLTextAreaElement[]) => l.map((x) => x.dataset.bt));
+    expect(await fields('r')).toEqual(await fields('b'));
+    expect(await page.locator('.c-b [data-sec="own"]').getAttribute('data-count')).toBe('3/15'); expect(await page.locator('.c-b [data-sec="pos"][data-done]').count()).toBe(1);
+    await click('.c-b [data-emu]'); await page.waitForTimeout(300); expect((await briefs()).b.text).toEqual(one.b.text);
+    // ühel lehel
+    await click('.c-b [data-page]'); const sheet = page.locator('dialog.orderpage'); expect(await sheet.locator('h2').textContent()).toMatch(/^Siniste käsk, \d\d\.\d\d\.\d{4} kell \d\d\.\d\d$/);
+    expect(await sheet.locator('.page').textContent()).toContain('VASTANE IDAS'); expect(await sheet.locator('textarea, input').count()).toBe(0);
+    if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/leht.png` });
+    await sheet.locator('[data-x]').click();
+    // kerimine: sama rida on mõlemas menüüs samal kõrgusel, kuigi punaste tekst on pikem
+    for (const [from, to] of [['b', 'r'], ['r', 'b']]) {
+      const gap = await page.evaluate(async ([a, z]: string[]) => {
+        const body = (c: string) => document.querySelector<HTMLElement>(`.c-${c} .lbody`)!, y = (c: string) => body(c).querySelector('[data-s="up"] > header')!.getBoundingClientRect().top;
+        body(a).scrollTop += y(a) - body(a).getBoundingClientRect().top; await new Promise((r) => setTimeout(r, 200)); const gap = Math.abs(y(a) - y(z));
+        body(a).scrollTop = 0; await new Promise((r) => setTimeout(r, 200)); return [gap, body(z).scrollTop];
+      }, [from, to]);
+      expect(gap[0]).toBeLessThan(4); expect(gap[1]).toBe(0);
+    }
+    if (process.env.PILT) { await page.evaluate(() => { const b = document.querySelector<HTMLElement>('.c-b .lbody')!; b.scrollTop += b.querySelector('[data-s="own"]')!.getBoundingClientRect().top - b.getBoundingClientRect().top; }); await page.waitForTimeout(300); await page.screenshot({ path: `${process.env.PILT}/emu.png` }); }
+    await click('.c-b [id="aUndo"]'); await page.waitForTimeout(300); expect((await briefs()).b.text).toEqual({ sPos: 'KÜNGAS', sFire: 'TULI' });
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 60_000);
+
   // Markko 2026-12-31: kui ülem ei ole käsku andnud, kirjutab mängija selle ise; kõik B-s tehtu on märkega „1k kü“ menüüs ja kaardil
   it('mängija kirjutab ülema käsu ise: B1 ja B3 tööriistad panevad kaardile märke, D omad mitte, teine pool ei näe', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce', deviceScaleFactor: process.env.PILT ? 2 : 1 });

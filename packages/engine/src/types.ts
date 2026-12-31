@@ -225,6 +225,8 @@ export interface Brief {
   by?: string;
   /** Poole enda kihis: kõrgema ülema käsk, mille mängija ise kirjutas, sest ülem ei ole seda andnud (ühises mängus on ülema kiht mängu juhi oma). */
   up?: { by: string; text: Partial<Record<BriefText, string>> };
+  /** Mis on nupuga „Emuleeri“ juba minu käsku kopeeritud: allika koht ja selle sisu lühend (emulate.ts). */
+  emu?: Record<string, string>;
 }
 /** Käsu kiht: admini antud siniste (ab) ja punaste (ar) käsk ning poolte enda plaan (b, r). */
 export type BriefTier = 'ab' | 'ar' | 'b' | 'r';

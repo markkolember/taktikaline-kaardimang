@@ -643,3 +643,8 @@ button.mini { font-size: 11px; padding: 2px 8px; }
 .byline { display: flex; gap: 6px; align-items: baseline; margin: 4px 0; font-size: 12px; color: var(--dim); } .byline.self { color: var(--acc); }
 .bytag { flex: none; padding: 1px 6px; border: 1px solid var(--acc); border-radius: 4px; color: var(--acc); font-size: 12px; }
 dialog.orderlog { width: min(600px, 94vw); min-width: 0; } .orderlog .code { margin-right: 6px; } .orderlog button.on .code { color: inherit; border-color: currentColor; background: none; } .orderlog td:first-child { white-space: nowrap; } .orderlog #olBody .row { flex-wrap: wrap; } .orderlog .oltext { overflow-wrap: anywhere; } .orderlog .olmap { width: 100%; max-height: 50vh; border: 1px solid var(--line); border-radius: 6px; }
+
+/* täidetud rida ja täidetud ridade arv käsumenüüs */
+.sh[data-count]::after { content: attr(data-count); margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--dim); white-space: nowrap; }
+.sh[data-done]::after { content: "✓"; margin-left: 6px; color: #5fd08a; } .sh[data-done][data-count]::after { content: attr(data-count) " ✓"; color: #5fd08a; }
+dialog.orderpage { width: min(760px, 94vw); } .orderpage .page { max-height: 65vh; overflow: auto; user-select: text; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; } .orderpage .page h3 { margin: 14px 0 4px; } .orderpage .page p { margin: 4px 0; }

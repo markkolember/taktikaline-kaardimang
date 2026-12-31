@@ -18,7 +18,7 @@ export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
 export const hhmm = (min: number) => { const m = ((min % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`; };
 
 /** Kelle käsku muudetakse (`edit`) ja kelle oma näidatakse selle kohal lugemiseks (`read`). */
-export interface Tiers { edit: BriefTier; read: BriefTier; canEdit: boolean; canWeather: boolean }
+export interface Tiers { edit: BriefTier; read: BriefTier; canEdit: boolean; canWeather: boolean; /** Mängu juhi kaks menüüd: väli, mis on täidetud ühel poolel, on tühjana ka teisel, et read jääksid kohakuti. */ both?: boolean }
 
 // --- Ilm: lühike kirjeldus ja vorm ---
 
@@ -87,7 +87,10 @@ function field(p: Plan, k: BriefText, tr: Tiers, rows = 2) {
 export const textFields = (p: Plan, tr: Tiers, ...keys: BriefText[]) => keys.map((k) => field(p, k, tr)).join('');
 const isMain = (k: BriefText) => (Object.values(POINT_TEXT) as BriefText[]).includes(k);
 /** Punkti ühe väljana kirjutatud tekst on minu käsus näha siis, kui see on kõrgemalt antud või oma käsku kopeeritud. */
-export const mainField = (p: Plan, id: MainPoint, tr: Tiers) => (p.briefs[tr.edit]?.text[POINT_TEXT[id]] || p.briefs[tr.read]?.text[POINT_TEXT[id]] ? field(p, POINT_TEXT[id], tr) : '');
+const inUse = (p: Plan, k: BriefText, tr: Tiers) => (tr.both ? BRIEF_TIERS : [tr.edit, tr.read]).some((x) => p.briefs[x]?.text[k]);
+export const mainField = (p: Plan, id: MainPoint, tr: Tiers) => (inUse(p, POINT_TEXT[id], tr) ? field(p, POINT_TEXT[id], tr) : '');
+/** Väljad, kuhu tekst tuleb lahenduskäigust: näha ainult siis, kui seal midagi on. */
+export const filledFields = (p: Plan, tr: Tiers, ...keys: BriefText[]) => keys.filter((k) => inUse(p, k, tr)).map((k) => field(p, k, tr, 4)).join('');
 const fields = (p: Plan, id: PointId, tr: Tiers) => (id in POINT_TEXT ? mainField(p, id as MainPoint, tr) : '') + ORDER_POINTS.find((x) => x.id === id)!.texts.filter((k) => !isMain(k)).map((k) => field(p, k, tr)).join('');
 export const environmentHtml = (p: Plan, tr: Tiers) => `
   <h4>${esc(t('environment'))}</h4><p class="small">${esc(terrainText(p))}</p><p class="small">${esc(t('startTime'))} ${hhmm(p.startMin)} · ${esc(daylightText(planLight(p)))}</p><p class="small">${esc(skyText(planLight(p), 0))}</p>
@@ -151,7 +154,7 @@ const taskLine = (x: { what: string; with: string; why: string; end: string }) =
 
 export function coordinationHtml(p: Plan, tr: Tiers) {
   const dis = tr.canEdit ? '' : 'disabled', items = [...(p.briefs[tr.edit]?.timeline ?? [])].sort((a, b) => a.start - b.start), up = p.briefs[tr.read]?.timeline ?? [];
-  return `${fields(p, 'time', tr)}<h4>${esc(t('timeline'))}</h4>
+  return `<h4>${esc(t('timeline'))}</h4>
     ${up.length ? `<blockquote><b>${esc(t(`tier_${tr.read}`))}</b>${up.map((x) => `<div>${hhmm(x.start)}–${hhmm(x.end)} ${esc(x.text)}</div>`).join('')}</blockquote>` : ''}
     ${items.map((x) => `<div class="card"><div class="row"><input type="time" data-tl="${esc(x.id)}" data-k="start" value="${hhmm(x.start)}" aria-label="${esc(t('tlStart'))}" ${dis}>
       <input type="time" data-tl="${esc(x.id)}" data-k="end" value="${hhmm(x.end)}" aria-label="${esc(t('tlEnd'))}" ${dis}><button data-b="tlDel" data-id="${esc(x.id)}" aria-label="${esc(t('del'))}" ${dis}>✕</button></div>
@@ -200,10 +203,13 @@ export const newFire = (p: Plan, tier: BriefTier, unit: string, to: LngLat): Fir
 
 export interface CopyBar { mine: boolean; copy: boolean; paste: boolean }
 export const copyBarHtml = (id: PointId | 'all', c: CopyBar, other?: CopyBar) => {
+  // kogu käsu minu plaani viib nupp „Emuleeri“ (Markko 2026-12-31)
   const b = (act: 'mine' | 'copy' | 'paste', label: Key) => (c[act] || other?.[act] ? `<button data-cp="${act}" data-pt="${id}" ${c[act] ? '' : 'disabled'}>${esc(t(label))}</button>` : '');
-  const s = b('mine', id === 'all' ? 'cpAllMine' : 'cpMine') + b('copy', id === 'all' ? 'cpAll' : 'cpCopy') + b('paste', id === 'all' ? 'cpPasteAll' : 'cpPaste');
+  const s = (id === 'all' ? '' : b('mine', 'cpMine')) + b('copy', id === 'all' ? 'cpAll' : 'cpCopy') + b('paste', id === 'all' ? 'cpPasteAll' : 'cpPaste');
   return s && `<div class="cpbar">${s}</div>`;
 };
+/** Minu käsu (D) ülaosa nupud: B ja C siia kopeerida ja kogu käsk ühel lehel. Nupud on alati oma kohal ja hallid, kui neil midagi teha ei ole. */
+export const ownBarHtml = (emulate: boolean, page: boolean) => `<div class="cpbar"><button data-emu title="${esc(t('emuH'))}" ${emulate ? '' : 'disabled'}>${esc(t('emu'))}</button><button data-page ${page ? '' : 'disabled'}>${esc(t('opBtn'))}</button></div>`;
 export const pts = (id: PointId | 'all') => (id === 'all' ? 'all' as const : [id]);
 export const hasPoint = (b: Brief | undefined, id: PointId | 'all') => pointFilled(b, pts(id));
 
