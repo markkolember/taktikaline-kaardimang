@@ -177,8 +177,8 @@ export const newFire = (p: Plan, tier: BriefTier, unit: string, to: LngLat): Fir
 // --- Kopeerimise nupud: kogu käsk või üks punkt oma plaani või lõikelauale, kust saab selle kleepida ka teise plaani ---
 
 export interface CopyBar { mine: boolean; copy: boolean; paste: boolean }
-export const copyBarHtml = (id: PointId | 'all', c: CopyBar) => {
-  const b = (act: 'mine' | 'copy' | 'paste', label: Key) => (c[act] ? `<button data-cp="${act}" data-pt="${id}">${esc(t(label))}</button>` : '');
+export const copyBarHtml = (id: PointId | 'all', c: CopyBar, other?: CopyBar) => {
+  const b = (act: 'mine' | 'copy' | 'paste', label: Key) => (c[act] || other?.[act] ? `<button data-cp="${act}" data-pt="${id}" ${c[act] ? '' : 'disabled'}>${esc(t(label))}</button>` : '');
   const s = b('mine', id === 'all' ? 'cpAllMine' : 'cpMine') + b('copy', id === 'all' ? 'cpAll' : 'cpCopy') + b('paste', id === 'all' ? 'cpPasteAll' : 'cpPaste');
   return s && `<div class="cpbar">${s}</div>`;
 };

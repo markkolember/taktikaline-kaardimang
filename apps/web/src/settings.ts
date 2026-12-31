@@ -129,7 +129,8 @@ export function parseSettings(s: any): Settings {
       const rel = { ...d.rel }, show = { ...d.show };
       for (const k of REL_KEYS) if (Number.isFinite(s.rel?.[k])) rel[k] = s.rel[k];
       for (const k of SHOW_KEYS) if (typeof s.show?.[k] === 'boolean') show[k] = s.show[k];
-      const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).slice(0, 80) : def), u = s.ui ?? {};
+      // „r:“ oli punase menüü eraldi olek; nüüd on seis mõlemal menüül ühine
+      const strs = (v: unknown, def: string[]) => (Array.isArray(v) ? v.map(String).filter((x) => !x.startsWith('r:')).slice(0, 80) : def), u = s.ui ?? {};
       const ui: Settings['ui'] = {
         open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : d.ui.open, news: UI_NEWS, pins: u.news === UI_NEWS ? strs(u.pins, d.ui.pins) : [], timeline: u.timeline !== false, tlOpen: u.tlOpen === true, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick === false || u.quick === 0 ? 0 : u.quick === 2 ? 2 : 1, log: u.log !== false, logBox: u.logBox && Number.isFinite(u.logBox.w) && Number.isFinite(u.logBox.h) ? { w: Math.max(220, Math.min(3000, u.logBox.w)), h: Math.max(96, Math.min(3000, u.logBox.h)) } : null, assist: u.assist === true,
       };
