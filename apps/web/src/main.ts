@@ -4593,7 +4593,7 @@ map.on('load', () => {
 });
 renderAll();
 // Sisselogimine ja rolli valik katavad äpi, kuni kasutaja on sisse loginud ja rolli valinud.
-startAccount(() => { if (currentUser()?.guest) return void enterAsGuest(); void loadEnemies().then(() => renderRight()); renderAll(); void afterRole().then(ownMaps).then(offerJoin); });
+startAccount(() => { if (currentUser()?.guest) return void enterAsGuest(); void loadEnemies().then(() => renderRight()); renderAll(); /* liitumise küsimus ei oota kaarti: aeglase võrguga ei jõuaks see muidu kohale */ void afterRole().then(() => { void ownMaps(); return offerJoin(); }); });
 
 /** Enda kaardid serverist: lisatakse aluskaartide valikusse ja kõrgusmudel 3D-vaatesse. */
 async function ownMaps() {

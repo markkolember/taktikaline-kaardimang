@@ -535,7 +535,7 @@ button.on:has(> svg.arw) { background: var(--acc); } button.on > svg.arw { color
 /* S1 ja S2 on kompassi ülaservaga tasa; laial kaardil on mängu riba ja silt nende all */
 /* Kaardi ülaserva rida: kõik aknad on ühel kõrgusel. Kursori all suureneb ainult see aken ja teised jäävad paigale. */
 #maprow { display: contents; }
-.tile { position: relative; } .tile .big { display: none; position: absolute; left: -1px; top: -1px; z-index: 9; padding: 8px 14px; border: 1px solid var(--acc); border-radius: 8px; background: #12191d; color: var(--ink); font-size: 19px; font-weight: 700; line-height: 1.25; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.tile { position: relative; } .big { display: none; } .tile .big { position: absolute; left: -1px; top: -1px; z-index: 9; padding: 8px 14px; border: 1px solid var(--acc); border-radius: 8px; background: #12191d; color: var(--ink); font-size: 19px; font-weight: 700; line-height: 1.25; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
 .tile .big small { font-size: 14px; } .tile .big .lb { display: inline; } .tile:hover .big { display: block; }
 #whoami.adm .big { background: var(--acc); color: #201600; } #whoami.p-b .big { background: var(--blue); color: #06131f; } #whoami.p-r .big { background: var(--red); color: #1c0605; }
 #mapshow .msh em { font-style: normal; }
@@ -543,9 +543,11 @@ button.on:has(> svg.arw) { background: var(--acc); } button.on > svg.arw { color
 @container map (min-width: 621px) {
   #maprow { position: absolute; left: 156px; right: 118px; top: 8px; bottom: 36px; z-index: 6; display: flex; align-items: flex-start; gap: 4px; pointer-events: none; }
   #maprow > #mapshow { position: relative; left: auto; top: auto; bottom: auto; align-self: stretch; flex: none; max-width: none; } #mapshow .mst { gap: 4px; }
-  #mapshow .msh { position: relative; height: 32px; box-sizing: border-box; padding-right: 5px; transform-origin: top left; } #mapshow .msh button { min-height: 30px; padding: 2px 3px 2px 6px; gap: 4px; font-size: 12px; }
-  #mapshow .msh:hover { transform: scale(1.35); z-index: 9; background: #12191d; }
-  #mapshow .msb { position: absolute; top: 34px; left: 0; width: 270px; max-width: none; max-height: calc(100% - 34px); box-sizing: border-box; } #mapshow:has(.msh:hover) .msb { top: 46px; max-height: calc(100% - 46px); }
+  #mapshow .msh { position: relative; height: 32px; box-sizing: border-box; padding-right: 5px; } #mapshow .msh button { min-height: 30px; padding: 2px 3px 2px 6px; gap: 4px; font-size: 12px; }
+  /* suur silt tuleb rea alla: naabrid (kell, punktid) jäävad näha. Lahti menüü nimi on juba menüü kohal. */
+  .tile .big, #mapshow .msh .big { top: 34px; } #mapshow .msh:hover { background: #12191d; }
+  #mapshow .msh .big { position: absolute; left: -3px; z-index: 9; padding: 8px 14px; border: 1px solid var(--acc); border-radius: 8px; background: #12191d; color: var(--ink); font-size: 19px; font-weight: 700; line-height: 1.25; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.45); } #mapshow .msh:not(.on):hover .big { display: block; }
+  #mapshow .msb { position: absolute; top: 34px; left: 0; width: 270px; max-width: none; max-height: calc(100% - 34px); box-sizing: border-box; }
   #maprow > .hud { position: static; display: flex; flex: 0 1 auto; min-width: 0; max-width: none; margin: 0; gap: 4px; }
   .hud .tile, #maprow > #whoami { box-sizing: border-box; height: 32px; padding: 0 7px; font-size: 12px; line-height: 30px; pointer-events: auto; }
   .hud .wx { flex: 0 1 auto; min-width: 0; overflow: visible; } .hud .wx .sm, #whoami .sm { display: block; overflow: hidden; text-overflow: ellipsis; }
@@ -555,15 +557,12 @@ button.on:has(> svg.arw) { background: var(--acc); } button.on > svg.arw { color
 /* järjekord: S1, S2, kell, kestus, punktid, ilm ja mängija */
 #maprow > #whoami { order: 1; } .wx .big, #whoami .big { left: auto; right: -1px; }
 /* kitsam kaart: esmalt läheb ära ilm ja S1/S2 pikem nimi, siis punktid ja kellaaeg (kell, paus ja kiirus on ülaribal) */
-@container map (min-width: 621px) and (max-width: 1180px) { .hud .wx, .hud .ck .sm small { display: none; } #maprow > .hud { flex: none; } #mapshow .msh em, #mapshow .msh:not(.on) .info { display: none; }
-  /* nime lõpp tuleb kursori all nupu kõrvale, naabreid nihutamata */
-  #mapshow .msh:hover em { display: block; position: absolute; left: calc(100% - 4px); top: -1px; height: 32px; box-sizing: border-box; padding: 0 8px 0 3px; border: solid var(--line); border-width: 1px 1px 1px 0; border-radius: 0 6px 6px 0; background: #12191d; line-height: 30px; white-space: pre; } }
+@container map (min-width: 621px) and (max-width: 1180px) { .hud .wx, .hud .ck .sm small { display: none; } #maprow > .hud { flex: none; } #mapshow .msh em, #mapshow .msh:not(.on) .info { display: none; } }
 @container map (min-width: 621px) and (max-width: 1180px) { #mapshow .msh.fs .l { display: none; } #mapshow .msh.fs .s { display: inline; }
-  /* lahingus on real rohkem aknaid: jääb ainult märk ja nimi tuleb kursori all kõrvale */
-  #maprow:has(.hud .tile) .msh.fs :is(.s, .code) { display: none; } #maprow:has(.hud .tile) .msh.fs button { padding-right: 4px; }
-  #maprow:has(.hud .tile) .msh.fs:hover .l { display: block; position: absolute; left: calc(100% - 4px); top: -1px; height: 32px; box-sizing: border-box; padding: 0 8px 0 3px; border: solid var(--line); border-width: 1px 1px 1px 0; border-radius: 0 6px 6px 0; background: #12191d; color: var(--ink); font-size: 12px; line-height: 30px; } }
+  /* lahingus on real rohkem aknaid: jääb ainult märk ja nimi tuleb kursori all rea alla */
+  #maprow:has(.hud .tile) .msh.fs :is(.s, .code) { display: none; } #maprow:has(.hud .tile) .msh.fs button { padding-right: 4px; } }
 @container map (min-width: 621px) and (max-width: 780px) { .hud .ck, .hud .pt, #mapshow .msh .info { display: none; } }
-@container map (min-width: 621px) and (max-width: 700px) { #mapshow .msh .tt { font-size: 0; } #mapshow .msh:hover em { font-size: 12px; } #maprow > #whoami { min-width: 30px; } }
+@container map (min-width: 621px) and (max-width: 700px) { #mapshow .msh .tt { font-size: 0; } #maprow > #whoami { min-width: 30px; } }
 /* Poole nimi on alati poole värvi: sinine on oma, punane on vastane */
 .t-b, .sec .sh span small.t-b, #left .rolebar .rs .p-b:not(.on) { color: var(--blue); } .t-r, .sec .sh span small.t-r, #left .rolebar .rs .p-r:not(.on) { color: var(--red); }
 /* Mängu juhi kaks menüüd kõrvuti: sinine vasakul, punane paremal. Suletud menüüst jääb kitsas riba, millest see uuesti avaneb. */
@@ -579,6 +578,9 @@ body.hide-left.pins-left.duo #left .lcol { max-height: 100%; }
 @media (max-width: 900px) { body.duo, body.duo.shut1 { --col: min(268px, calc(100vw - 92px)); --left: calc(var(--col) + 32px); } #left .lhead { min-height: 40px; } }
 /* ülariba: nime silt on näha ka telefonis; kitsal ekraanil lüheneb pealkiri ja nimeväli, nupud ei lähe üksteise peale */
 #top .pn { display: block; flex: none; margin: 0; white-space: nowrap; }
+/* pärast mängu lõppu on ülaribal rohkem nuppe: lahingus lukus plaani nime väli annab neile ruumi, et „Logi välja“ jääks näha */
+@media (max-width: 1700px) { #top:has(#clockCtl [data-run], #clockCtl [data-again]) :is(.pn, #planName) { display: none; } }
+@media (max-width: 1560px) { #top:has(#clockCtl [data-again]) :is(#clockBtn small, .role .un) { display: none; } }
 #top .tabs { flex: none; } #top h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #top #planName { flex: 0 1 260px; min-width: 110px; } #top label, #top select { flex: none; }
 /* kell vajab ruumi: kui pealkirjast jääks alles vaid paar tähte, ei näidata seda üldse */
 @media (max-width: 1600px) { #top h1 { display: none; } }
