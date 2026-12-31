@@ -52,11 +52,12 @@ import { applyRelief, loadOwnMaps } from './relief';
 import { createSky, skyText } from './sky';
 import { anyPin, panelClick, sectionsHtml, type Section } from './panels';
 import {
-  applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, copyBarHtml, environmentHtml, firesHtml, hasPoint, higherPointHtml, mainField, orderTextHtml, newFire, planLight, pointHtml, pts, sideUnits, solutionHtml, tasksHtml, textFields,
+  applyButton, applyField, briefOf, briefReadHtml, coordinationHtml, copyBarHtml, environmentHtml, firesHtml, hasPoint, higherOf, higherPointHtml, mainField, orderTextHtml, newFire, planLight, pointHtml, pts, sideUnits, solutionHtml, tasksHtml, textFields,
   hhmm, triggerText, weatherText, type CopyBar, type Tiers,
 } from './orderbook';
+import { higherHtml, higherTag } from './higher';
+import { estMarks, estUnits, middle, timeField, upEstimate, upMarks, upUnits, upMenuParts, whenInput } from './upmap';
 import { openOrderLog, type Book, type OrderQuery } from './orderlog';
-import { estMarks, estUnits, middle, timeField, upMarks, upMenuParts, whenInput } from './upmap';
 import { sheetHtml, type SheetKind } from './sheets';
 import { timeLines } from './timelines';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
@@ -146,6 +147,11 @@ let drawUp = false;
 let drawEst = false;
 /** Järgmine tingmärk on oletatav vastase üksus (menüü D1.1b). */
 let drawEstSym = false;
+/** Järgmine tingmärk läheb kõrgema ülema käsu juurde (menüü B1.2 ja B1.3); `upNode` on struktuurist valitud üksus. */
+let drawUpSym: 'own' | 'foe' | null = null, upNode: OrgNode | null = null;
+/** Märge, mille saab kõik B osas tehtu: mängijast 1 aste kõrgem ülem. Mängu juhil märget ei ole. */
+const byNow = (): string | undefined => { const r = session?.role ?? currentRole(); return r?.kind === 'side' ? higherTag(orgNodes(), r) : undefined; };
+const upFields = () => { const by = byNow(); return { up: true as const, ...(by ? { by } : {}) }; };
 /** Järgmise etapijoone aeg (väli „Aeg“). */
 let drawWhen = '';
 /** Tuleülesanne, mille sihtkohta kaardil oodatakse ('new' = uus). */
@@ -306,13 +312,13 @@ async function rewind(what: string) {
   if (!(s instanceof ReplaySession)) return;
   if (what === 'play') s.control({ paused: !state?.paused }); else s.skip(+what as 1 | -1);
 }
-/** Kella nupud oma plaani juures; mängutoas juhib aega TOM-i osa vasakus menüüs. `all` = otsustusprotsessi osa, kus on ka algusesse viimine. */
-function clockCtl(all = false): string {
-  if (mode === 'play' && !all) return speedCtl();
+/** Kella nupud oma plaani juures, ainult ülaribal; mängutoas juhib aega TOM-i osa vasakus menüüs. Teises etapis on järgmise etapi nupu asemel algusesse viimine. */
+function clockCtl(): string {
+  if (mode === 'play') return speedCtl();
   if (mode !== 'plan' || session) return '';
-  const p = store.plan.prep, b = (act: PrepAct, text: string, title: string) => `<button data-clk="${act}" title="${esc(title)}">${text}</button>`;
+  const p = store.plan.prep, b = (act: PrepAct, text: string, title: string) => `<button data-clk="${act}" title="${esc(title)}" aria-label="${esc(title)}">${text}</button>`;
   const go = p?.run ? 'clkOff' : p ? 'clkOn' : 'clkGo';
-  return b('go', `${p?.run ? '❚❚' : '▶'}${p && !all ? '' : ` ${esc(t(go))}`}`, t(p ? go : 'clkGoH')) + (p?.stage === 'think' ? b('next', `${esc(t('clkNext'))} ▸`, t('clkNextH')) : '') + (all && p ? b('again', esc(t('clkAgain')), t('clkAgain')) : '');
+  return b('go', `${p?.run ? '❚❚' : '▶'}${p ? '' : ` ${esc(t(go))}`}`, t(p ? go : 'clkGoH')) + (p?.stage === 'think' ? b('next', `${esc(t('clkNext'))} ▸`, t('clkNextH')) : p ? b('again', '↺', t('clkAgain')) : '');
 }
 function renderClock() {
   const el = document.getElementById('clockBtn'), ctl = document.getElementById('clockCtl'), now = clockNow();
@@ -344,10 +350,6 @@ function setPrep(act: PrepAct) {
 }
 window.addEventListener('pagehide', () => { tickPrep(); if (store.plan.prep?.run) remember(store.plan.prep, prepAt); });
 document.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest?.<HTMLElement>('[data-clk]'); if (b) setPrep(b.dataset.clk as PrepAct); });
-document.addEventListener('change', (e) => {
-  const x = e.target as HTMLInputElement, k = x.dataset?.clkmin as 'thinkMin' | 'planMin' | undefined;
-  if (k && !session) store.change((p) => { p.tom = { ...p.tom, [k]: Math.max(1, Math.min(600, Math.round(+x.value || 1))) }; });
-});
 setInterval(() => { tickPrep(); renderClock(); }, 500);
 
 /** Poole värv ülariba sildil: sinine, punane või mängu juhi kollane. */
@@ -534,7 +536,7 @@ function planSections(col?: Side): Section[] {
   const has = (k: BriefTier, id: PointId | 'all') => hasPoint(p.briefs[k], id) || ((id === 'time' || id === 'all') && phaseLines(p, k, solo).length > 0);
   const cpOf = (id: PointId | 'all', tr: Tiers, own: Side): CopyBar => {
     const adm: BriefTier = own === 'b' ? 'ab' : 'ar', canOwn = tr.canEdit && (solo || tr.edit === own);
-    return { mine: canOwn && hasPoint(p.briefs[adm], id) || canOwn && !solo && has(adm, id), copy: has(tr.edit, id) || has(tr.read, id),
+    return { mine: canOwn && hasPoint(higherOf(p, own, tr, solo).brief, id) || canOwn && !solo && has(adm, id), copy: has(tr.edit, id) || has(tr.read, id),
       paste: tr.canEdit && !!clip && (hasPoint(clip.brief, id) || ((id === 'time' || id === 'all') && clip.lines.length > 0)) };
   };
   // mängu juhi kaks menüüd on ridahaaval ühesugused: nupp, mida vajab üks pool, on teisel samas kohas hallina
@@ -549,7 +551,7 @@ function planSections(col?: Side): Section[] {
   const think = s?.phase === 'think';
   // TOM-is näeb pool admini käsku ainult lugemiseks; enda plaanis (ilma ühise mänguta) saab kirjutada mõlemad
   const names = new Map(units.map((u) => [u.id, u.name]));
-  const text = orderTextHtml(p, adm, own, tr, solo), mayHigher = tr.canEdit && (solo || tr.edit === adm);
+  const higher = higherOf(p, own, tr, solo), text = orderTextHtml(p, higher, own, tr, solo), mayHigher = higher.can;
   // --- iga käsu punkti taga on selle etapi tööriistad; lahtimõtlemise ajal kaarti ei muudeta ja joonistamise nuppe ei ole ---
   const when = (x: string) => (think ? '' : x), foe = otherSide(own);
   const mark = (g: GraphicType, label: Key, lab = '') => `<button data-draw="${g}" data-lab="${esc(lab)}" class="${tool === `g:${g}` && !drawFoe && drawLabel === lab ? 'on' : ''}"><span>${esc(t(label))}</span></button>`;
@@ -564,11 +566,14 @@ function planSections(col?: Side): Section[] {
   const sheetButton = (k: SheetKind) => `<button data-sheet="${k}" class="${sheet === k ? 'on' : ''}"><span>${esc(t(k === 'fires' ? 'sheetFires' : 'sheetDrones'))}</span></button>`;
   const fireTools = [' 81', ' 120', ' 155'].map((c) => sign('firepos', 'g_firepos', 'abTp', c)).join('') + sign('firepos', 'mkRocket', 'abTp', ' RS') + plain('tgt', 'tgtline', 'tgtarea') + sheetButton('fires');
   const droneTools = sign('firepos', 'mkFpvPos', 'abTp', ' FPV') + sign('firepos', 'mkIsrPos', 'abTp', ' ISR') + sign('fireline', 'g_fireline', 'abTaj') + sheetButton('drones');
-  const sit = planSit();
+  const sit = planSit(), unitRow = (f: SymbolFeature) => ({ id: f.id, name: [f.designation, f.app6 ? app6Name(f.app6) : nameOf(entry(f.key)), f.by && `· ${f.by}`].filter(Boolean).join(' ') });
+  const structRows = (x: Side, parent: string | null = null, depth = 0): { id: string; name: string }[] => orgNodes().filter((n) => n.side === x && n.kind !== 'pos' && n.parent === parent).sort((a, b) => a.sort - b.sort)
+    .flatMap((n) => [{ id: n.id, name: '\u00a0\u00a0'.repeat(depth) + n.name }, ...structRows(x, n.id, depth + 1)]);
   // kaardikihid, mis enne 2026-12-31 olid B all: igaüks on nüüd oma punkti tööriistade juures
   const layers = upMenuParts({
-      side: own, marks: upMarks(p, own), estimate: estMarks(p, own), foeUnits: estUnits(p, own).map((f) => ({ id: f.id, name: [f.designation, f.app6 ? app6Name(f.app6) : nameOf(entry(f.key))].filter(Boolean).join(' ') })), placingUnit: drawEstSym && tool === 'symbol', edit: !think && tr.canEdit && (solo || tr.edit === adm), canEstimate: !think && canOwn, estShown: settings.estMap, hardShown: settings.showHard, hasTerrain: !!store.plan.area,
-      active: drawUp || drawEst ? { g: tool.slice(2), foe: drawEst } : null, units: orgNodes().filter((n) => n.side === own).map((n) => n.name), name: (g) => graphicName(g), esc });
+      side: own, marks: upMarks(p, own), estimate: estMarks(p, own), foeUnits: estUnits(p, own).map(unitRow), placingUnit: drawEstSym && !drawUpSym && tool === 'symbol', edit: !think && mayHigher, can: (id) => { const f = p.features.find((x) => x.id === id); return !!f && canEdit(p, f.layer); },
+      higher: { own: upUnits(p, own, false).map(unitRow), foe: upUnits(p, own, true).map(unitRow), estimate: upEstimate(p, own), pickOwn: structRows(own), pickFoe: structRows(foe), placing: tool === 'symbol' ? drawUpSym : null, node: upNode?.id ?? '' }, canEstimate: !think && canOwn, estShown: settings.estMap, hardShown: settings.showHard, hasTerrain: !!store.plan.area,
+      active: drawUp || drawEst ? { g: tool.slice(2), foe: drawEst, up: drawUp, lab: drawLabel } : null, tasksOpen: fly === 'tasks' && drawUp, units: orgNodes().filter((n) => n.side === own).map((n) => n.name), name: (g) => graphicName(g), esc });
   const env = point('env', when(passable) + environmentHtml(p, tr), btn('aArea', t('area'), false, ICON.area, !tr.canWeather) + btn('aArea2', t('area2'), tool === 'area', ICON.area, !tr.canWeather) + lookButton(), undefined, layers.hard);
   const situation = point('sit', mainField(p, 'sit', tr), '', [
     kid('foe', 'sec_foe', textFields(p, tr, 'enemy') + sit.foe, add(foe, 'addFoe'), layers.foe),
@@ -590,16 +595,12 @@ function planSections(col?: Side): Section[] {
   // käskude järjekord on alati sama: kõrgema ülema käsk (B), lahenduskäik (C), minu käsk punktide 0–6 järgi (D)
   return [
     roleSection(), ...tom,
-    { id: 'ord', title: t('sec_ord'), body: who + cp('all') + text.higher, kids: [...HIGHER_ROWS.map(([id, pt]) => kid(id, `sec_${id}` as Key, higherPointHtml(p, pt, adm, mayHigher, (u) => names.get(u) ?? '–')))] },
-    { id: 'sol', title: t('sec_sol'), body: `${prepHtml(p)}${isAdm ? who : ''}`, kids: [kid('make', 'sec_make', sol.make), kid('tell', 'sec_tell', sol.tell)] },
+    { id: 'ord', title: t('sec_ord'), body: who + higherHtml(orgNodes(), session?.role ?? currentRole(), higher.self, esc) + cp('all') + text.higher, kids: [...HIGHER_ROWS.map(([id, pt]) => kid(id, `sec_${id}` as Key, higherPointHtml(pt, higher, (u) => names.get(u) ?? '–'), '', pt === 'sit' ? layers.b1 : pt === 'bat' ? layers.b3 : ''))] },
+    { id: 'sol', title: t('sec_sol'), body: isAdm ? who : '', kids: [kid('make', 'sec_make', sol.make), kid('tell', 'sec_tell', sol.tell)] },
     { id: 'own', title: t('sec_own'), drop: drop(btn('g_text', t('g_text'), tool === 'g:text' && !drawUp && !drawEst, ICON.text)), body: `${who}${when(editBar())}${text.own}`,
       kids: think ? [env, situation, up] : [env, situation, up, battle, point('sup', pointHtml(p, 'sup', tr), sign('point', 'mkAid', 'abAid') + sign('point', 'mkAmmo', 'abAmmo') + sign('point', 'mkSupply', 'abSupply') + sign('point', 'mkEvac', 'abEvac')), point('sig', pointHtml(p, 'sig', tr), sign('point', 'mkCp', 'abCp') + sign('point', 'mkSig', 'abSig') + sign('point', 'mkOp', 'abOp')), point('coo', pointHtml(p, 'coo', tr), '', undefined, layers.coord)] },
   ];
 }
-
-/** Otsustusprotsessi aeg: sama kell mis ülaribal, siin on ka etappide pikkus. Mängutoas ja valmis mängus määrab pikkuse mängu juht. */
-const prepHtml = (p: Plan) => `<p class="small">${esc(t('solTime'))}</p>${session ? '' : `<div class="row clkrow">${clockCtl(true)}</div><div class="two">${(['thinkMin', 'planMin'] as const).map((k) =>
-  `<label class="f">${esc(t(k === 'thinkMin' ? 'tomThinkMin' : 'tomPlanMin'))}<input type="number" data-clkmin="${k}" min="1" max="600" value="${p.tom[k]}" ${p.op && p.op.as !== 'a' ? 'disabled' : ''}></label>`).join('')}</div>`}`;
 
 /** A. Kes ma olen: pool, ametikoht ja üksus (rolepick.ts). */
 const roleSection = (role = session?.role ?? currentRole()): Section => ({ id: 'role', title: t('sec_role'), note: roleLine(orgNodes(), role), ...(role?.kind === 'side' ? { noteSide: role.side } : {}), body: roleBarHtml(orgNodes(), role, { admin: !!currentUser()?.admin, locked: !!session, about: describe, esc }) });
@@ -681,6 +682,7 @@ $('left').addEventListener('change', (e) => {
     const key = x.dataset.upwho as 'resp' | 'outer', id = x.dataset.id, v = x.value.trim().slice(0, 60);
     return store.change((p) => { const f = p.features.find((y) => y.id === id); if (f?.kind === 'graphic' && canEdit(p, f.layer)) { if (v) f[key] = v; else delete f[key]; } });
   }
+  if (x.dataset.upunit) { const n = orgNodes().find((y) => y.id === x.value) ?? null; return placeHigher(x.dataset.upunit as 'own' | 'foe', n); }
   if (k) settings.analysis = x.checked ? [...settings.analysis, k] : settings.analysis.filter((y) => y !== k);
   else if (x.dataset.upfoe !== undefined) { settings.estMap = x.checked; saveSettings(settings); renderPlanMap(); return renderLeft(); }
   else if (x.dataset.hard !== undefined) { settings.showHard = x.checked; saveSettings(settings); renderPlanMap(); renderTerrainOverlay(); if (session) renderGame(); return renderLeft(); }
@@ -999,9 +1001,19 @@ function setTool(x: Tool) {
   closeUnitMenu(); picker.cancel();
   const had = tool === 'force';
   if (x !== 'force') tacticPick = null;
-  fly = null; placing = null; tool = x; draft = []; drawLabel = ''; drawFoe = false; drawUp = false; drawEst = false; drawEstSym = false; drawWhen = '';
+  fly = null; placing = null; tool = x; draft = []; drawLabel = ''; drawFoe = false; drawUp = false; drawEst = false; drawEstSym = false; drawUpSym = null; upNode = null; drawWhen = '';
   renderLeft(); renderFlyout(); renderDraft();
   if (had) renderRight();
+}
+/** Üksuse märk ülema käsu juurde: jalaväe märk või struktuurist valitud üksus oma nime ja suurusega. */
+function placeHigher(who: 'own' | 'foe', node: OrgNode | null = null) {
+  gal.tab = 'main'; gal.key = 'inf';
+  if (node) gal.echelon = { bde: 'H', bn: 'F', coy: 'E', plt: 'D', sqd: 'B', half: 'A', pos: 'A' }[node.kind];
+  openSymbols((who === 'foe' ? foeAff : ownAff)(planSide()));
+  drawUpSym = who; drawEstSym = who === 'foe'; upNode = node;
+  if (who === 'foe' && !settings.estMap) { settings.estMap = true; saveSettings(settings); renderPlanMap(); }
+  if (isNarrow()) togglePanel('left', false);
+  renderLeft(); renderFlyout();
 }
 /** Vastase oletatav löök: poole enda hinnang, mis peab joonistades kohe ka näha olema. */
 function foeTool(g: GraphicType, label = '') {
@@ -1083,7 +1095,9 @@ function renderLeft() {
   // planeerimise nupud (avatud osades)
   const on = (id: string, fn: () => void) => { for (const b of document.querySelectorAll<HTMLElement>(`[id="${id}"]`)) b.onclick = fn; };
   for (const [id, k] of [['fTasks', 'tasks'], ['fWorks', 'works']] as const) on(id, () => {
-    fly = fly === k ? null : k;
+    const open = fly === k && !drawUp;
+    if (drawUp) setTool('select'); // ülema käsu valik jääb pooleli: siit joonistatakse enda käsku
+    fly = open ? null : k;
     if (tool === 'symbol') tool = 'select';
     renderLeft(); renderFlyout();
   });
@@ -1112,7 +1126,7 @@ function renderSheet() {
     el = document.createElement('div');
     el.id = 'sheet';
     document.body.appendChild(el);
-    el.addEventListener('change', (e) => applyField(e.target as HTMLInputElement, tiers().edit, (fn) => store.change(fn)));
+    el.addEventListener('change', (e) => applyField(e.target as HTMLInputElement, tiers().edit, (fn) => store.change(fn), byNow()));
     el.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button');
       if (!b) return;
@@ -1305,7 +1319,7 @@ for (const id of ['left', 'right']) $(id).addEventListener('click', (e) => {
   saveSettings(settings);
   renderLeft(); renderRight();
 });
-$('left').addEventListener('change', (e) => { if (mode === 'plan') applyField(e.target as HTMLInputElement, tiers().edit, (fn) => store.change(fn)); });
+$('left').addEventListener('change', (e) => { if (mode === 'plan') applyField(e.target as HTMLInputElement, tiers().edit, (fn) => store.change(fn), byNow()); });
 $('left').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');
   if (!b || mode !== 'plan' || sitClick(b)) return;
@@ -1324,6 +1338,8 @@ $('left').addEventListener('click', (e) => {
     if (isNarrow()) togglePanel('left', false);
     return renderLeft();
   }
+  if (b.dataset.uptasks !== undefined) { const open = fly === 'tasks' && drawUp; setTool('select'); if (!open) { fly = 'tasks'; drawUp = true; } renderLeft(); return renderFlyout(); }
+  if (b.dataset.upsym) return placeHigher(b.dataset.upsym as 'own' | 'foe');
   if (b.dataset.estsym !== undefined) {
     // kohe on valitud jalavägi, et klõps kaardil märgi paneks; muu märgi saab galeriist
     gal.tab = 'main'; gal.key = 'inf';
@@ -1335,7 +1351,7 @@ $('left').addEventListener('click', (e) => {
   if (b.dataset.sheet) { sheet = sheet === b.dataset.sheet ? null : b.dataset.sheet as SheetKind; return renderLeft(); }
   if (b.dataset.upg) {
     const foe = b.dataset.upf === '1';
-    setTool(`g:${b.dataset.upg as GraphicType}`); drawUp = !foe; drawEst = drawFoe = foe; drawLabel = b.dataset.lab ?? '';
+    setTool(`g:${b.dataset.upg as GraphicType}`); drawUp = b.dataset.upb === '1'; drawEst = drawFoe = foe; drawLabel = b.dataset.lab ?? '';
     if (isObstacle(b.dataset.upg) && !settings.showHard) { settings.showHard = true; saveSettings(settings); renderTerrainOverlay(); renderPlanMap(); }
     if (foe && !settings.estMap) { settings.estMap = true; saveSettings(settings); renderPlanMap(); }
     if (isNarrow()) togglePanel('left', false);
@@ -1405,7 +1421,7 @@ $('left').addEventListener('change', (e) => { const x = e.target as HTMLSelectEl
 function copyOrder(act: 'mine' | 'copy' | 'paste', id: PointId | 'all') {
   const p = store.plan, tr = tiers(), solo = soloPlan(), own = planSide(), adm: BriefTier = own === 'b' ? 'ab' : 'ar', units = sideUnits(p, own);
   const lined = id === 'time' || id === 'all';
-  const take = (k: BriefTier): OrderClip => ({ brief: p.briefs[k] ?? emptyBrief(), lines: lined ? phaseLines(p, k, solo) : [], units: Object.fromEntries(units.map((u) => [u.id, u.name])) });
+  const take = (k: BriefTier): OrderClip => ({ brief: (k === adm ? higherOf(p, own, tr, solo).brief : p.briefs[k]) ?? emptyBrief(), lines: lined ? phaseLines(p, k, solo) : [], units: Object.fromEntries(units.map((u) => [u.id, u.name])) });
   if (act === 'copy') {
     // kopeeritakse see käsk, mida praegu kirjutatakse; kui see punkt on seal tühi, siis kõrval nähtav
     const filled = (k: BriefTier) => hasPoint(p.briefs[k], id) || (lined && phaseLines(p, k, solo).length > 0), c = take(filled(tr.edit) ? tr.edit : tr.read);
@@ -2362,6 +2378,8 @@ interface MapUnit {
   roster: RoleKey[]; slots?: number[]; alive?: number; org?: string; /** Kaotused 0–1 kümnendiku täpsusega. */ loss?: number;
   /** Oma üksuse vaatlussuund ja võitlejate kohad (mängus). */
   stance?: Stance;
+  /** Ülema käsu märge (nt „1k kü“). */
+  by?: string;
   /** Tekst märgi all (tugevus, seisund või kui kaua aega tagasi nähti). */
   note?: string;
   /** Läbipaistvus: viimati nähtud vastane on poolläbipaistev. */
@@ -2406,7 +2424,7 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
   mergedMembers = new Map(); pairLinks = []; watchLines = [];
   const centre = z >= ALL_MEN_ZOOM ? new Set(list.map((u) => u.id)) : centreUnits(map, list.filter((u) => u.roster.length > 1)), noName = crowded(list, sel);
   const add = (u: MapUnit, d: { pos: LngLat; sidc: string; designation: string; whole: boolean; slots?: number[]; role?: RoleKey }, size: number, selected: boolean) => {
-    const img = d.role ? manImage(d.role, u.aff, size) : symbolImage(d.sidc, size, d.whole ? { ...(noName.has(u.id) ? {} : { designation: d.designation, higher: u.higher, info: u.info }), loss: u.loss, est: !!u.est } : { designation: d.designation });
+    const img = d.role ? manImage(d.role, u.aff, size) : symbolImage(d.sidc, size, d.whole ? { ...(noName.has(u.id) ? {} : { designation: d.designation, higher: u.higher, info: [u.by, u.info].filter(Boolean).join(' ') }), loss: u.loss, est: !!u.est } : { designation: d.designation });
     ensureImage(map, img);
     out.push({
       type: 'Feature', geometry: { type: 'Point', coordinates: d.pos },
@@ -2879,8 +2897,8 @@ map.on('click', (e) => {
   if (tool === 'symbol') {
     const e2 = entry(gal.key);
     const f: SymbolFeature = {
-      id: uid(), kind: 'symbol', layer: store.plan.activeLayer, key: gal.key, aff: estAff() ?? gal.aff, ...estSym(estAff() ?? gal.aff), echelon: e2.echelon ?? gal.echelon, hq: false,
-      pos: ll, designation: '', higher: '', info: '', roster: [...(e2.roster ?? [])], route: [], roe: 'free',
+      id: uid(), kind: 'symbol', layer: store.plan.activeLayer, key: gal.key, aff: estAff() ?? gal.aff, ...estSym(estAff() ?? gal.aff), echelon: upNode ? gal.echelon : e2.echelon ?? gal.echelon, hq: false,
+      pos: ll, designation: upNode?.name.slice(0, 30) ?? '', higher: orgNodes().find((n) => n.id === upNode?.parent)?.name.slice(0, 30) ?? '', info: '', roster: [...(e2.roster ?? [])], route: [], roe: 'free',
     };
     selected = f.id;
     store.change((p) => p.features.push(f));
@@ -2939,6 +2957,7 @@ map.on('dblclick', (e) => {
 
 /** Poole mängija pandud vastase üksus on alati oletus; päris vastase paneb enda plaanis kaardile osa K. */
 const estSym = (aff: Aff) => {
+  if (drawUpSym) return { ...(drawEstSym ? { est: planSide() } : {}), ...upFields() };
   if (drawEstSym) return { est: planSide() };
   const e = estimated(aff, sideNow(store.plan));
   if (e.est) {
@@ -2947,13 +2966,13 @@ const estSym = (aff: Aff) => {
   }
   return e;
 };
-const estAff = (): Aff | null => (drawEstSym ? (planSide() === 'b' ? 'H' : 'F') : null);
+const estAff = (): Aff | null => (drawEstSym ? foeAff(planSide()) : drawUpSym ? ownAff(planSide()) : null);
 
 function finishDraft() {
   if (!tool.startsWith('g:')) return;
   const g = tool.slice(2) as GraphicType;
   if (draft.length < minPoints(g)) { draft = []; renderDraft(); return; }
-  const f: GraphicFeature = { id: uid(), kind: 'graphic', layer: store.plan.activeLayer, gtype: g, color: drawFoe ? otherSide(planSide()) : !drawUp && (g === 'objective' || (g === 'minefield' && !store.plan.op)) ? 'k' : planSide(), label: drawLabel && `${drawLabel} ${1 + store.plan.features.filter((x) => x.kind === 'graphic' && x.label.startsWith(`${drawLabel} `)).length}`, coords: draft, ...(drawUp ? { up: true as const } : {}), ...(g === 'phase' && drawWhen ? { when: drawWhen } : {}) };
+  const f: GraphicFeature = { id: uid(), kind: 'graphic', layer: store.plan.activeLayer, gtype: g, color: drawFoe ? otherSide(planSide()) : !drawUp && (g === 'objective' || (g === 'minefield' && !store.plan.op)) ? 'k' : planSide(), label: drawLabel && `${drawLabel} ${1 + store.plan.features.filter((x) => x.kind === 'graphic' && x.label.startsWith(`${drawLabel} `)).length}`, coords: draft, ...(drawUp ? upFields() : {}), ...(g === 'phase' && drawWhen ? { when: drawWhen } : {}) };
   // vastase löök on selle poole hinnang, kelle plaani joonistatakse (ka mängu juhil): vastase poolele seda ei saadeta
   if (drawFoe) f.est = planSide();
   // varitsuse juures on üksuse nimi ja suurus
@@ -2994,7 +3013,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? store.redo() : store.undo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo(); }
   else if (e.key === 'Enter') { if (tool === 'route') { tool = 'select'; renderLeft(); renderDraft(); } else finishDraft(); }
-  else if (e.key === 'Escape') { closeUnitMenu(); draft = []; drawEstSym = false; dirAim = null; planMulti = false; missionAim = null; const had = tool === 'force'; tool = 'select'; tacticPick = null; fly = null; placing = null; renderLeft(); renderFlyout(); renderDraft(); if (had) renderRight(); }
+  else if (e.key === 'Escape') { closeUnitMenu(); draft = []; drawEstSym = false; drawUpSym = null; upNode = null; dirAim = null; planMulti = false; missionAim = null; const had = tool === 'force'; tool = 'select'; tacticPick = null; fly = null; placing = null; renderLeft(); renderFlyout(); renderDraft(); if (had) renderRight(); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
     const id = selected, f = store.find(id);
     if (f && !canChange(store.plan, f)) return toast(t(lockedText(f)));
@@ -3922,7 +3941,7 @@ function sendDraft() {
   if (!inTom() || store.locked || !(session instanceof NetSession)) return;
   // pooleli olev tekstiväli läheb kaasa ka siis, kui kasutaja pole sealt veel välja klõpsanud
   const el = document.activeElement as HTMLInputElement | null;
-  if (el && $('left').contains(el) && el.matches('textarea,input:not([type=time]):not([type=number]):not([type=checkbox])')) { applyField(el, tiers().edit, (fn) => { fn(store.plan); }); }
+  if (el && $('left').contains(el) && el.matches('textarea,input:not([type=time]):not([type=number]):not([type=checkbox])')) { applyField(el, tiers().edit, (fn) => { fn(store.plan); }, byNow()); }
   session.sendPlan(sidePayload(store.plan));
 }
 store.onChange(() => { if (inTom() && !tomFill && !store.locked) queueDraft(); });
@@ -4334,7 +4353,7 @@ function renderGame() {
   for (const g of scn.graphics ?? []) if (v.all || seesMark(g, v.side)) known.set(g.id, g);
   for (const g of v.works) known.set(g.id, g);
   const drawings = [...known.values()].filter((g) => g.pts.length && shows(g.gtype, g.color, v.side) && (settings.showHard || !isObstacle(g.gtype))).flatMap((g) =>
-    graphicToGeoJSON({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.outer ? { outer: g.outer } : {}), ...(g.sched ? { sched: g.sched } : {}), ...(g.up ? { up: true as const } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, coords: g.pts.map((p) => ll(p[0], p[1])) }));
+    graphicToGeoJSON({ id: g.id, kind: 'graphic', layer: '', gtype: g.gtype as GraphicType, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.outer ? { outer: g.outer } : {}), ...(g.sched ? { sched: g.sched } : {}), ...(g.up ? { up: true as const } : {}), ...(g.by ? { by: g.by } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, coords: g.pts.map((p) => ll(p[0], p[1])) }));
   const mine: Side[] = v.all && session.role.kind === 'admin' ? ['b', 'r'] : [v.side];
   const targets = settings.show.tasks ? fireMarks(mine.flatMap((x) => firesOf(scn, x)).filter((x) => !v.fired.includes(x.id)).map((x) => ({ name: x.name, to: ll(x.to[0], x.to[1]) }))) : [];
   setData(map, 'graphics', [...drawings, ...objs, ...targets, ...(settings.show.tasks ? missionMarks(v.units.flatMap((u) => (u.mission && !u.mission.done ? [{ kind: u.mission.kind, to: ll(...u.mission.to) }] : []))) : [])]);

@@ -39,7 +39,14 @@ const LONG: readonly string[] = ['order', ...Object.values(POINT_TEXT)];
 export const briefMax = (k: BriefText) => (LONG.includes(k) ? 12_000 : 4000);
 
 export const emptyBrief = (): Brief => ({ text: {}, tasks: [], fires: [], timeline: [] });
-export const briefEmpty = (b: Brief | undefined) => !b || (!Object.values(b.text).some(Boolean) && !b.tasks.length && !b.fires.length && !b.timeline.length && !b.drones?.length);
+export const briefEmpty = (b: Brief | undefined) => !b || (!Object.values(b.text).some(Boolean) && !b.tasks.length && !b.fires.length && !b.timeline.length && !b.drones?.length && !b.up);
+
+/** Kõrgema ülema käsk, mille järgi pool tegutseb: mängu juhi antud või selle puudumisel mängija enda kirjutatud. `self` on siis ülema märge. */
+export function higherBrief(briefs: Scenario['briefs'], s: Side): { brief?: Brief; self?: string } {
+  const [adm, own] = tiersOf(s).map((k) => briefs?.[k]);
+  if (briefEmpty(adm) && own?.up) return { brief: { ...emptyBrief(), text: own.up.text }, self: own.up.by };
+  return { brief: adm, ...(adm?.by !== undefined ? { self: adm.by } : {}) };
+}
 
 // --- Kontroll: käsk tuleb brauserist või failist, seega piiratakse kõigi väljade pikkust ja arvu ---
 
@@ -49,11 +56,15 @@ const list = (v: unknown, n: number): any[] => (Array.isArray(v) ? v.slice(0, n)
 
 export function parseBrief(raw: unknown): Brief {
   const b = (raw && typeof raw === 'object' ? raw : {}) as any;
-  const text: Brief['text'] = {};
-  for (const k of BRIEF_TEXTS) if (typeof b.text?.[k] === 'string' && b.text[k]) text[k] = b.text[k].slice(0, briefMax(k));
+  const texts = (raw: any) => {
+    const out: Brief['text'] = {};
+    for (const k of BRIEF_TEXTS) if (typeof raw?.[k] === 'string' && raw[k]) out[k] = raw[k].slice(0, briefMax(k));
+    return out;
+  };
+  const text = texts(b.text), up = texts(b.up?.text);
   const drones = list(b.drones, 60).map((x) => ({ id: str(x.id, 64), kind: x.kind === 'isr' ? 'isr' : 'fpv', ...Object.fromEntries(DRONE_FIELDS.map((k) => [k, str(x[k], 300)])) }) as DroneTask);
   return {
-    text, ...(drones.length ? { drones } : {}),
+    text, ...(drones.length ? { drones } : {}), ...(typeof b.by === 'string' ? { by: b.by.slice(0, 40) } : {}), ...(Object.keys(up).length ? { up: { by: str(b.up.by, 40), text: up } } : {}),
     tasks: list(b.tasks, 200).map((x) => ({ unit: str(x.unit, 64), what: str(x.what, 500), why: str(x.why, 500), end: str(x.end, 500), with: str(x.with, 300) })),
     fires: list(b.fires, 60).filter((x) => Array.isArray(x.to) && Number.isFinite(x.to[0]) && Number.isFinite(x.to[1])).map((x): FireTask => ({
       id: str(x.id, 64), name: str(x.name, 40), unit: str(x.unit, 64), to: [x.to[0], x.to[1]], shell: parseShell(x.shell),

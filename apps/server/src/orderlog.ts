@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { BRIEF_TIERS, ORDER_PARTS, isOrderMark, marksOf, splitOrder, type BriefTier, type OrderPart, type Side } from '@tkm/engine';
+import { BRIEF_TIERS, ORDER_PARTS, isOrderMark, marksOf, sameOrder, splitOrder, type BriefTier, type OrderPart, type Side } from '@tkm/engine';
 
 /**
  * Käskude arhiiv: iga muudetud käsu osa on eraldi versioon koos kellaajaga. Viimane versioon on kehtiv, varasemad jäävad alles.
@@ -20,9 +20,9 @@ const unpack = (b: Uint8Array) => (b.length ? inflateRawSync(b).toString() : '')
 const LATEST = 'SELECT MAX(id) FROM order_versions WHERE scope = ? GROUP BY tier, part';
 
 /** Enda plaani käsud: mõlemad pooled ja mõlemad tasemed. */
-export const planParts = (data: any): Parts => Object.fromEntries(BRIEF_TIERS.map((k) => [k, splitOrder(data?.briefs?.[k], marksOf(data?.features, k))]));
+export const planParts = (data: any): Parts => Object.fromEntries(BRIEF_TIERS.map((k) => [k, splitOrder(data?.briefs?.[k], marksOf(data?.features, k), !k.startsWith('a'))]));
 /** Valmis mängu või TOM-i üks käsk; `features` on selle poole jaoks juba välja valitud. */
-export const tierParts = (tier: BriefTier, brief: unknown, features: unknown): Parts => ({ [tier]: splitOrder(brief, (Array.isArray(features) ? features : []).filter(isOrderMark)) });
+export const tierParts = (tier: BriefTier, brief: unknown, features: unknown): Parts => ({ [tier]: splitOrder(brief, (Array.isArray(features) ? features : []).filter(isOrderMark), !tier.startsWith('a')) });
 export const higherTier = (s: Side): BriefTier => (s === 'b' ? 'ab' : 'ar');
 
 export class OrderLog {
@@ -44,10 +44,10 @@ export class OrderLog {
     let added = false;
     for (const [tier, list] of Object.entries(parts)) for (const part of ORDER_PARTS) {
       const json = list[part], [cur, prev] = last.all(scope, tier, part) as unknown as { id: number; at: number; by: string | null; seen: number; data: Uint8Array }[];
-      if ((cur ? unpack(cur.data) : '') === json) continue;
+      if (sameOrder(cur ? unpack(cur.data) : '', json)) continue;
       if (cur && by !== null && cur.by === by && cur.seen === seen && at - cur.at < MERGE_MS) {
         // muudatus võeti kohe tagasi: uut versiooni ei ole
-        if ((prev ? unpack(prev.data) : '') === json) this.sql.prepare('DELETE FROM order_versions WHERE id = ?').run(cur.id);
+        if (sameOrder(prev ? unpack(prev.data) : '', json)) this.sql.prepare('DELETE FROM order_versions WHERE id = ?').run(cur.id);
         else this.sql.prepare('UPDATE order_versions SET data = ?, at = ? WHERE id = ?').run(pack(json), at, cur.id);
         continue;
       }

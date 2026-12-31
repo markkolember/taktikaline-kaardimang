@@ -217,6 +217,12 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(await clock.getAttribute('class') ?? '').not.toContain('late');
     await fits();
 
+    // Markko 2026-12-31: osas C kella välju ega nuppe ei ole, selgitus on i all; algusesse viib ülariba nupp
+    await page.evaluate(() => { const b = document.querySelector<HTMLElement>('[data-sec="sol"]')!; if (b.getAttribute('aria-expanded') === 'false') b.click(); });
+    expect(await page.locator('.lcol [data-s="sol"] :is([data-clk], [data-clkmin], input[type="number"])').count()).toBe(0);
+    await page.locator('#clockCtl [data-clk="again"]').click(); expect(await text()).toBe('1. Esmane lahtimõtestamine 15:00');
+    await page.locator('#clockCtl [data-clk="go"]').click(); await page.locator('#clockCtl [data-clk="next"]').click();
+
     // lahing: kulunud mänguaeg ja mängu kellaaeg (algus 10:00), pausil aeg seisab
     await page.evaluate(() => (document.querySelector('#mPlay') as HTMLElement).click());
     await page.locator('#gStart.on').evaluate((e: HTMLElement) => e.click());
@@ -1537,10 +1543,10 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       await page.waitForTimeout(30);
     }
     const rows = (s: string) => page.evaluate((side: string) => [...document.querySelectorAll<HTMLElement>(`.lcol.c-${side} .lbody :is(.sh, .dropb, h4, label, button, textarea, select, input)`)].filter((e) => !e.closest('.old'))
-      .map((e) => [e.tagName, e.matches('.sh') ? 'osa' : '', /^(TEXTAREA|SELECT|INPUT)$/.test(e.tagName) ? e.getAttribute('aria-label') ?? '' : e.textContent!.trim().replace(/\s+/g, ' ').replace(/sinis|punas/gi, 'POOL')].join('|')), s);
+      .map((e) => [e.tagName, e.matches('.sh') ? 'osa' : '', /^(TEXTAREA|SELECT|INPUT)$/.test(e.tagName) ? e.getAttribute('aria-label') ?? '' : (e.tagName === 'LABEL' && e.querySelector('select') ? e.firstChild! : e).textContent!.trim().replace(/\s+/g, ' ').replace(/sinis|punas/gi, 'POOL')].join('|')), s);
     expect(await page.locator('.c-b [data-cp="copy"][data-pt="all"]').isDisabled()).toBe(true);
     const b = await rows('b'), r = await rows('r');
-    for (const code of ['A', 'B', 'B0', 'B1', 'B2', 'B3', 'B4', 'B5', 'C', 'C1', 'C2', 'D', 'D0', 'D0.6', 'D1.1', 'D1.1b', 'D1.1c', 'D2.6', 'D3.1', 'D3.2b', 'D5', 'D6', 'D6.2']) expect(b.some((x) => new RegExp(`^(BUTTON\\|osa|H4\\|)\\|${code.replace('.', '\\.')}\\D`).test(x)), code).toBe(true);
+    for (const code of ['A', 'B', 'B0', 'B1', 'B1.1', 'B1.2', 'B1.3', 'B2', 'B3', 'B3.1', 'B3.2', 'B4', 'B5', 'C', 'C1', 'C2', 'D', 'D0', 'D0.6', 'D1.1', 'D1.1b', 'D1.1c', 'D2.6', 'D3.1', 'D3.2b', 'D5', 'D6', 'D6.2']) expect(b.some((x) => new RegExp(`^(BUTTON\\|osa|H4\\|)\\|${code.replace('.', '\\.')}\\D`).test(x)), code).toBe(true);
     expect(r).toEqual(b);
     // Markko 2026-12-31: B read on B0–B5 selles järjekorras, igaühel tekstiväli; varem täpsemale väljale kirjutatud tekst on õige rea all
     expect(b.filter((x) => /^BUTTON\|osa\|B\d\D/.test(x)).map((x) => x.split('|')[2])).toEqual(['B0Keskkond', 'B1Olukord', 'B2Kõrgema ülema tahe', 'B3Lahinguplaan', 'B4Tagamine', 'B5Side']);
@@ -1548,10 +1554,12 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     // D punktid 0–6, viimane on koordineerimised; vana koordineerivate juhiste tekst on seal
     expect(b.filter((x) => /^BUTTON\|osa\|D\d[^.\d]/.test(x)).map((x) => x.split('|')[2].slice(0, 2))).toEqual(['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6']);
     expect(await page.locator('.c-r [data-s="coo"] textarea[data-bt="coord"]').inputValue()).toBe('PUNASTE AJAD');
-    // kaarditööriistad on ainult D all; ülevalt antud ja B või C all joonistatu on seal loendis alles
-    expect(await page.locator('.lcol :is([data-s="ord"], [data-s="sol"]) :is(.dropb, .tools, [data-draw], [data-upg])').count()).toBe(0);
+    // C on ainult tekst; B-s on tööriistad B1 ja B3 all, D omad jäävad alles; ülevalt antud ja B või C all joonistatu on seal loendis alles
+    expect(await page.locator('.lcol [data-s="sol"] :is(.dropb, .tools, [data-draw], [data-upg])').count()).toBe(0);
+    for (const c of ['b', 'r']) expect(await page.locator(`.c-${c} [data-s="ord"] .dropb`).count()).toBe(2);
     expect(await page.locator('.c-r [data-s="up"] [data-upgo]').allTextContents()).toEqual(['Vastutusala: PUNASTE ALA']);
-    expect(await page.locator('.c-b [data-upgo]').allTextContents()).toEqual(['Vastutusala: SINISTE ALA']);
+    expect(await page.locator('.c-b [data-s="up"] [data-upgo]').allTextContents()).toEqual(['Vastutusala: SINISTE ALA']);
+    for (const [c, name] of [['b', 'SINISTE ALA'], ['r', 'PUNASTE ALA']]) expect(await page.locator(`.c-${c} [data-s="ordSit"] [data-upgo]`).allTextContents()).toEqual([`Vastutusala: ${name}`]);
     const field = page.locator('.c-b [data-s="ordEnv"] textarea');
     await field.fill('SINISTE KESKKOND'); await field.blur(); await page.waitForTimeout(300);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).briefs.ab.text)).toEqual({ pEnv: 'SINISTE KESKKOND' });
@@ -1561,6 +1569,61 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(await text('r')).toContain('PUNASTE KÄSK'); expect(await text('b')).not.toContain('PUNASTE');
     expect(await page.locator('.c-r [data-cp="copy"][data-pt="all"]').isDisabled()).toBe(false);
     if (process.env.PILT) { await page.evaluate(() => { for (const x of ['ordEnv', 'ordSit', 'ordUp', 'ordBat', 'ordSup', 'ordSig', 'role', 'make', 'tell', 'env', 'foe', 'coa', 'dng', 'ours', 'up', 'troops', 'pos', 'man', 'time', 'fire', 'drones', 'sup', 'sig', 'coo', 'bat', 'sit', 'env.drop', 'up.drop', 'bat.drop', 'sup.drop', 'sig.drop', 'coo.drop', 'own.drop']) document.querySelector<HTMLElement>(`.c-b [data-sec="${x}"][aria-expanded="true"]`)?.click(); }); await page.setViewportSize({ width: 1400, height: 1960 }); await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.PILT}/kasumenuud.png`, clip: { x: 0, y: 0, width: 500, height: 1860 } }); await page.setViewportSize({ width: 1400, height: 900 }); }
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
+  // Markko 2026-12-31: kui ülem ei ole käsku andnud, kirjutab mängija selle ise; kõik B-s tehtu on märkega „1k kü“ menüüs ja kaardil
+  it('mängija kirjutab ülema käsu ise: B1 ja B3 tööriistad panevad kaardile märke, D omad mitte, teine pool ei näe', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce', deviceScaleFactor: process.env.PILT ? 2 : 1 });
+    await ownAdmin(ctx, 'marge');
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b.1.2' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Märge', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [] }));
+    const page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('#roleBtn'); await page.waitForTimeout(2000);
+    const open = async (...secs: string[]) => { for (const x of secs) { const b = page.locator(`#left [data-sec="${x}"]`).first(); if (await b.getAttribute('aria-expanded') === 'false') await b.evaluate((e: HTMLElement) => e.click()); } };
+    const press = (sel: string) => page.locator(`#left ${sel}`).first().evaluate((e: HTMLElement) => e.click());
+    const plan = () => page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!));
+    const c = await page.evaluate(() => { const x = document.querySelector('#map canvas')!.getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
+    const draw = async (...pts: number[][]) => { for (const [x, y] of pts) { await page.mouse.click(c.x + x, c.y + y); await page.waitForTimeout(350); } await page.keyboard.press('Enter'); await page.waitForTimeout(300); };
+    const one = async (x: number, y: number) => { await page.mouse.click(c.x + x, c.y + y); await page.waitForTimeout(300); await page.keyboard.press('Escape'); await page.waitForTimeout(400); };
+    await open('ord', 'ordSit', 'ordSit.drop', 'ordBat', 'ordBat.drop');
+    expect(await page.locator('#left [data-s="ord"] .bytag').first().textContent()).toBe('1k kü');
+    const text = page.locator('#left [data-s="ordSit"] textarea[data-bt="pSit"]');
+    await text.fill('Vastane liigub idast'); await text.blur(); await page.waitForTimeout(300);
+    expect((await plan()).briefs.ab).toMatchObject({ by: '1k kü', text: { pSit: 'Vastane liigub idast' } });
+    expect(await page.locator('#left [data-s="ord"]').textContent()).toContain('kirjutas mängija ise');
+
+    const b1 = '[data-s="ordSit"]', b3 = '[data-s="ordBat"]';
+    await press(`${b1} [data-upg="area"][data-upf="0"]`); await draw([-90, -170], [120, -170], [120, 120], [-90, 120]);
+    await press(`${b1} [data-upsym="own"]`); await one(15, -80);
+    const foeNode = await page.locator(`#left ${b1} [data-upunit="foe"] option`).nth(2).getAttribute('value');
+    await page.locator(`#left ${b1} [data-upunit="foe"]`).selectOption(foeNode!); await one(240, -80);
+    await press(`${b3} [data-upg="axis"][data-upf="1"]`); await draw([250, 0], [60, 10]);
+    await press(`${b3} [data-upg="axis"][data-upf="0"]`); await draw([-60, 70], [100, 80]);
+    await press(`${b3} [data-uptasks]`); const task = page.locator('#flyout [data-g]').first(); await task.click();
+    expect(await page.locator(`#left ${b3} [data-uptasks]`).getAttribute('class')).toContain('on');
+    await page.keyboard.press('Escape');
+    // D tööriist pärast B oma: joonis on minu käsu oma ja märget ei saa
+    await open('own', 'bat', 'man', 'man.drop'); await press(`${b3} [data-uptasks]`); await press('[id="fTasks"]');
+    expect(await page.locator(`#left ${b3} [data-uptasks]`).getAttribute('class')).not.toContain('on');
+    await page.locator('#flyout [data-g]').first().click(); await draw([0, 170], [80, 170]);
+    const f = (await plan()).features as any[];
+    expect(f.map((x) => [x.kind === 'symbol' ? 'üksus' : x.gtype, x.aff ?? x.color, x.est ?? '', !!x.up, x.by ?? ''])).toEqual([
+      ['area', 'b', '', true, '1k kü'], ['üksus', 'F', '', true, '1k kü'], ['üksus', 'H', 'b', true, '1k kü'], ['axis', 'r', 'b', true, '1k kü'], ['axis', 'b', '', true, '1k kü'], [f[5]?.gtype, 'b', '', false, '']]);
+    // B loendid: igaüks oma rea all
+    expect(await page.locator(`#left ${b1} [data-upgo]`).count()).toBe(3); expect(await page.locator(`#left ${b3} [data-upgo]`).count()).toBe(2);
+    if (process.env.PILT) { await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.waitForTimeout(800); await page.screenshot({ path: `${process.env.PILT}/marge.png` }); }
+    // punane (sama arvuti, sama plaan) ei näe sinise ülema käsku ega märke
+    await page.evaluate(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'r', node: 'r.1.1' })));
+    await page.goto(base); await page.waitForSelector('#roleBtn'); await page.waitForTimeout(1500);
+    await open('ord', 'ordSit', 'ordSit.drop', 'ordBat', 'ordBat.drop');
+    expect(await page.locator('#left [data-s="ord"] [data-upgo]').count()).toBe(0);
+    expect(await page.locator('#left [data-s="ordSit"] textarea[data-bt="pSit"]').inputValue()).toBe('');
+    for (const [x, y] of [[15, -80], [240, -80]]) { await page.mouse.click(c.x + x, c.y + y); await page.waitForTimeout(400); expect(await page.locator('#unitMenu .estline').count()).toBe(0); await page.keyboard.press('Escape'); await page.waitForTimeout(400); }
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);

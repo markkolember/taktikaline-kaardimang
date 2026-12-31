@@ -27,6 +27,9 @@ describe('planeerimise kell', () => {
     const b = prepAct(off, 'next', 'y')!;
     expect(prepLeft({ ...plan, prep: b })).toBe(1800); expect(b.run).toBe(true);
     expect(prepAct(b, 'again', 'y')).toBeUndefined();
+    // Markko 2026-12-31: aeg on fikseeritud; varem osas C muudetud pikkus enam ei loe, TOM-i olukorral määrab selle mängu juht
+    const old = { ...plan.tom, thinkMin: 7, planMin: 9 };
+    expect(prepLeft({ ...plan, tom: old })).toBe(900); expect(prepLeft({ ...plan, tom: { ...old, on: true } })).toBe(420);
   });
   it('värskendamisel jätkub, pika pausi aega juurde ei loe', () => {
     const p = prepAct(undefined, 'go', 'x')!, at = 1_000_000;

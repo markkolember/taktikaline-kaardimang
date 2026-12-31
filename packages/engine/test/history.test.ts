@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRIEF_TEXTS, emptyBrief, marksOf, readPart, splitOrder } from '../src/index';
+import { BRIEF_TEXTS, emptyBrief, marksOf, readPart, sameOrder, splitOrder } from '../src/index';
 
 describe('käsk osadeks arhiivi jaoks', () => {
   it('iga käsu väli kuulub täpselt ühte osasse ja tuleb sealt muutmata tagasi', () => {
@@ -12,6 +12,13 @@ describe('käsk osadeks arhiivi jaoks', () => {
   it('märkide ja väljade järjekord ega kiht ei ole muudatus', () => {
     const a = { id: 'a', kind: 'graphic', layer: 'x', gtype: 'area', color: 'b' }, b = { gtype: 'phase', color: 'b', id: 'b', layer: 'y', kind: 'graphic' };
     expect(splitOrder(null, [a, b]).map).toBe(splitOrder(null, [{ color: 'b', layer: 'z', gtype: 'phase', kind: 'graphic', id: 'b' }, a]).map);
+  });
+  it('mängija ise kirjutatud ülema käsk ja B märgid on poole käsu sees eraldi osad; ainult märke vahetus ei ole muudatus', () => {
+    const marks = [{ id: 'd', kind: 'graphic', gtype: 'axis', color: 'b' }, { id: 'oma', kind: 'symbol', aff: 'F', up: true, by: '1k kü' }, { id: 'va', kind: 'symbol', aff: 'H', est: 'b', up: true, by: '1k kü' }];
+    const of = (by: string) => splitOrder({ ...emptyBrief(), text: { pSit: 'MINU' }, up: { by, text: { pSit: 'ÜLEMA' } } }, marks, true), p = of('1k kü');
+    expect(readPart(p['up:sit']).brief).toMatchObject({ by: '1k kü', text: { pSit: 'ÜLEMA' } }); expect(readPart(p.sit).brief.text).toEqual({ pSit: 'MINU' });
+    expect([readPart(p.map).marks, readPart(p['up:map']).marks].map((l) => l.map((x) => x.id))).toEqual([['d'], ['oma', 'va']]);
+    expect(sameOrder(p['up:sit'], of('2k kü')['up:sit'])).toBe(true); expect(sameOrder(p['up:sit'], p.sit)).toBe(false); expect(sameOrder(p.sit, '')).toBe(false);
   });
   it('kaardijoonised jagunevad poole ja tasandi järgi, päris üksused arhiivi ei lähe', () => {
     const g = (id: string, x: object) => ({ id, kind: 'graphic', gtype: 'area', color: 'b', ...x });

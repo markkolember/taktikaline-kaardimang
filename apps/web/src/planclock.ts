@@ -1,3 +1,4 @@
+import { TOM_DEFAULTS } from '@tkm/engine';
 import type { Plan } from './plan';
 
 /**
@@ -22,7 +23,8 @@ export function countdown(left: number): { text: string; late: boolean } {
 }
 /** Lahingu kestus mängu ajas: 00:12:30. */
 export const elapsed = (s: number) => `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(Math.floor(s) % 60)}`;
-export const prepLeft = (p: Pick<Plan, 'prep' | 'tom'>) => (p.prep?.stage === 'plan' ? p.tom.planMin : p.tom.thinkMin) * 60 - (p.prep?.used ?? 0);
+/** Etappide pikkus on fikseeritud (15 ja 30 min); ainult TOM-i olukorral määrab selle mängu juht osas T3. */
+export const prepLeft = (p: Pick<Plan, 'prep' | 'tom'>) => { const x = p.tom.on ? p.tom : TOM_DEFAULTS; return (p.prep?.stage === 'plan' ? x.planMin : x.thinkMin) * 60 - (p.prep?.used ?? 0); };
 
 // --- Nupud: käivita või peata, järgmine etapp, algusest ---
 

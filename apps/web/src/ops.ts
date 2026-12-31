@@ -30,8 +30,9 @@ export const sideNow = (p: Plan): Side | null => {
   const role = currentRole();
   return role?.kind === 'side' ? role.side : null;
 };
-/** Joonis, mida mängijale ei näidata. Enda plaanis on need kõik teise poole joonised; valmis mängus on server need juba välja jätnud ja mõlemale jagatud kihi märgid jäävad näha. */
-export const concealed = (p: Plan, f: Plan['features'][number]) => { const side = sideNow(p); return f.kind === 'graphic' && !!side && (p.op ? foreignMark(f, side) : !seesMark(f, side)); };
+const affSide = (a: string): Side => (a === 'H' ? 'r' : 'b');
+/** Märk, mida mängijale ei näidata: teise poole ülema käsu üksused ja joonised. Enda plaanis on need kõik teise poole joonised; valmis mängus on server need juba välja jätnud ja mõlemale jagatud kihi märgid jäävad näha. */
+export const concealed = (p: Plan, f: Plan['features'][number]) => { const side = sideNow(p); if (f.kind === 'symbol') return !!side && !!f.up && (f.est ?? affSide(f.aff)) !== side; return !!side && (p.op ? foreignMark(f, side) : !seesMark(f, side)); };
 /** Märgi muutmine ja kustutamine: teise poole päris üksused on lukus ka enda plaanis. */
 export const canChange = (p: Plan, f: Plan['features'][number]) => canEdit(p, f.layer) && !foeReal(p, f, sideNow(p));
 /** Mängu seadistamine (K): enda plaanis paneb kasutaja kaardi serva ka vastase päris üksused, muidu ei oleks tal kelle vastu mängida. */
@@ -96,7 +97,7 @@ export function sidePayload(p: Plan) {
   const side = p.op!.as as Side;
   const layers = p.layers.filter((l) => l.owner === side), ids = new Set(layers.map((l) => l.id));
   const moves: Record<string, Move> = {};
-  for (const f of p.features) if (f.kind === 'symbol' && !ids.has(f.layer) && canPlace(p, f)) moves[f.id] = { pos: f.pos as LngLat, route: f.route, roe: f.roe, dig: f.dig, task: f.task ?? '', att: f.att ?? '', reserve: !!f.reserve, watch: f.watch, front: f.front };
+  for (const f of p.features) if (f.kind === 'symbol' && !ids.has(f.layer) && !f.up && canPlace(p, f)) moves[f.id] = { pos: f.pos as LngLat, route: f.route, roe: f.roe, dig: f.dig, task: f.task ?? '', att: f.att ?? '', reserve: !!f.reserve, watch: f.watch, front: f.front };
   const sc = scenarioFromPlan(p, true);
   return {
     data: { layers, features: p.features.filter((f) => ids.has(f.layer)), moves, brief: p.briefs[side] ?? emptyBrief() },

@@ -1,4 +1,4 @@
-import { readPart, tiersOf, type BriefTier, type OrderPart, type Side } from '@tkm/engine';
+import { basePart, readPart, tiersOf, type BriefTier, type OrderPart, type Side } from '@tkm/engine';
 import { t, type Key } from './i18n';
 import { codeHtml, sectionCode } from './labels';
 import { briefReadHtml, esc } from './orderbook';
@@ -10,15 +10,15 @@ export type OrderQuery = (id?: number) => Promise<{ list?: OrderVersion[]; data?
 
 /** Käsu osad menüüs: kõrgema ülema käsk, lahenduskäik ja minu käsk. */
 export type Book = 'ord' | 'sol' | 'own';
-export const bookOf = (v: Pick<OrderVersion, 'tier' | 'part'>): Book => (v.part === 'sol' ? 'sol' : v.tier.startsWith('a') ? 'ord' : 'own');
+export const bookOf = (v: Pick<OrderVersion, 'tier' | 'part'>): Book => (v.part === 'sol' ? 'sol' : v.tier.startsWith('a') || v.part.startsWith('up:') ? 'ord' : 'own');
 const HIGHER: Partial<Record<OrderPart, string>> = { env: 'ordEnv', sit: 'ordSit', up: 'ordUp', bat: 'ordBat', time: 'ordBat', fire: 'ordBat', sup: 'ordSup', sig: 'ordSig' };
 /** Osa tähis ja nimi samamoodi nagu menüüs. */
 export function partName(v: Pick<OrderVersion, 'tier' | 'part'>): { code: string; name: string } {
-  const book = bookOf(v), higher = book === 'ord' ? HIGHER[v.part] : undefined;
-  if (v.part === 'order' || v.part === 'map') return { code: sectionCode(book), name: t(v.part === 'map' ? 'olMap' : 'olText') };
-  if (v.part === 'sol') return { code: sectionCode('sol'), name: t('sec_sol') };
-  const name = t(`sec_${higher && v.part !== 'time' && v.part !== 'fire' ? higher : v.part}` as Key);
-  return { code: sectionCode(higher ?? v.part), name };
+  const book = bookOf(v), part = basePart(v.part), higher = book === 'ord' ? HIGHER[part] : undefined;
+  if (part === 'order' || part === 'map') return { code: sectionCode(book), name: t(part === 'map' ? 'olMap' : 'olText') };
+  if (part === 'sol') return { code: sectionCode('sol'), name: t('sec_sol') };
+  const name = t(`sec_${higher && part !== 'time' && part !== 'fire' ? higher : part}` as Key);
+  return { code: sectionCode(higher ?? part), name };
 }
 
 const COLORS: Record<string, string> = { b: 'var(--blue)', r: 'var(--red)', k: 'currentColor' };
@@ -49,8 +49,9 @@ export interface LogHost {
 export function versionHtml(v: OrderVersion, data: string, host: Pick<LogHost, 'unit' | 'mark'>): string {
   if (!data) return `<p class="small">${esc(t('olEmpty'))}</p>`;
   const { brief, marks } = readPart(data);
-  if (v.part !== 'map') return briefReadHtml([[v.tier, brief]], host.unit);
-  return `${sketchSvg(marks)}<ul>${marks.map((m) => `<li>${esc([host.mark(m), m.kind === 'graphic' ? m.label : m.designation].filter(Boolean).join(': '))}</li>`).join('')}</ul>`;
+  // ise kirjutatud ülema käsk on poole enda kihis, aga loetakse nagu ülema käsku
+  if (basePart(v.part) !== 'map') return briefReadHtml([[v.part.startsWith('up:') ? (v.tier === 'b' ? 'ab' : 'ar') : v.tier, brief]], host.unit);
+  return `${sketchSvg(marks)}<ul>${marks.map((m) => `<li>${esc([host.mark(m), m.kind === 'graphic' ? m.label : m.designation].filter(Boolean).join(': '))}${m.by ? ` · ${esc(m.by)}` : ''}</li>`).join('')}</ul>`;
 }
 
 export async function openOrderLog(ask: OrderQuery, side: Side, start: Book, shared: boolean, host: LogHost) {

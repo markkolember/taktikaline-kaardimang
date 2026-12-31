@@ -131,6 +131,8 @@ export interface Graphic {
   est?: Side;
   /** Kõrgema ülema käsuga ülevalt määratud märk. */
   up?: true;
+  /** Kelle käsuga see määrati: 1 aste kõrgem ülem (nt „1k kü“). */
+  by?: string;
   /** Kes vastutusala sees vastutab. */
   resp?: string;
   /** Kes vastutab teisel pool piiri. */
@@ -219,6 +221,10 @@ export interface Brief {
   timeline: TimelineItem[];
   /** FPV ja ISR droonide plaan: kõik väljad on vaba tekst. */
   drones?: DroneTask[];
+  /** Kõrgema ülema käsu kihis: selle kirjutas mängija ise ja see on tema ülema märge (nt „1k kü“); tühi, kui ülemat struktuuris ei ole. */
+  by?: string;
+  /** Poole enda kihis: kõrgema ülema käsk, mille mängija ise kirjutas, sest ülem ei ole seda andnud (ühises mängus on ülema kiht mängu juhi oma). */
+  up?: { by: string; text: Partial<Record<BriefText, string>> };
 }
 /** Käsu kiht: admini antud siniste (ab) ja punaste (ar) käsk ning poolte enda plaan (b, r). */
 export type BriefTier = 'ab' | 'ar' | 'b' | 'r';

@@ -7,7 +7,7 @@
 /** Menüüde osad. Plaanis ja mängus on samal asjal sama tähis. */
 const SECTIONS: Record<string, string> = {
   // vasak serv: käsk ja selle etapid
-  role: 'A', ord: 'B', ordEnv: 'B0', ordSit: 'B1', ordUp: 'B2', ordBat: 'B3', ordSup: 'B4', ordSig: 'B5',
+  role: 'A', ord: 'B', ordEnv: 'B0', ordSit: 'B1', ordUp: 'B2', ordBat: 'B3', ordSup: 'B4', ordSig: 'B5', b1Area: 'B1.1', b1Own: 'B1.2', b1Foe: 'B1.3', b3Foe: 'B3.1', b3Own: 'B3.2',
   // kaardikihid minu käsu ridade tööriistade juures
   ordHard: 'D0.6', ordFoeU: 'D1.1b', ordFoe: 'D1.1c', ordMap: 'D2.6', ordAreas: 'D3.2b', ordCoord: 'D6.2',
   brief: 'B', sol: 'C', tom: 'C0', make: 'C1', tell: 'C2', own: 'D',

@@ -2,6 +2,7 @@ import type { Feature, Geometry } from 'geojson';
 import type { GraphicFeature, LngLat } from './plan';
 import { whenText } from '@tkm/engine';
 import { areaNote, phaseName, type SchedCtx } from './sched';
+import { tagged } from './higher';
 import { CTRL_SHORT, OB_COLORS, isArea, isCtrl, isObstacle } from './plan';
 import { OB_SHORT } from './hardground';
 import { pointIconId } from './pointmarks';
@@ -104,7 +105,8 @@ function hatch(ring: M[]): M[][] {
 }
 
 /** Teeb taktikalisest joonisest kaardi jaoks GeoJSON-objektid: jooned, pinnad ja sildid. */
-export function graphicToGeoJSON(g: GraphicFeature, selected = false, ctx: SchedCtx = { start: 600, lines: [] }): Feature[] {
+export function graphicToGeoJSON(shape: GraphicFeature, selected = false, ctx: SchedCtx = { start: 600, lines: [] }): Feature[] {
+  const g = tagged(shape);
   // vastutusala piir ja ülevalt antud ajajoon on mustad; värviväli jääb poole omaks, et vastasele joont ei saadetaks
   const black = !g.est && (g.gtype === 'boundary' || (!!g.up && (g.gtype === 'area' || g.gtype === 'phase')));
   const color = black ? COLORS.k : (g.est ? EST_COLORS : COLORS)[g.color];
