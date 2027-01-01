@@ -7,6 +7,7 @@ import { Db } from './db.js';
 import { Sessions, sameOrigin } from './auth.js';
 import { Api } from './api.js';
 import { WeatherSource } from './weather.js';
+import { Lessons } from './lessons.js';
 import { MapFiles } from './maps.js';
 import { Ollama, redPrompt, type OllamaOptions } from './ollama.js';
 import type { Mailer } from './mail.js';
@@ -46,8 +47,8 @@ export interface AppOptions {
 export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Rooms; close: () => void } {
   const db = new Db(opts.dataDir);
   const sessions = new Sessions(opts.dataDir, db);
-  const ollama = new Ollama(opts.ollama);
-  const api = new Api(db, sessions, opts.mailer, opts.weather, new MapFiles(opts.mapsDir ?? null), ollama);
+  const ollama = new Ollama(opts.ollama), lessons = new Lessons(db);
+  const api = new Api(db, sessions, opts.mailer, opts.weather, new MapFiles(opts.mapsDir ?? null), ollama, lessons);
   const rooms = new Rooms({ ...opts.rooms, dataDir: opts.dataDir === ':memory:' ? undefined : opts.dataDir, org: () => db.org(),
     redCommander: async (sc, side) => {
       const { on, model } = api.redCommander();
@@ -57,6 +58,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     },
     loadOp: (id, admin) => api.ops.game(id, admin), claimSide: (...a) => api.ops.claim(...a), releaseSides: (...a) => api.ops.release(...a),
     onResult: (name, data, code) => db.putResult(name, data, code),
+    onEnd: (code) => lessons.learnSoon(code), learned: (...a) => lessons.command(...a),
     freshNames: (x) => db.freshNames(x),
     usedCode: (code) => !!db.resultOf(code),
     store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
@@ -123,6 +125,6 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     });
   });
 
-  const close = () => { rooms.saveNow(); rooms.close(); wss.close(); http.close(); http.closeAllConnections(); api.maps.close(); db.close(); };
+  const close = () => { rooms.saveNow(); rooms.close(); lessons.close(); wss.close(); http.close(); http.closeAllConnections(); api.maps.close(); db.close(); };
   return { http, db, rooms, close };
 }

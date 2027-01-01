@@ -1945,4 +1945,28 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);
+
+  it.each([[1100, 800], [390, 844]])('VA õpitu: fail sisse ja välja, lüliti ja kustutamine, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`opitu${width}`, width, height, true, { acceptDownloads: true }), page = await ctx.newPage(), errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    const side = (s: string, who: string, posture: string, course: string, result: number) => ({ side: s, who, posture, course, ratio: 1, result });
+    const lessons = ['attack', 'flank_left', 'attack', 'flank_left'].map((c, i) => ({ id: `${width}${i}`.padStart(32, '0'), at: 1000 + i, lesson: { minutes: 45, level: 'hard', sides: [side('r', 'ai', 'take', c, c === 'attack' ? -0.5 : 0.6), side('b', 'player', 'hold', i ? 'defend' : 'delay', 0)] } }));
+    const file = (x: unknown) => ({ name: 'va-opitu.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(x)) }), note = (x: string) => page.waitForFunction((n: string) => document.querySelector('#gate .err')?.textContent?.includes(n), x);
+    await page.goto(base); await page.waitForSelector('#gate [data-side="admin"]');
+    await page.click('#gate [data-side="admin"]'); await page.waitForSelector('#lrnFile', { state: 'attached' });
+    await page.setInputFiles('#lrnFile', file({ format: 'vale' })); await note('ei ole õpitu fail');
+    await page.setInputFiles('#lrnFile', file({ format: 'tkm-learned', version: 1, lessons })); await note('Failist lisati mänge: 4');
+    const text = await page.locator('#gate .lrn').first().textContent();
+    expect(text).toContain('haarang vasakult2');
+    if (process.env.PILT) { await page.locator('#lrnOn').evaluate((e: HTMLElement) => e.closest('label')!.previousElementSibling!.scrollIntoView()); await page.screenshot({ path: `${process.env.PILT}/opitu-${width}.png` }); }
+    expect(await page.evaluate(() => { const c = document.querySelector('#gate .card')!; return [c.scrollWidth - c.clientWidth, ...['lrnSave', 'lrnLoad', 'lrnForget'].map((i) => { const b = document.getElementById(i)!; return b.scrollWidth - b.clientWidth; })].filter((x) => x > 1); })).toEqual([]);
+    const [down] = await Promise.all([page.waitForEvent('download'), page.click('#lrnSave')]);
+    expect(down.suggestedFilename()).toBe('va-opitu.json');
+    await page.uncheck('#lrnOn'); await page.waitForFunction(() => !(document.querySelector('#lrnOn') as HTMLInputElement).checked);
+    await page.check('#lrnOn');
+    await page.click('#lrnForget'); expect(await page.locator('#lrnForget').textContent()).toContain('Kindel'); await page.click('#lrnForget');
+    await note('Õpitu on kustutatud'); expect(await page.locator('#gate .lrn').count()).toBe(0);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 60_000);
 });

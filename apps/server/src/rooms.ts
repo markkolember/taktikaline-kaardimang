@@ -149,6 +149,10 @@ export interface RoomsOptions {
   releaseSides?: (op: number, sides: Record<number, Side>) => void;
   /** Mängu ainus kirje andmebaasis: tekib lahingu alguses (`running`), seda uuendatakse mängu ajal ja lõpus. */
   onResult?: (name: string, data: object, code: string) => void;
+  /** Lahing sai läbi või mäng aegus: tulemus ja salvestis on andmebaasis, sealt saab õppida (lessons.ts). */
+  onEnd?: (code: string) => void;
+  /** Varasematest mängudest õpitu võib reeglite valikut muuta. */
+  learned?: (scenario: Scenario, side: Side, rule: Command) => Command;
   /** Kas selle koodiga mäng on juba salvestatud: uus mäng ei tohi vana salvestust üle kirjutada. */
   usedCode?: (code: string) => boolean;
   /** Asendab brauserist tulnud pealkirjades endised kasutajanimed (db.freshNames). */
@@ -569,8 +573,8 @@ export class Rooms {
   private planEnemy(room: Room, side: Side) {
     // admini enda taktikalehe järgi liikuval poolel varianti ei valita: järelarutelu näitaks muidu plaani, mida ei järgitud
     if (room.game.scenario.doctrine?.[side] === 'custom') return;
-    this.setCommand(room, side, ruleCommand(room.game.scenario, side));
-    const sc = room.game.scenario;
+    const sc = room.game.scenario, rule = ruleCommand(sc, side);
+    this.setCommand(room, side, this.opts.learned?.(sc, side, rule) ?? rule);
     void this.opts.redCommander?.(sc, side).then((c) => {
       if (!c || this.rooms.get(room.code) !== room) return;
       // käimasoleva lahingu plaani ei vahetata; järelarutelu päis on siis juba kirjas
@@ -851,6 +855,7 @@ export class Rooms {
     if (!g.over || room.recorded) return;
     room.recorded = true; room.dirty = true;
     this.saveResult(room);
+    this.opts.onEnd?.(room.code);
     if (room.op !== undefined) this.opts.releaseSides?.(room.op, room.sides);
     if (room.tom) { room.tom.phase = 'done'; this.sendTom(room); }
     this.save(true);
@@ -867,7 +872,7 @@ export class Rooms {
     this.sendTick = (this.sendTick + 1) % this.sendEvery;
     for (const room of this.rooms.values()) {
       // aegunud mäng suletakse, 2 tundi tühjana seisnud mäng pannakse hoidlasse (sealt saab sama koodiga jätkata)
-      if (now >= room.expires || (room.emptySince && now - room.emptySince > 2 * 60 * 60_000)) { this.park(room); continue; }
+      if (now >= room.expires || (room.emptySince && now - room.emptySince > 2 * 60 * 60_000)) { this.park(room); if (now >= room.expires && !room.game.over) this.opts.onEnd?.(room.code); continue; }
       if (room.autoAt !== null && now >= room.autoAt) this.updateAuto(room);
       if (room.tom && tomPlanning(room.tom.phase)) {
         // planeerimise ajal käib ainult kell; nulli jõudes loeb see edasi üle läinud aega

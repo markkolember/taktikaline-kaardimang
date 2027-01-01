@@ -19,6 +19,8 @@ import type { PlanStep } from './planlog.js';
 /** Üksuse püsiandmed. Lisatakse kaadrisse siis, kui üksus ilmub või tema nimi muutub (jao jagunemine). */
 export interface UnitMeta { id: string; side: Side; type: UnitType; name: string; strength: number; part?: TeamPart }
 const FIRING = 1, SHELTER = 2, AUTO = 4, RIDING = 8;
+/** Kas üksust juhtis kaadri ajal arvuti. */
+export const isAuto = (flags: number) => !!(flags & AUTO);
 /** Mängija antud käsk: millal, kes, millisele üksusele ja mida. Arvuti käske siin ei ole. */
 export interface OrderEntry { t: number; side: Side; by: string; name: string; o: Order }
 export interface Frame {

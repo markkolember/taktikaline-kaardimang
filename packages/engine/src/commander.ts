@@ -20,7 +20,7 @@ export const COURSE_TEXT: Record<CourseId, { name: string; text: string }> = {
 };
 
 /** Kui lähedalt eesmärki alustavad üksused loetakse selle kaitsjaks. */
-const HOLDING_M = 500;
+export const HOLDING_M = 500;
 /** Tiivalt mineku laius ja lühim maa, millelt veel tiivale minnakse. */
 const FLANK_M = 800, FLANK_MIN = 900;
 
@@ -65,7 +65,7 @@ export function situation(sc: Scenario, side: Side) {
     const mid = dir ? flankPoint(sc, from, goal, dir) : null;
     return coverAlong(sc, [[from.x, from.y], ...(mid ? [mid] : []), [goal.x, goal.y]], goal);
   };
-  return { ground: ground.length, goal, dist, holding: !!goal && dist <= HOLDING_M, cover: { attack: cover(0), flank_left: cover(-1), flank_right: cover(1) } };
+  return { ground: ground.length, from, goal, dist, holding: !!goal && dist <= HOLDING_M, cover: { attack: cover(0), flank_left: cover(-1), flank_right: cover(1) } };
 }
 
 // --- Reeglite valik: kasutatakse alati, kui keelemudel pole sisse lülitatud või ei vasta ---

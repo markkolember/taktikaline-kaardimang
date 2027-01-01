@@ -151,7 +151,7 @@ export function watchHtml(s: ReplaySession, speed: number): string {
 export function commandHtml(s: ReplaySession): string {
   return Object.entries(s.replay.command ?? {}).map(([side, c]) => `<div class="card"><b class="s-${side}">${esc(t(side === 'b' ? 'sideB' : 'sideR'))}: ${esc(COURSE_TEXT[c.coa]?.name ?? c.coa)}</b>
     <p>${esc(c.why)}</p>
-    <p class="small">${esc(t(c.by === 'ollama' ? 'cmdByModel' : 'cmdByRules'))}${c.model ? ` (${esc(c.model)})` : ''}. ${esc(t('aiLevel'))}: ${esc(t(`ai_${c.level}` as Key).toLowerCase())}.</p></div>`).join('');
+    <p class="small">${esc(t(c.by === 'ollama' ? 'cmdByModel' : c.by === 'learned' ? 'cmdByLearned' : 'cmdByRules'))}${c.model ? ` (${esc(c.model)})` : ''}. ${esc(t('aiLevel'))}: ${esc(t(`ai_${c.level}` as Key).toLowerCase())}.</p></div>`).join('');
 }
 
 /** Iga üksuse kohta: kas jõudis plaanitud kohta, kui kaugele marsruudist kaldus ja mitu meest alles jäi. */

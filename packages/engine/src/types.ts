@@ -41,7 +41,7 @@ export const AI_LEVELS: AiLevel[] = ['easy', 'normal', 'hard'];
 export type CourseId = 'attack' | 'flank_left' | 'flank_right' | 'delay' | 'defend';
 export const COURSES: CourseId[] = ['attack', 'flank_left', 'flank_right', 'delay', 'defend'];
 /** Arvuti juhitava poole valitud variant ja põhjendus. Vastaspool näeb seda alles järelarutelus. */
-export interface Command { coa: CourseId; why: string; by: 'rules' | 'ollama'; model?: string; level: AiLevel }
+export interface Command { coa: CourseId; why: string; /** 'learned' = reeglite valikut muutis varasematest mängudest õpitu (learn.ts). */ by: 'rules' | 'learned' | 'ollama'; model?: string; level: AiLevel }
 /** Kaudtule laskemoon: kildmürsk või suits. */
 export type Shell = 'he' | 'air' | 'smoke';
 export const parseShell = (x: unknown): Shell => (x === 'smoke' || x === 'air' ? x : 'he');
