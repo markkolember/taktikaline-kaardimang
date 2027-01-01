@@ -18,7 +18,7 @@ export interface SavedTemplate { id: number; name: string; units: number; update
 const opt = (v: string | number, label: string, on: boolean) => `<option value="${v}" ${on ? 'selected' : ''}>${label}</option>`;
 
 /** `sides` on pooled, mida kasutaja tohib paigutada; `placing` tähendab, et järgmine klõps kaardil paneb üksused maha. */
-export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan: boolean; placing: boolean; admin: boolean; /** Mitu kompaniid valitud tüübil on. */ coys: number; saved: SavedTemplate[] | null }): string {
+export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan: boolean; placing: boolean; /** Mitu kompaniid valitud tüübil on. */ coys: number }): string {
   if (!o.sides.includes(forcePick.side)) forcePick.side = o.sides[0];
   const f = forceOf(forcePick.key)!, dis = o.plan ? '' : 'disabled';
   const sideName = (s: Side) => esc(t(s === 'b' ? 'sideB' : 'sideR'));
@@ -31,12 +31,7 @@ export function forcesHtml(esc: (s: string) => string, o: { sides: Side[]; plan:
     <label>${esc(t('scheme'))}</label><select id="fcScheme" ${dis}>${opt('', esc(t('schemeNone')), !forcePick.scheme)}${(['tactical', 'admin'] as const).map((k) => `<optgroup label="${esc(t(`scheme_${k}`))}">${SCHEMES.filter((x) => x.kind === k).map((x) => opt(x.key, esc(nameOf(x)), x.key === forcePick.scheme)).join('')}</optgroup>`).join('')}</select>
     ${forcePick.scheme ? `<p class="small">${esc((({ aboutEt: et, aboutEn: en }) => nameOf({ et, en }))(schemeOf(forcePick.scheme)!))}</p>` : ''}
     <button id="fcPlace" class="${o.placing ? 'on' : ''}" ${dis} style="width:100%;margin-top:6px">${esc(t(o.placing ? 'forceClick' : 'forcePlace'))}</button>
-    <p class="small">${esc(t('forceHelp'))}</p>
-    ${o.admin ? `<button id="fcTplEdit" style="width:100%">${esc(t('tplEditBuiltin'))}</button><button id="fcOrg" ${dis} style="width:100%">${esc(t('forceOrg').replace('{s}', t(forcePick.side === 'b' ? 'sideB' : 'sideR')))}</button>
-      <p class="small">${esc(t('forceOrgHelp'))}</p>
-      <h4>${esc(t('myTemplates'))}${info('tpl')}</h4>
-      ${(o.saved ?? []).filter((x) => x.mine).map((x) => `<div class="item tpl"><span style="flex:1">${esc(x.name)} <small>(${x.units})</small></span><button data-tpledit="${x.id}" data-name="${esc(x.name)}">${esc(t('tplEdit'))}</button><button data-tpl="${x.id}" ${dis}>${esc(t('useBtn'))}</button><button data-tpldel="${x.id}" ${dis} aria-label="${esc(t('del'))}">✕</button></div>`).join('') || `<p class="small">${esc(t('noTemplates'))}</p>`}
-      <div class="row"><input id="fcName" maxlength="60" placeholder="${esc(t('label'))}" ${dis}><button id="fcSave" ${dis} style="flex:none">${esc(t('saveTemplate'))}</button></div>` : ''}`;
+    <p class="small">${esc(t('forceHelp'))}</p>`;
 }
 
 // --- Paigutamine kaardile ---

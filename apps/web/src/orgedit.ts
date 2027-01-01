@@ -1,10 +1,10 @@
 /**
- * KIHT: FRONTEND. Struktuuri redaktor adminile. Töötab mustandiga brauseris: andmebaasi (tabel org) läheb kogu puu
- * korraga alles nupust "Salvesta" (POST /api/org/import), kus server kontrollib õigust ja puu õigsust (validateOrg).
- * Olemasolevate sõlmede id-d ei muutu, nii jäävad plaanide üksused oma ülema alla.
+ * KIHT: FRONTEND. Struktuuri redaktor. `orgPanel` on mustand brauseris: puu, üksuse väljad ja pilt halduse lehel (haldus.ts), kus kogu puu
+ * salvestub korraga ning server kontrollib õigust ja puu õigsust (validateOrg). `openOrgEditor` on sama puu aknana uue mängu aknas, kus
+ * mängija teeb enda struktuure. Olemasolevate sõlmede id-d ei muutu, nii jäävad plaanide üksused oma ülema alla.
  */
 import { CHILD_KINDS, addBrigade, dealKit, forceOf, giveKit, takeKit, setPair, emptyKit, kitDef, kitEmpty, kitFromDef, sumKits, type KitKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
-import { kindName, roodNames } from './rood';
+import { kindName } from './rood';
 import { info } from './help';
 import { kitEditHtml, kitTableHtml, readKitField } from './kitview';
 import { dealable, pictureHtml } from './orgpic';
@@ -166,24 +166,23 @@ export type OrgPanel = ReturnType<typeof orgPanel>;
 /** Tüüpstruktuuri muutmine: valmis tüüp (key) avaneb koopiana, enda mall (id) salvestub enda peale või uue mallina. */
 export interface TemplateEdit { id: number | null; key?: string; name: string }
 
-export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => void, toast: (s: string) => void, start: Side = 'b', tpl?: TemplateEdit) {
-  let nodes: OrgNode[], tplName = tpl?.name ?? '';
+export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => void, toast: (s: string) => void, tpl: TemplateEdit) {
+  let nodes: OrgNode[], tplName = tpl.name;
   try {
-    nodes = tpl ? (await api<{ nodes: OrgNode[]; name: string }>('/api/org/templates/get', tpl.key ? { key: tpl.key } : { id: tpl.id })).nodes : (await api<{ nodes: OrgNode[] }>('/api/org')).nodes;
-    if (!tpl) nodes = roodNames(nodes);
+    nodes = (await api<{ nodes: OrgNode[] }>('/api/org/templates/get', tpl.key ? { key: tpl.key } : { id: tpl.id })).nodes;
   } catch (e) { return toast(errText(e)); }
   // mallil poolt ei ole: vastase tüüpüksuse puhul kasutatakse vastase nimetusi
-  const p = orgPanel(esc, nodes, tpl ? 'b' : start, tpl ? () => forceOf(tpl.key)?.side ?? 'b' : undefined);
+  const p = orgPanel(esc, nodes, 'b', () => forceOf(tpl.key)?.side ?? 'b');
   let sure = '';
   const dlg = document.createElement('dialog');
   dlg.className = 'plans orged';
-  const draw = () => morph(dlg, `<h2>${esc(t(tpl ? 'tplEditTitle' : 'oeTitle'))}</h2><p class="small">${esc(t(tpl ? (tpl.key ? 'tplEditCopy' : 'tplEditHelp') : 'oeHelp'))}</p>
-    ${tpl ? `<label for="oeTpl">${esc(t('tplName'))}${info('tpl')}</label><input id="oeTpl" maxlength="60" value="${esc(tplName)}">` : ''}
-    <div class="acts">${tpl ? '' : (['b', 'r'] as Side[]).map((s) => `<button data-s="${s}" class="${p.side === s ? 'on' : ''}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</button>`).join('')}<span class="grow"></span>
+  const draw = () => morph(dlg, `<h2>${esc(t('tplEditTitle'))}</h2><p class="small">${esc(t(tpl.key ? 'tplEditCopy' : 'tplEditHelp'))}</p>
+    <label for="oeTpl">${esc(t('tplName'))}${info('tpl')}</label><input id="oeTpl" maxlength="60" value="${esc(tplName)}">
+    <div class="acts"><span class="grow"></span>
       <button data-do="all">${esc(t('oeOpen'))}</button><button data-do="none">${esc(t('oeFold'))}</button><button data-do="undo" ${p.undo ? '' : 'disabled'}>${esc(t('undo'))}</button></div>
     <div class="cols"><div class="tree">${p.treeHtml()}</div><div class="side">${p.toolsHtml()}</div></div>
     ${p.postsHtml()}
-    <div class="acts end"><button data-do="close">${esc(t(sure === 'close' ? 'oeDrop' : 'close'))}</button>${tpl ? `${tpl.id != null ? `<button data-do="saveNew">${esc(t('tplSaveNew'))}</button>` : ''}<button data-do="save" class="on" ${p.dirty || tpl.id == null ? '' : 'disabled'}>${esc(t(tpl.id != null ? 'tplSave' : 'tplSaveNew'))}</button>` : `<button data-do="save" class="on" ${p.dirty ? '' : 'disabled'}>${esc(t('oeSave'))}</button>`}</div>`);
+    <div class="acts end"><button data-do="close">${esc(t(sure === 'close' ? 'oeDrop' : 'close'))}</button>${tpl.id != null ? `<button data-do="saveNew">${esc(t('tplSaveNew'))}</button>` : ''}<button data-do="save" class="on" ${p.dirty || tpl.id == null ? '' : 'disabled'}>${esc(t(tpl.id != null ? 'tplSave' : 'tplSaveNew'))}</button></div>`);
 
   // --- Klõpsud ja väljad ---
   dlg.addEventListener('click', (e) => {
@@ -210,15 +209,11 @@ export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => voi
   dlg.addEventListener('close', () => dlg.remove());
   async function save(asNew = false) {
     const list = p.list();
-    if (tpl) {
-      if (!tplName) return toast(t('err_noName'));
-      try {
-        await api('/api/org/templates/put', { id: asNew || tpl.id == null ? null : tpl.id, name: tplName, nodes: list });
-        p.touch(false); onSaved(list); dlg.close(); toast(t('templateSaved'));
-      } catch (e) { toast(errText(e)); }
-      return;
-    }
-    try { const r = await api<{ nodes: OrgNode[] }>('/api/org/import', { nodes: list }); onSaved(r.nodes); dlg.close(); toast(t('oeSaved')); } catch (e) { toast(errText(e)); }
+    if (!tplName) return toast(t('err_noName'));
+    try {
+      await api('/api/org/templates/put', { id: asNew || tpl.id == null ? null : tpl.id, name: tplName, nodes: list });
+      p.touch(false); onSaved(list); dlg.close(); toast(t('templateSaved'));
+    } catch (e) { toast(errText(e)); }
   }
   document.body.appendChild(dlg);
   draw();
