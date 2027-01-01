@@ -1460,6 +1460,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const px = (p: P): Promise<P> => page.evaluate((c: P) => { const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(), q = m.project(c); return [r.left + q.x, r.top + q.y]; }, p);
     const click = async (p: P) => { const q = await px(p); if (hasTouch) await page.touchscreen.tap(...q); else await page.mouse.click(...q); await page.waitForTimeout(450); };
     const drag = async (from: P, to: P) => {
+      // koormuse all joonistab kaart hiljem: vedada saab alles siis, kui täpp on selles kohas päriselt näha
+      await page.waitForFunction((g: P) => { const m = (window as any).tkm.map, q = m.project(g); return m.queryRenderedFeatures([[q.x - 4, q.y - 4], [q.x + 4, q.y + 4]]).some((f: any) => f.source === 'handles'); }, from, { timeout: 10_000 });
       const a = await px(from), c = await px(to), pts = Array.from({ length: 8 }, (_, i): P => [a[0] + ((c[0] - a[0]) * (i + 1)) / 8, a[1] + ((c[1] - a[1]) * (i + 1)) / 8]);
       if (hasTouch) {
         const send = (type: string, p?: P) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] });
@@ -1708,7 +1710,13 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       const q = m.project(f.geometry.coordinates);
       return [q.x + r.left, q.y + r.top] as [number, number];
     }, id);
-    const pick = async (id: string, o = {}) => { await expect.poll(() => mark(id)).toBeTruthy(); await page.waitForTimeout(300); await page.mouse.click(...(await mark(id))!, o); await page.waitForTimeout(300); };
+    // koormuse all joonistab kaart hiljem: klõpsatakse alles siis, kui märk on oma kohas päriselt näha
+    const drawn = (id: string) => page.evaluate(async (x: string) => {
+      const m = (window as any).tkm.map, d = await m.getSource('symbols').getData(), f = d.features.find((k: any) => k.properties.icon && k.properties.fid === x);
+      if (!f || m.isMoving()) return false;
+      const q = m.project(f.geometry.coordinates); return m.queryRenderedFeatures([q.x, q.y], { layers: ['sym'] }).some((k: any) => k.properties.fid === x);
+    }, id);
+    const pick = async (id: string, o = {}) => { await expect.poll(() => drawn(id), { timeout: 10_000 }).toBe(true); await page.waitForTimeout(300); await page.mouse.click(...(await mark(id))!, o); await page.waitForTimeout(300); };
 
     // planeerimisel: liivakotid auto andmetes, selgitusega; jalaväel seda valikut ei ole
     await look(); await pick('auto');
