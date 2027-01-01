@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { defaultEnemy, defaultOrg, forceOf, forceOrg, giveKit, kitDef, dealKit } from '@tkm/engine';
 import { keepShape, matesOf, placeStructure, withCrewRides } from '../src/group';
 import { modelName, shownUnit, unitKey } from '../src/orgpic';
-import { emptyPlan, type SymbolFeature } from '../src/plan';
+import { planFromScenario, scenarioFromPlan } from '../src/session';
+import { emptyPlan, validatePlan, type SymbolFeature } from '../src/plan';
 import { blankTerrain } from './blank';
 import { nodeSymbols } from '../src/situation';
 import { inside, rect, type XY } from '../src/picker';
@@ -40,6 +41,16 @@ describe('mitu üksust korraga', () => {
     // jao ühise masina andmine juhile ei lisa kaardile teist masinat
     const red = forceOrg(forceOf('motor')!, 'r', defaultEnemy('motor')), before = list(red, 'r', 'r.1.1'), after = list(dealKit(red, 'r.1.1.1'), 'r', 'r.1.1');
     expect(after.map((x) => x[0])).toEqual(before.map((x) => x[0]));
+  });
+  // Markko 2027-01-01: „tulejõud peab ka muutuma“; enne seda kaardile pandud jaod jäävad endiseks
+  it('võitlejate relvad lähevad märgiga plaani ja mängu kaasa, ilma nendeta jagu jääb samaks', () => {
+    const red = dealKit(forceOrg(forceOf('airborne')!, 'r', defaultEnemy('airborne')), 'r.1.1.1'), p = { ...emptyPlan(), area: blankTerrain() };
+    expect(placeStructure(p, red, 'r', 'r.1.1', { add: true, move: () => true })).toHaveProperty('ids');
+    const back = validatePlan(JSON.parse(JSON.stringify(p))), by = (x: typeof back, org: string) => x.features.find((f): f is SymbolFeature => f.kind === 'symbol' && f.org === org && f.key === 'inf')!;
+    expect([by(back, 'r.1.1.1').guns!.men.length, by(back, 'r.1.1.1').roster.length, by(back, 'r.1.1.2').guns]).toEqual([6, 6, undefined]);
+    const sc = scenarioFromPlan(back, true), inf = (org: string) => sc.units.find((u) => u.org === org && u.type === 'inf')!;
+    expect([inf('r.1.1.1').guns, 'guns' in inf('r.1.1.2')]).toEqual([by(back, 'r.1.1.1').guns, false]);
+    expect(by(planFromScenario(sc, null), 'r.1.1.1').guns).toEqual(inf('r.1.1.1').guns);
   });
   it('struktuuri pilt: jao valimisel jääb nähtavale kogu rühm ja märk tuleb varustusest', () => {
     const red = forceOrg(forceOf('motor')!, 'r', defaultEnemy('motor')), by = (name: string) => red.find((n) => n.name.startsWith(name))!;

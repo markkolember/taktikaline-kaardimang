@@ -11,7 +11,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  AI_LEVELS, AI_MODES, type AiMode, isSideMark, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, isSheetKey, parseEnemy, parseTactic, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  AI_LEVELS, AI_MODES, type AiMode, isSideMark, antiTank, gunFactor, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, isSheetKey, parseEnemy, parseTactic, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BBox, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, orderFor, postOf, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsRad, milsTo, crewOf, type Formation, partSlots, rootOf, type MissionKind, type Order, type Stance, lineTime,
 } from '@tkm/engine';
@@ -1999,7 +1999,7 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
       <h3>${esc(t('strength'))}: ${f.roster.length} ${esc(t('men'))}</h3>
       <div class="roster">${f.roster.map((r, i) => `<div class="row"><select data-ri="${i}">${(Object.keys(ROLES) as RoleKey[]).map((k) => `<option value="${k}" ${k === r ? 'selected' : ''}>${esc(nameOf(ROLES[k]))} (${ROLES[k].abbr})</option>`).join('')}</select><button data-rdel="${i}" aria-label="Eemalda">✕</button></div>`).join('')}</div>
       <div class="row" style="margin-top:6px"><button id="pAddMan">+ ${esc(t('l_ind'))}</button><button id="pDefRoster">↺</button></div>`;
-    $<HTMLSelectElement>('pKey').onchange = (ev) => upd((x: SymbolFeature) => { x.key = (ev.target as HTMLSelectElement).value; delete x.game; if (x.key === 'nato') return; delete x.app6; const ne = entry(x.key); x.echelon = ne.echelon ?? x.echelon; x.roster = [...(ne.roster ?? [])]; });
+    $<HTMLSelectElement>('pKey').onchange = (ev) => upd((x: SymbolFeature) => { x.key = (ev.target as HTMLSelectElement).value; delete x.game; if (x.key === 'nato') return; delete x.app6; const ne = entry(x.key); x.echelon = ne.echelon ?? x.echelon; x.roster = [...(ne.roster ?? [])]; delete x.guns; });
     $<HTMLSelectElement>('pAff').onchange = (ev) => upd((x: SymbolFeature) => { x.aff = (ev.target as HTMLSelectElement).value as Aff; Object.assign(x, estimated(x.aff, sideNow(store.plan))); });
     $<HTMLSelectElement>('pEch').onchange = (ev) => upd((x: SymbolFeature) => (x.echelon = (ev.target as HTMLSelectElement).value));
     $<HTMLInputElement>('pHq').onchange = (ev) => upd((x: SymbolFeature) => (x.hq = (ev.target as HTMLInputElement).checked));
@@ -2030,9 +2030,9 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
       });
     }
     body.querySelectorAll<HTMLSelectElement>('[data-ri]').forEach((s) => (s.onchange = () => upd((x: SymbolFeature) => (x.roster[+s.dataset.ri!] = s.value as RoleKey))));
-    body.querySelectorAll<HTMLElement>('[data-rdel]').forEach((b) => (b.onclick = () => upd((x: SymbolFeature) => x.roster.splice(+b.dataset.rdel!, 1))));
-    $('pAddMan').onclick = () => upd((x: SymbolFeature) => x.roster.push('rifle'));
-    $('pDefRoster').onclick = () => upd((x: SymbolFeature) => (x.roster = [...(entry(x.key).roster ?? [])]));
+    body.querySelectorAll<HTMLElement>('[data-rdel]').forEach((b) => (b.onclick = () => upd((x: SymbolFeature) => { x.roster.splice(+b.dataset.rdel!, 1); x.guns?.men.splice(+b.dataset.rdel!, 1); })));
+    $('pAddMan').onclick = () => upd((x: SymbolFeature) => { x.roster.push('rifle'); x.guns?.men.push({ fire: 1, norm: 1, reach: 0, anti: 0 }); });
+    $('pDefRoster').onclick = () => upd((x: SymbolFeature) => { x.roster = [...(entry(x.key).roster ?? [])]; delete x.guns; });
     return;
   }
   // liiki saab vahetada nende vahel, mida joonistatakse samamoodi
@@ -2399,6 +2399,8 @@ function renderUnitInfo(body: HTMLElement) {
   const spec = specOf(session.scenario, u.type);
   // valitud võitleja relv ja sõiduk struktuuri järgi (jao masinal on oma meeskond)
   const who = own && man?.id === u.id && spec.dismounted ? crewOf(orgNodes(), lookOf(u).org)[man.slot] : undefined;
+  // jao tuli võitlejate relvade järgi, praeguste kaotustega
+  const plan0 = own ? session.scenario.units.find((x) => x.id === (u.part?.of ?? u.id)) : undefined, armed = plan0?.guns ? { guns: plan0.guns, type: u.type, hp: u.hp, part: u.part } : undefined;
   const meter = (label: string, val: number, cls: string) => `<div class="meter"><span>${esc(label)}</span><b>${Math.round(val)}%</b><i class="${cls}" style="width:${Math.max(0, Math.min(100, val))}%"></i></div>`;
   morph(body, `
     <div style="text-align:center">${symbolSvg(lookSidc(u), 40)}</div>
@@ -2406,6 +2408,7 @@ function renderUnitInfo(body: HTMLElement) {
     ${gameSet.size > 1 ? `<p class="small">${esc(t('selectedN').replace('{n}', String(gameSet.size)))}</p>` : ''}
     ${meter(t('hp'), u.hp, 'hp')}
     ${who?.kit ? `<p class="small" id="manKit"><b>${esc(who.name)}</b>: ${esc([...who.kit.wpn, ...who.kit.veh].map(shortName).join(', '))}</p>` : ''}
+    ${armed ? `<p class="small" id="gunFire">${esc(t('gunFire').replace('{n}', String(Math.round(gunFactor(armed) * 100))).replace('{a}', antiTank(armed)!.reach ? `${antiTank(armed)!.reach} m` : t('gunNoAt')))}</p>` : ''}
     ${own ? `<p>${men(u)}/${u.strength} ${esc(t('men'))}</p>
       ${meter(t('ammo'), u.ammo ?? 0, 'am')}${u.dos10 === undefined ? '' : `<p class="small">${supplyLines(supplyOf(session.scenario, u)).map(esc).join('<br>')}</p>`}${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
       <p class="small">${esc(t('task'))}: ${esc(unitStatus(u))}</p>

@@ -3,7 +3,7 @@
  * tema roll, relv ja sõiduk. Pilt näitab valitud üksust koos otseste alluvatega; klõps alluval läheb tema sisse, klõps võitlejal
  * avab samas reas relva ja sõiduki valiku. Siin on ainult pilt, muudatused teeb struktuuri redaktor (orgedit.ts).
  */
-import { KIT_CATALOG, RIDE_UNIT, crewOf, dealKit, roleOf, sharedFrom, sumKits, type KitItem, type KitKind, type OrgKind, type OrgNode, type Side, type UnitType } from '@tkm/engine';
+import { KIT_CATALOG, RIDE_UNIT, antiTank, crewOf, dealKit, gunFactor, squadGuns, roleOf, sharedFrom, sumKits, type KitItem, type KitKind, type OrgKind, type OrgNode, type Side, type UnitType } from '@tkm/engine';
 import { info } from './help';
 import { t, type Key } from './i18n';
 import { kindName } from './rood';
@@ -82,8 +82,13 @@ export function pictureHtml(nodes: OrgNode[], pick: string, side: Side, can: boo
     const high = n.lead && nodes.find((x) => x.id === n.parent)?.kind !== 'sqd', r = ROLES[roleOf(n)];
     return `<div class="man${n.id === pick ? ' on' : ''}"><button data-n="${esc(n.id)}"><span class="ri ${side}${n.lead ? ' lead' : ''}" title="${esc(high ? n.name : nameOf(r))}"><i>${high ? 'Ü' : r.abbr}</i></span><span class="who">${esc(n.name)}${n.lead ? ' ★' : ''}</span><span class="with">${chips(n.kit)}</span></button>${n.id === pick && can ? editor(n) : ''}</div>`;
   };
+  /** Jao tuli tavalise relvastusega jao suhtes, nagu see kaardile läheb. */
+  const fire = (n: OrgNode) => {
+    const guns = squadGuns(nodes, n.id), u = guns && { guns, type: 'inf' as const, hp: 100 };
+    return u ? `<div class="common fire"><small>${esc(t('gunFire').replace('{n}', String(Math.round(gunFactor(u) * 100))).replace('{a}', antiTank(u)!.reach ? `${antiTank(u)!.reach} m` : t('gunNoAt')))}</small>${info('gunFire')}</div>` : '';
+  };
   /** Jagu: kõik võitlejad; pooljagu on oma pealkirja all. */
-  const squad = (n: OrgNode): string => `<div class="ucard${n.id === pick ? ' on' : ''}">${head(n, 22)}${shared(n)}${posts(n.id).map(man).join('')}${units(n.id).map((h) => `<div class="halfu">${head(h, 15)}${shared(h)}${posts(h.id).map(man).join('')}</div>`).join('')}</div>`;
+  const squad = (n: OrgNode): string => `<div class="ucard${n.id === pick ? ' on' : ''}">${head(n, 22)}${fire(n)}${shared(n)}${posts(n.id).map(man).join('')}${units(n.id).map((h) => `<div class="halfu">${head(h, 15)}${shared(h)}${posts(h.id).map(man).join('')}</div>`).join('')}</div>`;
   /** Rühm ja kõrgem: ülemad ning alluvad üksused ühe reana, sisse saab klõpsuga. */
   const unit = (n: OrgNode): string => `<div class="ucard">${head(n, 24)}${shared(n)}${posts(n.id).map(man).join('')}${units(n.id).map((k) => `<button class="sub" data-n="${esc(k.id)}">${pic(unitKey(nodes, k), side, ECHELON[k.kind], 15)}<span class="who">${esc(k.name)}</span><span class="with">${chips({ veh: sumKits([k.kit, ...below(k.id).map((x) => x.kit)]).veh, wpn: k.kind === 'sqd' ? [] : k.kit?.wpn ?? [] })}</span></button>`).join('')}</div>`;
   const path: OrgNode[] = [];

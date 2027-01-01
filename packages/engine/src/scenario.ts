@@ -1,4 +1,5 @@
 import { parseSched } from './types.js';
+import { parseGuns } from './guns.js';
 import type { GameState, Graphic, Scenario, Side, TerrainFile, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
 import { AI_MODES, DOCTRINES, MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
@@ -63,6 +64,7 @@ function parseUnit(u: UnitPlan): UnitPlan {
     ...(parseMission(u.task) ? { task: parseMission(u.task) } : {}),
     ...(u.dugIn === true ? { dugIn: true } : {}),
     ...(parseDrones(u.drones) ? { drones: parseDrones(u.drones) } : {}),
+    ...(parseGuns(u.guns, Array.isArray(u.roster) ? u.roster.length : 0) && u.roster!.length === u.strength ? { guns: parseGuns(u.guns, u.roster!.length) } : {}),
     ...(Array.isArray(u.roster) ? { roster: u.roster.slice(0, 60).map((r) => str(r, 16)) } : {}),
   };
 }

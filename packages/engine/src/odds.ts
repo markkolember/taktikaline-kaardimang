@@ -1,6 +1,7 @@
 import type { GameState, Odds, Unit } from './types.js';
 import { UNITS } from './units.js';
 import { shareOf } from './teams.js';
+import { gunFactor } from './guns.js';
 import { shelterAt } from './works.js';
 
 /**
@@ -27,7 +28,7 @@ const CARRIER_RADIUS = 100;
 export function strengthOf(u: Unit): number {
   const s = UNITS[u.type];
   if (s.indirect || s.role === 'truck' || u.hp <= 0) return 0;
-  return shareOf(u) * (u.hp / 100) * Math.min(2, s.firepower / UNITS.inf.firepower);
+  return shareOf(u) * (u.hp / 100) * Math.min(2, (s.firepower / UNITS.inf.firepower) * gunFactor(u));
 }
 
 const near = (a: Unit, b: Unit) => Math.hypot(a.x - b.x, a.y - b.y);

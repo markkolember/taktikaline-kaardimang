@@ -58,7 +58,7 @@ const symbol = (type: UnitType, side: Side, layer: string, designation: string, 
 /** Jagu koos masinatega. Maha jäävad mehed, kes masinatesse ei mahu; kui masinad inimesi ei vea (tank, luuresoomuk), jääb jagu terveks. */
 function withRides(s: SymbolFeature, cars: UnitType[], side: Side, layer: string): SymbolFeature[] {
   const seats = cars.reduce((n, c) => n + UNITS[c].seats, 0);
-  return [seats ? { ...s, roster: s.roster.slice(0, seats) } : s, ...cars.map((c) => symbol(c, side, layer, s.designation, s.org!))];
+  return [seats ? { ...s, roster: s.roster.slice(0, seats), ...(s.guns ? { guns: { ...s.guns, men: s.guns.men.slice(0, seats) } } : {}) } : s, ...cars.map((c) => symbol(c, side, layer, s.designation, s.org!))];
 }
 /** Üksikult kaardile pandud jagudele lisatakse võitlejate sõidukid nende taha (jao ühine masin tuleb ainult terve struktuuri paigutamisel). */
 export function withCrewRides(org: OrgNode[], list: SymbolFeature[], side: Side, layer: string): SymbolFeature[] {
