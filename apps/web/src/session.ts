@@ -1,5 +1,5 @@
 import {
-  TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, encodeTerrain, withGo, endGame, fixUnit, jump, otherSide, parseScenario, presentStarts, serializeScenario, step, toLngLat, toLocal, viewAll, viewFor,
+  TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, encodeTerrain, endGame, fixUnit, jump, otherSide, parseScenario, presentStarts, serializeScenario, step, toLngLat, toLocal, viewAll, viewFor,
   type Advice, type OrderEntry, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Pt, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import { ruleCommand, sheetCommand, withAiMode, type AiLevel, type Odds, type TomPhase, type TomSettings } from '@tkm/engine';
