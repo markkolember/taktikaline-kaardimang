@@ -14,7 +14,7 @@ const SECTIONS: Record<string, string> = {
   env: 'D0', sit: 'D1', foe: 'D1.1', coa: 'D1.2', dng: 'D1.3', ours: 'D1.4', up: 'D2',
   bat: 'D3', troops: 'D3.1', pos: 'D3.2', man: 'D3.3', time: 'D3.4', fire: 'D3.5', fir: 'D3.5', drones: 'D3.8', orders: 'D3.6', units: 'D3.7', ammo: 'D3.9', sup: 'D4', sig: 'D5', coo: 'D6',
   // vasak serv ainult mängu ajal ja järelarutelus
-  run: 'G', adm: 'H', log: 'I', rep: 'I1', dmg: 'I2', aar: 'J', aarcmd: 'J1', aarplan: 'J2', aarord: 'J3', aarcmp: 'J4', aardmg: 'J5',
+  run: 'G', adm: 'H', log: 'I', rep: 'I1', dmg: 'I2', acts: 'I3', aar: 'J', aarcmd: 'J1', aarplan: 'J2', aarord: 'J3', aarcmp: 'J4', aardmg: 'J5',
   // parem serv
   players: 'K', games: 'L', replay: 'M', templates: 'N', org: 'P', kits: 'R', arms: 'R1', kitlist: 'R2', odds: 'R3', shown: 'S', showF: 'S1', showH: 'S2', foeStart: 'S4', layers: 'S3',
   tl: 'W', haldus: 'X',

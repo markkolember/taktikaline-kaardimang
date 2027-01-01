@@ -67,7 +67,8 @@ import { shortName } from './orgpic';
 import { countUse, frequent, type FreqTab } from './freqsym';
 import { Picker, adding, farEnough, inside } from './picker';
 import { DirRing, type RingKind, type RingState } from './dirring';
-import { copyText, formHtml as newGameHtml, gamesHtml, joinCodeHtml, loadView, saveView, type Draft as GameDraft, type JoinGame, type PlanRow } from './newgame';
+import { actsHtml, watchAskHtml, watchBoxHtml } from './watch';
+import { copyText, isWatchCode, formHtml as newGameHtml, gamesHtml, joinCodeHtml, loadView, saveView, type Draft as GameDraft, type JoinGame, type PlanRow } from './newgame';
 import { DraftSync, type Link } from './draft';
 import { baseOf, getBases, freeName, markSaved, planNameOf, renamed, retitle, nextName, saveState, setBases } from './saved';
 import { estimateHtml, estimated, foeAff, foeReal, ownAff, realHtml } from './estimate';
@@ -75,7 +76,7 @@ import { givenNow, canChange, canEdit, canPlace, canSetUp, concealed, sideNow, c
 import type { OpLink } from './plan';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
-import { fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
+import { eyeHtml, fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
 import { attachHtml, nodeSymbols, sitSideHtml, spareNodes, type SitSide } from './situation';
 import { oddsChange, oddsHtml } from './oddsview';
 import { echelonName } from './rood';
@@ -110,7 +111,7 @@ import {
   type NewGame,
 } from './session';
 import {
-  api, currentRole, currentUser, errText, leaveGuest, logout, orgNodes, orgOptions, roleLabel, setOrg, setRole, describe, showLobby, sideOfRole, startAccount,
+  api, currentRole, currentUser, errText, leaveGuest, logout, orgNodes, orgOptions, roleLabel, setOrg, setRole, describe, showLobby, sideOfRole, startAccount, showWatchLobby,
 } from './account';
 
 // ---------------------------------------------------------------- olek
@@ -277,7 +278,7 @@ function clockNow(): { html: string; late: boolean } {
   return { html: `${say(t(stage ? 'clkPlan' : 'clkThink'), c.text)}${still ? ` <small>${esc(t('pause'))}</small>` : ''}`, late: c.late };
 }
 /** Kas läbi saanud mängu saab kerida: salvestis on serveris ja külaline seda avada ei saa. */
-const canRewind = () => session instanceof ReplaySession || (session instanceof NetSession && !!state?.view.over && !currentUser()?.guest);
+const canRewind = () => session instanceof ReplaySession || (session instanceof NetSession && !!state?.view.over && !currentUser()?.guest && !session.observer);
 /**
  * Lahingu ajal kella kõrval: paus, aeglasemalt, praegune kiirus, kiiremini ja ENDEX (Markko 2026-12-30). Kui mäng on läbi,
  * kerivad samad nupud mängu tagasi ja edasi. i-täht selgitab mõlemat.
@@ -307,7 +308,7 @@ document.addEventListener('click', (e) => {
   if (d.again) void (d.again === 'plan' ? planAgain() : startOver());
 });
 /** Läbi saanud mängust uuesti (Markko 2026-12-30): tagasi plaani juurde või sama algseis kohe uueks mänguks. Külaline ise mänge ei tee. */
-const againBtns = () => (currentUser()?.guest ? '' : `<button data-again="plan" title="${esc(t('planAgainH'))}">${esc(t('planAgain'))}</button><button data-again="game" title="${esc(t('gameAgainH'))}">${esc(t('gameAgain'))}</button>`);
+const againBtns = () => (currentUser()?.guest || session?.observer ? '' : `<button data-again="plan" title="${esc(t('planAgainH'))}">${esc(t('planAgain'))}</button><button data-again="game" title="${esc(t('gameAgainH'))}">${esc(t('gameAgain'))}</button>`);
 /** Läbi saanud mängu kerimine ülaribalt. Esimene vajutus avab mängu salvestise lõpuseisust, sealt edasi käib kõik selle peal. */
 let rewinding = false;
 async function rewind(what: string) {
@@ -377,7 +378,7 @@ function renderTop() {
     <span class="grow small">${esc(busy)}</span>
     ${mode === 'plan' && !session ? `<button id="saveNow" class="savenow ${savedKind()}" title="${esc(savedText().join(' '))}">${esc(savedShort())}</button>` : ''}
     <button id="tlBtn" class="${ui.timeline ? 'on' : ''}" aria-pressed="${ui.timeline}">${esc(t('timeline'))}</button>
-    ${currentUser() ? `<button id="roleBtn" class="role" title="${esc(t('switchRole'))}" ${session instanceof ReplaySession ? 'disabled' : ''}>${esc(t('youAre'))}: <b class="${roleTint()}">${esc(roleName(session?.role ?? currentRole()))}</b><span class="un"> · ${esc(currentUser()!.username)}</span></button>
+    ${currentUser() ? `<button id="roleBtn" class="role" title="${esc(t('switchRole'))}" ${session instanceof ReplaySession ? 'disabled' : ''}>${esc(t('youAre'))}: <b class="${roleTint()}">${esc(session?.observer ? t('roleWatch') : roleName(session?.role ?? currentRole()))}</b><span class="un"> · ${esc(currentUser()!.username)}</span></button>
     <button id="logoutBtn">${esc(t('logout'))}</button>` : ''}
     <label for="langSel" class="small" style="margin:0">${esc(t('lang'))}</label>
     <select id="langSel">${LANGS.map((l) => `<option value="${l.code}" ${l.code === lang() ? 'selected' : ''}>${l.name}</option>`).join('')}</select>`;
@@ -554,7 +555,7 @@ function planSections(col?: Side): Section[] {
   const point = (id: PointId, body: string, tools = '', kids?: Section[], layer = ''): Section => ({ id, title: t(`sec_${id}`), body: `${cp(id)}${body}`, kids, drop: drop(tools, layer) });
   // TOM: kõigepealt etapp ja valmisolek; lahtimõtlemise ajal ainult olukord ja ülesanne, sest kaarti see etapp ei muuda
   const s = inTom() ? session!.tom! : null;
-  const tom: Section[] = s && (!col || col === mainCol()) ? [{ id: 'tom', title: t('tomTitle'), body: tomSectionHtml(s, session!.role.kind === 'side' ? session!.side : null, session!.isHost, !!currentUser()?.admin) }] : [];
+  const tom: Section[] = s && (!col || col === mainCol()) ? [{ id: 'tom', title: t('tomTitle'), body: tomSectionHtml(s, session!.role.kind === 'side' ? session!.side : null, session!.isHost, !!currentUser()?.admin && !session!.observer, session!.observer) }] : [];
   if (s?.phase === 'wait') return tom;
   const think = s?.phase === 'think', still = think || p.op?.stage === 'think';
   // TOM-is näeb pool admini käsku ainult lugemiseks; enda plaanis (ilma ühise mänguta) saab kirjutada mõlemad
@@ -611,7 +612,7 @@ function planSections(col?: Side): Section[] {
 }
 
 /** A. Kes ma olen: pool, ametikoht ja üksus (rolepick.ts). */
-const roleSection = (role = session?.role ?? currentRole()): Section => ({ id: 'role', title: t('sec_role'), note: roleLine(orgNodes(), role), ...(role?.kind === 'side' ? { noteSide: role.side } : {}), body: roleBarHtml(orgNodes(), role, { admin: !!currentUser()?.admin, locked: !!session, about: describe, esc }) });
+const roleSection = (role = session?.role ?? currentRole()): Section => (session?.observer ? { id: 'role', title: t('sec_role'), note: t('roleWatch'), body: `<div class="rolebar"><b class="rh">${esc(t('roleWatch'))}</b><p class="small">${esc(t('rolesWatch'))}</p></div>` } : { id: 'role', title: t('sec_role'), note: roleLine(orgNodes(), role), ...(role?.kind === 'side' ? { noteSide: role.side } : {}), body: roleBarHtml(orgNodes(), role, { admin: !!currentUser()?.admin, watch: !currentUser()?.guest, locked: !!session, about: describe, esc }) });
 
 /** Kõigi käsu punktide ühine rida: valimine, kustutamine, tagasivõtmine ja tekst kaardil. Etapi enda tööriistad on punkti all. */
 const editBar = () => `<div class="tools tbar">${[
@@ -947,7 +948,7 @@ function playSections(col?: Side): Section[] {
   return [
     roleSection(), ...(common ? [run, ...adminSection()] : []), brief,
     { id: 'own', title: t('sec_own'), body: '', kids: [{ id: 'sit', title: t('sec_sit'), body: '', kids: gameSit(col) }, { id: 'bat', title: t('sec_bat'), body: '', kids: [fir, orders, mine, ammo] }] },
-    ...(common ? [{ id: 'log', title: t('sec_log'), body: '', kids: [rep, dmg] }] : []),
+    ...(common ? [{ id: 'log', title: t('sec_log'), body: '', kids: [rep, dmg, ...(session!.observer ? [{ id: 'acts', title: t('sec_acts'), body: actsHtml((session as NetSession).acts, sc, clockAt, esc) }] : [])] }] : []),
   ];
 }
 
@@ -961,6 +962,8 @@ function adminSection(): Section[] {
   // poole valinud admin näeb ainult oma poolt, aga mängijate nähtavuse reegel jääb tema muuta
   const rule = !adm && !over && session instanceof NetSession && !!currentUser()?.admin;
   if (!state || (!adm && !save && !rule)) return [];
+  // vaatleja muudab ainult seda, kelle silmadega ta ise vaatab
+  if (session!.observer) return state.eye ? [{ id: 'adm', title: t('wtEye'), body: eyeHtml(state.eye, true, esc, 'wtEye') }] : [];
   const u = state.view.units.find((x) => x.id === gameSel);
   return [{ id: 'adm', title: t(adm || rule ? 'sec_adm' : 'snapTitle'), body: `${adm ? visionHtml(state.view.vision, state.eye!, session!.role.kind === 'admin', esc) : rule ? `<label for="gVision">${esc(t('visTitle'))}</label>${visionSelect('gVision', state.view.vision, esc)}` : ''}
     ${adm && !over && session!.isHost ? fixHtml({ paused: state.paused, on: fixing, unit: u, host: true }, esc) : ''}${save ? snapHtml(esc) : ''}` }];
@@ -1400,11 +1403,11 @@ async function changeRole(what: 'side' | 'post' | 'unit', value: string) {
  * sest mängu juhina näeb mõlemat poolt; mängijal jääb pool lukku.
  */
 function openRoles() {
-  const live = !!session, admin = !!currentUser()?.admin, can = !live || (admin && session instanceof NetSession), cur = session?.role ?? currentRole();
-  const now = cur?.kind === 'side' ? cur.side : cur ? 'admin' : '';
+  const live = !!session, admin = !!currentUser()?.admin, can = !live || (admin && session instanceof NetSession && !session.observer), cur = session?.role ?? currentRole();
+  const now = session?.observer ? 'watch' : cur?.kind === 'side' ? cur.side : cur ? 'admin' : '';
   const b = (v: string, label: Key) => `<button data-to="${v}" class="p-${v}${v === now ? ' on' : ''}" ${can && v !== now ? '' : 'disabled'}>${esc(t(label))}</button>`;
-  const dlg = dialog(`<h2>${esc(t('youAre'))}: ${esc(roleName(cur))}</h2><p>${esc(t(!can ? 'rolesLocked' : live ? 'rolesLive' : admin ? 'rolesPlan' : 'rolesPlanP'))}</p>
-    <div class="row rolepick">${b('b', 'playOwn')}${b('r', 'playFoe')}${admin ? b('admin', 'playAdmin') : ''}</div>
+  const dlg = dialog(`<h2>${esc(t('youAre'))}: ${esc(session?.observer ? t('roleWatch') : roleName(cur))}</h2><p>${esc(t(session?.observer ? 'rolesWatch' : !can ? 'rolesLocked' : live ? 'rolesLive' : admin ? 'rolesPlan' : 'rolesPlanP'))}</p>
+    <div class="row rolepick">${b('b', 'playOwn')}${b('r', 'playFoe')}${admin ? b('admin', 'playAdmin') : ''}${currentUser()?.guest ? '' : `<button data-watchgo class="p-watch${session?.observer ? ' on' : ''}" ${live ? 'disabled' : ''}>${esc(t('roleWatch'))}</button>`}</div>
     <div class="row">${live ? '' : `<button data-post>${esc(t('rolesPost'))}</button>`}<button data-x>${esc(t('close'))}</button></div>`);
   dlg.querySelectorAll<HTMLElement>('[data-to]').forEach((x) => (x.onclick = () => { dlg.close(); void (live ? switchLive(x.dataset.to!) : changeRole('side', x.dataset.to!)); }));
   dlg.querySelector<HTMLElement>('[data-post]')?.addEventListener('click', async () => { dlg.close(); if (!store.plan.op || await settle('role')) showLobby(); });
@@ -2191,13 +2194,15 @@ function renderTomSet(body: HTMLElement) {
   body.querySelectorAll<HTMLSelectElement>('[data-tomsel]').forEach((x) => (x.onchange = () => store.change((pl) => { pl.tom = { ...pl.tom, [x.dataset.tomsel!]: x.value }; })));
   document.getElementById('tomSample')?.addEventListener('click', (e) => void loadSample(e.target as HTMLElement));
 }
+/** Mitu mängijat, admini ja vaatlejat on mängus. */
+const peersHtml = () => `<p class="small">${esc(t('players'))}: <span style="color:var(--blue)">${esc(t('sideB'))} ${peers.b}</span> · <span style="color:var(--red)">${esc(t('sideR'))} ${peers.r}</span>${peers.a ? ` · ${esc(t('roleAdmin'))} ${peers.a}` : ''}${peers.v ? ` · ${esc(t('wtCount'))} ${peers.v}` : ''}</p>`;
 /** K. Uue mängu alustamine (openNewGame) ja liitumine; mängu ajal mängukood, mängijad, skoor ja lõpetamine. */
 function renderPlayers(body: HTMLElement) {
   if (!session) {
     const ids = new Set(activeIds()), count = (s: Side): [number, number] => { const l = movable(s); return [l.filter((f) => ids.has(f.id)).length, l.length]; }, act = { b: count('b'), r: count('r') };
     body.innerHTML = `
       <button id="gStart" class="on wide">${esc(t('startGame'))}</button>
-      <label for="gCode">${esc(t('ngJoinCode'))}${info('joincode', t('ngJoinCode'))}</label><div class="row"><input id="gCode" maxlength="6" autocomplete="off" value="${esc(sessionStorage.getItem('tkm-code') ?? '')}" style="text-transform:uppercase"><button id="gJoin" style="flex:none">${esc(t('join'))}</button></div>
+      <label for="gCode">${esc(t('ngJoinCode'))}${info('joincode', t('ngJoinCode'))}</label><div class="row"><input id="gCode" maxlength="8" autocomplete="off" value="${esc(sessionStorage.getItem('tkm-code') ?? '')}" style="text-transform:uppercase"><button id="gJoin" style="flex:none">${esc(t('join'))}</button></div>
       <div id="gOpen">${openGamesHtml()}</div>
       ${structureHtml(store.plan, orgNodes(), { sides: ['b', 'r'].filter((s) => mayAdd(s as Side) || movable(s as Side).length) as Side[], can: !store.locked, active: act, area: areaState() }, esc)}`;
     body.querySelector<HTMLElement>('[data-strarea]')?.addEventListener('click', () => void setArea(true));
@@ -2214,12 +2219,12 @@ function renderPlayers(body: HTMLElement) {
   const v = state?.view;
   const net = session instanceof NetSession ? session : null;
   morph(body, `
-    ${net ? `<h3>${esc(t('joinCode'))}${info('joincode', t('ngJoinCode'))}</h3>${joinCodeHtml(net.code, esc)}<p class="small">${esc(peers.ai === 'both' ? t('aiBoth') : peers.ai ? t('aiPlays') : (session.role.kind === 'admin' ? peers.b + peers.r > 0 : peerConnected()) ? t('peerJoined') : t('waiting'))}</p>
-      <p class="small">${esc(t('players'))}: <span style="color:var(--blue)">${esc(t('sideB'))} ${peers.b}</span> · <span style="color:var(--red)">${esc(t('sideR'))} ${peers.r}</span>${peers.a ? ` · ${esc(t('roleAdmin'))} ${peers.a}` : ''}</p>` : ''}
-    ${session instanceof ReplaySession ? '' : `<p class="small">${esc(roleLabel(session.role))}</p>`}
+    ${net?.observer ? `<h3>${esc(t('roleWatch'))}${info('watch', t('roleWatch'))}</h3><p class="small">${esc(t('rolesWatch'))}</p>${peersHtml()}` : net ? `<h3>${esc(t('joinCode'))}${info('joincode', t('ngJoinCode'))}</h3>${joinCodeHtml(net.code, esc)}<p class="small">${esc(peers.ai === 'both' ? t('aiBoth') : peers.ai ? t('aiPlays') : (session.role.kind === 'admin' ? peers.b + peers.r > 0 : peerConnected()) ? t('peerJoined') : t('waiting'))}</p>
+      ${peersHtml()}${currentUser()?.admin ? watchBoxHtml(net.code, net.watchCode, esc) : ''}` : ''}
+    ${session instanceof ReplaySession ? '' : `<p class="small">${esc(session.observer ? t('roleWatch') : roleLabel(session.role))}</p>`}
     <div class="score"><div class="b">${esc(t('sideB'))} ${v?.score.b ?? 0}</div><div class="r">${esc(t('sideR'))} ${v?.score.r ?? 0}</div></div>
     ${canEnd() ? `<button data-endex id="gEnd" style="width:100%;margin-top:6px">${esc(t(endSure ? 'deleteSure' : 'endNow'))}</button>` : ''}
-    <button id="gQuit" style="width:100%;margin-top:6px">${esc(t(session instanceof ReplaySession ? 'aarClose' : currentUser()?.guest ? 'gsLeave' : 'quit'))}</button>
+    <button id="gQuit" style="width:100%;margin-top:6px">${esc(t(session instanceof ReplaySession ? 'aarClose' : currentUser()?.guest || session.observer ? 'gsLeave' : 'quit'))}</button>
     ${v ? `<h3>${esc(t('weather'))}</h3><p class="small">${esc(weatherText(v.weather))}</p><p class="small">${esc(skyText(session.scenario, v.t))}</p>` : ''}`);
   $('gQuit').onclick = quitGame;
 }
@@ -3333,12 +3338,12 @@ async function showOps() {
   /** Mängu juht: kood, millega mängijad liituvad, on näha kohe valmis mängu juures, ka enne mängu käivitamist. */
   const codesHtml = (o: OpMeta) => {
     const wait = open.filter((g) => g.op === o.id && !g.started);
-    return `<div class="opcode"><h4>${esc(t('joinCode'))}</h4>${wait.map((g) => `${joinCodeHtml(g.code, esc)}<p class="small">${esc(t('opWaits'))}: ${esc(t('sideB'))} ${g.b}, ${esc(t('sideR'))} ${g.r} · ${esc(t('ocUntil').replace('{d}', dateText(g.expires)))}</p><div class="acts"><button data-oj="${esc(g.code)}" class="on" ${session ? 'disabled' : ''}>${esc(t('ocEnter'))}</button></div>`).join('')}
+    return `<div class="opcode"><h4>${esc(t('joinCode'))}</h4>${wait.map((g) => `${joinCodeHtml(g.code, esc)}<p class="small">${esc(t('opWaits'))}: ${esc(t('sideB'))} ${g.b}, ${esc(t('sideR'))} ${g.r} · ${esc(t('ocUntil').replace('{d}', dateText(g.expires)))}</p><div class="acts"><button data-oj="${esc(g.code)}" class="on" ${session ? 'disabled' : ''}>${esc(t('ocEnter'))}</button></div>${watchBoxHtml(g.code, g.watch, esc)}`).join('')}
       <p class="small">${esc(t(wait.length ? 'ocHave' : 'ocNone'))}</p><div class="acts"><button data-ocode="${o.id}" class="${wait.length ? '' : 'on'}">${esc(t(wait.length ? 'ocNew' : 'ocMake'))}</button></div></div>`;
   };
   const card = (o: OpMeta) => `<h3>${esc(o.name)}</h3><p>${o.tom ? '<span class="tag">TOM</span> ' : ''}${adm ? `<span class="tag${o.shared ? '' : ' off'}">${esc(t(o.shared ? 'gmShared' : 'gmDraft'))}</span> ` : ''}<span class="small">${esc(dateText(o.updated))}</span></p>
     ${adm ? codesHtml(o) : ''}
-    ${open.filter((g) => g.op === o.id && !(adm && !g.started)).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' || g.ai === 'both' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' || g.ai === 'both' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>`).join('')}
+    ${open.filter((g) => g.op === o.id && !(adm && !g.started)).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' || g.ai === 'both' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' || g.ai === 'both' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>${adm ? watchBoxHtml(g.code, g.watch, esc) : ''}`).join('')}
     ${o.about ? `<p class="about">${esc(o.about)}</p>` : ''}
     <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}<button data-ng="${o.id}" ${session ? 'disabled' : ''}>${esc(t('startGame'))}</button>
       ${o.tom && !adm ? '' : `<button data-gp="${o.id}" ${session ? 'disabled' : ''}>${esc(t('nmPlan'))}</button>`}${adm ? `<button data-gr="${o.id}">${esc(t('nmRename'))}</button><button data-gc="${o.id}">${esc(t('nmCopy'))}</button>` : ''}
@@ -3394,6 +3399,7 @@ async function showOps() {
     root = pane;
     all('[data-ng]', (b) => { const o = ops.find((x) => x.id === +b.dataset.ng!)!; dlg.close(); void openNewGame({ id: o.id, name: o.name, tom: !!o.tom }); });
     all('[data-ocode]', async (b) => { await makeCode(+b.dataset.ocode!); again(); });
+    all('[data-wcode]', async (b) => { if (await setWatchCode(b)) again(); });
     all('[data-oj]', (b) => { dlg.close(); void joinAs(b.dataset.oj!); });
     all('[data-po]', async (b) => { try { if (!(await settle('open'))) return; await loadOp(+b.dataset.po!); dlg.close(); } catch (e) { toast(errText(e)); } });
     all('[data-gs]', (b) => void post('/api/ops/meta', { id: +b.dataset.gs!, shared: !!b.dataset.on }));
@@ -3997,7 +4003,7 @@ document.addEventListener('click', (e) => {
 
 /** Mängu link (#join=KOOD): kood jääb meelde, kuni kasutaja on sisse loginud ja poole valinud. */
 function takeJoinLink() {
-  const m = location.hash.match(/^#join=([A-Za-z0-9]{4,6})$/);
+  const m = location.hash.match(/^#join=([A-Za-z0-9]{4,8})$/);
   if (!m) return;
   history.replaceState(null, '', location.pathname + location.search);
   sessionStorage.setItem('tkm-join', m[1].toUpperCase());
@@ -4017,10 +4023,49 @@ async function offerJoin() {
   const code = sessionStorage.getItem('tkm-join');
   if (!code || !currentRole() || session) return;
   sessionStorage.removeItem('tkm-join');
-  await joinAs(code);
+  if (!isWatchCode(code)) return joinAs(code);
+  const err = await watchGame(code);
+  if (err) showWatchLobby(err);
 }
+
+// --- Vaatleja (watch.ts): eraldi kood, mille annab admin ---
+
+/** Läheb mängu vaatama. Tagastab veateate, kui see ei õnnestunud. */
+async function watchGame(code: string): Promise<string> {
+  let s: NetSession;
+  try { s = await NetSession.watch(code); } catch (e) { return netError(e); }
+  if (session) s.close(); else { session = s; enterGame(); }
+  return '';
+}
+function askWatch() {
+  if (session) return;
+  const dlg = dialog(watchAskHtml(esc)), inp = dlg.querySelector<HTMLInputElement>('#wtIn')!, go = dlg.querySelector<HTMLButtonElement>('#wtGo')!;
+  dlg.classList.add('joinas');
+  dlg.querySelector<HTMLElement>('[data-x]')!.onclick = () => dlg.close();
+  inp.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
+  inp.focus();
+  go.onclick = async () => {
+    const code = inp.value.trim().toUpperCase();
+    go.disabled = true;
+    const err = isWatchCode(code) ? await watchGame(code) : t('wtBad');
+    if (!err) return dlg.close();
+    go.disabled = false; dlg.querySelector('.err')!.textContent = err;
+  };
+}
+/** Admin teeb või tühistab mängu vaatleja koodi. Pooleli mängus tuleb uus kood ekraanile serveri teatega. */
+async function setWatchCode(b: HTMLElement): Promise<boolean> {
+  const on = !!b.dataset.on;
+  if (!on && (await choose(t('wtOffT'), t('wtOffH'), [['yes', t('wtOff')]])) !== 'yes') return false;
+  try { await api('/api/games/watch', { code: b.dataset.wcode, on }); return true; } catch (e) { toast(errText(e)); return false; }
+}
+document.addEventListener('click', (e) => {
+  const x = e.target as HTMLElement, w = x.closest?.<HTMLElement>('#right [data-wcode]');
+  if (w) void setWatchCode(w);
+  if (x.closest?.('[data-watchgo]')) { x.closest('dialog')?.close(); askWatch(); }
+});
 /** Liitumisel valitakse kõigepealt pool, ametikoht ja üksus: mängu ajal poolt vahetada ei saa. Pakutakse praegust rolli. */
 async function joinAs(code: string) {
+  if (isWatchCode(code)) { const err = await watchGame(code); if (err) toast(err); return; }
   const own = currentRole();
   if (!own) return showLobby();
   if (!/^[A-Z0-9]{4,6}$/.test(code)) return toast(t('joinCode'));
@@ -4113,6 +4158,7 @@ async function startSnap(id: number) {
   enterGame();
 }
 async function joinGame(code: string) {
+  if (isWatchCode(code)) { const err = await watchGame(code); if (err) toast(err); return; }
   const role = currentRole();
   if (!role) return showLobby();
   if (!/^[A-Z0-9]{4,6}$/.test(code)) return toast(t('joinCode'));
@@ -4247,7 +4293,7 @@ function renderTomWait() {
   if (!waiting) wait?.remove();
   if (waiting) {
     if (!wait) { wait = document.createElement('div'); wait.id = 'tomwait'; $('app').appendChild(wait); }
-    morph(wait, tomWaitHtml(s, (session as NetSession).code, session!.isHost));
+    morph(wait, tomWaitHtml(s, session!.observer ? '' : (session as NetSession).code, session!.isHost));
     const on = (id: string, fn: () => void) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
     on('tomStart', () => session?.control({ paused: false }));
     on('tomLeave', quitGame);
@@ -4372,6 +4418,8 @@ function bindInfo() {
       if (before && !peerConnected()) toast(t('peerLeft'));
     }
     if (k === 'error' && text) toast(errText(new Error(text)));
+    // kood tühistati: mängu seisu enam ei tule
+    if (k === 'error' && text === 'watchEnded') return quitGame();
     if (k === 'saved') toast(t('snapSaved').replace('{n}', text ?? ''));
     if (k === 'reconnecting') toast(t('reconnecting'));
     if (k === 'reconnected') {
@@ -4418,7 +4466,7 @@ function showOver() {
   el.id = 'banner';
   // klõps ülariba kerimisnupul läheb siit edasi salvestisse
   el.innerHTML = `<div>${overHtml(state!.view, session!.role.kind === 'admin', reports, clockAt, esc)}${canRewind() ? `<p class="small">${esc(t('endexNext'))}</p>` : ''}
-    <div class="row">${session instanceof NetSession && !currentUser()?.guest ? `<button id="bnAar">${esc(t('aarTitle'))}</button>` : ''}<button id="bnMap">${esc(t('lookMap'))}</button>${againBtns()}<button id="bnOk" class="on">${esc(t('gsLeave'))}</button></div></div>`;
+    <div class="row">${session instanceof NetSession && !currentUser()?.guest && !session.observer ? `<button id="bnAar">${esc(t('aarTitle'))}</button>` : ''}<button id="bnMap">${esc(t('lookMap'))}</button>${againBtns()}<button id="bnOk" class="on">${esc(t('gsLeave'))}</button></div></div>`;
   $('map').appendChild(el);
   $('bnMap').onclick = () => el.remove();
   $('bnOk').onclick = quitGame;
@@ -4677,7 +4725,7 @@ function renderWho() {
   if (!el) { el = document.createElement('div'); el.id = 'whoami'; topRow().appendChild(el); }
   const r = session.role, eye = state?.eye, adm = r.kind === 'admin';
   const sees = eye && mode === 'play' ? ` · ${t('youSee')}: ${t(`eye_${eye.vision}`)}${adm && eye.vision !== 'all' ? ` (${t(eye.side === 'b' ? 'sideB' : 'sideR')})` : ''}` : '';
-  const text = (adm ? t('whoAdmin') : `${t(eye ? 'whoBoth' : 'whoPlayer')} · ${roleLabel(r)}`) + sees;
+  const text = (session.observer ? t('whoWatch') : adm ? t('whoAdmin') : `${t(eye ? 'whoBoth' : 'whoPlayer')} · ${roleLabel(r)}`) + sees;
   el.className = adm ? 'adm' : r.kind === 'side' ? `p-${r.side}` : '';
   el.classList.add('tile');
   morph(el, `<span class="sm">${esc(text)}</span><span class="big" aria-hidden="true">${esc(text)}</span>`);

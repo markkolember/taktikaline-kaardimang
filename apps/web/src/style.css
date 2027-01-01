@@ -650,7 +650,7 @@ dialog.newgame .ng-h { display: flex; align-items: center; gap: 8px; margin: 16p
 .opcode { border: 1px solid var(--acc); border-radius: 8px; padding: 8px 10px; margin: 8px 0; } .opcode h4 { margin: 0 0 4px; } .opcode p { margin: 4px 0; } .opcode > .code + .codeacts { justify-content: center; }
 dialog.codebox { text-align: center; } dialog.codebox .code { font-size: 44px; margin: 14px 0; }
 button.mini { font-size: 11px; padding: 2px 8px; }
-#gate .codein { text-transform: uppercase; font: 700 24px/1.2 ui-monospace, monospace; letter-spacing: 6px; text-align: center; } #gate .how { margin: 14px 0 0; padding-left: 20px; } #gate .how li { margin: 3px 0; }
+#gate .codein, .joinas .codein { text-transform: uppercase; font: 700 24px/1.2 ui-monospace, monospace; letter-spacing: 6px; text-align: center; } #gate .how { margin: 14px 0 0; padding-left: 20px; } #gate .how li { margin: 3px 0; }
 /* üksuse menüü: kas üksus on päris või oletatav ja minu hinnang; ülariba silt „Oled“ */
 .estline { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; font-weight: 600; } .estline span:first-of-type { min-width: 0; }
 .estline.est > i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--acc); color: #201600; font: bold 14px/20px Arial, sans-serif; text-align: center; }
@@ -703,3 +703,7 @@ body.hide-right.pins-right #right .halbtn { display: none; }
 @media (max-width: 1150px) { .strcols { grid-template-columns: minmax(0, 1fr); } }
 .hal .note { border-left: 3px solid var(--acc); background: #161f24; padding: 8px 10px; margin: 8px 0; max-width: 760px; } .hstop { margin: auto; padding: 20px; text-align: center; }
 @media (max-width: 800px) { body.haldus { overflow: auto; } .hal, .hcols, .hleft, .hright, .hbody { display: block; } .hal > header { flex-wrap: wrap; } .hleft { border-right: 0; } .hlist { max-height: none; } .hal .tree { height: 36vh; } .hright > .acts.end { position: sticky; bottom: 0; background: var(--panel); } .hal button { min-height: 38px; } }
+/* Vaatleja: väiksem nupp poolte ja mängu juhi kõrval; admini kast koodiga */
+#left .rolebar .rs .p-watch, .rolepick .p-watch { flex: 0 1 auto; align-self: center; min-height: 28px; padding: 3px 8px; font-size: 12px; font-weight: 400; }
+#gate .sides .sw { flex: 0 1 auto; align-self: center; min-height: 30px; padding: 3px 10px; font-size: 12px; }
+.watchbox { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; } .watchbox h4 { margin: 0 0 4px; } .watchbox p { margin: 4px 0; } .watchbox .code { font-size: 22px; letter-spacing: 3px; }
