@@ -1,7 +1,7 @@
 import { info } from './help';
 import {
   FORCES, SCHEMES, Terrain, applyScheme, layColumn, schemeOf, UNITS, bboxSize, canEnter, forceOf, forcePack, terrainAt, toLngLat, toLocal,
-  type EnemySheet, type ForceKey, type ForceSize, type Pt, type SchemeKey, type SchemeResult, type Side, type Tactic, type TerrainGrid, type UnitType,
+  type EnemySheet, type SheetKey, type ForceKey, type ForceSize, type Pt, type SchemeKey, type SchemeResult, type Side, type Tactic, type TerrainGrid, type UnitType,
 } from '@tkm/engine';
 import { t } from './i18n';
 import { nearestCell } from './tom';
@@ -13,7 +13,7 @@ import { planTerrain, uid, type GraphicFeature, type GraphicType, type LngLat, t
 
 export interface ForcePick { key: ForceKey; side: Side; size: ForceSize; coy: number; /** Vastase leht, mille järgi komplekt tehakse; puudumisel vaikeväärtused. */ sheet?: EnemySheet; /** Tüüpskeem (schemes.ts); tühi = lihtne rivi. */ scheme?: SchemeKey | '' }
 export const forcePick: ForcePick = { key: 'motor', side: 'r', size: 'coy', coy: 1 };
-export interface SavedTemplate { id: number; name: string; units: number; updated: number; shared: boolean; mine: boolean; /** Looja nimi; vanadel mallidel puudub. */ by: string | null }
+export interface SavedTemplate { id: number; name: string; units: number; updated: number; shared: boolean; mine: boolean; /** Looja nimi; vanadel mallidel puudub. */ by: string | null; /** Liik, mille juurde malli taktika kuulub; puudub vanadel ja mängija enda mallidel. */ base?: SheetKey | null }
 
 const opt = (v: string | number, label: string, on: boolean) => `<option value="${v}" ${on ? 'selected' : ''}>${label}</option>`;
 

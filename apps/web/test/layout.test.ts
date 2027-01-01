@@ -759,6 +759,83 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 90_000);
 
+  // Markko 2027-01-01: struktuure ja taktikaid hallatakse eraldi vahekaardil, mõlemal poolel samad väljad.
+  it.each([[1400, 850], [390, 844]])('haldus eraldi vahekaardil: struktuur, taktika, koopia ja avatud plaan, ekraan %i x %i', async (width, height) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }), errors: string[] = [];
+    ctx.setDefaultTimeout(8000);
+    await ownAdmin(ctx, `haldus${width}`);
+    for (const key of ['motor', 'own']) await ctx.request.post(`${base}/api/enemy/reset`, { data: { key } });
+    const org0 = (await (await ctx.request.get(`${base}/api/org`)).json()).nodes;
+    await ctx.addInitScript((p: string) => {
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' }));
+      if (!localStorage.getItem('tkm-plan')) localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Halduse plaan', enemy: undefined, doctrine: {} }));
+    const map = await ctx.newPage();
+    map.on('pageerror', (e: Error) => errors.push(e.message));
+    await map.goto(base);
+    await map.waitForSelector('#rHal', { state: 'attached' });
+    const [page] = await Promise.all([ctx.waitForEvent('page'), map.locator('#rHal').evaluate((e: HTMLElement) => e.click())]);
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    const plan = () => map.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!)), act = (x: string) => page.locator(`.hright [data-do="${x}"]`);
+    const set = async (k: string, v: string) => { const f = page.locator(`[data-k="${k}"]`); await f.fill(v); await f.blur(); };
+    const shot = async (n: string) => { if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/haldus-${n}-${width}.png` }); };
+    const faults = () => page.evaluate(() => {
+      const out: string[] = [];
+      if (document.documentElement.scrollWidth > innerWidth) out.push(`leht on laiem kui ekraan: ${document.documentElement.scrollWidth}`);
+      for (const b of document.querySelectorAll<HTMLElement>('#hal button, #hal label.f')) if (b.scrollWidth > b.clientWidth + 1) out.push(`„${b.textContent}“ ei mahu ära`);
+      for (const x of document.querySelectorAll<HTMLElement>('.hright input, .hright select, .hright button')) { const r = x.getBoundingClientRect(); if (r.width && r.right > innerWidth + 1) out.push(`väli ${x.id || x.dataset.k || x.textContent} ulatub üle ääre`); }
+      return out;
+    });
+    await expect.poll(() => page.locator('#halMap').textContent()).toContain('Halduse plaan');
+    // sinised: valmis tüübi puud muuta ei saa, taktika väljad on samad mis punastel
+    await shot('sinine-tuup'); expect(await faults()).toEqual([]);
+    expect(await page.locator('#oeName').isDisabled()).toBe(true);
+    await page.click('[data-t="tac"]'); expect(await faults()).toEqual([]);
+    expect(await page.locator('#halOwn').count()).toBe(1);
+    const fields = () => page.locator('.hbody [data-k], .hbody [data-use]').evaluateAll((l: HTMLElement[]) => l.map((x) => x.dataset.k ?? x.dataset.use));
+    const blue = await fields(); await shot('sinine-taktika');
+    await page.click('[data-hs="r"]'); await page.locator('[data-p="key:motor"].on').waitFor();
+    expect(await fields()).toEqual(blue);
+    // punased: arvud muudavad kohe puud, salvestamata muudatus küsib enne ära viskamist üle
+    await page.click('[data-t="str"]'); await set('structure.coys', '2');
+    expect(await page.locator('.tree .k-coy', { hasText: 'motolaskur' }).count()).toBe(2); await shot('punane-struktuur'); expect(await faults()).toEqual([]);
+    await page.click('[data-p="key:airborne"]'); expect(await page.locator('[data-p="key:airborne"]').textContent()).toContain('kaotsi');
+    await page.click('[data-t="tac"]'); await set('attack.width', '700'); await shot('punane-taktika');
+    await act('save').click(); await expect.poll(() => page.locator('#toast').textContent()).toBe('Salvestatud.');
+    expect((await plan()).enemy?.r).toBeUndefined(); // salvestamine avatud plaani ei muuda
+    await act('use').click();
+    await expect.poll(async () => { const p = await plan(); return [p.doctrine?.r, p.enemy?.r?.sheet.attack.width]; }).toEqual(['motor', 700]);
+    // koopia: puu on muudetav, algne jääb alles
+    await act('copyAll').click(); await page.locator('[data-p^="tpl:"].on').waitFor();
+    await page.click('[data-t="str"]'); await page.locator('.tree .k-coy .nm', { hasText: 'motolaskur' }).first().click();
+    await page.fill('#oeName', 'Proovikompanii'); await page.locator('#oeName').blur(); await page.click('[data-add="plt"]');
+    expect(await page.locator('.hname').textContent()).toContain('koopia'); expect(await faults()).toEqual([]); await shot('koopia');
+    await act('save').click(); await expect.poll(() => page.locator('#toast').textContent()).toBe('Salvestatud.');
+    const tpl = (await (await ctx.request.get(`${base}/api/org/templates`)).json()).templates.find((x: any) => x.mine), got = await (await ctx.request.post(`${base}/api/org/templates/get`, { data: { id: tpl.id } })).json();
+    expect([tpl.base, got.sheet.attack.width, got.nodes.some((n: any) => n.name.startsWith('Proovikompanii'))]).toEqual(['motor', 700, true]);
+    // kasutuselevõtt asendab ainult punaste struktuuri, teine vajutus kinnitab
+    await act('live').click(); await act('live').click();
+    await expect.poll(async () => (await (await ctx.request.get(`${base}/api/org`)).json()).nodes.some((n: any) => n.side === 'r' && n.name.startsWith('Proovikompanii'))).toBe(true);
+    const org1 = (await (await ctx.request.get(`${base}/api/org`)).json()).nodes;
+    expect(org1.filter((n: any) => n.side === 'b')).toEqual(org0.filter((n: any) => n.side === 'b'));
+    // mängu struktuur: salvestamine ei puutu teist poolt
+    await page.click('[data-p="live"]'); await page.locator('[data-p="live"].on').waitFor();
+    await page.fill('#oeName', 'Punaste pataljon'); await page.locator('#oeName').blur(); await act('save').click();
+    await expect.poll(async () => { const n = (await (await ctx.request.get(`${base}/api/org`)).json()).nodes; return [n.find((x: any) => x.id === 'r').name, n.filter((x: any) => x.side === 'b').length]; }).toEqual(['Punaste pataljon', org0.filter((n: any) => n.side === 'b').length]);
+    // omade salvestatud taktika jõuab plaani
+    await page.click('[data-hs="b"]'); await page.click('[data-t="tac"]'); await set('defend.width', '1200'); await act('use').click();
+    await expect.poll(async () => (await plan()).enemy?.b?.sheet.defend.width).toBe(1200);
+    expect((await plan()).doctrine.b).toBe('own');
+    // mängija halduse lehte kasutada ei saa
+    await ctx.request.post(`${base}/api/org/import`, { data: { nodes: org0 } });
+    for (const key of ['motor', 'own']) await ctx.request.post(`${base}/api/enemy/reset`, { data: { key } });
+    await ctx.request.post(`${base}/api/admin/users`, { data: { username: `hmangija${width}` } });
+    await ctx.request.post(`${base}/api/login`, { data: { username: `hmangija${width}`, password: `hmangija${width}` } });
+    await page.goto(`${base}/haldus.html`); await expect.poll(() => page.locator('#hal').textContent()).toContain('ainult adminile');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
   // Markko 2026-12-27: mäng algab ühest aknast (nimi, tähtaeg, avalik või privaatne, plaan, struktuur) ja kood on nähtaval.
   it.each([[1400, 850], [390, 844]])('„Alusta mängu“ aken ja koodiga liitumine, ekraan %i x %i', async (width, height) => {
     const errors: string[] = [], plan = { ...presetPlan('defend', blankTerrain()), name: `Kaitse ${width}` };

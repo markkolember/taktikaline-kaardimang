@@ -17,7 +17,7 @@ const SECTIONS: Record<string, string> = {
   run: 'G', adm: 'H', log: 'I', rep: 'I1', dmg: 'I2', aar: 'J', aarcmd: 'J1', aarplan: 'J2', aarord: 'J3', aarcmp: 'J4', aardmg: 'J5',
   // parem serv
   players: 'K', games: 'L', replay: 'M', templates: 'N', org: 'P', kits: 'R', arms: 'R1', kitlist: 'R2', odds: 'R3', shown: 'S', showF: 'S1', showH: 'S2', foeStart: 'S4', layers: 'S3',
-  tl: 'W',
+  tl: 'W', haldus: 'X',
   setup: 'T', area: 'T1', rules: 'T2', tomset: 'T3', config: 'T4', file: 'T5', props: 'V',
 };
 
@@ -37,7 +37,7 @@ const OTHER: Record<string, string> = {
   relief: 'T4.1', exag: 'T4.2', buildings3d: 'T4.3', symbolSize: 'T4.5', levels: 'T4.6',
   'arm.range': 'R1.1', 'arm.minRange': 'R1.2', 'arm.lob': 'R1.3', 'arm.effect': 'R1.4', 'arm.harass': 'R1.5', 'arm.area': 'R1.6',
   'arm.trees': 'R1.7', 'arm.dug': 'R1.8', 'arm.air': 'R1.9', 'arm.norm': 'R1.10', 'arm.dos': 'R1.11', 'arm.refill': 'R1.12',
-  forces: 'N1', tpl: 'N2', lead: 'P1', pair: 'P2', addBde: 'P3', oeCount: 'P4', oeUnder: 'P5', enemy: 'P6', enStr: 'P6.1', enArms: 'P6.2', enGo: 'P6.3', enMarch: 'P6.4', enAttack: 'P6.5', enDefend: 'P6.6', 'arm.far': 'R1.13',
+  haldus: 'X', forces: 'N1', tpl: 'N2', lead: 'P1', pair: 'P2', addBde: 'P3', oeCount: 'P4', oeUnder: 'P5', enemy: 'P6', enStr: 'P6.1', enArms: 'P6.2', enGo: 'P6.3', enMarch: 'P6.4', enAttack: 'P6.5', enDefend: 'P6.6', 'arm.far': 'R1.13',
   kit: 'R2.1', kitN: 'R2.2', kitRng: 'R2.3', kitEff: 'R2.4', kitCap: 'R2.5', kitNote: 'R2.6', kitSum: 'R2.7',
 };
 

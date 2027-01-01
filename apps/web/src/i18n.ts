@@ -285,6 +285,12 @@ const et = {
   supp: 'Mahasurumine', ammo: 'Laskemoon', dug: 'Kaevumine', range: 'Tuleulatus', vision: 'Nähtavus praegu', task: 'Tegevus', lastSeen: 'Viimati nähtud',
   // masinad, tüüpüksused ja arvuti taktika
   ut_tank: 'Tank', ut_eng: 'Pioneerid', ut_mor81: '81/82 mm miinipilduja', ut_ags: 'Automaatgranaadiheitja (AGM)', doc_custom: 'Taktikaleht',
+  // halduse leht (haldus.ts)
+  halTitle: 'Haldus', halOpen: 'Haldus: struktuurid ja taktika ↗', halPick: 'Pool, tüüp ja üksus', halLive: 'Mängu struktuur', halLiveN: 'praegu kasutusel', halTypes: 'Valmis tüübid', halCopies: 'Koopiad ja salvestatud', halNone: 'Koopiaid veel ei ole.', halChanged: 'muudetud', halNoSide: 'pool valimata',
+  halFixed: 'Valmis tüübi üksusi siin muuta ei saa. Vajuta „Tee koopia“ ja muuda koopiat.', halNotMine: 'Selle on salvestanud teine kasutaja. Muutmiseks tee koopia.', halNoTac: 'Taktika kuulub tüübi juurde. Vali vasakult valmis tüüp või koopia.', halTacFor: 'Taktika kehtib tervele tüübile; laius ja sügavus on ühe kompanii kohta. Arvuti järgib seda, kui ta juhib seda poolt.',
+  halOwn: 'Siniste tüüptaktikat ei ole veel tehtud: väljadel on mängu üldised arvud. Kuni sa midagi ei salvesta, juhib arvuti siniseid üldiste reeglitega.', halSheets: 'Kolonni elemendid ja lahingurivi täpsemalt.', doc_own: 'Omade taktika',
+  halMap: 'Avatud plaan: {n}', halMapBusy: 'Kaart on lahti, aga plaani reegleid praegu muuta ei saa ({n})', halNoMap: 'Kaarti ei ole lahti', halToMap: 'Ava kaart', halToLive: 'Võta struktuur kasutusele', halLiveSure: 'Asendab mängu struktuuri. Kindel?',
+  halSaved: 'Salvestatud.', halCopied: 'Koopia on tehtud ja salvestatud.', halUsed: 'Taktika on avatud plaanis.', halUseFail: 'Avatud plaani ei saanud muuta.', halLogin: 'Logi kaardi lehel sisse ja ava haldus uuesti.', halAdminOnly: 'Haldus on ainult adminile.',
   // vastase leht (enemyedit.ts)
   enTitle: 'Vastane', enBtn: 'Vastane: struktuur, relvastus, taktika', en_motor: 'Motolaskurpataljon', en_airborne: 'Õhudessantpataljon', enStrT: 'Struktuur', enArmsT: 'Relvastus', enTacT: 'Taktika',
   enBase: 'Põhikoosseis', enSup: 'Tuletoetus', enExtra: 'Juhtimine ja tugevdused',
@@ -766,6 +772,12 @@ const en: Partial<Record<Key, string>> = {
   st_auto: 'computer controlled', st_pinned: 'pinned', st_fire: 'firing', st_mission: 'fire mission', st_moving: 'moving', st_dug: 'dug in', st_shelter: 'in fortification', st_idle: 'stationary',
   supp: 'Suppression', ammo: 'Ammunition', dug: 'Dug in', range: 'Weapon range', vision: 'Current visibility', task: 'Activity', lastSeen: 'Last seen',
   ut_tank: 'Tank', ut_eng: 'Engineers', ut_mor81: '81/82 mm mortar', ut_ags: 'Automatic grenade launcher', doc_custom: 'Tactics sheet',
+  // admin page (haldus.ts)
+  halTitle: 'Administration', halOpen: 'Administration: structures and tactics ↗', halPick: 'Side, type and unit', halLive: 'Structure in the game', halLiveN: 'in use now', halTypes: 'Ready-made types', halCopies: 'Copies and saved', halNone: 'No copies yet.', halChanged: 'changed', halNoSide: 'no side set',
+  halFixed: 'Units of a ready-made type cannot be changed here. Make a copy and change that.', halNotMine: 'Saved by another user. Make a copy to change it.', halNoTac: 'Tactics belong to a type. Pick a ready-made type or a copy on the left.', halTacFor: 'The tactics apply to the whole type; width and depth are per company. The computer follows them when it commands this side.',
+  halOwn: 'Blue has no typical tactics yet: the fields show the general numbers of the game. Until you save something, the computer commands blue by the general rules.', halSheets: 'Column elements and battle line in detail.', doc_own: 'Own tactics',
+  halMap: 'Open plan: {n}', halMapBusy: 'The map is open, but the plan rules cannot be changed now ({n})', halNoMap: 'No map is open', halToMap: 'Open the map', halToLive: 'Put structure into use', halLiveSure: 'Replaces the game structure. Sure?',
+  halSaved: 'Saved.', halCopied: 'Copy made and saved.', halUsed: 'The tactics are in the open plan.', halUseFail: 'The open plan could not be changed.', halLogin: 'Log in on the map page and open this page again.', halAdminOnly: 'This page is for admins only.',
   // enemy sheet (enemyedit.ts)
   enTitle: 'Enemy', enBtn: 'Enemy: structure, weapons, tactics', en_motor: 'Motor rifle battalion', en_airborne: 'Airborne battalion', enStrT: 'Structure', enArmsT: 'Weapons', enTacT: 'Tactics',
   enBase: 'Main body', enSup: 'Fire support', enExtra: 'Command and reinforcements',

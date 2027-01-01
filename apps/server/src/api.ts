@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { copyName, shortName } from './names.js';
 import { randomBytes, randomInt } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { BRIEF_TIERS, tiersOf, isEnemyKey, parseEnemy, ORG_KINDS, coverReplay, parseRole, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
+import { BRIEF_TIERS, tiersOf, isEnemyKey, isSheetKey, parseEnemy, ORG_KINDS, coverReplay, parseRole, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, guestName, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
@@ -463,7 +463,7 @@ export class Api {
         if (act === 'get') {
           const f = forceOf(b.key), saved = f ? null : seen(Number(b.id)), nodes = f ? forceOrg(f, 'b', isEnemyKey(f.key) ? this.db.enemies()[f.key].sheet : undefined) : saved?.nodes;
           if (!nodes) throw new HttpError(404, 'noTemplate');
-          return send(200, { nodes, name: f ? f.et : saved!.name });
+          return send(200, { nodes, name: f ? f.et : saved!.name, ...(f ? {} : this.db.forceSheet(Number(b.id))) });
         }
         // malli salvestamine redaktorist: sõlmed kaasas, id puudub = uus mall, id = olemasoleva muutmine
         if (act === 'put') {
@@ -476,8 +476,13 @@ export class Api {
             const mine = orgToSide(validateOrg([...(Array.isArray(b.nodes) ? b.nodes : []).filter((n: any) => n?.side === 'b'), { id: 'r', side: 'r', parent: null, kind: 'bn', name: '-' }]).filter((n) => n.side === 'b'), 'b');
             nodes = mine;
           } catch { throw new HttpError(400, 'badOrg'); }
-          if (!this.db.putOrgTemplate(u.id, id, name, nodes)) throw new HttpError(404, 'noTemplate');
-          return send(200, { templates: this.templatesFor(u) });
+          const sheet = b.sheet === undefined ? null : b.sheet;
+          // taktikaleht malli juures on mängu juhi asi (haldusleht); ilma leheta salvestamine olemasolevat lehte ei muuda
+          if (sheet) { needAdmin(); if (!isSheetKey(b.base) || typeof sheet !== 'object') throw new HttpError(400, 'badRequest'); }
+          const tpl = this.db.putOrgTemplate(u.id, id, name, nodes);
+          if (tpl == null) throw new HttpError(404, 'noTemplate');
+          if (sheet) this.db.putForceSheet(tpl, b.base, parseEnemy(b.base, sheet));
+          return send(200, { id: tpl, templates: this.templatesFor(u) });
         }
         if (!side) throw new HttpError(400, 'badRequest');
         if (act === 'save') {
@@ -504,7 +509,7 @@ export class Api {
       if (route === 'POST /api/enemy/save' || route === 'POST /api/enemy/reset') {
         needAdmin();
         const b = await body(req);
-        if (!isEnemyKey(b.key)) throw new HttpError(400, 'badRequest');
+        if (!isSheetKey(b.key)) throw new HttpError(400, 'badRequest');
         if (route.endsWith('reset')) this.db.resetEnemy(b.key);
         else { if (!b.sheet || typeof b.sheet !== 'object') throw new HttpError(400, 'badRequest'); this.db.saveEnemy(b.key, parseEnemy(b.key, b.sheet)); }
         return send(200, { enemy: this.db.enemies() });

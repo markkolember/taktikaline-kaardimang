@@ -15,6 +15,13 @@ import { ROAD_KINDS, routeCost, type RoadKind, type RoadUse, type RoutePref } fr
 export const ENEMY_KEYS = ['motor', 'airborne'] as const;
 export type EnemyKey = (typeof ENEMY_KEYS)[number];
 export const isEnemyKey = (k: unknown): k is EnemyKey => ENEMY_KEYS.includes(k as EnemyKey);
+/** Lehed mõlemal poolel: vastase liigid ja omad. Väljad on samad; omade lehel struktuuri arve ei kasutata, nende puu on mallis (forces.ts). */
+export const SHEET_KEYS = [...ENEMY_KEYS, 'own'] as const;
+export type SheetKey = (typeof SHEET_KEYS)[number];
+export const isSheetKey = (k: unknown): k is SheetKey => SHEET_KEYS.includes(k as SheetKey);
+export const sheetSide = (k: SheetKey): Side => (k === 'own' ? 'b' : 'r');
+/** Jao masin, mille järgi piiratakse maha tulevate meeste arv. */
+const rideOf = (k: SheetKey): UnitType => (k === 'motor' ? 'mtlb' : k === 'airborne' ? 'bmd2' : 'sisu');
 
 // --- Struktuur ---
 
@@ -83,7 +90,7 @@ export type Phase = (typeof PHASES)[number];
 const roads = (large: RoadUse, small: RoadUse, gravel: RoadUse, track: RoadUse): Record<RoadKind, RoadUse> => ({ large, small, gravel, track });
 const land = (open: RoadUse, forest: RoadUse, swamp: RoadUse, water: RoadUse, town: RoadUse): Record<Land, RoadUse> => ({ open, forest, swamp, water, town });
 
-const DEFAULTS: Record<EnemyKey, EnemySheet> = {
+const DEFAULTS: Record<SheetKey, EnemySheet> = {
   motor: {
     structure: { coys: 3, plts: 3, sqds: 3, men: 7, tanks: 0, ags: 1, coyTubes: 0, coyCal: 81, bnMor: 3, bnTubes: 3, bnCal: 120, hq: 1, tankCoy: 0, guns: 2, at: 2, recon: 3 },
     arms: {}, go: {},
@@ -98,8 +105,16 @@ const DEFAULTS: Record<EnemyKey, EnemySheet> = {
     attack: { width: 600, gap: 120, echelons: 1, depth: 300, deployAt: 1000, dismount: 400, prep: 2, commitLoss: 30, flank: 800, hide: 75, roads: roads(1, 1, 1, 1), land: land(1, 1, 1, 1, 1) },
     defend: { width: 1000, depth: 300, echelons: 2, hide: 50, roads: roads(1, 1, 1, 1), land: land(1, 2, 0, 0, 1) },
   },
+  // omad: neutraalne lähtekoht mängu üldistest reeglitest (arrange.ts general), MITTE tüüptaktika. Kehtib alles siis, kui admin lehe salvestab.
+  own: {
+    structure: { coys: 3, plts: 3, sqds: 3, men: 8, tanks: 0, ags: 0, coyTubes: 0, coyCal: 81, bnMor: 0, bnTubes: 4, bnCal: 120, hq: 0, tankCoy: 0, guns: 0, at: 0, recon: 0 },
+    arms: {}, go: {},
+    march: { files: 1, spacing: 50, pltGap: 150, scout: 400, hide: 0, roads: roads(1, 1, 1, 1), land: land(1, 1, 1, 1, 1) },
+    attack: { width: 600, gap: 100, echelons: 1, depth: 300, deployAt: 1000, dismount: 400, prep: 0, commitLoss: 30, flank: 0, hide: 0, roads: roads(1, 1, 1, 1), land: land(1, 1, 1, 1, 1) },
+    defend: { width: 1000, depth: 300, echelons: 1, hide: 0, roads: roads(1, 1, 1, 1), land: land(1, 1, 1, 1, 1) },
+  },
 };
-export const defaultEnemy = (key: EnemyKey): EnemySheet => structuredClone(DEFAULTS[key]);
+export const defaultEnemy = (key: SheetKey): EnemySheet => structuredClone(DEFAULTS[key]);
 
 /** Üksuse liigid, mida selle lehe järgi kaardile tuleb: neid näidatakse relvastuse juures. */
 export function enemyTypes(key: EnemyKey, s: EnemyStructure): UnitType[] {
@@ -116,19 +131,19 @@ const nums = <T extends object>(raw: any, limits: Record<string, [number, number
 const uses = <K extends string>(raw: any, keys: readonly K[], def: Record<K, RoadUse>) => Object.fromEntries(keys.map((k) => [k, num(raw?.[k], [0, 2], def[k])])) as Record<K, RoadUse>;
 
 /** Loeb lehe brauserist või andmebaasist. Puuduv või vigane väärtus asendub vaikeväärtusega, nii et vana leht töötab ka uute väljadega. */
-export function parseEnemy(key: EnemyKey, raw: unknown): EnemySheet {
+export function parseEnemy(key: SheetKey, raw: unknown): EnemySheet {
   const r = (raw ?? {}) as any, d = DEFAULTS[key];
   const structure = nums(r.structure, STRUCTURE_LIMITS, d.structure) as EnemyStructure;
   for (const k of ['coyCal', 'bnCal'] as const) structure[k] = structure[k] < 100 ? 81 : 120;
   // jagu peab oma masinasse mahtuma
-  structure.men = Math.min(structure.men, UNITS[key === 'motor' ? 'mtlb' : 'bmd2'].seats);
+  structure.men = Math.min(structure.men, UNITS[rideOf(key)].seats);
   const phase = <P extends Phase>(p: P) => ({ ...nums(r[p], PHASE_LIMITS[p], d[p]), roads: uses(r[p]?.roads, ROAD_KINDS, d[p].roads), land: uses(r[p]?.land, LANDS, d[p].land) }) as EnemySheet[P];
   return { structure, arms: parseArms(r.arms) ?? {}, go: parseGo(r.go) ?? {}, march: phase('march'), attack: phase('attack'), defend: phase('defend') };
 }
 /** Stsenaariumi või plaani koopiad poolte kaupa. */
 export function parseEnemies(raw: unknown): Scenario['enemy'] {
   const out: NonNullable<Scenario['enemy']> = {};
-  for (const s of ['b', 'r'] as Side[]) { const v = (raw as any)?.[s]; if (v && typeof v === 'object' && isEnemyKey(v.key)) out[s] = { key: v.key, sheet: parseEnemy(v.key, v.sheet) }; }
+  for (const s of ['b', 'r'] as Side[]) { const v = (raw as any)?.[s]; if (v && typeof v === 'object' && isSheetKey(v.key)) out[s] = { key: v.key, sheet: parseEnemy(v.key, v.sheet) }; }
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -161,7 +176,7 @@ export function withGo(g: TerrainGrid, go: GoSet | undefined): TerrainGrid {
  * Plaani osad, mida leht muudab: poole taktika ja lehe koopia ning relvastus ja läbivus. Relvastus kehtib plaanis üksuse liigi kaupa,
  * seega jäävad alles nende liikide väärtused, mida lehel ei muudetud.
  */
-export function applyEnemy<P extends Pick<Scenario, 'doctrine' | 'enemy' | 'arms' | 'go'>>(p: P, side: Side, key: EnemyKey, sheet: EnemySheet): P {
+export function applyEnemy<P extends Pick<Scenario, 'doctrine' | 'enemy' | 'arms' | 'go'>>(p: P, side: Side, key: SheetKey, sheet: EnemySheet): P {
   const old = p.enemy?.[side]?.sheet, arms: ArmsSet = { ...p.arms }, go: GoSet = { ...p.go };
   // eelmise koopia muudatused lähevad ära, plaanis käsitsi muudetu jääb
   for (const type of UNIT_TYPES) {

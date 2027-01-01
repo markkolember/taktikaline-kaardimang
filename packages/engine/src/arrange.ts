@@ -24,7 +24,7 @@ export interface ArrangeRules {
 }
 export interface Arranged { spots: Map<string, Pt>; level: ForceLevel; /** Tegelik laius ja pikkus meetrites. */ width: number; depth: number; /** Kui lai rivi oleks piisava ruumi korral ja kui palju ruumi maastik annab. */ want: number; room: number; rows: number }
 
-export const ARRANGE_RULES: Record<Exclude<Doctrine, 'custom'>, ArrangeRules> = {
+export const ARRANGE_RULES: Record<Exclude<Doctrine, 'custom' | 'own'>, ArrangeRules> = {
   general: { front: { sqd: 60, plt: 300, coy: 600, bn: 1500 }, gap: 100, echelons: 1, depth: 300, spacing: 50, pltGap: 150, scout: 400 },
   // motolaskurid: kitsam rinne, viimane kolmandik rühmadest teises ešelonis
   motor: { front: { sqd: 60, plt: 250, coy: 500, bn: 1500 }, gap: 100, echelons: 2, depth: 400, spacing: 50, pltGap: 200, scout: 500 },
@@ -42,7 +42,7 @@ export function arrangeRules(doctrine: Doctrine | undefined, tactic?: Tactic, sh
     const { attack: a, march: m } = sheet, at = (squads: number) => widthFor(a.width, squads);
     return { front: { sqd: 60, plt: at(3), coy: at(9), bn: at(27) }, gap: a.gap, echelons: a.echelons, depth: a.depth, spacing: m.spacing, pltGap: m.pltGap, scout: m.scout, files: m.files };
   }
-  const base = ARRANGE_RULES[doctrine && doctrine !== 'custom' ? doctrine : 'general'];
+  const base = ARRANGE_RULES[doctrine && doctrine !== 'custom' && doctrine !== 'own' ? doctrine : 'general'];
   if (doctrine !== 'custom' || !tactic) return base;
   const b = tactic.battle, gaps = tactic.march.slice(1).map((e) => e.gap[0]);
   return { ...base, front: { sqd: base.front.sqd, plt: Math.round(b.width / 2), coy: b.width, bn: Math.round(b.width * 2.5) }, gap: b.spacing, depth: Math.max(ROW, b.gap * 2),
