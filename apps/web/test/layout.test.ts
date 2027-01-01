@@ -2629,6 +2629,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const side = (s: string, who: string, posture: string, course: string, result: number) => ({ side: s, who, posture, course, ratio: 1, result });
     const lessons = ['attack', 'flank_left', 'attack', 'flank_left'].map((c, i) => ({ id: `${width}${i}`.padStart(32, '0'), at: 1000 + i, lesson: { minutes: 45, level: 'hard', sides: [side('r', 'ai', 'take', c, c === 'attack' ? -0.5 : 0.6), side('b', 'player', 'hold', i ? 'defend' : 'delay', 0)] } }));
     const file = (x: unknown) => ({ name: 'va-opitu.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(x)) }), note = (x: string) => page.waitForFunction((n: string) => document.querySelector('#gate .err')?.textContent?.includes(n), x);
+    // sama serveri varem lõppenud mängud jätavad samuti õpitut alles: alusta tühjalt
+    expect((await ctx.request.post(`${base}/api/admin/learned/forget`, { data: {} })).ok()).toBe(true);
     await page.goto(base); await page.waitForSelector('#gate [data-side="admin"]');
     await page.click('#gate [data-side="admin"]'); await page.waitForSelector('#lrnFile', { state: 'attached' });
     await page.setInputFiles('#lrnFile', file({ format: 'vale' })); await note('ei ole õpitu fail');
