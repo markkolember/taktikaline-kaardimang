@@ -1,5 +1,5 @@
 /**
- * KIHT: FRONTEND. Maastiku läbitavus (Z7): värv ütleb, kas valitud liikuja saab läbi, muster ütleb, mis maastik see on.
+ * KIHT: FRONTEND. Maastiku läbitavus (Z8): värv ütleb, kas valitud liikuja saab läbi, muster ütleb, mis maastik see on.
  * Aken kaardil on korraga legend ja lüliti: kes liigub, millised liigid on näha ja mis on kursori või klõpsu kohas.
  * Värvid ja kiirused tulevad mootorist (passage.ts), seega samast kohast, mille järgi üksused mängus liiguvad.
  */
@@ -49,7 +49,7 @@ const edged = (cls: number, x: number, y: number) => cls === Terrain.road || cls
 /** Pildi pikslid: `scale` pikslit lahtri kohta. Peidetud liigid on läbipaistvad. */
 export function passPixels(g: TerrainGrid, type: UnitType, kinds: readonly Ground[], scale = 5) {
   const width = g.w * scale, height = g.h * scale, data = new Uint8ClampedArray(width * height * 4);
-  const fill = Array.from({ length: 256 }, (_, c) => (kinds.includes(groundOf(c)) ? LEVEL_RGB[passageOn(g, type, c).level] : null));
+  const fill = Array.from({ length: 256 }, (_, c) => (c !== Terrain.outside && kinds.includes(groundOf(c)) ? LEVEL_RGB[passageOn(g, type, c).level] : null));
   const road = (cx: number, cy: number) => cx < 0 || cy < 0 || cx >= g.w || cy >= g.h || isRoad(g.data[cy * g.w + cx]);
   for (let cy = 0; cy < g.h; cy++) for (let cx = 0; cx < g.w; cx++) {
     const cls = g.data[cy * g.w + cx], c = fill[cls];
@@ -106,8 +106,9 @@ export function passProbe(at: [number, number] | null) {
   if (!out || !ctx?.area) return;
   const { bbox, grid } = ctx.area, p = at && toLocal(bbox, at[0], at[1]);
   const inside = p && p[0] >= 0 && p[1] >= 0 && p[0] < grid.w * grid.cell && p[1] < grid.h * grid.cell;
-  if (!p || !inside) { out.textContent = t('pa_hint'); delete out.dataset.level; return; }
-  const cls = terrainAt(grid, p[0], p[1]), type = moverOf(ctx.state, ctx.picked);
+  const cls = p && inside ? terrainAt(grid, p[0], p[1]) : Terrain.outside;
+  if (cls === Terrain.outside) { out.textContent = t('pa_hint'); delete out.dataset.level; return; }
+  const type = moverOf(ctx.state, ctx.picked);
   out.textContent = `${className(cls)}: ${passText(grid, type, cls)}`;
   out.dataset.level = passageOn(grid, type, cls).level;
 }

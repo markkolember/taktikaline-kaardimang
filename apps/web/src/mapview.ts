@@ -73,7 +73,7 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
 }
 
 /** Väike vaadatav kaart eelvaate jaoks: aluskaart seadetest, mänguala piir ja üksused poole värvi täppidena. */
-export interface MiniData { bbox: [number, number, number, number]; units: [Side, number, number][] }
+export interface MiniData { bbox: [number, number, number, number]; /** Ala nurgad, kui see ei ole ristkülik. */ ring?: [number, number][]; units: [Side, number, number][] }
 export function miniMap(container: HTMLElement, s: Settings) {
   const on = BASEMAPS.filter((l) => s.bases.includes(l.id)), bases = on.length ? on : [BASEMAPS[0]];
   const map = new maplibregl.Map({
@@ -84,7 +84,7 @@ export function miniMap(container: HTMLElement, s: Settings) {
   const draw = () => {
     if (!data || !map.getSource('pv')) return;
     const [w, a, e, n] = data.bbox;
-    const features: Feature[] = [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[w, a], [e, a], [e, n], [w, n], [w, a]] } },
+    const features: Feature[] = [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: data.ring ? [...data.ring, data.ring[0]] : [[w, a], [e, a], [e, n], [w, n], [w, a]] } },
       ...data.units.map(([side, lng, lat]): Feature => ({ type: 'Feature', properties: { side }, geometry: { type: 'Point', coordinates: [lng, lat] } }))];
     (map.getSource('pv') as GeoJSONSource).setData({ type: 'FeatureCollection', features });
     container.dataset.units = String(data.units.length);

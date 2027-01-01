@@ -1,3 +1,4 @@
+import { within } from './area.js';
 import type { Contact, GameState, Objective, Order, Pt, Side, Staff, Unit } from './types.js';
 import { UNITS } from './units.js';
 import { dist, men, random } from './sim.js';
@@ -108,7 +109,7 @@ export function wingPoint(g: GameState, u: Unit, o: { x: number; y: number }, st
   const d = dist(u, o);
   if (!staff.wing.includes(u.id) || d < RIDE_MIN) return null;
   const w = staff.flank * (sheetOf(g.scenario, u.side)?.attack.flank ?? FLANK_WIDTH), px = (-(o.y - u.y) / d) * w, py = ((o.x - u.x) / d) * w;
-  return [inside(o.x + px, g.scenario.width), inside(o.y + py, g.scenario.height)];
+  return within(g.scenario, [o.x + px, o.y + py], 50);
 }
 
 // --- Vastase lehe laiused, sügavus ja teede valik ---
@@ -119,7 +120,7 @@ export function linePoint(g: GameState, u: Unit, o: { x: number; y: number }, st
   if (!own.length || slot === undefined) return { line: null, goal: [o.x, o.y] };
   const hx = own.reduce((n, x) => n + x.home[0], 0) / own.length, hy = own.reduce((n, x) => n + x.home[1], 0) / own.length, d = Math.hypot(o.x - hx, o.y - hy) || 1;
   const fx = (o.x - hx) / d, fy = (o.y - hy) / d, n = staff.squads ?? 1, w = Math.min(widthFor(a.width, n), Math.max(0, n - 1) * a.gap);
-  const at = (back: number, lat: number): Pt => [inside(o.x - fx * back - fy * lat, g.scenario.width), inside(o.y - fy * back + fx * lat, g.scenario.height)];
+  const at = (back: number, lat: number): Pt => within(g.scenario, [o.x - fx * back - fy * lat, o.y - fy * back + fx * lat], 50);
   return { line: dist(u, o) > a.deployAt + 150 ? at(a.deployAt, slot * w) : null, goal: at(0, slot * Math.min(w, near)) };
 }
 
@@ -138,7 +139,7 @@ export function holdPosts(g: GameState, side: Side, o: Objective, known: { x: nu
   const d = Math.hypot(c.x - o.x, c.y - o.y) || 1, fx = (c.x - o.x) / d, fy = (c.y - o.y) / d, w = widthFor(dep.width, squads.length), at: Record<string, Pt> = {};
   const byPlace = (list: string[]) => across(main.filter((u) => list.includes(u.org ?? u.id)), fx, fy);
   const rows = (dep.echelons === 2 && squads.length > 2 ? [squads.slice(0, Math.ceil((squads.length * 2) / 3)), squads.slice(Math.ceil((squads.length * 2) / 3))] : [squads]).map(byPlace);
-  const put = (u: Unit, back: number, k: number) => { const lat = k * w; at[u.id] = [inside(o.x - fx * back - fy * lat, g.scenario.width), inside(o.y - fy * back + fx * lat, g.scenario.height)]; };
+  const put = (u: Unit, back: number, k: number) => { const lat = k * w; at[u.id] = within(g.scenario, [o.x - fx * back - fy * lat, o.y - fy * back + fx * lat], 50); };
   const spread = (i: number, n: number) => (n > 1 ? i / (n - 1) - 0.5 : 0), tanks = sideways(main.filter((u) => u.type === 'tank'), fx, fy), rest: Unit[] = [];
   for (const u of main) {
     if (u.type === 'tank') { put(u, dep.depth / 2, spread(tanks.indexOf(u), tanks.length) * 0.7); continue; }
@@ -150,7 +151,6 @@ export function holdPosts(g: GameState, side: Side, o: Objective, known: { x: nu
   (g.posts ??= {})[side] = { goal: o.id, at };
   return at;
 }
-const inside = (v: number, max: number) => Math.max(50, Math.min(max - 50, v));
 
 /** Teeotsingu lisakulu lehe järgi: rännakul, vastase või eesmärgi lähedal ja kaitses on oma eelistused. Ainult arvuti juhitaval poolel. */
 export function routeOf(g: GameState, u: Unit): Float32Array | undefined {

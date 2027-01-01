@@ -1,3 +1,4 @@
+import { within } from './area.js';
 import { DRONE_FIELDS, parseShell } from './types.js';
 import type { Brief, BriefTier, DroneTask, FireTask, Graphic, Pt, Scenario, Side, TimelineItem, UnitPlan } from './types.js';
 
@@ -126,7 +127,7 @@ export interface SidePart { units: UnitPlan[]; graphics: Graphic[]; brief: Brief
 export function mergeSide(sc: Scenario, side: Side, part: SidePart): Scenario {
   const placed = sc.units.filter((u) => u.side === side), spare = (sc.reserve ?? []).filter((u) => u.side === side), given = [...placed, ...spare];
   const by = new Map(part.units.filter((u) => u.side === side).map((u) => [u.id, u]));
-  const inside = (p: Pt): Pt => [Math.max(0, Math.min(sc.width, p[0])), Math.max(0, Math.min(sc.height, p[1]))];
+  const inside = (p: Pt): Pt => within(sc, p);
   // reservi pandud üksus mängus ei osale; reservist tuleb kaardile see, mille pool on paigutanud. Päris tühjaks poolt jätta ei saa
   const kept = new Set(part.reserve ?? []), off = (u: UnitPlan) => kept.has(u.id) || (spare.includes(u) && !by.has(u.id));
   const empty = given.length > 0 && given.every(off);

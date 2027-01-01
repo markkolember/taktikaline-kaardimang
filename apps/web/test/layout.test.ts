@@ -1161,6 +1161,64 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 150_000);
 
+  // Markko 2027-01-01: ala on ristkülik, aga joone keskkohast haarates saab selle ebasümmeetriliseks tõmmata nagu vastutusala.
+  it.each([false, true])('mänguala serva keskelt tekib uus nurk, sirgele tagasi lohistades kaob; mäng kasutab sama kuju (puuteekraan: %s)', async (hasTouch) => {
+    type P = [number, number];
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce', hasTouch });
+    await ownAdmin(ctx, `alakuju${hasTouch ? 2 : 1}`);
+    const made = presetPlan('defend', blankTerrain()), b = made.area!.bbox, at = (x: number, y: number): P => [b[0] + (b[2] - b[0]) * x, b[3] - (b[3] - b[1]) * y];
+    const unit = (id: string, aff: string, pos: P) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff, echelon: 'B', hq: false, pos, designation: id, higher: '', info: '', roster: [], route: [], roe: 'hold' });
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-maphint', '1');
+      localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...made, name: 'Alakuju', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [unit('sinine', 'F', at(0.2, 0.4)), unit('punane', 'H', at(0.75, 0.1)), unit('idas', 'H', at(0.95, 0.5))] }));
+    const page = await ctx.newPage(), errors: string[] = [], cdp = await ctx.newCDPSession(page);
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    await page.waitForFunction(() => (window as any).tkm?.map.getSource('handles'), null, { timeout: 30_000 });
+    await page.evaluate((c: P) => { document.body.classList.add('hide-left', 'hide-right'); const m = (window as any).tkm.map; m.resize(); m.jumpTo({ center: c, zoom: 12.3 }); }, at(0.5, 0.5));
+    await page.waitForTimeout(800);
+    const px = (p: P): Promise<P> => page.evaluate((c: P) => { const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(), q = m.project(c); return [r.left + q.x, r.top + q.y]; }, p);
+    const click = async (p: P) => { const q = await px(p); if (hasTouch) await page.touchscreen.tap(...q); else await page.mouse.click(...q); await page.waitForTimeout(450); };
+    const drag = async (from: P, to: P) => {
+      const a = await px(from), c = await px(to), pts = Array.from({ length: 8 }, (_, i): P => [a[0] + ((c[0] - a[0]) * (i + 1)) / 8, a[1] + ((c[1] - a[1]) * (i + 1)) / 8]);
+      if (hasTouch) {
+        const send = (type: string, p?: P) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] });
+        await send('touchStart', a); for (const p of pts) await send('touchMove', p); await send('touchEnd');
+      } else { await page.mouse.move(...a); await page.mouse.down(); for (const p of pts) await page.mouse.move(...p); await page.mouse.up(); }
+      await page.waitForTimeout(500);
+    };
+    const area = () => page.evaluate(() => { const a = JSON.parse(localStorage.getItem('tkm-plan')!).area; return { bbox: a.bbox as number[], ring: (a.ring ?? null) as P[] | null }; });
+    const shown = () => page.evaluate(async () => (await (window as any).tkm.map.getSource('area').getData()).features[0].geometry.coordinates.length as number);
+
+    await click(at(1, 0.25)); // klõps joonel toob täpid nähtavale
+    await drag(at(1, 0.5), at(0.6, 0.5));
+    let now = await area();
+    expect(now.bbox).toEqual(b); expect(now.ring).toHaveLength(5); expect(await shown()).toBe(6);
+    const near = (p: P, q: P) => { expect(Math.abs(p[0] - q[0]) / (b[2] - b[0])).toBeLessThan(0.02); expect(Math.abs(p[1] - q[1]) / (b[3] - b[1])).toBeLessThan(0.02); };
+    near(now.ring![2], at(0.6, 0.5));
+    expect(await page.locator('#toast').textContent()).toContain('Mängualast väljas on üksusi: 1'); // „idas“
+    if (process.env.SHOT && !hasTouch) await page.screenshot({ path: process.env.SHOT });
+    // uus nurk liigub edasi, teised jäävad paigale; tagasivõtmine toob eelmise kuju
+    await drag(now.ring![2], at(0.7, 0.6));
+    const moved = await area(); near(moved.ring![2], at(0.7, 0.6)); expect(moved.ring!.filter((p, i) => p.join() !== now.ring![i].join())).toHaveLength(1);
+    await page.locator('body').press('Control+z'); expect((await area()).ring).toEqual(now.ring);
+    // sirgele tagasi: nurk kaob ja ala on jälle ristkülik
+    await drag(now.ring![2], at(1, 0.5));
+    now = await area(); expect(now).toEqual({ bbox: b, ring: null });
+    await page.locator('body').press('Control+z');
+
+    // mäng algab sama kujuga, välja jäänud üksust selles ei ole
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
+    await page.waitForSelector('#gQuit', { state: 'attached' });
+    await expect.poll(shown).toBe(6);
+    expect(await page.evaluate(async () => JSON.stringify(await (window as any).tkm.map.getSource('symbols').getData()).includes('idas'))).toBe(false);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 120_000);
+
   // Markko 29.12.2026: „liiga seljas on üksused“ ja „laskemoona kulu ja DOS, kus on“
   it.each([[1400, 900], [390, 844]])('läbitavus: liikuja vahetus, liigid eraldi, koha selgitus ja senised kihid, ekraan %i x %i', async (width, height) => {
     const ctx = await fresh(`labitavus${width}`, width, height), errors: string[] = [];

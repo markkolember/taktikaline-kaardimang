@@ -5,7 +5,7 @@ import {
 
 /** Läbitavuse kaart peab ütlema sama, mida mäng liikumisel teeb. */
 describe('maastiku läbitavus', () => {
-  const all = Object.values(Terrain);
+  const all = Object.values(Terrain).filter((c) => c !== Terrain.outside);
 
   it('läbimatu on täpselt see, kuhu üksus mängus ei pääse', () => {
     for (const type of UNIT_TYPES) for (const c of all) {

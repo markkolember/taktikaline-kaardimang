@@ -1,6 +1,7 @@
+import { within } from './area.js';
 import type { AiLevel, Command, CourseId, GameState, Objective, Pt, Scenario, Side, Unit, UnitPlan } from './types.js';
 import { UNITS } from './units.js';
-import { CONCEAL, terrainAt } from './terrain.js';
+import { CONCEAL, landAt } from './terrain.js';
 import { lineOfSight } from './sight.js';
 
 /**
@@ -39,8 +40,8 @@ export function holdPoint(sc: Scenario, side: Side): Objective | undefined {
 export function flankPoint(sc: Scenario, from: { x: number; y: number }, to: { x: number; y: number }, dir: 1 | -1): Pt | null {
   const d = Math.hypot(to.x - from.x, to.y - from.y);
   if (d < FLANK_MIN) return null;
-  const w = Math.min(FLANK_M, d / 2) * dir, inside = (v: number, max: number) => Math.max(50, Math.min(max - 50, v));
-  return [inside(to.x - ((to.y - from.y) / d) * w, sc.width), inside(to.y + ((to.x - from.x) / d) * w, sc.height)];
+  const w = Math.min(FLANK_M, d / 2) * dir;
+  return within(sc, [to.x - ((to.y - from.y) / d) * w, to.y + ((to.x - from.x) / d) * w], 50);
 }
 
 /** Kui suur osa teest (0–1) on varjatud: varjet andval maastikul või kohas, mida punktist `from` (eesmärgilt) ei näe. */
@@ -49,7 +50,7 @@ export function coverAlong(sc: Scenario, line: Pt[], from?: { x: number; y: numb
   for (let i = 1; i < line.length; i++) for (let k = 0; k < 20; k++) {
     const x = line[i - 1][0] + ((line[i][0] - line[i - 1][0]) * k) / 20, y = line[i - 1][1] + ((line[i][1] - line[i - 1][1]) * k) / 20;
     n++;
-    if ((CONCEAL[terrainAt(sc.terrain, x, y)] ?? 1) < 1 || (from && !lineOfSight(sc.terrain, from.x, from.y, x, y))) hit++;
+    if ((CONCEAL[landAt(sc.terrain, x, y)] ?? 1) < 1 || (from && !lineOfSight(sc.terrain, from.x, from.y, x, y))) hit++;
   }
   return n ? hit / n : 0;
 }

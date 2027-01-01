@@ -1,7 +1,7 @@
 import type { GameState, Unit } from './types.js';
 import { UNITS } from './units.js';
 import { PINNED, dist, men, report, say } from './sim.js';
-import { Terrain, terrainAt } from './terrain.js';
+import { Terrain, landAt } from './terrain.js';
 import { beside, shareOf } from './teams.js';
 
 // --- Jalavägi masina peal: peale- ja mahaminek ning kaotused, kui masinat tabatakse ---
@@ -51,7 +51,7 @@ function unload(g: GameState, v: Unit): Unit[] {
 
 /** Kõik tulevad maha ja masin peatub. Vee peal maha ei saa. */
 export function dismount(g: GameState, v: Unit): boolean {
-  if (!v.cargo?.length || terrainAt(g.scenario.terrain, v.x, v.y) === Terrain.water) return false;
+  if (!v.cargo?.length || landAt(g.scenario.terrain, v.x, v.y) === Terrain.water) return false;
   v.path = []; v.route = [];
   const list = unload(g, v);
   g.units.push(...list);
@@ -66,7 +66,7 @@ export function shareCargoDamage(v: Unit, dmg: number) {
 
 /** Masin hävis: ellujäänud tulevad välja, ülejäänud loetakse kaotuseks. Vee peal ei pääse keegi. */
 export function bailOut(g: GameState, v: Unit): Unit[] {
-  const wet = terrainAt(g.scenario.terrain, v.x, v.y) === Terrain.water;
+  const wet = landAt(g.scenario.terrain, v.x, v.y) === Terrain.water;
   const list = unload(g, v), alive = wet ? [] : list.filter((c) => (c.hp -= BAIL_DAMAGE) > 0);
   for (const c of list) {
     if (alive.includes(c)) { say(g, c, 'bailOut', 0, { on: v.name, left: men(c), of: c.strength! }); continue; }

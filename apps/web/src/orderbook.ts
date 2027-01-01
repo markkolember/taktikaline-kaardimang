@@ -1,5 +1,5 @@
 import {
-  parseShell, BRIEF_TEXTS, DRONE_FIELDS, type DroneField, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefEmpty, higherBrief, briefMax, pointFilled, Terrain, UNITS, specOf, clockMin, decodeTerrain, emptyBrief, lightAt, parseWeather, sunTimes,
+  parseShell, BRIEF_TEXTS, DRONE_FIELDS, type DroneField, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefEmpty, higherBrief, briefMax, pointFilled, Terrain, UNITS, specOf, clockMin, emptyBrief, lightAt, parseWeather, sunTimes,
   POINT_TEXT, type MainPoint, type Brief, type BriefText, type BriefTier, type FireTask, type PointId, type Side, type TimelineItem, type Weather, type WeatherMode,
 } from '@tkm/engine';
 import { lang, t, type Key } from './i18n';
@@ -7,7 +7,7 @@ import { info } from './help';
 import { codeHtml, textCode } from './labels';
 import { skyText } from './sky';
 import { gameUnits } from './session';
-import { uid, type LngLat, type Plan } from './plan';
+import { areaTerrain, uid, type LngLat, type Plan } from './plan';
 
 /**
  * Kõrgema üksuse lahinguplaan punktide 0–5 järgi (keskkond, olukord, kõrgema ülema tahe, lahinguplaan, tagamine, side)
@@ -52,9 +52,9 @@ function weatherForm(p: Plan, can: boolean) {
 let terKey = '', terText = '';
 function terrainText(p: Plan): string {
   if (!p.area) return t('needArea');
-  const key = p.area.terrain.rle.length + p.area.terrain.rle.slice(0, 60) + lang();
+  const key = p.area.terrain.rle.length + p.area.terrain.rle.slice(0, 60) + (p.area.ring?.join() ?? '') + lang();
   if (key !== terKey) {
-    const d = decodeTerrain(p.area.terrain).data, n = Array<number>(10).fill(0);
+    const d = areaTerrain(p.area).data.filter((c) => c !== Terrain.outside), n = Array<number>(10).fill(0);
     for (const c of d) n[c]++;
     const names: [number, Key][] = [[Terrain.open, 'tr_open'], [Terrain.forest, 'tr_forest'], [Terrain.swamp, 'tr_swamp'], [Terrain.bog, 'tr_bog'], [Terrain.water, 'tr_water'], [Terrain.town, 'tr_town']];
     // teed loetakse lageda maa hulka

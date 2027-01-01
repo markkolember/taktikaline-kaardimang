@@ -4,6 +4,7 @@
  * taktikast (ARRANGE_RULES või poole enda taktikaleht), üksuse suurusest (jagude arv) ja maastikust. Kitsal lagendikul ei saa üksus
  * lõpuni hargneda: siis tulevad jaod üksteisele lähemale ja ülejäänud jäävad järgmisesse ritta. Arvud on mängu jaoks valitud.
  */
+import { within } from './area.js';
 import type { Doctrine, Pt, Side, TerrainGrid, UnitType } from './types.js';
 import { Terrain, cellAt } from './terrain.js';
 import { UNITS, speedsOn } from './units.js';
@@ -76,7 +77,7 @@ export const levelOf = (squads: number): ForceLevel => (squads <= 1 ? 'sqd' : sq
 /** Lage maa ja mets on eri ruumid: lagendik lõpeb metsaservaga, metsas olev jalavägi hargneb metsas. */
 const spaceOf = (g: TerrainGrid, type: UnitType, x: number, y: number) => {
   const i = cellAt(g, x, y), c = i < 0 ? -1 : g.data[i];
-  return c < 0 || !(speedsOn(g, type)[Math.min(c, UNITS[type].terrainSpeed.length - 1)] > 0) ? 0 : c === Terrain.forest || c === Terrain.town ? 2 : 1;
+  return c < 0 || c === Terrain.outside || !(speedsOn(g, type)[Math.min(c, UNITS[type].terrainSpeed.length - 1)] > 0) ? 0 : c === Terrain.forest || c === Terrain.town ? 2 : 1;
 };
 /** Ruum punktist vasakule ja paremale (suunaga risti). Kuni 50 m laiune katkestus, näiteks kraav või puuderida, ei loe. */
 export function roomAt(g: TerrainGrid | null, type: UnitType, at: Pt, dir: number, max: number): [left: number, right: number] {
@@ -103,7 +104,7 @@ function dry(g: TerrainGrid | null, type: UnitType, p: Pt): Pt {
 }
 
 interface Field { width: number; height: number; terrain: TerrainGrid | null }
-const clampTo = (f: Field, p: Pt): Pt => [Math.max(30, Math.min(f.width - 30, p[0])), Math.max(30, Math.min(f.height - 30, p[1]))];
+const clampTo = (f: Field, p: Pt): Pt => within(f, p, 30);
 
 /** Paneb üksused punkti `at` ümber lahingrivistusse või rännakule. `dir` on suund (rad, x ida ja y lõuna), kuhu üksus vaatab või liigub. */
 export function arrange(f: Field, units: ArrangeUnit[], kind: Formation, at: Pt, dir: number, r: ArrangeRules): Arranged {

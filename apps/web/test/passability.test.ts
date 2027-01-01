@@ -29,6 +29,12 @@ describe('läbitavuse kiht', () => {
     expect([0, 1, 2, 3, 4].map((n) => cell(some, n, 24).alpha > 0)).toEqual([false, false, true, true, false]);
   });
 
+  it('väljaspool mänguala kuju ei värvita midagi', () => {
+    const out = flatTerrain(50, 25); out.data.set([Terrain.outside, Terrain.water]);
+    const px = passPixels(out, 'inf', ['road', 'water', 'forest', 'wet', 'other'], 24);
+    expect([cell(px, 0, 24).alpha > 0, cell(px, 1, 24).alpha > 0]).toEqual([false, true]);
+  });
+
   it('tekst ütleb taseme ja kiiruse', () => {
     expect([passText(g, 'inf', Terrain.open), passText(g, 'inf', Terrain.bog), passText(g, 'pasi', Terrain.forest)]).toEqual(['läbitav, 5 km/h', 'aeglane, 2,3 km/h', 'läbimatu']);
   });

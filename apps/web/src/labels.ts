@@ -33,8 +33,8 @@ const TEXTS: Record<string, string> = {
 
 /** Muud infoväljad: kaardikihtide aken, vaate seaded, struktuuri redaktor ja varustus. */
 const OTHER: Record<string, string> = {
-  basemap: 'Z1', analysis: 'Z2', overlays: 'Z3', mgrs: 'Z4', showTerrain: 'Z5', place: 'Z6', pass: 'Z7',
-  relief: 'T4.1', exag: 'T4.2', buildings3d: 'T4.3', symbolSize: 'T4.5', levels: 'T4.6',
+  basemap: 'Z1', analysis: 'Z2', overlays: 'Z3', mgrs: 'Z4', showTerrain: 'Z5', place: 'Z6',
+  relief: 'T4.1', pass: 'Z8', exag: 'T4.2', buildings3d: 'T4.3', symbolSize: 'T4.5', levels: 'T4.6',
   'arm.range': 'R1.1', 'arm.minRange': 'R1.2', 'arm.lob': 'R1.3', 'arm.effect': 'R1.4', 'arm.harass': 'R1.5', 'arm.area': 'R1.6',
   'arm.trees': 'R1.7', 'arm.dug': 'R1.8', 'arm.air': 'R1.9', 'arm.norm': 'R1.10', 'arm.dos': 'R1.11', 'arm.refill': 'R1.12',
   haldus: 'X', forces: 'N1', tpl: 'N2', lead: 'P1', pair: 'P2', addBde: 'P3', oeCount: 'P4', oeUnder: 'P5', enemy: 'P6', enStr: 'P6.1', enArms: 'P6.2', enGo: 'P6.3', enMarch: 'P6.4', enAttack: 'P6.5', enDefend: 'P6.6', 'arm.far': 'R1.13',

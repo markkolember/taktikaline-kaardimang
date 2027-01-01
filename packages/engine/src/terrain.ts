@@ -16,6 +16,8 @@ export const Terrain = {
   track: 8,
   /** Raba. Liigutakse nagu soos; vanemates plaanides on raba soo sees. */
   bog: 9,
+  /** Väljaspool mänguala kuju (area.ts). Faili seda ei salvestata; number on teistest kaugel, et uued klassid saaksid järge. */
+  outside: 255,
 } as const;
 export type TerrainClass = (typeof Terrain)[keyof typeof Terrain];
 
@@ -42,6 +44,12 @@ export function terrainAt(g: TerrainGrid, x: number, y: number): number {
   return i < 0 ? Terrain.water : g.data[i];
 }
 
+/** Päris maastik ka seal, kus mänguala enam ei ole: nähtavus ja vari. */
+export function landAt(g: TerrainGrid, x: number, y: number): number {
+  const i = cellAt(g, x, y);
+  return i < 0 ? Terrain.water : (g.land ?? g.data)[i];
+}
+
 export function cellCenter(g: TerrainGrid, i: number): Pt {
   return [((i % g.w) + 0.5) * g.cell, (Math.floor(i / g.w) + 0.5) * g.cell];
 }
@@ -55,12 +63,12 @@ export function flatTerrain(width: number, height: number, cell = 25, cls: numbe
 // --- Salvestamine: run-length kodeering base64-na, et stsenaariumi JSON jääks väikeseks. ---
 
 export function encodeTerrain(g: TerrainGrid): TerrainFile {
-  const out: number[] = [];
+  const out: number[] = [], data = g.land ?? g.data;
   let i = 0;
-  while (i < g.data.length) {
-    const v = g.data[i];
+  while (i < data.length) {
+    const v = data[i];
     let n = 1;
-    while (i + n < g.data.length && g.data[i + n] === v && n < 255) n++;
+    while (i + n < data.length && data[i + n] === v && n < 255) n++;
     out.push(v, n);
     i += n;
   }

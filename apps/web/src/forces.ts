@@ -1,6 +1,6 @@
 import { info } from './help';
 import {
-  FORCES, SCHEMES, Terrain, applyScheme, layColumn, schemeOf, UNITS, bboxSize, canEnter, forceOf, forcePack, terrainAt, toLngLat, toLocal,
+  FORCES, SCHEMES, Terrain, applyScheme, layColumn, schemeOf, UNITS, bboxSize, canEnter, forceOf, forcePack, terrainAt, toLngLat, toLocal, within,
   type EnemySheet, type SheetKey, type ForceKey, type ForceSize, type Pt, type SchemeKey, type SchemeResult, type Side, type Tactic, type TerrainGrid, type UnitType,
 } from '@tkm/engine';
 import { t } from './i18n';
@@ -66,9 +66,8 @@ export function forceFeatures(plan: Plan, pick: ForcePick, at: LngLat, layer: st
   const foe: Pt | null = scheme?.face === 'foe' && foes.length ? [foes.reduce((s, p) => s + p[0], 0) / foes.length, foes.reduce((s, p) => s + p[1], 0) / foes.length] : null;
   const to = foe ?? goals[0] ?? [width / 2, height / 2], d = Math.hypot(to[0] - o[0], to[1] - o[1]);
   const [ux, uy] = d < 1 ? [0, -1] : [(to[0] - o[0]) / d, (to[1] - o[1]) / d];
-  const clamp = (v: number, max: number) => Math.max(60, Math.min(max - 60, v));
   const pack = forcePack(f, pick.side, pick.size, pick.coy, pick.sheet), plan2: SchemeResult = scheme ? applyScheme(scheme, pack, d) : { units: pack, graphics: [] };
-  const point = (fwd: number, lat: number): Pt => [clamp(o[0] + ux * fwd - uy * lat, width), clamp(o[1] + uy * fwd + ux * lat, height)];
+  const point = (fwd: number, lat: number): Pt => within({ width, height, terrain: g }, [o[0] + ux * fwd - uy * lat, o[1] + uy * fwd + ux * lat], 60);
   const geo = ([fwd, lat]: [number, number]) => { const p = point(fwd, lat); return toLngLat(bbox, p[0], p[1]); };
   const drawn = plan2.graphics.map((x): GraphicFeature => ({ id: uid(), kind: 'graphic', layer, gtype: x.gtype as GraphicType, color: pick.side, label: x.named ? nameOf(scheme!) : '', coords: x.pts.map(geo) }));
   return [...drawn, ...plan2.units.map((p): SymbolFeature => {

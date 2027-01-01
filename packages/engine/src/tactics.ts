@@ -4,6 +4,7 @@
  * hargneb. Lehed ise on andmebaasis (server, tabel tactics), siin on ainult kuju, kontroll ja kolonni paigutamine kaardile.
  * Käitumine mängus on failis column.ts.
  */
+import { within } from './area.js';
 import type { Pt, Scenario, Side, TerrainGrid, UnitType } from './types.js';
 import { Terrain, isRoad } from './terrain.js';
 import { UNITS } from './units.js';
@@ -194,14 +195,14 @@ export function columnDepth(t: Pick<Tactic, 'march'>): { id: string; from: numbe
  * lühenevad elementide vahed võrdselt (`fit` < 1) ja arvuti venitab need liikumisel jälle õigeks.
  */
 export function layColumn(sc: { width: number; height: number; terrain: TerrainGrid | null }, t: Tactic, at: Pt, goal: Pt): { units: LaidUnit[]; fit: number; line: Pt[] } {
-  const inside = (p: Pt): Pt => [Math.max(60, Math.min(sc.width - 60, p[0])), Math.max(60, Math.min(sc.height - 60, p[1]))];
+  const inside = (p: Pt): Pt => within(sc, p, 60);
   const head = inside(at), depth = columnDepth(t), need = depth.at(-1)?.to ?? 0;
   const d = Math.hypot(goal[0] - head[0], goal[1] - head[1]) || 1, back: Pt = [(head[0] - goal[0]) / d, (head[1] - goal[1]) / d];
   let run = 0;
   while (run < need) { const p: Pt = [head[0] + back[0] * (run + 100), head[1] + back[1] * (run + 100)], q = inside(p); if (q[0] !== p[0] || q[1] !== p[1]) break; run += 100; }
   // seljaga vastu serva: kolonn läheb serva mööda sinna, kus ruumi on rohkem
   let end: Pt = [head[0] + back[0] * run, head[1] + back[1] * run];
-  if (run < Math.min(need, 500)) end = [head[0] < sc.width / 2 ? sc.width - 60 : 60, head[1]];
+  if (run < Math.min(need, 500)) end = inside([head[0] < sc.width / 2 ? sc.width - 60 : 60, head[1]]);
   const type = pathType(t.march.flatMap((e) => e.units.filter((u) => u.n).map((u) => u.type)));
   const path = sc.terrain ? findPath(sc.terrain, type, head, end, 1_000_000, routeCost(sc.terrain, t.march[0])) : null;
   const line: Pt[] = [head, ...(path ?? [end])], have = lineLength(line), own = depth.reduce((n, e) => n + e.to - e.from, 0);
