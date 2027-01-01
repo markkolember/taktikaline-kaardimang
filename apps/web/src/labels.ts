@@ -26,7 +26,7 @@ const TEXTS: Record<string, string> = {
   terrain: 'D0.1', choke: 'D0.2', weather: 'D0.3', restrict: 'D0.4', civil: 'D0.5',
   enemy: 'D1.1a', enemyCoa: 'D1.2a', enemyDng: 'D1.3a', own: 'D1.4a', attach: 'D1.4b',
   upAim: 'D2.1', upKey: 'D2.2', upEnd: 'D2.3', mission: 'D2.4', limits: 'D2.5',
-  intent: 'D3a', info: 'D3b', reserve: 'D3.2a', concept: 'D3.3a', coord: 'D6.1', support: 'D4.1', medic: 'D4.2', signal: 'D5.1', command: 'D5.2',
+  intent: 'D3a', info: 'D3b', reserve: 'D3.2a', posPlan: 'D3.2c', firePlan: 'D3.5a', dronePlan: 'D3.8a', concept: 'D3.3a', coord: 'D6.1', support: 'D4.1', medic: 'D4.2', signal: 'D5.1', command: 'D5.2',
   sEnemy: 'C1.1', sKeyFoe: 'C1.2', sKeyOwn: 'C1.3', sPos: 'C1.5', sHeavy: 'C1.6', sKill: 'C1.7', sEng: 'C1.8', sFire: 'C1.9', sNeeds: 'C1.10',
   sC1: 'C2.1', sC2: 'C2.2', sC3: 'C2.3', sC4: 'C2.4', sC5: 'C2.5', sHvt: 'C2.6', sHpt: 'C2.7', sIsr: 'C2.8', sFpv: 'C2.9',
 };

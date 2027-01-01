@@ -14,6 +14,8 @@ const KEY = 'tkm-base';
 export function signature(p: Plan): string {
   const { area, ...rest } = p;
   const { op: _op, prep: _prep, activeLayer: _active, layers, ...x } = validatePlan(JSON.parse(JSON.stringify({ ...rest, area: null })));
+  // otsese ülema käsk ei ole mängija töö
+  if (p.op?.given) delete x.briefs[p.op.as === 'r' ? 'ar' : 'ab'];
   const s = JSON.stringify({ ...x, layers: layers.map((l) => [l.id, l.name, l.shared ?? null]), area: area ? [area.bbox, !!area.terrain.elev] : null });
   // kaks sõltumatut 32-bitist räsi: tervet teksti ei ole vaja teist korda brauserisse kirjutada
   let a = 0x811c9dc5, b = 5381;

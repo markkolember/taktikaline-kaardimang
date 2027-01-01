@@ -50,7 +50,7 @@ export function tomSectionHtml(s: TomStatus, side: Side | null, host: boolean, a
   const mine = side && s.ready[side];
   return `<ol class="tomsteps">${step('think', s.set.thinkMin)}${step('plan', s.set.planMin)}<li>${esc(t('tom_play'))}</li></ol>
     ${s.phase === 'think' ? thinkHtml(!side) : `<p class="small">${esc(fill(!side ? 'tomDoWatch' : 'tomDoPlan', { m: s.set.moveM }))}</p>`}
-    ${side && !s.write ? `<p class="warnp">${esc(s.writer ? fill('tomWriterIs', { n: s.writer }) : t('tomNoWriter'))}</p>` : ''}
+    ${side && !s.write ? `<p class="warnp">${esc(s.writer ? fill(s.text ? 'tomTextOnly' : 'tomWriterIs', { n: s.writer }) : t('tomNoWriter'))}</p>` : ''}
     ${s.write ? `<button id="tomReady" class="${mine ? 'on' : ''}">${esc(t(mine ? 'tomReadyOn' : s.phase === 'think' ? 'tomReadyThink' : 'tomReadyPlan'))}</button>
       ${mine ? `<p class="small">${esc(t('tomWaitFoe'))}</p>` : ''}` : ''}
     ${admin || (host && s.left <= 0) ? `<button id="tomNext">${esc(t(s.phase === 'think' ? 'tomNextPlan' : 'tomNextPlay'))}</button>` : ''}

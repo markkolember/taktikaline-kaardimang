@@ -1,7 +1,7 @@
-import { BRIEF_TIERS, commandNode, emptyBrief, foreignMark, isSideMark, seesMark, serializeScenario, tierSide, type Role, type Side } from '@tkm/engine';
+import { BRIEF_TIERS, commandNode, emptyBrief, orderFor, ownOrder, postOf, type PostOrder, type PostOrders, foreignMark, isSideMark, seesMark, serializeScenario, tierSide, type Role, type Side } from '@tkm/engine';
 import { api, currentRole, orgNodes } from './account';
 import { foeReal } from './estimate';
-import { validatePlan, type Layer, type LngLat, type OpLink, type Plan, type SymbolFeature } from './plan';
+import { giveOrder, validatePlan, type Layer, type LngLat, type OpLink, type Plan, type SymbolFeature } from './plan';
 import { scenarioFromPlan, type AiSide } from './session';
 
 /**
@@ -10,7 +10,7 @@ import { scenarioFromPlan, type AiSide } from './session';
  */
 export interface OpMeta { id: number; name: string; updated: number; /** Taktikalise otsustusmängu olukord. */ tom?: boolean; about?: string; /** Ainult adminile: kas osalejad näevad mängu ja kas selle struktuur on praegu kasutusel. */ shared?: boolean; org?: 'none' | 'same' | 'other' }
 type Move = Pick<SymbolFeature, 'pos' | 'route' | 'roe' | 'dig' | 'reserve' | 'watch' | 'front'> & { task: string; att: string };
-export interface SideData { layers: Layer[]; features: Plan['features']; moves?: Record<string, Move>; brief?: unknown }
+export interface SideData { layers: Layer[]; features: Plan['features']; moves?: Record<string, Move>; brief?: unknown; /** Iga ülema enda käsk; `brief` on neist kokku pandud. */ orders?: PostOrders }
 interface OpAnswer { op: OpMeta; data: any; sides: Partial<Record<Side, { data: SideData; rev: number; by: string } | null>> }
 
 const AFF = { b: 'F', r: 'H' } as const;
@@ -49,11 +49,13 @@ export async function openOp(id: number): Promise<Plan> {
   const role = currentRole();
   const r = await api<OpAnswer>('/api/ops/get', { id, role });
   const as: OpLink['as'] = role?.kind === 'admin' ? 'a' : (role as Extract<Role, { kind: 'side' }>).side;
-  return composeOp(r.op, as, r.data, r.sides);
+  const p = composeOp(r.op, as, r.data, r.sides, role);
+  opened = as === 'a' ? null : { id, rev: p.op!.rev, map: mapOf(p) };
+  return p;
 }
 
 /** Paneb kokku plaani, mida redaktoris näidatakse: admini kihid ja nende peal poolte omad. Sama kasutab ka TOM. */
-export function composeOp(op: { id: number; name: string; updated?: number }, as: OpLink['as'], data: any, sides: Partial<Record<Side, { data: SideData; rev: number | null } | null>>): Plan {
+export function composeOp(op: { id: number; name: string; updated?: number }, as: OpLink['as'], data: any, sides: Partial<Record<Side, { data: SideData; rev: number | null } | null>>, role: Role | null = null): Plan {
   const r = { op, data, sides };
   const layers: Layer[] = (r.data.layers ?? []).map((l: Layer) => ({ ...l, owner: 'a' }));
   const features = [...(r.data.features ?? [])], briefs = { ...r.data.briefs };
@@ -69,13 +71,16 @@ export function composeOp(op: { id: number; name: string; updated?: number }, as
     features.push(...part.data.features.map((f) => (f.kind === 'symbol' && !f.est && f.aff === AFF[s === 'b' ? 'r' : 'b'] ? { ...f, est: s }
       // ilma pooleta vastutusala poole enda kihil on selle poole oma
       : f.kind === 'graphic' && f.color === 'k' && isSideMark(f.gtype) ? { ...f, color: s } : f)));
-    briefs[s] = part.data.brief;
+    // ülem kirjutab enda käsku; mängu juht näeb kõigi ülemate käske koos
+    briefs[s] = s === as ? ownOrder(part.data, postOf(orgNodes(), role)) : part.data.brief;
   }
   // igal poolel on alati vähemalt üks oma kiht, kuhu joonistada
   if (!layers.some((l) => l.owner === as)) layers.push({ id: `op-${as}`, name: as === 'a' ? 'Admin' : as === 'b' ? 'Sinise plaan' : 'Punase plaan', visible: true, owner: as });
   const activeLayer = layers.find((l) => l.owner === as)!.id;
   // admini planeerimise kell on tema oma: pool alustab enda kella ise
-  return validatePlan({ ...r.data, prep: as === 'a' ? r.data.prep : undefined, layers, features, briefs, activeLayer, name: r.op.name, op: { id: r.op.id, name: r.op.name, as, rev: as === 'a' ? op.updated ?? null : r.sides[as]?.rev ?? null } });
+  const p = validatePlan({ ...r.data, prep: as === 'a' ? r.data.prep : undefined, layers, features, briefs, activeLayer, name: r.op.name, op: { id: r.op.id, name: r.op.name, as, rev: as === 'a' ? op.updated ?? null : r.sides[as]?.rev ?? null, ...(as === 'a' ? {} : { post: postOf(orgNodes(), role) ?? undefined }) } });
+  if (as !== 'a') giveOrder(p, orderFor(r.sides[as]?.data.orders, orgNodes(), role));
+  return p;
 }
 
 // --- Salvestamine: admin avaldab algplaani, pool oma osa ---
@@ -105,10 +110,19 @@ export function sidePayload(p: Plan) {
   };
 }
 
-export async function saveSide(p: Plan): Promise<OpLink> {
-  const op = p.op!;
-  const r = await api<{ rev: number }>('/api/ops/side', { id: op.id, role: currentRole(), rev: op.rev, ...sidePayload(p) });
-  return { ...op, rev: r.rev };
+/** Poole ühine kaart sellisena, nagu see viimati serverist tuli või sinna läks: nii on teada, kas mängija seda muutis. */
+let opened: { id: number; rev: number | null; map: string } | null = null;
+const mapOf = (p: Plan) => { const { layers, features, moves } = sidePayload(p).data; return JSON.stringify([layers, features, moves]); };
+
+/** Otsese ülema praegune käsk. */
+export const givenNow = (id: number) => api<{ order: PostOrder | null }>('/api/ops/given', { id, role: currentRole() });
+
+/** `fresh`: serveris oli vahepeal teise ülema salvestus, seega tuleb mäng uuesti laadida. */
+export async function saveSide(p: Plan): Promise<{ link: OpLink; fresh?: boolean }> {
+  const op = p.op!, map = mapOf(p), same = opened?.id === op.id && opened.rev === op.rev && opened.map === map;
+  const r = await api<{ rev: number; fresh?: boolean }>('/api/ops/side', { id: op.id, role: currentRole(), rev: op.rev, map: !same, ...sidePayload(p) });
+  opened = { id: op.id, rev: r.rev, map };
+  return { link: { ...op, rev: r.rev }, fresh: r.fresh };
 }
 
 /** Kas praegune roll tohib operatsiooni oma osa salvestada (laskur näiteks ainult vaatab). */

@@ -615,6 +615,7 @@ export class Api {
         const name = String(b.name ?? '').trim().slice(0, 80) || 'Operatsioon';
         try {
           if (act === 'get') return send(200, this.ops.get(Number(b.id), u, b.role));
+          if (act === 'given') return send(200, this.ops.given(Number(b.id), u, b.role));
           if (act === 'start') return send(200, { points: this.ops.foeStart(Number(b.id), u, b.role) });
           if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000), { rev: Number.isInteger(b.rev) ? b.rev : null, from: Number.isInteger(b.from) ? b.from : null, by: u.username }) });
           if (act === 'meta') { this.ops.meta(Number(b.id), b); return send(200, { ops: this.ops.list(true) }); }
@@ -625,7 +626,7 @@ export class Api {
             this.onOrgChange();
             return send(200, { nodes: this.db.org() });
           }
-          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u));
+          if (act === 'side') return send(200, this.ops.saveSide(Number(b.id), b.role, b.data, b.part, b.rev == null ? null : Number(b.rev), u, b.map !== false));
           if (act === 'delete') return this.db.deleteOp(Number(b.id)) ? send(200, { ok: true }) : send(404, { error: 'noOp' });
         } catch (e) {
           const code = (e as Error).message;

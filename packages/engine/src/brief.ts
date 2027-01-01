@@ -15,9 +15,9 @@ export const ORDER_POINTS = [
   { id: 'env', no: '0', texts: ['pEnv', 'terrain', 'choke', 'weather', 'restrict', 'civil'] },
   { id: 'sit', no: '1', texts: ['pSit', 'enemy', 'enemyCoa', 'enemyDng', 'own', 'attach'] },
   { id: 'up', no: '2', texts: ['pUp', 'upAim', 'upKey', 'upEnd', 'mission', 'limits'] },
-  { id: 'bat', no: '3', texts: ['pBat', 'intent', 'concept', 'reserve', 'info'], tasks: true },
+  { id: 'bat', no: '3', texts: ['pBat', 'intent', 'concept', 'reserve', 'posPlan', 'info'], tasks: true },
   { id: 'time', no: '3.1', texts: [], timeline: true },
-  { id: 'fire', no: '3.2', texts: [], fires: true },
+  { id: 'fire', no: '3.2', texts: ['firePlan', 'dronePlan'], fires: true },
   { id: 'sup', no: '4', texts: ['pSup', 'support', 'medic'] },
   { id: 'sig', no: '5', texts: ['pSig', 'signal', 'command'] },
   { id: 'coo', no: '6', texts: ['coord'] },
@@ -62,9 +62,10 @@ export function parseBrief(raw: unknown): Brief {
     return out;
   };
   const text = texts(b.text), up = texts(b.up?.text);
+  const emu = b.emu && typeof b.emu === 'object' ? Object.fromEntries(Object.entries(b.emu).slice(0, 600).map(([k, v]) => [k.slice(0, 80), str(v, 12)])) : {};
   const drones = list(b.drones, 60).map((x) => ({ id: str(x.id, 64), kind: x.kind === 'isr' ? 'isr' : 'fpv', ...Object.fromEntries(DRONE_FIELDS.map((k) => [k, str(x[k], 300)])) }) as DroneTask);
   return {
-    text, ...(drones.length ? { drones } : {}), ...(typeof b.by === 'string' ? { by: b.by.slice(0, 40) } : {}), ...(Object.keys(up).length ? { up: { by: str(b.up.by, 40), text: up } } : {}),
+    text, ...(drones.length ? { drones } : {}), ...(typeof b.by === 'string' ? { by: b.by.slice(0, 40) } : {}), ...(Object.keys(up).length ? { up: { by: str(b.up.by, 40), text: up } } : {}), ...(Object.keys(emu).length ? { emu } : {}),
     tasks: list(b.tasks, 200).map((x) => ({ unit: str(x.unit, 64), what: str(x.what, 500), why: str(x.why, 500), end: str(x.end, 500), with: str(x.with, 300) })),
     fires: list(b.fires, 60).filter((x) => Array.isArray(x.to) && Number.isFinite(x.to[0]) && Number.isFinite(x.to[1])).map((x): FireTask => ({
       id: str(x.id, 64), name: str(x.name, 40), unit: str(x.unit, 64), to: [x.to[0], x.to[1]], shell: parseShell(x.shell),

@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  mergeSide, plannedStarts, presentStarts, parseShell, gameAt, AI_LEVELS, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, foreignMark, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
+  mergeSide, openOrders, plannedStarts, presentStarts, parseShell, gameAt, AI_LEVELS, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, foreignMark, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
   BRIEF_TIERS, tiersOf, type BriefTier, type AiLevel, type Replay, type Command, type Scenario, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { AiSide, ClientMsg, NewGame, Peers, ServerMsg } from './protocol.js';
@@ -13,7 +13,7 @@ import { gameName } from './names.js';
 import type { OpGame } from './ops.js';
 import { tierParts, type OrderVersion, type Parts } from './orderlog.js';
 import { renameIn, renameTitle } from './rename.js';
-import { nextPhase, newTom, openScenario, parseTomState, planFor, saveDraft, lockPlan, tomStatus, writerOf, type Tom } from './tom.js';
+import { nextPhase, newTom, openScenario, parseTomState, planFor, saveDraft, saveOrder, writesOrder, lockPlan, tomStatus, writerOf, type Tom } from './tom.js';
 
 /** Sisseloginud mängija, kelle server WebSocketi ühendusel tuvastas. */
 export interface Account { id: number; username: string; admin: boolean; /** Koodiga liitunud külaline: tema ainus mäng. */ guest?: string }
@@ -751,7 +751,8 @@ export class Rooms {
     // hilinenud mustand pärast lukustust jäetakse vahele
     if (!tom || player.role.kind !== 'side' || (tom.phase !== 'think' && tom.phase !== 'plan')) return;
     const side = player.role.side;
-    if (writerOf(room.players, side, this.org()) !== player) throw new Error('tomWriter');
+    const writes = writerOf(room.players, side, this.org()) === player;
+    if (!writes && (m.t !== 'plan' || !writesOrder(room.players, player, this.org()))) throw new Error('tomWriter');
     room.dirty = true;
     if (m.t === 'plan') {
       let part;
@@ -761,11 +762,11 @@ export class Rooms {
       // uue kirjutaja töö ei tohi minna eelmise nime alla
       const other = this.edited.get(room.code + side);
       if (other && other.by !== player.account.username) this.logOrders();
-      saveDraft(tom, base, side, m.data, part);
+      if (writes) saveDraft(tom, base, side, m.data, part, player.role, this.org()); else saveOrder(tom, side, m.data, part, player.role, this.org());
       this.edited.set(room.code + side, { room, side, by: player.account.username });
       const now = tom.sides[side]!.part;
       notePlan(tom.log, base, { t: tom.used, phase: tom.phase, side, by: player.account.username }, planActs(base, side, was, now), now);
-      for (const p of room.players) if (p !== player && (p.role.kind === 'admin' || p.role.side === side)) this.send(p.ws, { t: 'sidePlan', side, data: tom.sides[side]!.data });
+      for (const p of room.players) if (p !== player && (p.role.kind === 'admin' || p.role.side === side)) this.send(p.ws, { t: 'sidePlan', side, data: openOrders(tom.sides[side]!.data) });
     } else {
       if (tom.ready[side] !== (m.ready === true)) notePlan(tom.log, room.game.scenario, { t: tom.used, phase: tom.phase, side, by: player.account.username }, [{ k: m.ready === true ? 'ready' : 'unready' }], tom.sides[side]?.part);
       tom.ready[side] = m.ready === true;

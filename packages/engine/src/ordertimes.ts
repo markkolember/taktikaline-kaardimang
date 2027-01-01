@@ -59,13 +59,15 @@ export function eventsInText(text: string, start: number, h = start): OrderEvent
   return out;
 }
 
+/** Nupuga „Emuleeri“ kopeeritud teksti märge ei kuulu sündmuse juurde. */
+const bare = (s: string) => s.replace(/^(?:B-st|From B): /gm, '');
 /** Kõik ajad ühest käsust: vabatekst, punktid 0–6 ja üksuste ülesanded. Lahenduskäik ei ole käsk ja jääb välja. Sama sündmus kahes kohas on üks kord. */
 export function orderEvents(b: Brief | undefined, start: number): OrderEvent[] {
   if (!b) return [];
-  const texts = (['order', ...ORDER_POINTS.flatMap((x) => [...x.texts])] as BriefText[]).map((k) => b.text[k] ?? '').filter(Boolean);
+  const texts = (['order', ...ORDER_POINTS.flatMap((x) => [...x.texts])] as BriefText[]).map((k) => bare(b.text[k] ?? '')).filter(Boolean);
   const hh = H_HOUR.exec(texts.join('\n'))?.groups, h = hh ? onDay(+hh.h * 60 + +hh.m, start) : start;
   const all = [...texts.flatMap((x) => eventsInText(x, start, h)),
-    ...b.tasks.flatMap((x) => [x.what, x.with, x.why, x.end].flatMap((s) => eventsInText(s, start, h)).map((e) => ({ ...e, unit: x.unit })))];
+    ...b.tasks.flatMap((x) => [bare(x.what), x.with, x.why, x.end].flatMap((s) => eventsInText(s, start, h)).map((e) => ({ ...e, unit: x.unit })))];
   const seen = new Set<string>();
   return all.filter((e) => { const k = `${e.start}|${e.end}|${e.unit ?? ''}|${e.text.toLowerCase()}`; return !seen.has(k) && !!seen.add(k); }).sort((a, c) => a.start - c.start).slice(0, 100);
 }

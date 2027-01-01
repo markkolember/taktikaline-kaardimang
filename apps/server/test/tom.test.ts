@@ -102,7 +102,7 @@ describe('taktikaline otsustusmäng', () => {
     const c = await client(eve);
     c.send({ t: 'join', code: j.code, role: plt });
     expect((await c.until((m) => m.t === 'tom')).tom).toMatchObject({ write: false, writer: 'ann' });
-    c.send(draft({ x: 10 }));
+    c.send({ t: 'ready', ready: true });
     await c.until((m) => m.t === 'error' && m.message === 'tomWriter');
     a.send(draft({ x: 2000, route: [[2500, 300]] }, 'b1', 'SALAJANE MÕTE'));
     await c.until((m) => m.t === 'sidePlan' && m.data.brief.text.concept === 'SALAJANE MÕTE');

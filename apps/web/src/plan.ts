@@ -1,6 +1,6 @@
 import { parseSched, type AreaSched } from '@tkm/engine';
 import {
-  CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBriefs, parseDate, parseTom, parseWeather,
+  CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBrief, parseBriefs, parseDate, parseTom, parseWeather,
   parseDoctrine, parseMils, parseTactics, type Scenario,
   type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
   DEFAULT_DIG_MIN, decodeTerrain, withGo, parseEnemies, parseGo, type TerrainGrid, parseArms, parseOdds, type Odds, parseDigMin, parseDrones, parseMission, type MissionKind, type DigLevel, type DroneKit, type TerrainFile,
@@ -128,7 +128,15 @@ export interface Layer {
 /** Ühise operatsiooni andmed serverist. `rev` on oma poole plaani versioon, mille pealt muudetakse. */
 export interface OpLink { id: number; name: string; as: 'a' | Side; rev: number | null;
   /** TOM-i etapp: lahtimõtlemise ajal ei saa kaarti muuta ('think'), vaataja ei muuta midagi ('view'). */
-  stage?: 'think' | 'view' }
+  stage?: 'think' | 'view';
+  /** Ametikoht, mille käsk on osas D (engine orderflow.ts). */
+  post?: string;
+  /** Otsese ülema käsk: see on osas B mängu juhi käsu asemel. */
+  given?: { brief: Brief; at: number };
+  /** Mängu juhi käsk, mille asemel on ees otsese ülema oma: jääb B alla lugemiseks. */
+  lead?: Brief;
+  /** TOM: otsene ülem, kes on praegu mängus. Tema käsku mängija ise ei kirjuta. */
+  boss?: string }
 
 export interface GameArea {
   bbox: BBox;
@@ -236,11 +244,15 @@ export class PlanStore {
     this.emit();
   }
 
+  /** Ülema käsk tuli või muutus: see ei ole mängija enda muudatus ja seda tagasi võtta ei saa. */
+  give(given: OpLink['given'] | null) { giveOrder(this.plan, given); this.emit(); }
+
   /** Operatsiooni seos (salvestatud versioon) ja planeerimise kell ei kuulu tagasivõtmise alla. */
   private restore(s: string) {
     const { op, prep } = this.plan;
     this.plan = JSON.parse(s);
     if (op) this.plan.op = op; else delete this.plan.op;
+    showGiven(this.plan);
     if (prep) this.plan.prep = prep; else delete this.plan.prep;
     this.emit();
   }
@@ -274,6 +286,22 @@ export class PlanStore {
     for (const l of this.listeners) l();
   }
 }
+
+// --- Otsese ülema käsk on osas B mängu juhi käsu kohal ---
+
+/** Paneb ülema käsu osasse B. Mängu juhi käsk jääb alles (`lead`) ja tuleb tagasi, kui ülem enda oma tühjaks teeb. */
+export function giveOrder(p: Plan, given: OpLink['given'] | null) {
+  const op = p.op;
+  if (!op || op.as === 'a') return;
+  if (given) { if (!op.given) op.lead = p.briefs[`a${op.as}`]; op.given = given; } else if (op.given) {
+    const { lead } = op;
+    delete op.given; delete op.lead;
+    if (lead) p.briefs[`a${op.as}`] = lead; else delete p.briefs[`a${op.as}`];
+  }
+  if (!op.lead) delete op.lead;
+  showGiven(p);
+}
+function showGiven(p: Plan) { const op = p.op; if (op?.given && op.as !== 'a') p.briefs[`a${op.as}`] = op.given.brief; }
 
 const KEY = 'tkm-plan';
 function load(): Plan | null {
@@ -342,7 +370,8 @@ export function validatePlan(raw: any): Plan {
     vision: VISIONS.includes(raw.vision) ? raw.vision : 'memory',
     weatherMode: WEATHER_MODES.includes(raw.weatherMode) ? raw.weatherMode : 'fixed', weather: parseWeather(raw.weather), briefs: parseBriefs(raw.briefs)!, tom: parseTom(raw.tom), ...(parsePrep(raw.prep) ? { prep: parsePrep(raw.prep) } : {}),
     ...(raw.op && Number.isInteger(raw.op.id) && ['a', 'b', 'r'].includes(raw.op.as)
-      ? { op: { id: raw.op.id, name: String(raw.op.name ?? '').slice(0, 80), as: raw.op.as, rev: Number.isFinite(raw.op.rev) ? raw.op.rev : null } } : {}),
+      ? { op: { id: raw.op.id, name: String(raw.op.name ?? '').slice(0, 80), as: raw.op.as, rev: Number.isFinite(raw.op.rev) ? raw.op.rev : null,
+        ...(typeof raw.op.post === 'string' ? { post: raw.op.post.slice(0, 64) } : {}), ...(raw.op.given ? { given: { brief: parseBrief(raw.op.given.brief), at: Number(raw.op.given.at) || 0 } } : {}), ...(raw.op.lead ? { lead: parseBrief(raw.op.lead) } : {}) } } : {}),
   };
 }
 
