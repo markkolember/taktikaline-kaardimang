@@ -55,7 +55,7 @@ export function placeKile(map: MLMap, file: Opened, first: HTMLCanvasElement, o:
   box.id = 'kile'; cover.className = 'kcover';
   box.innerHTML = `<header><b>${esc(t('kilePlace'))}${info('kiled')}</b><button type="button" class="kx" aria-label="${esc(t('cancel'))}">✕</button></header>
     <p class="kstep" role="status" aria-live="polite"></p>
-    ${file.pages > 1 ? `<label class="kpage">${esc(t('kilePage'))} <input type="number" min="1" max="${file.pages}" value="1"> / ${file.pages}</label>` : ''}
+    ${file.pages > 1 ? `<label class="kpage">${esc(t('kilePage'))} <input type="number" data-kpage min="1" max="${file.pages}" value="1"> / ${file.pages}</label>` : ''}
     <div class="kview"></div>
     <footer><button type="button" class="kminus" aria-label="${esc(t('kileOut'))}">−</button><button type="button" class="kplus" aria-label="${esc(t('kileIn'))}">+</button><button type="button" class="kback">${esc(t('kileBack'))}</button><button type="button" class="kok on">${esc(t('kileDone'))}</button></footer>`;
   const q = <T extends HTMLElement>(c: string) => box.querySelector<T>(c)!, view = q<HTMLDivElement>('.kview');
