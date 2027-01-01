@@ -212,6 +212,9 @@ export const FIELDS: Record<string, FieldHelp> = {
   'data-kop+': ['Kile läbipaistvus: 0% katab kaardi, suurema arvuga paistab kaart läbi.', 'Transparency: 0% covers the map, a larger number lets it show through.'],
   'data-kkeep+': ['Linnukesega jääb kile alles ainult sinu enda arvutisse. Serverisse ega teistele mängijatele seda ei saadeta.', 'When ticked, the overlay is kept on your own computer only. It is not sent to the server or other players.'],
   'data-kpage': ['Milline PDF-i lehekülg kaardile pannakse.', 'Which page of the PDF is put on the map.'],
+  // --- maastiku läbitavus (passability.ts)
+  '#lpPass': 'pass', 'data-pass': 'pass', 'data-pakind+': 'pass',
+  'data-paother': ['Vali mõni muu masin või üksus. Kaart värvitakse siis selle järgi, kust tema läbi pääseb.', 'Pick another vehicle or unit. The map is then coloured by where it can get through.'],
   // --- järelarutelu
   'data-aar=plan': ['Katkendjoon näitab, kust üksused plaani järgi liikuma pidid.', 'Dashed lines show where the units were meant to go.'],
   'data-aar=trail': ['Näitab, kust üksused mängus tegelikult liikusid.', 'Shows where the units really went.'],

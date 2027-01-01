@@ -1462,6 +1462,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     // küljemenüüde sakid ei kata akna nuppe
     const covered = () => page.evaluate(() => [...document.querySelectorAll('#passbox header button')].filter((e) => { const r = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) || [...document.querySelectorAll('.handle')].some((h) => { const q = h.getBoundingClientRect(); return q.width && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top; }); }).length);
     expect(await covered()).toBe(0);
+    expect(await page.evaluate(() => (window as any).tkmNoInfo())).toEqual([]); // igal väljal on i
+    if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/labitavus-i-${width}.png` });
     // koha selgitus: hiir või puudutus vee kohal
     const tap = async (x: number, y: number) => { const p = await page.evaluate((c: number[]) => { const m = (window as any).tkm.map, q = m.project(c), r = m.getCanvas().getBoundingClientRect(); return [q.x + r.left, q.y + r.top]; }, at(x, y)); await page.mouse.click(p[0], p[1]); };
     if (width < 900) await page.evaluate((c: number[]) => (window as any).tkm.map.jumpTo({ center: c }), at(0.25, 0.32));
