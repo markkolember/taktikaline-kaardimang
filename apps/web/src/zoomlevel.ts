@@ -95,7 +95,7 @@ export class ZoomLevel implements IControl {
         <span class="zs"><button type="button" data-zs="${r.id}" data-d="-1" aria-label="${name}: ${t('smaller')}">−</button><output>${Math.round(scale * 100)}%</output><button type="button" data-zs="${r.id}" data-d="1" aria-label="${name}: ${t('larger')}">+</button></span></div>`;
     }).join('');
     this.pop.innerHTML = `<b>${t('zoomNow')}${info('levels')}</b><div class="zj">${JUMPS.map((x) => `<button type="button" data-zx="${x}">${xText(x)}</button>`).join('')}</div>
-      <div class="zr zh"><span>${t('zlLevel')}</span><span>${t('zlOwn')}</span><span>${t('zlFoe')}</span><span>${t('zlFrom')}</span><span>${t('zlSize')}</span></div>${list}
+      <div class="zr zh"><span>${t('zlLevel')}</span><span>${t('zlOwn')}${info('f.data-zf+', t('zlOwn'))}</span><span>${t('zlFoe')}${info('f.data-ze+', t('zlFoe'))}</span><span>${t('zlFrom')}${info('f.data-zfrom+', t('zlFrom'))}</span><span>${t('zlSize')}${info('f.data-rel+', t('zlSize'))}</span></div>${list}
       <label class="za">${t('zlAll')}<input type="range" data-zall min="${SIZE_MIN}" max="${SIZE_MAX}" value="${s.symbolSize}"><output>${s.symbolSize} px</output></label>
       <button type="button" class="zd" data-zreset>${t('zlReset')}</button><small>${t('zlHelp')}</small>`;
     this.pop.scrollTop = top;

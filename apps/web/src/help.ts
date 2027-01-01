@@ -2,7 +2,10 @@
  * KIHT: FRONTEND. Selgitused i-tähe taga: väike nupp kirje kõrval, klõps või hiir peale näitab, mida sellega mõeldakse.
  * Tekstid on siin ühes kohas (eesti ja inglise keeles), nii et neid on lihtne täiendada ja parandada.
  * info('võti') lisab nupu; kui võtit pole, ei lisata midagi.
+ * Sisestusväljad saavad i ise (fieldhelp.ts), nende tekstid on failis fieldtext.ts.
  */
+import { initFieldHelp } from './fieldhelp';
+import { fieldText } from './fieldtext';
 import { lang } from './i18n';
 import { codeHtml, infoCode } from './labels';
 
@@ -200,7 +203,7 @@ const H: Record<string, Txt> = {
 };
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-export const helpText = (key: string) => { const h = H[key]; return h ? ((lang() === 'en' && h.en) || h.et) : ''; };
+export const helpText = (key: string) => { const h = H[key] ?? fieldText(key); return h ? ((lang() === 'en' && h.en) || h.et) : ''; };
 /** „Inf D0 Keskkond“: sama tähis, mis on välja enda ees. */
 const head = (key: string, title: string) => ['Inf', infoCode(key), title].filter(Boolean).join(' ');
 /** i-nupp kirje taha. Span (mitte nupp), et see ei segaks nuppude klõpsukäsitlejaid. */
@@ -229,6 +232,7 @@ function show(el: HTMLElement) {
 
 /** Üks kord rakenduse alguses: klõps i-l näitab selgitust ega vajuta seda, mille sees i on. */
 export function initHelp() {
+  initFieldHelp(helpText);
   const hit = (e: Event) => (e.target as HTMLElement).closest?.<HTMLElement>('[data-info]');
   document.addEventListener('click', (e) => {
     const el = hit(e);
