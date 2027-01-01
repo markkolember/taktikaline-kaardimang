@@ -1,16 +1,15 @@
 /**
- * KIHT: FRONTEND. Admini leht „Vastane“: vastase liigi struktuur, relvastus koos läbivusega ning taktika rännakul, rünnakul ja kaitses.
+ * KIHT: FRONTEND. Tüübi leht halduses (haldus.ts): koosseis, relvastus koos läbivusega ning taktika rännakul, rünnakul ja kaitses.
  * Kuju, vaikeväärtused ja piirid on mängumootoris (enemy.ts). Salvestatud lehed on serveris (tabel enemy_forces, /api/enemy); brauser
  * hoiab neist koopiat, et tüüpüksused ja valmis mängud tehtaks alati kehtiva lehe järgi. Plaani lisab lehe main.ts.
  */
 import {
-  ENEMY_KEYS, LANDS, PHASES, PHASE_LIMITS, ROAD_KINDS, STRUCTURE_LIMITS, UNITS, defaultArms, defaultEnemy, defaultGo, enemyTypes, goOf, marchSize, parseEnemy, sheetArms,
-  type Arms, type EnemyKey, type SheetKey, type EnemySheet, type EnemyStructure, type Land, type Phase, type RoadUse, type Side, type UnitType,
+  LANDS, PHASES, PHASE_LIMITS, ROAD_KINDS, STRUCTURE_LIMITS, UNITS, defaultArms, defaultEnemy, defaultGo, goOf, marchSize, parseEnemy, sheetArms,
+  type Arms, type EnemyKey, type SheetKey, type EnemySheet, type EnemyStructure, type Land, type Phase, type RoadUse, type UnitType,
 } from '@tkm/engine';
-import { api, errText } from './account';
+import { api } from './account';
 import { info } from './help';
 import { t, type Key } from './i18n';
-import { morph } from './morph';
 
 type Esc = (s: unknown) => string;
 type Sheets = Record<SheetKey, { sheet: EnemySheet; changed: boolean }>;
@@ -30,7 +29,7 @@ export async function sendSheet(act: 'save' | 'reset', key: SheetKey, sheet?: En
 }
 export async function loadEnemies() { try { saved = (await api<{ enemy: Sheets }>('/api/enemy')).enemy; } catch { /* vanem server või ühendus puudub: vaikeväärtused */ } }
 
-// --- Väljad: samad aknas ja halduse lehel (haldus.ts) ---
+// --- Väljad: Klõpsud ja salvestamine on haldus.ts-is ---
 
 const GROUPS: [Key, (keyof EnemyStructure)[]][] = [['enBase', ['coys', 'plts', 'sqds', 'men', 'tanks', 'ags']], ['enSup', ['coyTubes', 'coyCal', 'bnMor', 'bnTubes', 'bnCal', 'guns']], ['enExtra', ['hq', 'tankCoy', 'at', 'recon']]];
 const PHASE_CODE: Record<Phase, string> = { march: 'enMarch', attack: 'enAttack', defend: 'enDefend' };
@@ -61,6 +60,13 @@ export const tacticsHtml = (esc: Esc, key: SheetKey, x: EnemySheet, sum = true) 
     ${p === 'march' && sum ? `<p class="small">${esc(t('enSumMarch').replace('{w}', m.width ? `${m.width} m` : t('enOneCar')).replace('{d}', String(m.depth)))}</p>` : ''}
     <b>${esc(t('enRoads'))}</b>${uses('roads', ROAD_KINDS, 'road')}<b>${esc(t('enLand'))}</b>${uses('land', LANDS, 'land')}</div>`;
 }).join('')}</div>`;
+/** Relvastus ja läbivus maastikul üksuse liigi kaupa. */
+export const armsHtml = (esc: Esc, x: EnemySheet, types: UnitType[]) => `${head(esc, 'enArms', t('enArmsT'))}<p class="small">${esc(t('enTypes'))}</p><div class="enc">${types.map((type) => {
+  const a = sheetArms(x, type), d = defaultArms(type), go = goOf(x.go, type), dg = defaultGo(type), i = UNITS[type].indirect;
+  const cell = (k: keyof Arms, label: string, max = 40000) => num(esc, `arms.${type}.${k}`, label, a[k], d[k], [0, max]);
+  return `<div class="card" data-type="${type}"><b>${esc(t(`ut_${type}`))}</b><small>${esc(t(`enWpn_${type}` as Key))}</small><div class="two">${cell('range', t(i ? 'enRangeI' : 'enRange'))}${i ? cell('minRange', t('arm_minRange')) : cell('far', t('enFar'))}${UNITS[type].lob ? cell('lob', t('enLob')) : ''}${cell('effect', t('arm_effect'), 500)}${cell('harass', t('arm_harass'), 500)}</div>
+    <small>${esc(t('enGo'))} ${info('enGo', t('enGo'))}</small><div class="three">${LANDS.map((l) => num(esc, `go.${type}.${l}`, t(`land_${l}`), go[l], dg[l], [0, 150])).join('')}</div></div>`;
+}).join('')}</div>`;
 /** Muudab ühe välja (`data-k`) ja viib väärtuse piiridesse. Tühi lahter taastab vaikeväärtuse. */
 export function setField(key: SheetKey, x: EnemySheet, path: string, raw: string): EnemySheet {
   const [group, a, b] = path.split('.'), d = defaultEnemy(key) as any, v = raw === '' ? undefined : +raw, y = structuredClone(x) as any;
@@ -69,67 +75,3 @@ export function setField(key: SheetKey, x: EnemySheet, path: string, raw: string
 }
 /** Teede ja maastiku nupp (`data-use`). */
 export function setUse(x: EnemySheet, b: HTMLElement) { const [p, group, k] = b.dataset.use!.split('.'); (x as any)[p][group][k] = +b.dataset.v!; }
-
-// --- Aken ---
-
-interface Opts { esc: Esc; toast: (s: string) => void; key?: EnemyKey; sides: Side[]; /** Kas avatud plaani reegleid tohib muuta. */ plan: boolean; use: (key: EnemyKey, side: Side, org: boolean) => void | Promise<void>; onSaved: () => void }
-const TABS = ['str', 'arms', 'tac'] as const;
-export async function openEnemyEditor({ esc, toast, key: first, sides, plan, use, onSaved }: Opts) {
-  await loadEnemies();
-  let key: EnemyKey = first ?? 'motor', x = structuredClone(enemySheet(key)), tab: (typeof TABS)[number] = 'str', dirty = false, sure = '', busy = false, org = false, side: Side = sides.includes('r') ? 'r' : sides[0];
-  const arms = () => `${head(esc, 'enArms', t('enArmsT'))}<p class="small">${esc(t('enTypes'))}</p><div class="enc">${enemyTypes(key, x.structure).map((type) => {
-    const a = sheetArms(x, type), d = defaultArms(type), go = goOf(x.go, type), dg = defaultGo(type), i = UNITS[type].indirect;
-    const cell = (k: keyof Arms, label: string, max = 40000) => num(esc, `arms.${type}.${k}`, label, a[k], d[k], [0, max]);
-    return `<div class="card" data-type="${type}"><b>${esc(t(`ut_${type}`))}</b><small>${esc(t(`enWpn_${type}` as Key))}</small><div class="two">${cell('range', t(i ? 'enRangeI' : 'enRange'))}${i ? cell('minRange', t('arm_minRange')) : cell('far', t('enFar'))}${UNITS[type].lob ? cell('lob', t('enLob')) : ''}${cell('effect', t('arm_effect'), 500)}${cell('harass', t('arm_harass'), 500)}</div>
-      <small>${esc(t('enGo'))} ${info('enGo', t('enGo'))}</small><div class="three">${LANDS.map((l) => num(esc, `go.${type}.${l}`, t(`land_${l}`), go[l], dg[l], [0, 150])).join('')}</div></div>`;
-  }).join('')}</div>`;
-  const dlg = document.createElement('dialog');
-  dlg.className = 'plans orged tactic enemy';
-  const draw = () => morph(dlg, `<h2>${esc(t('enTitle'))} ${info('enemy', t('enTitle'))}</h2>
-    <div class="acts kinds">${ENEMY_KEYS.map((k) => `<button data-key="${k}" class="${k === key ? 'on' : ''}">${esc(t(sure === `key:${k}` ? 'oeDrop' : `en_${k}`))}</button>`).join('')}</div>
-    <div class="acts tabs">${TABS.map((k) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${esc(t(({ str: 'enStrT', arms: 'enArmsT', tac: 'enTacT' } as const)[k]))}</button>`).join('')}</div>
-    <div class="tbody" id="en_${tab}">${tab === 'str' ? structureHtml(esc, key, x) : tab === 'arms' ? arms() : tacticsHtml(esc, key, x)}</div>
-    ${plan ? `<div class="card use"><div class="acts"><button data-do="use" ${busy ? 'disabled' : ''}>${esc(t('enUse'))}</button><select data-side aria-label="${esc(t('mySideShort'))}">${sides.map((s) => `<option value="${s}" ${s === side ? 'selected' : ''}>${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</option>`).join('')}</select><label class="chk"><input type="checkbox" data-org ${org ? 'checked' : ''}> ${esc(t('enUseOrg'))}</label></div><small>${esc(t('enUseHelp'))}</small></div>` : ''}
-    <div class="acts end"><button data-do="reset" ${busy ? 'disabled' : ''}>${esc(t(sure === 'reset' ? 'deleteSure' : 'enReset'))}</button><span class="grow"></span><button data-do="close">${esc(t(sure === 'close' ? 'oeDrop' : 'close'))}</button><button data-do="save" ${dirty && !busy ? 'class="on"' : 'disabled'}>${esc(t('enSave'))}</button></div>`);
-
-  const send = async (act: 'save' | 'reset', done: Key): Promise<boolean> => {
-    busy = true; draw();
-    try {
-      await sendSheet(act, key, x);
-      x = structuredClone(enemySheet(key)); dirty = false; toast(t(done)); onSaved(); return true;
-    } catch (e) { toast(errText(e)); return false; } finally { busy = false; draw(); }
-  };
-  const set = (path: string, raw: string) => { x = setField(key, x, path, raw); dirty = true; };
-
-  dlg.addEventListener('click', async (ev) => {
-    const b = (ev.target as Element).closest<HTMLElement>('button');
-    if (!b || b.closest('.info') || busy) return;
-    const act = b.dataset.do, was = sure;
-    sure = '';
-    if (b.dataset.key) {
-      const k = b.dataset.key as EnemyKey;
-      if (k !== key) { if (dirty && was !== `key:${k}`) sure = `key:${k}`; else { key = k; x = structuredClone(enemySheet(k)); dirty = false; } }
-    } else if (b.dataset.t) tab = b.dataset.t as typeof tab;
-    else if (b.dataset.use) { setUse(x, b); dirty = true; }
-    else if (act === 'save') { await send('save', 'enSaved'); return; }
-    else if (act === 'reset') { if (was !== 'reset') sure = 'reset'; else { await send('reset', 'enResetDone'); return; } }
-    else if (act === 'use') { if (dirty && !(await send('save', 'enSaved'))) return; dlg.close(); await use(key, side, org); return; }
-    else if (act === 'close') { if (dirty && was !== 'close') sure = 'close'; else return dlg.close(); }
-    else return;
-    draw();
-  });
-  dlg.addEventListener('change', (ev) => {
-    const f = ev.target as HTMLInputElement;
-    if (f.dataset.k) set(f.dataset.k, f.value);
-    else if ('side' in f.dataset) side = f.value as Side;
-    else if ('org' in f.dataset) org = f.checked;
-    draw();
-    // piiridesse viidud väärtus kohe lahtrisse
-    if (f.dataset.k) { const again = dlg.querySelector<HTMLInputElement>(`[data-k="${f.dataset.k}"]`); if (again) again.value = again.getAttribute('value') ?? again.value; }
-  });
-  dlg.addEventListener('cancel', (ev) => { if (dirty) { ev.preventDefault(); sure = 'close'; draw(); } });
-  dlg.addEventListener('close', () => dlg.remove());
-  document.body.appendChild(dlg);
-  draw();
-  dlg.showModal();
-}

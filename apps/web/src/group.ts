@@ -4,7 +4,7 @@
  */
 import type { Feature } from 'geojson';
 import {
-  UNITS, arrange, arrangeRules, bboxSize, chain, edgeStart, sheetOf, milsRad, orgToSide, toLngLat, toLocal,
+  UNITS, arrange, arrangeRules, bboxSize, chain, crewRides, edgeStart, sheetOf, milsRad, orgToSide, toLngLat, toLocal,
   type Arranged, type Formation, type OrgNode, type Pt, type Side, type UnitType,
 } from '@tkm/engine';
 import { t } from './i18n';
@@ -55,13 +55,21 @@ const symbol = (type: UnitType, side: Side, layer: string, designation: string, 
   const key = GAME_KEY[type], e = entry(key);
   return { id: uid(), kind: 'symbol', layer, key, aff: AFF[side], echelon: e.echelon ?? 'B', hq: false, pos: [0, 0], designation: designation.slice(0, 30), higher: '', info: '', roster: [...(e.roster ?? [])] as RoleKey[], route: [], roe: 'free', org };
 };
+/** Jagu koos masinatega. Maha jäävad mehed, kes masinatesse ei mahu; kui masinad inimesi ei vea (tank, luuresoomuk), jääb jagu terveks. */
+function withRides(s: SymbolFeature, cars: UnitType[], side: Side, layer: string): SymbolFeature[] {
+  const seats = cars.reduce((n, c) => n + UNITS[c].seats, 0);
+  return [seats ? { ...s, roster: s.roster.slice(0, seats) } : s, ...cars.map((c) => symbol(c, side, layer, s.designation, s.org!))];
+}
+/** Üksikult kaardile pandud jagudele lisatakse võitlejate sõidukid nende taha (jao ühine masin tuleb ainult terve struktuuri paigutamisel). */
+export function withCrewRides(org: OrgNode[], list: SymbolFeature[], side: Side, layer: string): SymbolFeature[] {
+  return list.flatMap((s) => withRides(s, crewRides(org, s.org), side, layer).map((x, i) => (i ? { ...x, pos: [s.pos[0] + ((i - 1) * 50) / (111320 * Math.cos((s.pos[1] * Math.PI) / 180)), s.pos[1] - 50 / 110540] as LngLat } : x)));
+}
 /** Puuduvad märgid: jalaväejaod koos oma masinaga ning ilma jagudeta rühmad (tuletoetus, luure) nende varustuse järgi. */
 function missingSymbols(org: OrgNode[], node: string, side: Side, layer: string, used: (string | undefined)[]): SymbolFeature[] {
   const squads = nodeSymbols(org, spareNodes(org, side, used).free, node, side, layer, [0, 0]), by = new Map(org.map((n) => [n.id, n])), taken = new Set(used);
   const out = squads.flatMap((s) => {
     const car = by.get(s.org!)?.kit?.veh.map((v) => KIT_UNIT[v.key ?? '']).find((x) => x && UNITS[x].seats > 0);
-    if (!car) return [s];
-    return [{ ...s, roster: s.roster.slice(0, UNITS[car].seats) }, symbol(car, side, layer, s.designation, s.org!)];
+    return withRides(s, [...(car ? [car] : []), ...crewRides(org, s.org)], side, layer);
   });
   for (const n of org.filter((x) => x.side === side && x.kind === 'plt' && !taken.has(x.id) && chain(org, x.id).includes(node) && !org.some((k) => k.parent === x.id && k.kind === 'sqd'))) {
     const items = [...(n.kit?.wpn ?? []), ...(n.kit?.veh ?? [])], hq = items.some((v) => v.key === 'cpr');
