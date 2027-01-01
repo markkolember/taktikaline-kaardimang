@@ -383,7 +383,7 @@ dialog.plans tr.cur td:first-child { color: var(--acc); font-weight: 600; }
 dialog.plans td:last-child { white-space: nowrap; text-align: right; }
 dialog.plans .mine td:first-child { min-width: 90px; }
 /* telefonis on rea nupud nime all omaette real */
-@media (max-width: 760px) { dialog.plans { min-width: 0; } dialog.plans .mine tr { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); padding: 6px 0; } dialog.plans .mine td { border: 0; overflow-wrap: anywhere; } dialog.plans .mine td:first-child { flex: 1 1 100%; } dialog.plans .mine td:last-child { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; white-space: normal; } dialog.plans .mine .head { display: none; } dialog.plans .mine .who { flex: 1 1 40%; } dialog.plans .mine .who::before { content: attr(data-side) ': '; color: var(--dim); } }
+@media (max-width: 760px) { dialog.plans { min-width: 0; } dialog.plans .mine tr { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); padding: 6px 0; } dialog.plans .mine td { border: 0; overflow-wrap: anywhere; } dialog.plans .mine td:first-child { flex: 1 1 100%; } dialog.plans .mine td:last-child { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; white-space: normal; } }
 
 /* koosseisu read: ameti valik võtab ruumi, kustutusnupp jääb väikeseks */
 #left .roster .row button { flex: none; width: 34px; }
@@ -402,6 +402,14 @@ dialog.plans .mine td:first-child { min-width: 90px; }
 
 /* mängude loend: nimi, selgitus, kätteandmine ja struktuur */
 dialog.games { width: min(560px, 94vw); } dialog.games .card { padding: 10px 12px; margin: 8px 0; } dialog.games .card.cur { border-color: var(--acc); }
+/* mängude nimekiri (gamelist.ts): read vasakul, eelvaade kõrval; kitsal ekraanil avaneb eelvaade rea all */
+dialog.games.wide { width: min(980px, 96vw); min-width: 0; max-height: 90vh; }
+.gl-tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 8px 0; } .gl-tools select { width: auto; } .gl-tools label { display: flex; align-items: center; gap: 6px; margin: 0; }
+.gl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; align-items: start; } .gl-list { max-height: 56vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.gl-row { display: flex; align-items: center; gap: 8px; padding: 0 8px; border-bottom: 1px solid var(--line); } .gl-row:last-child { border-bottom: 0; } .gl-row.on { background: var(--panel2); box-shadow: inset 3px 0 var(--acc); } .gl-row input { flex: none; }
+.gl-row .gl-pick { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 8px 4px; display: block; } .gl-pick b, .gl-pick .small { display: block; overflow-wrap: anywhere; } .gl-pick .tag { display: inline-block; }
+.gl-pane { min-width: 0; } .gl-pane[hidden], .gl-mini[hidden] { display: none; } .gl-pane h3 { margin: 8px 0 4px; overflow-wrap: anywhere; } .gl-pane p { margin: 4px 0; } .gl-mini { height: 210px; border-radius: 8px; overflow: hidden; }
+@media (max-width: 760px) { .gl { display: block; } .gl-list { max-height: none; } .gl-pane { padding: 8px; border-bottom: 1px solid var(--line); } .gl-mini { height: 170px; } }
 dialog.games .about { white-space: pre-wrap; font-size: 13px; margin: 6px 0; } dialog.games .acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 dialog.games summary { cursor: pointer; } .tag.off { border-color: var(--line); color: var(--dim); }
 

@@ -156,13 +156,20 @@ describe('operatsioonid, tulemused ja seaded', () => {
   it('valmis mängu koopia uue nimega: ainult admin, poolte plaanid kaasas, mängijatele peidus', async () => {
     const boss = await login('kopeerija', true), man = await login('reakas'), { op } = (await call('/api/ops/publish', { name: 'Alus', about: 'Selgitus', data, scenario: serializeScenario(scenario) }, boss)).data;
     await call('/api/ops/meta', { id: op.id, shared: true }, boss);
-    app.db.saveOpSide(op.id, 'b', '{"layers":[],"features":[]}', '{}', 'reakas', 5);
+    app.db.saveOpSide(op.id, 'b', '{"layers":[],"features":[]}', JSON.stringify({ units: [], graphics: [], brief: {} }), 'reakas', 5);
     expect((await call('/api/ops/copy', { id: op.id, name: 'Koopia' }, man)).status).toBe(403);
     expect((await call('/api/ops/copy', { id: op.id, name: '' }, boss)).data.error).toBe('noName');
     const id = (await call('/api/ops/copy', { id: op.id, name: 'Koopia' }, boss)).data.op.id, row = app.db.op(id)!;
     expect(row).toMatchObject({ name: 'Koopia', about: 'Selgitus', shared: 0, org: app.db.op(op.id)!.org });
     expect([JSON.parse(row.data).name, JSON.parse(row.scenario).name, app.db.opSide(id, 'b')?.by, app.db.op(op.id)!.name]).toEqual(['Koopia', 'Koopia', 'reakas', 'Alus']);
     expect((await call('/api/ops', undefined, man)).data.ops.map((o: any) => o.id)).not.toContain(id);
+    // eelvaade ei lukusta poolt ja enne poole valimist mängija üksusi ei näe
+    const view = async (who: string, role: object, x = op.id) => (await call('/api/preview', { op: x, role }, who)).data;
+    expect((await view(boss, { kind: 'admin' }, id)).units.map((u: any) => u[0]).sort()).toEqual(['b', 'r']);
+    for (const r of [blue, red]) expect(await view(man, r)).toMatchObject({ sides: [], units: [] });
+    expect((await call('/api/preview', { op: id, role: blue }, man)).status).toBe(404);
+    const uid = app.db.userByName('reakas')!.id; expect(app.db.opPlayer(op.id, uid)).toBeNull();
+    app.db.setOpPlayer(op.id, uid, 'b'); for (const r of [blue, red]) expect((await view(man, r)).units.map((u: any) => u[0])).toEqual(['b']);
     for (const x of [id, op.id]) await call('/api/ops/delete', { id: x }, boss);
   });
 

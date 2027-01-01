@@ -76,6 +76,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
   api.onOrgChange = () => rooms.refreshCommands();
   // avatud mänguühenduste kontod: uus kasutajanimi jõuab ka juba käivasse mängu
   const online = new Set<Account>();
+  api.onDelete = (code) => rooms.forget(code);
   api.onRename = (id, old, name) => { for (const a of online) if (a.id === id) a.username = name; rooms.rename(old, name); };
   const WEB = opts.webDir;
 

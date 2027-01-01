@@ -649,15 +649,28 @@ export class Db {
   }
   /** Mängu salvestuse uus nimi. Lõpuaeg ja sisu jäävad samaks. */
   renameResult(game: string, name: string) { this.sql.prepare("UPDATE results SET name = ?, data = json_set(data, '$.named', json('true')) WHERE game = ?").run(name, game); }
-  /** Mängu salvestust nimetab ümber mängu looja (esimene osaleja) või admin, ja alles siis, kui mäng enam ei käi. */
-  mayRename(game: string, data: any, user: number, admin: boolean) { return (admin || data.who?.[0] === user) && (!data.running || this.closedGame(game)); }
+  /** Mängu salvestust nimetab ümber ja kustutab mängu looja (esimene osaleja) või admin, ja alles siis, kui mäng enam ei käi. */
+  mayManage(game: string, data: any, user: number, admin: boolean) { return (admin || data.who?.[0] === user) && (!data.running || this.closedGame(game)); }
+  /** Kustutab mängud koos tulemuse, salvestise ja käskude arhiiviga. Plaanid, struktuurid ja mängudest õpitu jäävad alles. */
+  deleteResults(codes: string[]) {
+    this.sql.exec('BEGIN');
+    try {
+      for (const code of codes) {
+        for (const [table, key] of [['results', 'game'], ['replay', 'game'], ['games', 'code']]) this.sql.prepare(`DELETE FROM ${table} WHERE ${key} = ?`).run(code);
+        this.orders.remove(`g:${code}`);
+      }
+      this.sql.exec('COMMIT');
+    } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
+  }
+  /** Salvestise päis: mängu algus ilma kulguta. */
+  replayHead(game: string): Uint8Array | null { return (this.sql.prepare('SELECT data FROM replay WHERE game = ? AND n = 0').get(game) as { data: Uint8Array } | undefined)?.data ?? null; }
   /** Tulemused. `aar` on mängu kood, kui antud kasutaja tohib selle järelarutelu avada (osales mängus või on admin). */
   results(user: number, admin: boolean, limit = 50): object[] {
     return (this.sql.prepare('SELECT id, ended, name, data, game, EXISTS (SELECT 1 FROM replay WHERE replay.game = results.game AND n = 0) AS rec FROM results ORDER BY id DESC LIMIT ?').all(limit) as any[]).flatMap((r) => {
       const { who, ...data } = JSON.parse(r.data), mine = admin || who?.includes(user);
       // pooleli mängu näevad ainult osalejad ja admin
       if (data.running && !mine) return [];
-      return { ...data, id: r.id, ended: r.ended, name: r.name, ...(r.rec && mine && (!data.running || admin || this.closedGame(r.game)) ? { aar: r.game } : {}), ...(this.mayRename(r.game, { ...data, who }, user, admin) ? { renames: r.game } : {}) };
+      return { ...data, id: r.id, ended: r.ended, name: r.name, ...(r.rec && mine && (!data.running || admin || this.closedGame(r.game)) ? { aar: r.game } : {}), ...(this.mayManage(r.game, { ...data, who }, user, admin) ? { renames: r.game } : {}) };
     });
   }
   /** Lõpetamata mäng, mille tähtaeg on möödas: seda enam edasi mängida ei saa. */

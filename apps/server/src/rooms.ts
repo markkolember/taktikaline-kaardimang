@@ -56,6 +56,8 @@ interface Room {
   jumpStop: boolean;
   /** Kas lõppenud mängu tulemus on juba andmebaasis. */
   recorded: boolean;
+  /** Mäng on kustutatud, aga keegi vaatab seda veel. */
+  gone?: boolean;
   /** Aegumistähtaeg, mille mängu looja määras: siis mäng suletakse. Kustutamise otsustab hiljem admin. */
   expires: number;
   /** Taktikalise otsustusmängu etapid (vt tom.ts). Tavalisel mängul puudub. */
@@ -237,7 +239,7 @@ export class Rooms {
   private save(force = false) {
     this.logOrders();
     if (!this.file) return;
-    const rooms = [...this.rooms.values()];
+    const rooms = [...this.rooms.values()].filter((r) => !r.gone);
     if (!force && !this.removed && !rooms.some((r) => r.dirty)) return;
     const data = rooms.map((r) => this.dump(r));
     try {
@@ -270,12 +272,20 @@ export class Rooms {
 
   // --- Hoidla: mäng läheb mälust andmebaasi ja tuleb koodi peale tagasi ---
 
+  /** Lõppenud mäng kustutati. Kes seda veel vaatab, saab lõpuni vaadata, aga hoidlasse see enam ei lähe. */
+  forget(code: string) {
+    const room = this.rooms.get(code);
+    if (!room) return;
+    room.gone = true;
+    if (!room.players.size) { this.rooms.delete(code); this.removed = true; }
+  }
+
   private park(room: Room) {
     // kaadrid, mis on veel mälus, lähevad enne salvestusse: mäng võib jäädagi lõpetamata
-    if (room.rec?.chunks) this.flush(room);
+    if (room.rec?.chunks && !room.gone) this.flush(room);
     for (const p of room.players) { this.send(p.ws, { t: 'error', message: 'gameExpired' }); this.where.delete(p.ws); }
     try {
-      this.opts.store?.put(room.code, room.game.scenario.name, room.expires, JSON.stringify(this.dump(room)));
+      if (!room.gone) this.opts.store?.put(room.code, room.game.scenario.name, room.expires, JSON.stringify(this.dump(room)));
     } catch (e) { return console.error('Mängu hoidlasse panek ebaõnnestus:', (e as Error).message); }
     this.rooms.delete(room.code); this.removed = true;
   }
@@ -493,7 +503,7 @@ export class Rooms {
     // kui ühel poolel ei ole enam kedagi (ja admin ei jälgi), läheb mäng pausile
     if (room.tom && tomPlanning(room.tom.phase) ? !room.players.size : !this.ready(room)) room.paused = true;
     room.autoAt = Date.now() + TAKEOVER_MS;
-    if (!room.players.size) room.emptySince = Date.now();
+    if (!room.players.size) { if (room.gone) return this.forget(room.code); room.emptySince = Date.now(); }
     this.sendPeers(room);
     this.broadcast(room);
   }

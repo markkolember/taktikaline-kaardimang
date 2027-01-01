@@ -1364,6 +1364,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click()), title = () => page.locator('#planName').inputValue();
     const plans = async () => (await (await ctx.request.get(`${base}/api/plans`)).json()).plans as { id: number; name: string }[];
     const sec = async (sel: string) => { if (!(await page.locator(sel).count())) await press(sel === '#fRes' ? '#right [data-sec="replay"]' : '#saveNow'); await page.locator(sel).waitFor({ state: 'attached' }); await press(sel); };
+    /** Nimekirja esimene mäng eelvaatesse; arvutis on see seal kohe. */
+    const first = async () => { await page.waitForSelector('.gl-pick'); if (width < 800) await press('.gl-pick'); };
     /** Nime küsimus: pakutud nimi, uus nimi ja kinnitus. */
     const name = async (offer: string, to: string) => { await expect.poll(() => page.locator('#askName').inputValue()).toBe(offer); await page.fill('#askName', to); await page.keyboard.press('Enter'); await page.waitForSelector('#askName', { state: 'detached' }); };
     /** Akna nupud mahuvad ekraanile ega kattu. */
@@ -1394,12 +1396,12 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await press('[data-sp="30"]'); await press('#clockCtl [data-run="pause"]'); await page.waitForTimeout(2500);
     await press('[data-endex]'); await page.waitForTimeout(700); await press('[data-endex]'); await page.waitForSelector('#banner'); await press('#banner [data-again="plan"]');
     await expect.poll(title).toBe('Uus nimi');
-    await sec('#fRes'); await page.waitForSelector('[data-ap]'); await fits('tulemused');
+    await sec('#fRes'); await first(); await page.waitForSelector('[data-ap]'); await page.waitForSelector('.gl-mini[data-units="36"]'); await page.waitForTimeout(600); await fits('tulemused');
     await press('[data-ap]'); await name('Uus nimi', 'Kordus'); await page.waitForFunction(() => (document.querySelector('#planName') as HTMLInputElement).value === 'Kordus' || document.querySelector('[data-ask]'));
     if (await page.locator('[data-ask="drop"]').count()) await press('[data-ask="drop"]');
     await expect.poll(title).toBe('Kordus'); await page.waitForSelector('#saveNow.saved'); expect((await plans()).map((p) => p.name)).toContain('Kordus');
     const copy = await page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!)); expect(copy.features.filter((f: any) => f.kind === 'symbol').length).toBeGreaterThan(3); expect(copy.op).toBeUndefined();
-    await sec('#fRes'); await press('[data-an]'); await page.waitForSelector('#askName'); await page.fill('#askName', `Õppus ${width}`); await press('dialog [data-ok]');
+    await sec('#fRes'); await first(); await press('[data-an]'); await page.waitForSelector('#askName'); await page.fill('#askName', `Õppus ${width}`); await press('dialog [data-ok]');
     await expect.poll(async () => (await (await ctx.request.get(`${base}/api/results`)).json()).results.map((r: any) => r.name)).toContain(`Õppus ${width}`);
     await expect.poll(() => page.locator('dialog').last().innerText()).toContain(`Õppus ${width}`);
     await press('[data-ag]'); await page.waitForSelector('#askName'); await page.fill('#askName', 'Uus ring'); await press('dialog [data-ok]');
@@ -1410,14 +1412,28 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const { data } = (await (await ctx.request.post(`${base}/api/plans/get`, { data: { id: (await plans()).find((p) => p.name === 'Teine')!.id } })).json()).plan, { scenarioFromPlan } = await import('../src/session'), { serializeScenario } = await import('@tkm/engine');
     expect((await ctx.request.post(`${base}/api/ops/publish`, { data: { name: ours, data, scenario: serializeScenario(scenarioFromPlan(data, true)) } })).ok()).toBe(true);
     await page.evaluate(() => sessionStorage.clear()); await page.reload(); await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
-    const card = (n: string) => page.locator('dialog .game', { has: page.locator('b', { hasText: new RegExp(`^${n}$`) }) }), click = (n: string, sel: string) => card(n).locator(sel).evaluate((e: HTMLElement) => e.click());
-    await sec('#fOps'); await card(ours).waitFor(); await fits('mangud');
+    const card = (n: string) => page.locator('.gl-row', { has: page.locator('b', { hasText: new RegExp(`^${n}$`) }) }), click = async (n: string, sel: string) => { await card(n).locator('.gl-pick').evaluate((e: HTMLElement) => e.click()); await expect.poll(() => page.locator('.gl-pane h3').textContent()).toBe(n); await press(`.gl-pane ${sel}`); };
+    await sec('#fOps'); await card(ours).waitFor(); await first(); await page.waitForSelector('.gl-mini[data-units="36"]'); await fits('mangud');
     await click(ours, '[data-gr]'); await name(ours, `${ours} uus`); await card(`${ours} uus`).waitFor();
     await click(`${ours} uus`, '[data-gc]'); await name(`${ours} uus 2`, `${ours} koopia`); await card(`${ours} koopia`).waitFor(); expect(await card(`${ours} uus`).count()).toBe(1);
     await click(`${ours} koopia`, '[data-gp]'); await name(`${ours} koopia`, 'Plaan mängust'); await page.waitForTimeout(500);
     if (await page.locator('[data-ask="drop"]').count()) await press('[data-ask="drop"]');
     await expect.poll(title).toBe('Plaan mängust'); await page.waitForSelector('#saveNow.saved');
     const own = await page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!)); expect(own.op).toBeUndefined(); expect(new Set(own.features.filter((f: any) => f.kind === 'symbol').map((f: any) => f.aff))).toEqual(new Set(['F', 'H']));
+
+    // järjestus ja mitme mängu kustutamine korraga: küsib üle, „Tagasi“ ei kustuta
+    await sec('#fOps'); await card(`${ours} uus`).waitFor();
+    const names = () => page.locator('.gl-pick b').allTextContents(), mark = (n: string) => card(n).locator('[data-glk]').evaluate((e: HTMLElement) => e.click());
+    await page.selectOption('[data-glsort]', 'name'); const sorted = await names(); expect(sorted).toEqual([...sorted].sort((x, y) => x.localeCompare(y, 'et', { numeric: true })));
+    expect(await page.locator('[data-gldel]').isDisabled()).toBe(true);
+    await mark(`${ours} uus`); await mark(`${ours} koopia`); expect(await page.locator('[data-gldel]').textContent()).toBe('Kustuta valitud (2)');
+    await press('[data-gldel]'); await page.waitForSelector('[data-ask="yes"]'); await fits('kustutan'); await press('dialog:has(.ask) [data-x]'); await page.waitForTimeout(200); expect(await names()).toEqual(sorted);
+    await press('[data-gldel]'); await press('[data-ask="yes"]'); await expect.poll(names).toEqual(sorted.filter((n) => !n.startsWith(ours)));
+    expect((await plans()).map((p) => p.name)).toContain('Plaan mängust');
+    await page.evaluate(() => { for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close(); });
+    await sec('#fRes'); await first(); await expect.poll(() => page.locator('.gl-pane h3').count()).toBe(1);
+    const game = (await page.locator('.gl-pane h3').textContent())!; await press('[data-ad]'); await press('[data-ask="yes"]');
+    await expect.poll(async () => (await (await ctx.request.get(`${base}/api/results`)).json()).results.map((r: any) => r.name)).not.toContain(game);
     expect(errors).toEqual([]);
     await ctx.close();
   }, 120_000);
