@@ -109,7 +109,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
       id: f.id, side: (f.aff === 'F' ? 'b' : 'r') as Side, type, name: label.slice(0, 60), x, y, ...(f.el ? { el: f.el } : {}),
       route: f.route.map((p) => toLocal(bbox, p[0], p[1])), roe: f.roe,
       ...(f.dig ? { dig: f.dig } : {}), ...(f.task ? { task: f.task } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.drones ? { drones: f.drones } : {}),
-      strength: roster.length || undefined, org: f.org, ...(f.att ? { att: f.att } : {}), roster, ...(f.watch !== undefined ? { watch: f.watch } : {}), ...(f.front !== undefined ? { front: f.front } : {}),
+      strength: roster.length || undefined, org: f.org, ...(f.att ? { att: f.att } : {}), roster, ...(f.guns && f.guns.men.length === roster.length ? { guns: f.guns } : {}), ...(f.watch !== undefined ? { watch: f.watch } : {}), ...(f.front !== undefined ? { front: f.front } : {}),
       look: { key: f.key, app6: f.app6, echelon: f.echelon, designation: f.designation },
     };
   };
@@ -145,7 +145,7 @@ export function planFromScenario(sc: Scenario, me: Side | null): Plan {
   const layers = (['b', 'r'] as Side[]).map((s) => ({ id: uid(), name: t(s === 'b' ? 'tomLayBlue' : 'tomLayRed'), visible: true })), layer = (s: Side) => layers[s === 'b' ? 0 : 1].id;
   const unit = (u: Scenario['units'][number], reserve: boolean): SymbolFeature => ({
     id: u.id, kind: 'symbol', layer: layer(u.side), key: u.look?.key || GAME_KEY[u.type], ...(u.look?.app6 ? { app6: u.look.app6 } : {}), aff: u.side === 'b' ? 'F' : 'H', echelon: u.look?.echelon ?? '-', hq: false,
-    pos: ll([u.x, u.y]), designation: u.look?.designation ?? '', higher: '', info: '', roster: [...(u.roster ?? [])] as SymbolFeature['roster'], route: u.route.map(ll), roe: u.roe ?? 'free', game: u.type,
+    pos: ll([u.x, u.y]), designation: u.look?.designation ?? '', higher: '', info: '', roster: [...(u.roster ?? [])] as SymbolFeature['roster'], ...(u.guns ? { guns: structuredClone(u.guns) } : {}), route: u.route.map(ll), roe: u.roe ?? 'free', game: u.type,
     ...(u.task ? { task: u.task } : {}), ...(u.dig ? { dig: u.dig } : {}), ...(u.dugIn ? { dugIn: true } : {}), ...(u.drones ? { drones: u.drones } : {}), ...(u.org ? { org: u.org } : {}), ...(u.att ? { att: u.att } : {}),
     ...(u.watch !== undefined ? { watch: u.watch } : {}), ...(u.front !== undefined ? { front: u.front } : {}), ...(u.el ? { el: u.el } : {}), ...(reserve ? { reserve: true } : {}),
   });

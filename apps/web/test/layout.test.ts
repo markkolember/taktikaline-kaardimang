@@ -821,7 +821,9 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.locator('#orgPic .ugrid [data-deal]').first().click();
     const squad = page.locator('#orgPic .ugrid .ucard').first(), chips = (n: number) => squad.locator('.man').nth(n).locator('button .chip').allTextContents();
     expect([await chips(0), (await chips(7)).includes('MT-LB')]).toEqual([['AK-74M'], true]);
+    expect(await squad.locator('.fire').textContent()).toContain('Tulejõud 100% · tankitõrje 250 m');
     await squad.locator('.man').nth(0).locator('button').first().click(); await squad.locator('[data-man="wpn"]').selectOption('c:pkm');
+    expect(await squad.locator('.fire').textContent()).toContain('Tulejõud 124%');
     await squad.locator('.man').nth(5).locator('button').first().click(); await squad.locator('[data-man="veh"]').selectOption('c:kamaz');
     expect(await chips(0)).toEqual(['AK-74M', 'PKM']); expect(await chips(5)).toContain('KamAZ/Ural');
     expect(await faults()).toEqual([]); await shot('pilt');

@@ -3,7 +3,7 @@
  * üksuse reservi viia ja ajutiselt teise ülema alla anda; mängu ajal näeb positsioone ja saab allutada. Siin on ainult loendid ja
  * uute märkide koostamine, klõpsud ühendab main.ts. Reserv ja allutus salvestuvad plaani märgi juurde (reserve, att).
  */
-import { ORG_KINDS, chain, crewRoster, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { ORG_KINDS, chain, crewRoster, squadGuns, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
 import { t } from './i18n';
 import { entry } from './symbols';
 import { uid, type LngLat, type SymbolFeature } from './plan';
@@ -40,11 +40,12 @@ export function nodeSymbols(org: OrgNode[], free: Set<string>, node: string, sid
   const no = (n: OrgNode | undefined) => n?.name.match(/^\d+/)?.[0] ?? n?.name ?? '';
   const above = (n: OrgNode, k: OrgKind) => chain(org, n.id).map((id) => by.get(id)!).find((x) => x.kind === k);
   return squads.map((n) => {
+    const guns = squadGuns(org, n.id);
     const row = rows.indexOf(n.parent), mates = squads.filter((x) => x.parent === n.parent), i = mates.indexOf(n) - (mates.length - 1) / 2;
     return {
       id: uid(), kind: 'symbol', layer, key: 'inf', aff: side === 'b' ? 'F' : 'H', echelon: e.echelon ?? 'B', hq: false,
       pos: [at[0] + (i * S) / kx, at[1] - (row * S) / 110540], designation: [above(n, 'coy'), above(n, 'plt'), n].filter(Boolean).map((x) => no(x!)).join('-').slice(0, 30),
-      higher: '', info: '', roster: crewRoster(org, n.id) ?? [...(e.roster ?? [])], route: [], roe: 'free', org: n.id,
+      higher: '', info: '', roster: crewRoster(org, n.id) ?? [...(e.roster ?? [])], ...(guns ? { guns } : {}), route: [], roe: 'free', org: n.id,
     };
   });
 }

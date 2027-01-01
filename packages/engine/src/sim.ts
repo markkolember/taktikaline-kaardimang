@@ -13,6 +13,7 @@ import { visionFactor } from './light.js';
 import { seeRange, smokeDrift, smokeFactor, startWeather, weatherMove, windSpread } from './weather.js';
 import { firesOf } from './brief.js';
 import { lineOfSight, spotRange, throughSmoke } from './sight.js';
+import { antiTank, gunFactor, gunReach } from './guns.js';
 import { ODDS_DEFAULTS, oddsFactor, strengthOf } from './odds.js';
 import { discover, isWork, knows, obstacleAt, onMines, shelterAt } from './works.js';
 import { trackFights } from './advisor.js';
@@ -60,6 +61,8 @@ export const DANGER_CLOSE = 150;
 
 /** Jalaväe tankitõrjerelvad (granaadiheitja) mõjuvad soomukile nii lähedalt. */
 export const CLOSE_AT = 250;
+/** Tankitõrjerelvata jao mõju soomukile. */
+const NO_AT = 0.1;
 /** Nii lähedal olev oma jalavägi kaitseb soomukit lähiründe eest. */
 export const ESCORT_RADIUS = 150;
 const isArmor = (u: Unit) => UNITS[u.type].armored && u.type !== 'boat';
@@ -70,10 +73,13 @@ function armorFactor(g: GameState, from: Unit, t: Unit, d: number): number {
   if (!foe.armored) return 1;
   let k = spec.anti * foe.tough;
   if (!isArmor(t)) return k;
-  if (spec.role === 'inf' && d <= CLOSE_AT) {
+  const at = antiTank(from, d);
+  // võitlejate relvadega jagu: kas mõni tankitõrjerelv ulatub; ilma nendeta teevad käsirelvad soomukile väga vähe
+  if (at && !at.power) k = foe.tough * (at.reach ? spec.anti : NO_AT);
+  if (spec.role === 'inf' && (at ? at.power > 0 : d <= CLOSE_AT)) {
     const cls = terrainAt(g.scenario.terrain, from.x, from.y);
     const alone = !t.cargo?.length && !g.units.some((x) => x.side === t.side && UNITS[x.type].dismounted && dist(x, t) <= ESCORT_RADIUS);
-    k = foe.tough * (alone && (cls === Terrain.forest || cls === Terrain.town) ? 1.5 : 1);
+    k = foe.tough * (d <= CLOSE_AT && alone && (cls === Terrain.forest || cls === Terrain.town) ? 1.5 : 1);
   }
   if (t.face !== undefined) {
     const off = Math.abs(norm(Math.atan2(from.y - t.y, from.x - t.x) - t.face));
@@ -492,14 +498,14 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
   g.shots = [];
   for (const u of g.units) u.firing = false;
   for (const u of g.units) {
-    const spec = specOf(g.scenario, u.type), reach = Math.max(spec.range, spec.far ?? 0);
+    const spec = specOf(g.scenario, u.type), reach = gunReach(u, Math.max(spec.range, spec.far ?? 0)), anti = antiTank(u)?.reach ?? 0;
     // kaartult laskmise ajal see relv otse ei lase
     if (spec.indirect || u.fire || u.roe === 'hold' || u.ammo <= 0) continue;
     let best: Unit | null = null, bd = Infinity;
     for (const e of g.units) {
       if (e.side === u.side || !vis[u.side].has(e.id)) continue;
       const d = dist(u, e);
-      if (d > reach || d < spec.minRange || d >= bd) continue;
+      if (d > (isArmor(e) ? Math.max(reach, anti) : reach) || d < spec.minRange || d >= bd) continue;
       // enesekaitse: ainult ründaja või vahetus läheduses olev vastane
       if (u.roe === 'return' && d > 100 && !u.attackedBy.includes(e.id)) continue;
       if (throughSmoke(g.smokes, u.x, u.y, e.x, e.y) || !lineOfSight(ter, u.x, u.y, e.x, e.y)) continue;
@@ -520,10 +526,12 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
       u.face = norm((u.face ?? want) + clamp(turn, -0.17 * dt, 0.17 * dt));
     }
     // kaugusest langeb täpsus
-    k *= 1 - 0.5 * Math.min(1, bd / spec.range);
-    const power = shareOf(u) * spec.firepower * (0.4 + 0.6 * (u.hp / 100)) * (1 - 0.7 * (u.supp / 100));
+    const at = isArmor(t) ? antiTank(u, bd) : null, hard = !!at?.power, far = hard ? Math.max(spec.range, anti) : gunReach(u, spec.range);
+    k *= 1 - 0.5 * Math.min(1, bd / (hard ? far : spec.range));
+    // soomuki vastu loeb tankitõrjerelvade arv, muidu elus meeste relvad, mis nii kaugele ulatuvad
+    const power = shareOf(u) * (hard ? at!.power : bd > far ? gunFactor(u) : gunFactor(u, bd, spec.range)) * spec.firepower * (0.4 + 0.6 * (u.hp / 100)) * (1 - 0.7 * (u.supp / 100));
     // sama tuli teeb väiksemale meeskonnale protsentides suurema kahju (sama palju mehi)
-    hurt(dmg, t, 'direct', ((bd > spec.range ? FAR_HURT : 1) * power * (arms.effect / 100) * dt * k * (0.75 + 0.5 * random(g))) / shareOf(t));
+    hurt(dmg, t, 'direct', ((bd > far ? FAR_HURT : 1) * power * (arms.effect / 100) * dt * k * (0.75 + 0.5 * random(g))) / shareOf(t));
     suppress(g, t, power * dt * k * 9 * (arms.harass / 100));
   }
   for (const u of g.units) u.attackedBy = attackers.get(u.id) ?? [];

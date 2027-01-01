@@ -60,9 +60,19 @@ Parema serva nupp **Haldus** avab eraldi vahekaardi (`/haldus.html`). Vasakul va
 | Mida võitlejale anda | Mida see mängus teeb |
 | --- | --- |
 | Sõiduk | jagu struktuurist kaardile pannes tuleb masin eraldi üksusena kaasa ja veab jagu, kuni neli masinat jao kohta |
-| Relv | määrab võitleja rolli ja märgi kaardil; jao tuli on mängus üks arv ja sellest **ei** muutu |
+| Relv | määrab võitleja rolli ja märgi kaardil ning muudab jao tuld (`packages/engine/src/guns.ts`) |
 
 Maastikusõiduk ja KamAZ on mängus Sisu veoki, BTR-82A ja juhtimismasin MT-LB omadustega, sest neid mängus eraldi ei ole. Kaardil juba olevaid jagusid struktuuri muudatus ei puuduta.
+
+**Jao tuli võitlejate relvade järgi.** Tavaliselt relvastatud jagu on 100% ehk sama mis varem. Arvud on mängu tasakaalu jaoks valitud, mitte tehnilised andmed.
+
+| Osa | Kuidas arvestatakse |
+| --- | --- |
+| Tuleosa | automaat 1, täpsuspüss 1,5, allakinnitatav granaadiheitja 2, kuulipilduja 4, raskekuulipilduja 6; mitme relvaga mees laseb korraga ühest |
+| Kaugus | tavalisest jao kaugusest kaugemale laseb ainult relv, mille optimaalne kaugus sinna ulatub |
+| Tankitõrje | juhitav rakett suurima, granaadiheitja optimaalse kauguseni (vähemalt 250 m); iga järgmine relv lisab poole, kuni 2 korda. Ilma tankitõrjeta on mõju soomukile väga väike |
+| Kaotused | mehed langevad koosseisu lõpust nagu kaardil ja nende relvad kaovad |
+| Vanad plaanid | märgil on relvade koopia (`guns`); ilma selleta jagu laseb nagu varem |
 
 ### Tüübi leht (admin)
 

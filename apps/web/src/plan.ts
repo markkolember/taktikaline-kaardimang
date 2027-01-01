@@ -1,4 +1,4 @@
-import { parseSched, type AreaSched } from '@tkm/engine';
+import { parseGuns, parseSched, type AreaSched, type SquadGuns } from '@tkm/engine';
 import {
   CLEAR, AI_MODES, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBrief, parseBriefs, parseDate, parseTom, parseWeather,
   parseDoctrine, parseMils, parseTactics, type Scenario,
@@ -28,6 +28,8 @@ export interface SymbolFeature {
   info: string;
   /** Koosseis ametikohtade kaupa. Tühi = ei jagata võitlejateks. */
   roster: RoleKey[];
+  /** Võitlejate relvad koosseisu järjekorras, koopia struktuurist märgi kaardile panemise ajal. */
+  guns?: SquadGuns;
   /** Planeeritud marsruut, mida üksus mängu alguses järgib. */
   route: LngLat[];
   roe: Roe;
@@ -343,6 +345,7 @@ export function validatePlan(raw: any): Plan {
         echelon: String(f.echelon ?? 'B').slice(0, 1), hq: !!f.hq, pos: f.pos,
         designation: String(f.designation ?? '').slice(0, 30), higher: String(f.higher ?? '').slice(0, 30), info: String(f.info ?? '').slice(0, 60),
         roster: Array.isArray(f.roster) ? f.roster.slice(0, 60).map(String) : [],
+        ...(parseGuns(f.guns, f.roster?.length) ? { guns: parseGuns(f.guns, f.roster.length) } : {}),
         route: Array.isArray(f.route) ? f.route.filter(isLL).slice(0, 50) : [],
         roe: ['free', 'return', 'hold'].includes(f.roe) ? f.roe : 'free',
         ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}),

@@ -117,7 +117,14 @@ export interface UnitPlan {
   drones?: DroneKit;
   /** Koosseis ametikohtade kaupa (kaardil võitlejateks jagamiseks). */
   roster?: string[];
+  /** Võitlejate relvad koosseisu järjekorras (guns.ts). Puudub = jagu laseb nagu oma liigi tavaline üksus. */
+  guns?: SquadGuns;
 }
+
+/** Ühe võitleja relv: tuleosa (automaat = 1), tema ametikoha tavaline osa, relva optimaalne kaugus ja tankitõrje kaugus (0 = ei ole), meetrites. */
+export interface Gun { fire: number; norm: number; reach: number; anti: number }
+/** `shared`: jao ühises varustuses on tankitõrjerelv. */
+export interface SquadGuns { men: Gun[]; shared?: true }
 
 export interface Objective {
   id: string;
