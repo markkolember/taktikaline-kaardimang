@@ -8,11 +8,12 @@ import { ANALYSIS_KEYS, type AnalysisKey } from './analysis';
 import { t } from './i18n';
 import { info } from './help';
 import { nameOf } from './symbols';
+import type { PassState } from './passability';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Zm-7.6 8.2L2 12.4l10 5 10-5-2.4-1.2L12 15l-7.6-3.8Zm0 4L2 16.4l10 5 10-5-2.4-1.2L12 19l-7.6-3.8Z" fill="currentColor"/></svg>';
 
-export interface LayerState { bases: string[]; overlays: string[]; opacity: Record<string, number>; analysis: AnalysisKey[]; mgrs: boolean; showTerrain: boolean }
+export interface LayerState { bases: string[]; overlays: string[]; opacity: Record<string, number>; analysis: AnalysisKey[]; mgrs: boolean; showTerrain: boolean; pass: PassState }
 
 export class LayerPicker implements IControl {
   private box = document.createElement('div');
@@ -56,12 +57,14 @@ export class LayerPicker implements IControl {
       ${OVERLAYS.slice().reverse().map((o) => row(o, s.overlays.includes(o.id), 'data-lp')).join('')}
       <b>${esc(t('an_title'))}${info('analysis')}</b><small>${esc(t('an_help'))}</small>
       ${ANALYSIS_KEYS.map((k) => `<label><input type="checkbox" data-lpa="${k}" ${s.analysis.includes(k) ? 'checked' : ''}> ${esc(t(`an_${k}`))}</label>`).join('')}
-      <b>${esc(t('gridGroup'))}${info('mgrs')}</b><label><input type="checkbox" id="lpMgrs" ${s.mgrs ? 'checked' : ''}> ${esc(t('mgrsGrid'))}</label>
+      <b>${esc(t('gridGroup'))}${info('mgrs')}</b><label><input type="checkbox" id="lpPass" ${s.pass.on ? 'checked' : ''}> ${esc(t('pa_layer'))}${info('pass')}</label><label><input type="checkbox" id="lpMgrs" ${s.mgrs ? 'checked' : ''}> ${esc(t('mgrsGrid'))}</label>
       <label><input type="checkbox" id="lpTer" ${s.showTerrain ? 'checked' : ''}> ${esc(t('showTerrain'))}${info('showTerrain')}</label>`;
     this.pop.scrollTop = top;
     const g = this.pop.querySelector<HTMLInputElement>('#lpMgrs')!, ter = this.pop.querySelector<HTMLInputElement>('#lpTer')!;
     g.onchange = () => this.set({ ...this.get(), mgrs: g.checked });
     ter.onchange = () => this.set({ ...this.get(), showTerrain: ter.checked });
+    const pa = this.pop.querySelector<HTMLInputElement>('#lpPass')!;
+    pa.onchange = () => this.set({ ...this.get(), pass: { ...this.get().pass, on: pa.checked } });
     const flip = (list: string[], id: string, on: boolean) => (on ? [...list.filter((x) => x !== id), id] : list.filter((x) => x !== id));
     this.pop.querySelectorAll<HTMLInputElement>('[data-lpb]').forEach((c) => (c.onchange = () => {
       const cur = this.get(), id = c.dataset.lpb!, bases = flip(cur.bases, id, c.checked), opacity = { ...cur.opacity };

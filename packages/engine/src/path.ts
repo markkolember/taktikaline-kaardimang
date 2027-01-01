@@ -67,9 +67,9 @@ export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNo
 /**
  * Jalaväe teevalik: lage maa ja avatud tee on "kallimad" kui varjatud maastik, nii et jagu läheb lagendikust pigem metsa kaudu mööda,
  * kui ring on kuni umbes kaks korda pikem. Kiirel liikumisel loeb aeg rohkem ja ring tehakse ainult siis, kui see on lühike.
- * Järjekord on sama mis maastikuklassidel: lage, mets, soo, vesi, asula, suur tee, väike tee, kruusatee, metsarada.
+ * Järjekord on sama mis maastikuklassidel: lage, mets, soo, vesi, asula, suur tee, väike tee, kruusatee, metsarada, raba.
  */
-const FOOT = { careful: [3, 1, 1.8, 1, 1, 3.3, 3.3, 3, 1.3], fast: [1.8, 1, 1.4, 1, 1, 1.9, 1.9, 1.8, 1.1] } as const;
+const FOOT = { careful: [3, 1, 1.8, 1, 1, 3.3, 3.3, 3, 1.3, 1.8], fast: [1.8, 1, 1.4, 1, 1, 1.9, 1.9, 1.8, 1.1, 1.4] } as const;
 const footCache = new WeakMap<object, Partial<Record<keyof typeof FOOT, Float32Array>>>();
 /** Lahtrite lisakulu jalaväele. `base` on vastase lehe enda teevalik (enemy.ts phaseCost): siis kehtivad mõlemad koos. */
 export function footCost(g: TerrainGrid, fast: boolean, base?: Float32Array): Float32Array {

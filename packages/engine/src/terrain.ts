@@ -14,18 +14,22 @@ export const Terrain = {
   smallRoad: 6,
   gravel: 7,
   track: 8,
+  /** Raba. Liigutakse nagu soos; vanemates plaanides on raba soo sees. */
+  bog: 9,
 } as const;
 export type TerrainClass = (typeof Terrain)[keyof typeof Terrain];
 
-export const TERRAIN_NAMES = ['Lage maa', 'Mets', 'Soo', 'Vesi', 'Asula', 'Suur tee', 'Väike tee', 'Kruusatee', 'Metsarada'] as const;
+export const TERRAIN_NAMES = ['Lage maa', 'Mets', 'Soo', 'Vesi', 'Asula', 'Suur tee', 'Väike tee', 'Kruusatee', 'Metsarada', 'Raba'] as const;
 
 export const isRoad = (cls: number) => cls >= Terrain.road && cls <= Terrain.track;
+/** Soo või raba: liikumisel, kaevumisel ja hindamisel kehtib mõlemale sama. */
+export const isMire = (cls: number) => cls === Terrain.swamp || cls === Terrain.bog;
 
 /** Kui palju maastik vähendab sihtmärgile tekitatud kahju (1 = katteta). */
-export const COVER = [1, 0.55, 0.9, 1, 0.45, 1, 1, 1, 0.9] as const;
+export const COVER = [1, 0.55, 0.9, 1, 0.45, 1, 1, 1, 0.9, 0.9] as const;
 
 /** Kui hästi maastik peidab selles olevat üksust (1 = täiesti nähtav). */
-export const CONCEAL = [1, 0.45, 0.85, 1, 0.5, 1, 1, 0.95, 0.75] as const;
+export const CONCEAL = [1, 0.45, 0.85, 1, 0.5, 1, 1, 0.95, 0.75, 0.85] as const;
 
 export function cellAt(g: TerrainGrid, x: number, y: number): number {
   const cx = Math.floor(x / g.cell), cy = Math.floor(y / g.cell);

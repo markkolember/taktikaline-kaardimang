@@ -101,6 +101,11 @@ const et = {
   labCoa: 'Tõenäoline',
   labDng: 'Ohtlikeim',
   trafic: 'Maastiku läbitavus',
+  pa_title: 'Läbitavus', pa_who: 'Kes liigub', pa_foot: 'Jalgsi', pa_wheel: 'Ratassoomuk', pa_track: 'Roomiksoomuk', pa_truck: 'Veok', pa_sel: 'Valitud', pa_other: 'Muu üksus või masin…', pa_layer: 'Läbitavus: kes kust läbi pääseb',
+  pa_ok: 'läbitav', pa_slow: 'aeglane', pa_no: 'läbimatu', pa_k_road: 'Teed', pa_k_water: 'Veekogud', pa_k_forest: 'Metsad', pa_k_wet: 'Sood ja rabad', pa_k_other: 'Lage maa ja asula',
+  pa_water: 'Veekogu', pa_road: 'Suur tee', pa_small: 'Väike tee', pa_gravel: 'Kruusatee', pa_trackroad: 'Metsarada', tr_bog: 'Raba',
+  pa_hint: 'Liigu hiirega või klõpsa kaardil: siin on kirjas, mis maastik see on.', pa_noArea: 'Määra enne mänguala: läbitavus loetakse selle maastikust.',
+  pa_note: 'Ojad ja kraavid mängus liikumist ei takista. Vee sügavust mäng ei tea.', pa_noBog: 'Selle ala maastik on loetud enne, kui raba soost eraldati: siin on mõlemad „Soo“. Uuesti lugemine (parem menüü, mänguala) eristab need.',
  
   againT: 'Mängi siit uuesti', againH: 'Keri salvestis sobivale hetkele. Uus mäng algab pausil samade kohtade, kaotuste ja laskemoonaga; vana mäng jääb alles.', againGo: 'Mängi uuesti alates {t}', againDone: 'Uus mäng algab kell {t}. Vajuta „Jätka“.',
   aiBoth: 'Mõlemat poolt juhib arvuti.',
@@ -610,6 +615,11 @@ const en: Partial<Record<Key, string>> = {
   labCoa: 'Likely',
   labDng: 'Most dangerous',
   trafic: 'Trafficability',
+  pa_title: 'Trafficability', pa_who: 'Who moves', pa_foot: 'On foot', pa_wheel: 'Wheeled APC', pa_track: 'Tracked IFV', pa_truck: 'Truck', pa_sel: 'Selected', pa_other: 'Other unit or vehicle…', pa_layer: 'Trafficability: who gets through where',
+  pa_ok: 'passable', pa_slow: 'slow', pa_no: 'impassable', pa_k_road: 'Roads', pa_k_water: 'Water', pa_k_forest: 'Forests', pa_k_wet: 'Swamps and bogs', pa_k_other: 'Open and built-up',
+  pa_water: 'Water', pa_road: 'Main road', pa_small: 'Minor road', pa_gravel: 'Gravel road', pa_trackroad: 'Forest track', tr_bog: 'Bog',
+  pa_hint: 'Move the mouse or click the map to see what the ground is.', pa_noArea: 'Set the game area first.',
+  pa_note: 'Streams and ditches do not block movement in the game. Water depth is not known.', pa_noBog: 'This area was read before bogs were told apart from swamps: both are “Swamp” here. Read the terrain again to split them.',
  
   againT: 'Play again from here', againH: 'Scroll the replay to a moment. The new game starts paused with the same positions, losses and ammunition; the old game stays.', againGo: 'Play again from {t}', againDone: 'The new game starts at {t}. Press Resume.',
   aiBoth: 'The computer leads both sides.',
