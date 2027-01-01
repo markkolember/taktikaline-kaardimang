@@ -153,6 +153,19 @@ describe('operatsioonid, tulemused ja seaded', () => {
     app.db.deleteOp(op.id); app.db.deleteOp(copy.id);
     for (const c of [...(app.rooms as any).rooms.keys()]) (app.rooms as any).rooms.delete(c);
   });
+  it('valmis mängu koopia uue nimega: ainult admin, poolte plaanid kaasas, mängijatele peidus', async () => {
+    const boss = await login('kopeerija', true), man = await login('reakas'), { op } = (await call('/api/ops/publish', { name: 'Alus', about: 'Selgitus', data, scenario: serializeScenario(scenario) }, boss)).data;
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
+    app.db.saveOpSide(op.id, 'b', '{"layers":[],"features":[]}', '{}', 'reakas', 5);
+    expect((await call('/api/ops/copy', { id: op.id, name: 'Koopia' }, man)).status).toBe(403);
+    expect((await call('/api/ops/copy', { id: op.id, name: '' }, boss)).data.error).toBe('noName');
+    const id = (await call('/api/ops/copy', { id: op.id, name: 'Koopia' }, boss)).data.op.id, row = app.db.op(id)!;
+    expect(row).toMatchObject({ name: 'Koopia', about: 'Selgitus', shared: 0, org: app.db.op(op.id)!.org });
+    expect([JSON.parse(row.data).name, JSON.parse(row.scenario).name, app.db.opSide(id, 'b')?.by, app.db.op(op.id)!.name]).toEqual(['Koopia', 'Koopia', 'reakas', 'Alus']);
+    expect((await call('/api/ops', undefined, man)).data.ops.map((o: any) => o.id)).not.toContain(id);
+    for (const x of [id, op.id]) await call('/api/ops/delete', { id: x }, boss);
+  });
+
   it('kaks plaanikihti: õigused, vastase osa peitmine, versioonid ja mäng', async () => {
     const boss = await login('boss', true), ann = await login('ann'), rob = await login('rob');
     expect((await call('/api/ops')).status).toBe(401);

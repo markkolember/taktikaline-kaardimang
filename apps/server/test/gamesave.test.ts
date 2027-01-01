@@ -86,4 +86,28 @@ describe('mängu salvestus', () => {
     expect((await enter(ann, { t: 'create', replay: code, at: 0, role: blue })).inbox.some((x) => x.t === 'joined')).toBe(true);
     a3.ws.close();
   }, 30_000);
+
+  // Markko 2027-01-01: mängu nimi ja uus mäng teise nimega
+  it('lõppenud mängu nimetab ümber looja või admin; uus mäng samast algusest saab oma nime', async () => {
+    const own = await login('looja'), pal = await login('kaaslane'), chief = await login('pealik', true), rename = (who: string, code: string, name: string) => call('/api/results/rename', who, { code, name });
+    const a = await enter(own, { t: 'create', scenario, role: blue }), b = await enter(pal, { t: 'join', code: a.code, role: red }), find = async (who: string) => (await call('/api/results', who)).data.results.find((x: any) => x.name.includes('looja') || x.name === 'Õppus');
+    a.send({ t: 'control', paused: false, speed: 30 });
+    await until(async () => (await find(own)) && room(a.code).game.t > 70);
+    expect((await find(own)).renames).toBeUndefined();
+    expect((await rename(own, a.code, 'Õppus')).status).toBe(403);
+    a.ws.close(); b.ws.close(); room(a.code).expires = Date.now() - 1; await until(() => !room(a.code));
+    expect((await find(own)).renames).toBe(a.code); expect((await find(pal)).renames).toBeUndefined(); expect((await find(chief)).renames).toBe(a.code);
+    expect((await rename(pal, a.code, 'Õppus')).status).toBe(403);
+    expect((await rename(own, a.code, ' ')).data.error).toBe('noName');
+    const was = await find(own);
+    expect((await rename(own, a.code, 'Õppus')).status).toBe(200);
+    expect(await find(pal)).toMatchObject({ name: 'Õppus', ended: was.ended });
+    // sama mängu uus seis pandud nime üle ei kirjuta
+    app.db.putResult('Algseis looja 20270101 1200', app.db.resultOf(a.code)!.data, a.code);
+    expect((await find(pal)).name).toBe('Õppus');
+    const n = await enter(own, { t: 'create', replay: a.code, at: 0, role: blue, name: 'Uus ring' });
+    expect(room(n.code).game.scenario.name).toBe('Uus ring'); expect(room(n.code).names).toEqual(['looja']);
+    expect((await call('/api/aar', own, { code: a.code })).data.head.scenario.name).toBe('Algseis');
+    n.ws.close();
+  });
 });

@@ -16,7 +16,7 @@ export type ClientMsg =
   /** Mäng salvestatud olukorrast: tekib uus mäng uue koodiga, salvestatud olukord jääb alles. */
   | { t: 'create'; snap: number; role: Role; keepH?: number }
   /** Uuesti mängimine lõppenud mängu salvestise hetkest `at` (sekundites). Vastus on 'joined'. */
-  | { t: 'create'; replay: string; at: number; role: Role; ai?: AiSide; keepH?: number }
+  | { t: 'create'; replay: string; at: number; role: Role; ai?: AiSide; keepH?: number; /** Uue mängu nimi; puudumisel sama mis enne. */ name?: string }
   | { t: 'join'; code: string; role: Role; lead?: boolean }
   | { t: 'order'; order: Order }
   /** TOM: poole plaani mustand (`data` kaardi jaoks, `part` mängu jaoks). Saadetakse iga muudatuse järel, seega on serveris alati viimane seis. */

@@ -381,6 +381,9 @@ dialog.plans table { width: 100%; border-collapse: collapse; margin: 8px 0; }
 dialog.plans td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
 dialog.plans tr.cur td:first-child { color: var(--acc); font-weight: 600; }
 dialog.plans td:last-child { white-space: nowrap; text-align: right; }
+dialog.plans .mine td:first-child { min-width: 90px; }
+/* telefonis on rea nupud nime all omaette real */
+@media (max-width: 760px) { dialog.plans { min-width: 0; } dialog.plans .mine tr { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); padding: 6px 0; } dialog.plans .mine td { border: 0; overflow-wrap: anywhere; } dialog.plans .mine td:first-child { flex: 1 1 100%; } dialog.plans .mine td:last-child { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; white-space: normal; } dialog.plans .mine .head { display: none; } dialog.plans .mine .who { flex: 1 1 40%; } dialog.plans .mine .who::before { content: attr(data-side) ': '; color: var(--dim); } }
 
 /* koosseisu read: ameti valik võtab ruumi, kustutusnupp jääb väikeseks */
 #left .roster .row button { flex: none; width: 34px; }

@@ -250,9 +250,18 @@ export class PlanStore {
   give(given: OpLink['given'] | null) { giveOrder(this.plan, given); this.emit(); }
 
   /** Operatsiooni seos (salvestatud versioon) ja planeerimise kell ei kuulu tagasivõtmise alla. */
+  /** Salvestatud plaan sai uue nime (`was` on senised nimed): tagasivõtmine vana nime tagasi ei too. */
+  rename(was: string[], name: string, fn: (p: Plan) => void) {
+    if (this.locked) return;
+    this.titles.push({ was, name });
+    this.live(fn);
+  }
+  private titles: { was: string[]; name: string }[] = [];
+
   private restore(s: string) {
     const { op, prep } = this.plan;
     this.plan = JSON.parse(s);
+    for (const x of this.titles) if (x.was.includes(this.plan.name)) this.plan.name = x.name;
     if (op) this.plan.op = op; else delete this.plan.op;
     showGiven(this.plan);
     if (prep) this.plan.prep = prep; else delete this.plan.prep;
@@ -274,7 +283,7 @@ export class PlanStore {
 
   /** Uus plaan: eelmise plaani samme tagasi võtta ei saa, et ühe poole plaan ei satuks teise operatsiooni. */
   reset(p: Plan) {
-    this.undoStack = []; this.redoStack = [];
+    this.undoStack = []; this.redoStack = []; this.titles = [];
     this.plan = p;
     this.replaced = true;
     this.emit();

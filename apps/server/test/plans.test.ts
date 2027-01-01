@@ -96,6 +96,33 @@ describe('plaanid serveris', () => {
     expect((await copy(id)).status).toBe(404);
   });
 
+  // Markko 2027-01-01: plaani saab nimekirjas ümber nimetada ja uue nimega kopeerida
+  it('ümbernimetamine ja koopia: ainult enda plaan, sisu jääb, vana nimi teisest aknast tagasi ei tule', async () => {
+    const a = await login('nimetaja'), b = await login('vooras'), get = async (id: number) => (await call('/api/plans/get', { id }, a)).data.plan;
+    const { id, updated } = (await call('/api/plans/save', { name: 'Vana', data: { ...plan(1), name: 'Vana', prep: { stage: 'think' } }, shared: true }, a)).data.plan;
+    const c = (await call('/api/plans/copy', { id }, b)).data.plan;
+    for (const act of ['rename', 'duplicate']) {
+      expect((await call(`/api/plans/${act}`, { id, name: 'X' }, b)).status).toBe(404);
+      expect((await call(`/api/plans/${act}`, { id, name: '  ' }, a)).data.error).toBe('noName');
+    }
+    const r = (await call('/api/plans/rename', { id, name: ' Uus ' }, a)).data.plan;
+    expect(r).toMatchObject({ id, name: 'Uus', shared: true });
+    expect(await get(id)).toMatchObject({ name: 'Uus', data: { name: 'Uus', prep: { stage: 'think' } } });
+    // enne ümbernimetamist avatud aken ei kirjuta vana nime tagasi
+    expect((await call('/api/plans/save', { id, rev: updated, name: 'Vana', data: plan(1) }, a)).data.error).toBe('baseChanged');
+    expect((await call('/api/plans/save', { id, rev: r.updated, name: 'Uus', data: { ...plan(1), name: 'Uus' } }, a)).status).toBe(200);
+    // teise kasutaja koopia jääb seotuks, kuni sisu salvestatakse uuesti
+    const r2 = (await call('/api/plans/save', { name: 'Jagatud', data: plan(5), shared: true }, a)).data.plan, c2 = (await call('/api/plans/copy', { id: r2.id }, b)).data.plan;
+    await call('/api/plans/rename', { id: r2.id, name: 'Jagatud 2' }, a);
+    expect((await call('/api/plans/copy', { id: r2.id }, b)).data).toMatchObject({ created: false, plan: { id: c2.id } });
+    expect((await call('/api/plans/get', { id: c.id }, b)).data.plan.name).toBe(c.name);
+    // koopia on privaatne uus plaan, algne jääb samaks
+    const before = await get(id), d = (await call('/api/plans/duplicate', { id, name: 'Koopia' }, a)).data.plan;
+    expect(d).toMatchObject({ name: 'Koopia', shared: false }); expect(d.id).not.toBe(id);
+    const dup = await get(d.id); expect(dup.data).toMatchObject({ name: 'Koopia', features: [] }); expect(dup.data.prep).toBeUndefined();
+    expect(await get(id)).toEqual(before);
+  });
+
   it('koopia nimi: Eesti aeg, pikk nimi ja koopia koopiast', () => {
     const at = new Date('2026-12-27T15:34:00Z');
     expect(copyName('Algseis', 'markko', at)).toBe('Algseis markko 20261227 1734');

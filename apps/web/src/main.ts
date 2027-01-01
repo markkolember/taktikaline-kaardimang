@@ -69,7 +69,7 @@ import { Picker, adding, farEnough, inside } from './picker';
 import { DirRing, type RingKind, type RingState } from './dirring';
 import { copyText, formHtml as newGameHtml, gamesHtml, joinCodeHtml, loadView, saveView, type Draft as GameDraft, type JoinGame, type PlanRow } from './newgame';
 import { DraftSync, type Link } from './draft';
-import { baseOf, getBases, markSaved, retitle, nextName, saveState, setBases } from './saved';
+import { baseOf, getBases, freeName, markSaved, planNameOf, renamed, retitle, nextName, saveState, setBases } from './saved';
 import { estimateHtml, estimated, foeAff, foeReal, ownAff, realHtml } from './estimate';
 import { givenNow, canChange, canEdit, canPlace, canSetUp, concealed, sideNow, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import type { OpLink } from './plan';
@@ -1876,12 +1876,12 @@ function renderReplays(body: HTMLElement) {
 /** Kumba poolt admin uuesti mängides juhib. */
 let againSide: Side = 'b';
 /** Uus mäng järelarutelu praegusest hetkest: algab pausil samade kohtade, kaotuste ja laskemoonaga. */
-async function playAgain(game: string, at: number) {
+async function playAgain(game: string, at: number, name?: string) {
   const role = currentRole();
   if (!role) return showLobby();
   const me = role.kind === 'side' ? role.side : againSide;
   let next: NetSession;
-  try { next = await NetSession.hostReplay(game, at, role, playMode === 'aa' ? 'both' : playMode === 'ah' ? otherSide(me) : undefined, keepH); } catch (e) { return toast(netError(e)); }
+  try { next = await NetSession.hostReplay(game, at, role, playMode === 'aa' ? 'both' : playMode === 'ah' ? otherSide(me) : undefined, keepH, name); } catch (e) { return toast(netError(e)); }
   quitGame();
   session = next;
   enterGame();
@@ -3171,6 +3171,56 @@ async function openShared(id: number, fresh = false): Promise<boolean> {
   toast(t(r.created ? 'shCopied' : 'shOpened').replace('{n}', r.plan.name));
   return true;
 }
+/** Küsib nime. null = kasutaja loobus. */
+function askName(title: string, text: string, name: string, go: string): Promise<string | null> {
+  return new Promise((done) => {
+    const dlg = dialog(`<h2>${esc(title)}</h2>${text ? `<p class="small">${esc(text)}</p>` : ''}<label for="askName">${esc(t('nmNew'))}</label><input id="askName" maxlength="80" value="${esc(name)}"><div class="ask"><button data-ok class="on">${esc(go)}</button><button data-x>${esc(t('svBack'))}</button></div>`);
+    const input = dlg.querySelector<HTMLInputElement>('#askName')!;
+    let got: string | null = null;
+    const ok = () => { if (!input.value.trim()) return toast(t('err_noName')); got = input.value.trim(); dlg.close(); };
+    dlg.querySelector<HTMLElement>('[data-ok]')!.onclick = ok;
+    input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+    dlg.addEventListener('close', () => done(got));
+    input.focus(); input.select();
+  });
+}
+/** Salvestatud plaani uus nimi. Kui plaan on lahti, muutub nimi ka siin ja salvestamata muudatused jäävad alles. */
+async function renamePlan(p: PlanMeta): Promise<boolean> {
+  const name = await askName(t('nmRenT').replace('{n}', p.name), '', p.name, t('nmRename'));
+  if (!name || name === p.name) return false;
+  try {
+    const { plan } = await api<{ plan: PlanMeta }>('/api/plans/rename', { id: p.id, name });
+    if (serverPlanId === p.id) {
+      store.rename([p.name, store.plan.name], plan.name, (x) => renamed(x, p.id, plan.name, plan.updated));
+      setServerPlan(plan.id, plan.updated, plan.shared);
+      renderTop(); renderSaved(); renderRight();
+    }
+    toast(t('nmRenamed').replace('{n}', plan.name));
+    return true;
+  } catch (e) { toast(errText(e)); return false; }
+}
+/** Koopia salvestatud plaanist. Redaktoris olev plaan jääb lahti. */
+async function copyPlan(p: PlanMeta, taken: string[]): Promise<boolean> {
+  const name = await askName(t('nmCopyT').replace('{n}', p.name), t('nmCopyH'), freeName(p.name, taken), t('nmCopyGo'));
+  if (!name) return false;
+  try { const { plan } = await api<{ plan: PlanMeta }>('/api/plans/duplicate', { id: p.id, name }); toast(t('nmCopied').replace('{n}', plan.name)); return true; } catch (e) { toast(errText(e)); return false; }
+}
+/**
+ * Mängu algne plaan uueks nimega plaaniks, mis avatakse redaktoris: sellega saab uute mängijatega uue mängu teha. Mäng ise ei muutu.
+ * Kumba poolt kasutaja näha tohib, otsustab server mängu avamisel (`load`).
+ */
+async function planFromGame(name: string, load: () => Promise<{ plan: Plan; hidden?: boolean }>): Promise<boolean> {
+  const as = await askName(t('nmPlanT').replace('{n}', name), t('nmPlanH'), name, t('nmPlan'));
+  if (!as || !(await settle('open'))) return false;
+  try {
+    const { plan, hidden } = await load(), { op: _op, prep: _prep, ...rest } = plan;
+    const data = { ...rest, name: as, layers: plan.layers.map(({ owner: _owner, ...l }) => l) };
+    const r = await api<{ plan: PlanMeta }>('/api/plans/save', { id: null, shared: false, name: as, data });
+    openPlan({ ...r.plan, data: { ...data, name: r.plan.name } });
+    toast(t(hidden ? 'planAgainHid' : 'nmPlanDone').replace('{n}', r.plan.name));
+    return true;
+  } catch (e) { toast(errText(e)); return false; }
+}
 async function showPlans() {
   let plans: PlanMeta[], publics: PublicPlan[];
   try { ({ plans, publics } = await api<{ plans: PlanMeta[]; publics: PublicPlan[] }>('/api/plans')); } catch (e) { return toast(errText(e)); }
@@ -3179,8 +3229,8 @@ async function showPlans() {
   const when = (ms: number) => new Date(ms).toLocaleString(lang() === 'en' ? 'en-GB' : 'et-EE', { dateStyle: 'short', timeStyle: 'short' });
   dlg.innerHTML = `<h2>${esc(t('srvList'))}</h2>
     <p class="small">${esc(t('srvHelp'))}</p>
-    ${plans.length ? `<table>${plans.map((p) => `<tr class="${p.id === serverPlanId ? 'cur' : ''}"><td>${esc(p.name)}</td><td class="small">${esc(when(p.updated))}</td>
-      <td><label class="chk small"><input type="checkbox" data-psh="${p.id}" ${p.shared ? 'checked' : ''}>${esc(t('shPublic'))}</label></td><td><button data-po="${p.id}">${esc(t('openBtn'))}</button> <button data-pd="${p.id}">${esc(t('del'))}</button></td></tr>`).join('')}</table>`
+    ${plans.length ? `<table class="mine">${plans.map((p) => `<tr class="${p.id === serverPlanId ? 'cur' : ''}"><td>${esc(p.name)}</td><td class="small">${esc(when(p.updated))}</td>
+      <td><label class="chk small"><input type="checkbox" data-psh="${p.id}" ${p.shared ? 'checked' : ''}>${esc(t('shPublic'))}</label></td><td><button data-po="${p.id}">${esc(t('openBtn'))}</button> <button data-pn="${p.id}">${esc(t('nmRename'))}</button> <button data-pc="${p.id}">${esc(t('nmCopy'))}</button> <button data-pd="${p.id}">${esc(t('del'))}</button></td></tr>`).join('')}</table>`
       : `<p>${esc(t('srvEmpty'))}</p>`}
     <h3>${esc(t('shTitle'))}</h3><p class="small">${esc(t('shHelp'))}</p>
     ${publics.length ? `<table class="pub">${publics.map((p) => `<tr><td>${esc(p.name)}<br><span class="small">${esc(p.by)}</span></td><td class="small">${esc(when(p.updated))}</td>
@@ -3195,6 +3245,9 @@ async function showPlans() {
   dlg.querySelectorAll<HTMLInputElement>('[data-psh]').forEach((b) => (b.onchange = async () => { if (!(await sharePlan(+b.dataset.psh!, b.checked))) b.checked = !b.checked; }));
   dlg.querySelectorAll<HTMLElement>('[data-pp]').forEach((b) => (b.onclick = async () => { try { if (await openShared(+b.dataset.pp!, !!b.dataset.fresh)) dlg.close(); } catch (e) { toast(errText(e)); } }));
   dlg.querySelectorAll<HTMLElement>('[data-po]').forEach((b) => (b.onclick = async () => { try { if (await openMine(+b.dataset.po!)) dlg.close(); } catch (e) { toast(errText(e)); } }));
+  const row = (id: string) => plans.find((p) => p.id === +id)!, again = (ok: boolean) => { if (ok) { dlg.close(); void showPlans(); } };
+  dlg.querySelectorAll<HTMLElement>('[data-pn]').forEach((b) => (b.onclick = async () => again(await renamePlan(row(b.dataset.pn!)))));
+  dlg.querySelectorAll<HTMLElement>('[data-pc]').forEach((b) => (b.onclick = async () => again(await copyPlan(row(b.dataset.pc!), plans.map((p) => p.name)))));
   dlg.querySelectorAll<HTMLElement>('[data-pd]').forEach((b) => (b.onclick = async () => {
     // kaheastmeline kinnitus
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('deleteSure'); return; }
@@ -3252,6 +3305,7 @@ async function showOps() {
     ${open.filter((g) => g.op === o.id).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' || g.ai === 'both' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' || g.ai === 'both' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>`).join('')}
     ${o.about ? `<p class="about">${esc(o.about)}</p>` : ''}
     <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}<button data-ng="${o.id}" ${session ? 'disabled' : ''}>${esc(t('startGame'))}</button>
+      ${o.tom && !adm ? '' : `<button data-gp="${o.id}" ${session ? 'disabled' : ''}>${esc(t('nmPlan'))}</button>`}${adm ? `<button data-gr="${o.id}">${esc(t('nmRename'))}</button><button data-gc="${o.id}">${esc(t('nmCopy'))}</button>` : ''}
       ${adm ? `<button data-gs="${o.id}" data-on="${o.shared ? '' : '1'}">${esc(t(o.shared ? 'gmUnshare' : 'gmShare'))}</button>` : ''}</div>
     ${adm ? `<details><summary class="small">${esc(t('gmEdit'))}</summary><label>${esc(t('gmName'))}</label><input data-gn maxlength="80" value="${esc(o.name)}"><label>${esc(t('gmAbout'))}</label><textarea data-gb rows="3" maxlength="1000">${esc(o.about)}</textarea>
       <div class="acts"><button data-gm="${o.id}">${esc(t('saveBtn'))}</button><button data-pd="${o.id}">${esc(t('del'))}</button><button data-gf="${o.id}">${esc(t('gmFree'))}</button></div>
@@ -3289,8 +3343,7 @@ async function showOps() {
   all('[data-go]', (b) => { if (sure(b)) void post('/api/ops/org', { id: +b.dataset.go! }); });
   // poole valiku vabastamine: mängija saab siis näha ka teise poole plaani, seega küsitakse üle
   all('[data-gf]', async (b) => { if (!sure(b)) return; try { await api('/api/ops/free', { id: +b.dataset.gf! }); toast(t('gmFreed')); } catch (e) { toast(errText(e)); } });
-  all('[data-gm]', (b) => {
-    const box = b.closest('details')!, id = +b.dataset.gm!, name = box.querySelector<HTMLInputElement>('[data-gn]')!.value.trim();
+  const named = (id: number, name: string) => {
     // avatud mängu nimi muutub ka plaanis, muidu paneks järgmine salvestus vana nime tagasi
     if (name && store.plan.op?.id === id) {
       const base = saveState(store.plan, null) === 'saved' ? baseOf(store.plan, null) : null;
@@ -3298,6 +3351,21 @@ async function showOps() {
       // nimi läheb serverisse kohe: ainult selle pärast ei ole algseis veel muudetud
       if (base) markSaved('op', store.plan, id, base.at);
     }
+  };
+  all('[data-gr]', async (b) => {
+    const o = ops.find((x) => x.id === +b.dataset.gr!)!, name = await askName(t('nmRenT').replace('{n}', o.name), '', o.name, t('nmRename'));
+    if (!name || name === o.name) return;
+    named(o.id, name);
+    void post('/api/ops/meta', { id: o.id, name });
+  });
+  all('[data-gc]', async (b) => {
+    const o = ops.find((x) => x.id === +b.dataset.gc!)!, name = await askName(t('nmCopyT').replace('{n}', o.name), t('nmOpCopyH'), freeName(o.name, ops.map((x) => x.name)), t('nmCopyGo'));
+    if (name) void post('/api/ops/copy', { id: o.id, name });
+  });
+  all('[data-gp]', async (b) => { const o = ops.find((x) => x.id === +b.dataset.gp!)!; if (await planFromGame(o.name, async () => { const plan = await openOp(o.id); return { plan, hidden: plan.op!.as !== 'a' }; })) dlg.close(); });
+  all('[data-gm]', (b) => {
+    const box = b.closest('details')!, id = +b.dataset.gm!, name = box.querySelector<HTMLInputElement>('[data-gn]')!.value.trim();
+    named(id, name);
     void post('/api/ops/meta', { id, name, about: box.querySelector<HTMLTextAreaElement>('[data-gb]')!.value });
   });
   all('[data-pd]', async (b) => {
@@ -3465,16 +3533,33 @@ async function fetchWeather() {
   } catch (e) { toast(errText(e)); }
 }
 
-interface Result { /** Mäng ei ole lõppenud. */ running?: boolean; aar?: string; tom?: number; id: number; ended: number; name: string; winner: Side | null; minutes: number; ai: Side[]; players: { name: string; side: string }[]; summary?: Record<Side, { score: number; unitsLost: number; units: number }> }
+interface Result { /** Mängu kood, kui kasutaja tohib salvestust ümber nimetada. */ renames?: string; /** Mäng ei ole lõppenud. */ running?: boolean; aar?: string; tom?: number; id: number; ended: number; name: string; winner: Side | null; minutes: number; ai: Side[]; players: { name: string; side: string }[]; summary?: Record<Side, { score: number; unitsLost: number; units: number }> }
 async function showResults() {
   let list: Result[];
   try { list = (await api<{ results: Result[] }>('/api/results')).results; } catch (e) { return toast(errText(e)); }
   const who = (r: Result, s: Side) => r.players.filter((p) => p.side === s).map((p) => p.name).join(', ') || (r.ai.includes(s) ? t('resAi') : '–');
-  const dlg = dialog(`<h2>${esc(t('results'))}</h2><p class="small">${esc(t('resHelp'))}</p>${list.length ? `<table><tr><td></td><td></td><td class="s-b">${esc(t('sideB'))}</td><td class="s-r">${esc(t('sideR'))}</td></tr>${list.map((r) => `<tr>
+  const dlg = dialog(`<h2>${esc(t('results'))}</h2><p class="small">${esc(t('resHelp'))}</p>${list.length ? `<table class="mine"><tr class="head"><td></td><td></td><td class="s-b">${esc(t('sideB'))}</td><td class="s-r">${esc(t('sideR'))}</td></tr>${list.map((r) => `<tr>
     <td>${r.tom !== undefined ? '<span class="tag">TOM</span> ' : ''}${esc(r.name)}<br><span class="small">${esc(dateText(r.ended))} · ${r.minutes} ${esc(t('resMin'))}</span></td><td>${esc(r.running ? t('resRunning') : r.winner ? t(r.winner === 'b' ? 'sideB' : 'sideR') : t('draw'))}</td>
-    ${(['b', 'r'] as Side[]).map((s) => `<td>${esc(who(r, s))}<br><span class="small">${r.summary?.[s].score ?? 0} · −${r.summary?.[s].unitsLost ?? 0}/${r.summary?.[s].units ?? 0}</span></td>`).join('')}<td>${r.aar ? `<button data-aar="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('aarTitle'))}</button> <button data-ag="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('resAgain'))}</button>` : ''}</td></tr>`).join('')}</table>` : `<p>${esc(t('resEmpty'))}</p>`}${closeRow()}`);
+    ${(['b', 'r'] as Side[]).map((s) => `<td class="who" data-side="${esc(t(s === 'b' ? 'sideB' : 'sideR'))}">${esc(who(r, s))}<br><span class="small">${r.summary?.[s].score ?? 0} · −${r.summary?.[s].unitsLost ?? 0}/${r.summary?.[s].units ?? 0}</span></td>`).join('')}<td>${r.aar ? `<button data-aar="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('aarTitle'))}</button> <button data-ag="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('resAgain'))}</button> <button data-ap="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('nmPlan'))}</button>` : ''}${r.renames ? ` <button data-an="${esc(r.renames)}">${esc(t('nmRename'))}</button>` : ''}</td></tr>`).join('')}</table>` : `<p>${esc(t('resEmpty'))}</p>`}${closeRow()}`);
   dlg.querySelectorAll<HTMLElement>('[data-aar]').forEach((b) => (b.onclick = () => { dlg.close(); void openReplay(b.dataset.aar!); }));
-  dlg.querySelectorAll<HTMLElement>('[data-ag]').forEach((b) => (b.onclick = () => { dlg.close(); void playAgain(b.dataset.ag!, 0); }));
+  const plain = (r: Result) => planNameOf(r.name, r.players.map((p) => p.name));
+  dlg.querySelectorAll<HTMLElement>('[data-ag]').forEach((b) => (b.onclick = async () => {
+    const r = list.find((x) => x.aar === b.dataset.ag)!, name = await askName(t('resAgain'), t('nmAgainH'), plain(r), t('startGame'));
+    if (name) { dlg.close(); void playAgain(r.aar!, 0, name); }
+  }));
+  dlg.querySelectorAll<HTMLElement>('[data-ap]').forEach((b) => (b.onclick = async () => {
+    const r = list.find((x) => x.aar === b.dataset.ap)!;
+    if (await planFromGame(plain(r), async () => {
+      const s = await loadReplay(r.aar!), me = currentRole();
+      s.close();
+      return { plan: planFromScenario(s.scenario, me?.kind === 'side' ? me.side : null), hidden: !!s.replay.hide?.length };
+    })) dlg.close();
+  }));
+  dlg.querySelectorAll<HTMLElement>('[data-an]').forEach((b) => (b.onclick = async () => {
+    const r = list.find((x) => x.renames === b.dataset.an)!, name = await askName(t('nmRenT').replace('{n}', r.name), t('nmGameH'), r.name, t('nmRename'));
+    if (!name || name === r.name) return;
+    try { await api('/api/results/rename', { code: r.renames, name }); dlg.close(); void showResults(); } catch (e) { toast(errText(e)); }
+  }));
 }
 
 /** Admin: 7 päeva pärast mängu aegumist küsitakse, kas see kustutada. Ise midagi ei kustutata. */

@@ -522,6 +522,31 @@ export class Db {
     } else if (!this.sql.prepare('UPDATE plans SET name = ?, data = ?, updated = ? WHERE owner = ? AND id = ?').run(name, data, now, owner, id).changes) return null;
     return { id, name, updated: now, size: data.length, shared: this.plan(owner, id)!.shared };
   }
+  /**
+   * Uus nimi salvestatud plaanile. Muutmise aeg läheb edasi: teine aken, kus plaan on veel vana nimega lahti, ei saa vana nime tagasi
+   * kirjutada. Teiste kasutajate koopiad jäävad sama salvestusega seotuks, sest sisu ei muutunud.
+   */
+  renamePlan(owner: number, id: number, name: string): PlanMeta | null {
+    const p = this.plan(owner, id);
+    if (!p) return null;
+    const now = Math.max(Date.now(), p.updated + 1);
+    this.sql.exec('BEGIN');
+    try {
+      this.sql.prepare('UPDATE plans SET name = ?, data = ?, updated = ? WHERE id = ?').run(name, JSON.stringify({ ...JSON.parse(p.data), name }), now, id);
+      this.sql.prepare('UPDATE plans SET src_rev = ? WHERE src = ? AND src_rev = ?').run(now, id, p.updated);
+      this.sql.exec('COMMIT');
+    } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
+    const { data: _data, ...meta } = this.plan(owner, id)!;
+    return meta;
+  }
+  /** Uus privaatne plaan salvestatud plaanist koos selle käskude arhiiviga. Planeerimise kell algab koopias algusest. */
+  duplicatePlan(owner: number, id: number, name: string): PlanMeta | null {
+    const p = this.plan(owner, id);
+    if (!p) return null;
+    const { prep: _prep, ...data } = JSON.parse(p.data), copy = this.savePlan(owner, null, name, JSON.stringify({ ...data, name }))!;
+    if (!data.op) this.orders.copy(`p:${id}`, `p:${copy.id}`);
+    return copy;
+  }
   /** Avalikuks või privaatseks. Sisu ja salvestamise aeg ei muutu. */
   sharePlan(owner: number, id: number, shared: boolean) { return this.sql.prepare('UPDATE plans SET shared = ? WHERE owner = ? AND id = ?').run(shared ? 1 : 0, owner, id).changes > 0; }
   /** Teiste avalikud plaanid koos omaniku nimega. */
@@ -578,6 +603,16 @@ export class Db {
   copyOpSides(from: number, to: number) {
     this.sql.prepare('INSERT OR IGNORE INTO op_sides (op, side, data, part, updated, by_user) SELECT ?, side, data, part, updated, by_user FROM op_sides WHERE op = ?').run(to, from);
   }
+  /** Valmis mängust uus mäng teise nimega: algplaan, selgitus, struktuur, poolte plaanid ja käskude arhiiv. Mängijatele see veel näha ei ole. */
+  duplicateOp(id: number, name: string): OpMeta | null {
+    const op = this.op(id);
+    if (!op) return null;
+    const named = (x: string) => JSON.stringify({ ...JSON.parse(x), name }), copy = this.saveOp(null, name, named(op.data), named(op.scenario), op.about)!;
+    if (op.org) this.setOp(copy.id, { org: op.org });
+    this.copyOpSides(id, copy.id);
+    this.orders.copy(`o:${id}`, `o:${copy.id}`);
+    return copy;
+  }
   deleteOp(id: number) {
     this.orders.remove(`o:${id}`);
     return this.sql.prepare('DELETE FROM ops WHERE id = ?').run(id).changes > 0;
@@ -603,19 +638,26 @@ export class Db {
   // ------------------------------------------------------------ mängude tulemused (kustutatakse koos mänguga, alles hoitakse kuni 500)
   /** Igal mängul on üks kirje: sama mängu uus seis kirjutatakse eelmise asemele. */
   putResult(name: string, data: object, game: string) {
+    // kasutaja pandud nimi jääb ka siis, kui sama mängu edasi mängitakse
+    const old = this.resultOf(game);
+    if (old?.data.named) { name = old.name; data = { ...data, named: true }; }
     if (this.sql.prepare('UPDATE results SET ended = ?, name = ?, data = ? WHERE game = ?').run(Date.now(), name, JSON.stringify(data), game).changes) return;
     const id = Number(this.sql.prepare('INSERT INTO results (ended, name, data, game) VALUES (?, ?, ?, ?)').run(Date.now(), name, JSON.stringify(data), game).lastInsertRowid);
     this.sql.prepare('DELETE FROM replay WHERE game IN (SELECT game FROM results WHERE id <= ?)').run(id - 500);
     this.sql.prepare("DELETE FROM order_versions WHERE scope IN (SELECT 'g:' || game FROM results WHERE id <= ?)").run(id - 500);
     this.sql.prepare('DELETE FROM results WHERE id <= ?').run(id - 500);
   }
+  /** Mängu salvestuse uus nimi. Lõpuaeg ja sisu jäävad samaks. */
+  renameResult(game: string, name: string) { this.sql.prepare("UPDATE results SET name = ?, data = json_set(data, '$.named', json('true')) WHERE game = ?").run(name, game); }
+  /** Mängu salvestust nimetab ümber mängu looja (esimene osaleja) või admin, ja alles siis, kui mäng enam ei käi. */
+  mayRename(game: string, data: any, user: number, admin: boolean) { return (admin || data.who?.[0] === user) && (!data.running || this.closedGame(game)); }
   /** Tulemused. `aar` on mängu kood, kui antud kasutaja tohib selle järelarutelu avada (osales mängus või on admin). */
   results(user: number, admin: boolean, limit = 50): object[] {
     return (this.sql.prepare('SELECT id, ended, name, data, game, EXISTS (SELECT 1 FROM replay WHERE replay.game = results.game AND n = 0) AS rec FROM results ORDER BY id DESC LIMIT ?').all(limit) as any[]).flatMap((r) => {
       const { who, ...data } = JSON.parse(r.data), mine = admin || who?.includes(user);
       // pooleli mängu näevad ainult osalejad ja admin
       if (data.running && !mine) return [];
-      return { ...data, id: r.id, ended: r.ended, name: r.name, ...(r.rec && mine && (!data.running || admin || this.closedGame(r.game)) ? { aar: r.game } : {}) };
+      return { ...data, id: r.id, ended: r.ended, name: r.name, ...(r.rec && mine && (!data.running || admin || this.closedGame(r.game)) ? { aar: r.game } : {}), ...(this.mayRename(r.game, { ...data, who }, user, admin) ? { renames: r.game } : {}) };
     });
   }
   /** Lõpetamata mäng, mille tähtaeg on möödas: seda enam edasi mängida ei saa. */
