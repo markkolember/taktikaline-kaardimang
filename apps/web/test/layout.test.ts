@@ -403,7 +403,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const shot = async (n: string) => { if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/kile-${n}-${width}.png` }); };
     // telefonis katavad lahti menüüd kaardi nupud
     const layers = async () => { if (width < 900) await page.evaluate(() => document.body.classList.add('hide-left', 'hide-right')); if (await page.locator('.layerpop [data-kadd]').count() && await page.locator('.layerpop [data-kadd]').isVisible()) return; await page.click('.layerpick > button[aria-label="Kaardikihid"]'); await page.waitForSelector('[data-kadd]'); };
-    const choose = async (file: object) => { await layers(); const [c] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-kadd]')]); await c.setFiles(file); await page.waitForSelector('#kile .kview canvas', { timeout: 30_000 }); };
+    const choose = async (file: object) => { await layers(); const [c] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-kadd]')]); await c.setFiles(file); await page.waitForSelector('#kile .kview canvas', { timeout: 30_000 }); expect(await page.evaluate(() => (window as any).tkmNoInfo())).toEqual([]); };
     const names = () => page.locator('.krow label span').allTextContents();
     /** Kilede kihid kaardil alt üles. */
     const onMap = () => page.evaluate(() => (window as any).tkm.map.getLayersOrder().filter((x: string) => x.startsWith('kile:')) as string[]);
@@ -463,7 +463,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await choose({ name: 'SALAKILE-7732.jpg', mimeType: 'image/jpeg', buffer: jpg });
     await place([[0.2, 0.2, 0.3, 0.4], [0.8, 0.8, 0.6, 0.6]]); await page.click('#kile .kok'); await expect.poll(onMap).toHaveLength(2);
     expect((await onMap())[0]).toBe(first);
-    await layers(); expect(await names()).toEqual(['SALAKILE-7732.jpg', 'SALAKILE-7731.pdf']);
+    await layers(); expect(await names()).toEqual(['SALAKILE-7732.jpg', 'SALAKILE-7731.pdf']); expect(await page.evaluate(() => (window as any).tkmNoInfo())).toEqual([]);
     await page.locator('.krow').nth(1).locator('[data-kup]').click();
     expect(await names()).toEqual(['SALAKILE-7731.pdf', 'SALAKILE-7732.jpg']); await expect.poll(async () => (await onMap())[1]).toBe(first);
     expect(await page.evaluate((id: string) => { const l = (window as any).tkm.map.getLayersOrder(); return l.indexOf(id) < l.indexOf('mgrs-l') && l.indexOf(id) < l.indexOf('sym') && l.indexOf(id) > l.indexOf('foto'); }, first)).toBe(true);
@@ -1462,6 +1462,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     // küljemenüüde sakid ei kata akna nuppe
     const covered = () => page.evaluate(() => [...document.querySelectorAll('#passbox header button')].filter((e) => { const r = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) || [...document.querySelectorAll('.handle')].some((h) => { const q = h.getBoundingClientRect(); return q.width && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top; }); }).length);
     expect(await covered()).toBe(0);
+    expect(await page.evaluate(() => (window as any).tkmNoInfo())).toEqual([]); // igal väljal on i
+    if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/labitavus-i-${width}.png` });
     // koha selgitus: hiir või puudutus vee kohal
     const tap = async (x: number, y: number) => { const p = await page.evaluate((c: number[]) => { const m = (window as any).tkm.map, q = m.project(c), r = m.getCanvas().getBoundingClientRect(); return [q.x + r.left, q.y + r.top]; }, at(x, y)); await page.mouse.click(p[0], p[1]); };
     if (width < 900) await page.evaluate((c: number[]) => (window as any).tkm.map.jumpTo({ center: c }), at(0.25, 0.32));
@@ -1958,7 +1960,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const other = await fresh(`vaatleja${width}`, width, height); await other.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })));
     const p = await open(other); await p.waitForSelector('#left [data-watchgo]', { state: 'attached' });
     if (width > 800) expect(await p.evaluate(() => { const h = (q: string) => document.querySelector(`#left .rs ${q}`)!.getBoundingClientRect(); const w = h('.p-watch'), b = h('.p-b'); return w.height < b.height && w.width <= b.width + 30 && w.width > 0; })).toBe(true);
-    await press(p, '#left [data-watchgo]'); await p.fill('#wtIn', code); await p.click('#wtGo'); await expect.poll(() => p.locator('.joinas .err').textContent()).toContain('8 märki'); await shot(p, 'vaatleja-kusib');
+    await press(p, '#left [data-watchgo]'); await p.fill('#wtIn', code); await p.click('#wtGo'); await expect.poll(() => p.locator('.joinas .err').textContent()).toContain('8 märki'); await shot(p, 'vaatleja-kusib'); expect(await p.evaluate(() => (window as any).tkmNoInfo())).toEqual([]);
     await p.fill('#wtIn', watch.toLowerCase()); await p.click('#wtGo'); await p.waitForSelector('#gQuit', { state: 'attached' });
     await expect.poll(() => p.locator('#whoami .sm').textContent()).toContain('VAATLEJA'); expect(await p.locator('#roleBtn b').textContent()).toBe('Vaatleja');
     expect(await p.locator('#left .lcol').count()).toBe(2);
@@ -2695,6 +2697,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const side = (s: string, who: string, posture: string, course: string, result: number) => ({ side: s, who, posture, course, ratio: 1, result });
     const lessons = ['attack', 'flank_left', 'attack', 'flank_left'].map((c, i) => ({ id: `${width}${i}`.padStart(32, '0'), at: 1000 + i, lesson: { minutes: 45, level: 'hard', sides: [side('r', 'ai', 'take', c, c === 'attack' ? -0.5 : 0.6), side('b', 'player', 'hold', i ? 'defend' : 'delay', 0)] } }));
     const file = (x: unknown) => ({ name: 'va-opitu.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(x)) }), note = (x: string) => page.waitForFunction((n: string) => document.querySelector('#gate .err')?.textContent?.includes(n), x);
+    // sama serveri varem lõppenud mängud jätavad samuti õpitut alles: alusta tühjalt
+    expect((await ctx.request.post(`${base}/api/admin/learned/forget`, { data: {} })).ok()).toBe(true);
     await page.goto(base); await page.waitForSelector('#gate [data-side="admin"]');
     await page.click('#gate [data-side="admin"]'); await page.waitForSelector('#lrnFile', { state: 'attached' });
     await page.setInputFiles('#lrnFile', file({ format: 'vale' })); await note('ei ole õpitu fail');

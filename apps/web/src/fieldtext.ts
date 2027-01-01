@@ -154,9 +154,7 @@ export const FIELDS: Record<string, FieldHelp> = {
   'data-lv+': 'sec.layers', 'data-ln+': 'sec.layers',
   'data-lsh': ['Kes selle kihi märke mängus näeb: kumbki pool oma, mõlemad kõike või ainult üks pool.', 'Who sees the marks of this layer: each side its own, both everything or one side only.'],
   // --- kaardi ja vaate seaded
-  '#placeQ': 'place', 'data-lpb+': 'basemap', 'data-lp+': 'overlays', 'data-lpa+': 'analysis', '#lpMgrs': 'mgrs', '#lpTer': 'showTerrain', '#lpPass': 'pass', 'data-pass': 'pass',
-  'data-pakind+': ['Linnukesega on see maastiku liik kaardil värviga näha, linnukeseta peidus.', 'When ticked, this kind of ground is coloured on the map.'],
-  'data-paother': ['Vali üksus või masin, kelle läbipääsu kaart näitab, kui seda ülal nuppude seas ei ole.', 'Pick the unit or vehicle whose movement the map shows, if it is not among the buttons above.'],
+  '#placeQ': 'place', 'data-lpb+': 'basemap', 'data-lp+': 'overlays', 'data-lpa+': 'analysis', '#lpMgrs': 'mgrs', '#lpTer': 'showTerrain',
   'data-lpo+': ['Kihi läbipaistvus: 0% katab kõik enda all, suurema arvuga paistab alumine kiht läbi.', 'Transparency: 0% covers everything below, a larger number lets it show through.'],
   '#c3d': 'relief', '#cEx': 'exag', '#cBld': 'buildings3d', '#cSize': 'symbolSize',
   'data-rel+': ['Kui suur on iga taseme märk võrreldes teistega. 100% on tavaline suurus.', 'How big the symbol of each level is compared with the others. 100% is the usual size.'],
@@ -215,6 +213,9 @@ export const FIELDS: Record<string, FieldHelp> = {
   'data-kop+': ['Kile läbipaistvus: 0% katab kaardi, suurema arvuga paistab kaart läbi.', 'Transparency: 0% covers the map, a larger number lets it show through.'],
   'data-kkeep+': ['Linnukesega jääb kile alles ainult sinu enda arvutisse. Serverisse ega teistele mängijatele seda ei saadeta.', 'When ticked, the overlay is kept on your own computer only. It is not sent to the server or other players.'],
   'data-kpage': ['Milline PDF-i lehekülg kaardile pannakse.', 'Which page of the PDF is put on the map.'],
+  // --- maastiku läbitavus (passability.ts)
+  '#lpPass': 'pass', 'data-pass': 'pass', 'data-pakind+': 'pass',
+  'data-paother': ['Vali mõni muu masin või üksus. Kaart värvitakse siis selle järgi, kust tema läbi pääseb.', 'Pick another vehicle or unit. The map is then coloured by where it can get through.'],
   // --- järelarutelu
   'data-aar=plan': ['Katkendjoon näitab, kust üksused plaani järgi liikuma pidid.', 'Dashed lines show where the units were meant to go.'],
   'data-aar=trail': ['Näitab, kust üksused mängus tegelikult liikusid.', 'Shows where the units really went.'],
