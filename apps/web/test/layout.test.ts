@@ -1687,6 +1687,79 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     for (const c of [ctx, other]) await c.close();
   }, 120_000);
 
+  // Markko 2027-01-01: vaatleja on väiksem nupp Sinise, Punase ja mängu juhi kõrval; näeb mõlemat poolt reaalajas, sekkuda ei saa, koodi annab admin.
+  it.each([[1400, 900], [390, 844]])('vaatleja: kood mängu juhilt, mõlema poole menüüd ja käsud reaalajas, muuta ei saa, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`vjuht${width}`, width, height, true), errors: string[] = [], ours = `Vaadatav ${width}`, { scenarioFromPlan } = await import('../src/session'), { serializeScenario } = await import('@tkm/engine');
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })));
+    const data = { ...presetPlan('defend', blankTerrain()), name: ours };
+    expect((await ctx.request.post(`${base}/api/ops/publish`, { data: { name: ours, data, scenario: serializeScenario(scenarioFromPlan(data, true)) } })).ok()).toBe(true);
+    const open = async (c: typeof ctx, hash = '') => { const p = await c.newPage(); p.on('pageerror', (e: Error) => errors.push(e.message)); await p.goto(base + hash); return p; };
+    const press = (p: any, sel: string) => p.locator(sel).first().evaluate((e: HTMLElement) => e.click()), shot = async (p: any, n: string) => { if (process.env.PILDID) { await p.waitForTimeout(800); await p.screenshot({ path: `${process.env.PILDID}/${n}-${width}.png` }); } };
+    const boss = await open(ctx); await boss.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    if (!(await boss.locator('#fOps').count())) await press(boss, '#saveNow');
+    await boss.locator('#fOps').waitFor({ state: 'attached' }); await press(boss, '#fOps'); await boss.locator('.gl-pick', { hasText: ours }).evaluate((e: HTMLElement) => e.click());
+    await boss.locator('[data-ocode]').click(); const code = (await boss.locator('.opcode .code').first().textContent())!;
+    await boss.locator('.opcode [data-wcode]').click(); await boss.locator('.watchbox .code').waitFor();
+    const watch = (await boss.locator('.watchbox .code').textContent())!; expect(watch).toMatch(/^[A-Z2-9]{8}$/); await shot(boss, 'vaatleja-kood');
+
+    // kontoga: nupp on väljal A teistest väiksem, vale kood jääb aknasse, õige viib mängu
+    const other = await fresh(`vaatleja${width}`, width, height); await other.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })));
+    const p = await open(other); await p.waitForSelector('#left [data-watchgo]', { state: 'attached' });
+    if (width > 800) expect(await p.evaluate(() => { const h = (q: string) => document.querySelector(`#left .rs ${q}`)!.getBoundingClientRect(); const w = h('.p-watch'), b = h('.p-b'); return w.height < b.height && w.width <= b.width + 30 && w.width > 0; })).toBe(true);
+    await press(p, '#left [data-watchgo]'); await p.fill('#wtIn', code); await p.click('#wtGo'); await expect.poll(() => p.locator('.joinas .err').textContent()).toContain('8 märki'); await shot(p, 'vaatleja-kusib');
+    await p.fill('#wtIn', watch.toLowerCase()); await p.click('#wtGo'); await p.waitForSelector('#gQuit', { state: 'attached' });
+    await expect.poll(() => p.locator('#whoami .sm').textContent()).toContain('VAATLEJA'); expect(await p.locator('#roleBtn b').textContent()).toBe('Vaatleja');
+    expect(await p.locator('#left .lcol').count()).toBe(2);
+
+    // mängu juht paneb mängu käima ja punane mängija annab käsu: vaatleja näeb mõlemat kohe
+    await boss.evaluate(([c]: string[]) => new Promise<void>((ok) => {
+      const ws = (window as any).juht = new WebSocket(location.origin.replace('http', 'ws') + '/ws');
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: c, role: { kind: 'admin' } }));
+      ws.onmessage = (e: MessageEvent) => { const m = JSON.parse(e.data); if (m.t !== 'joined') return; const u = m.scenario.units.find((x: any) => x.side === 'r' && m.cmd.includes(x.id)); ws.send(JSON.stringify({ t: 'control', paused: false })); ws.send(JSON.stringify({ t: 'order', order: { kind: 'move', unitId: u.id, to: [1500, 1500] } })); ok(); };
+    }), [code]);
+    const sec = async (id: string) => { const h = p.locator(`#left [data-sec="${id}"]`).first(); if (await h.getAttribute('aria-expanded') === 'false') await h.evaluate((e: HTMLElement) => e.click()); };
+    await sec('log'); await sec('acts'); await expect.poll(() => p.locator('#left [data-s="acts"]').first().textContent()).toContain(`vjuht${width}`);
+    await sec('run'); await sec('adm'); await expect.poll(() => p.locator('#gPause').first().evaluate((b: HTMLButtonElement) => b.disabled && b.classList.contains('on'))).toBe(true);
+    expect(await p.locator('#left [data-sp]:not([disabled]), #left [data-jp]:not([disabled]), #gEnd, #left [data-ad], #gVision').count()).toBe(0); await shot(p, 'vaatleja-mangus');
+    await p.keyboard.press('Space'); await p.waitForTimeout(200); expect(await p.locator('#gPause').first().evaluate((b: HTMLElement) => b.classList.contains('on'))).toBe(true);
+    // oma vaade: ainult punase silmadega
+    await p.locator('#gEye').first().evaluate((e: HTMLSelectElement) => { e.value = 'memory'; e.dispatchEvent(new Event('change', { bubbles: true })); }); await p.locator('#left [data-eyes="r"]').first().waitFor({ state: 'attached' });
+
+    // ilma kontota avab link kohe vaate: poolt ja üksust ei küsita. Uus konto leiab nupu rolli valikust
+    const guest = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }), g = await open(guest, `/#join=${watch}`);
+    await g.fill('#cName', 'Külaline'); await g.locator('#codeForm [type=submit]').click(); await g.waitForSelector('#gQuit', { state: 'attached' }); await expect.poll(() => g.locator('#whoami .sm').textContent()).toContain('VAATLEJA');
+    const newbie = await fresh(`uusvaatleja${width}`, width, height), q = await open(newbie); await q.locator('#gate .sides .sw').click(); await shot(q, 'vaatleja-rollivalik'); await q.fill('#lWatch', watch); await q.click('#lGo'); await q.waitForSelector('#gQuit', { state: 'attached' });
+
+    // tühistatud kood viib vaatlejad mängust välja
+    expect((await ctx.request.post(`${base}/api/games/watch`, { data: { code, on: false } })).ok()).toBe(true);
+    await p.waitForSelector('#gStart', { state: 'attached' });
+    expect(errors).toEqual([]);
+    for (const c of [ctx, other, guest, newbie]) await c.close();
+  }, 150_000);
+
+  it('vaatleja TOM-i planeerimisel: mõlema poole käsud täituvad tema ees, kirjutada ega etappi vahetada ei saa ka admini kontoga', async () => {
+    const ctx = await fresh('tomvaatleja', 1400, 900, true), errors: string[] = [];
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })));
+    const { scenarioFromPlan } = await import('../src/session'), { serializeScenario } = await import('@tkm/engine');
+    const data = { ...presetPlan('defend', blankTerrain()), name: 'Vaadatav TOM', tom: { on: true, thinkMin: 15, planMin: 30, moveM: 300, clock: 'plan', weather: 'plan' } } as ReturnType<typeof presetPlan>, post = async (path: string, d: object) => (await ctx.request.post(base + path, { data: d })).json();
+    const { op } = await post('/api/ops/publish', { name: data.name, data, scenario: serializeScenario(scenarioFromPlan(data, true)) }), { code } = await post('/api/ops/code', { id: op.id }), { watch } = await post('/api/games/watch', { code, on: true });
+    const host = await ctx.newPage(); await host.goto(base);
+    const say = (k: string, m: object) => host.evaluate(([n, x]: any[]) => (window as any)[n].send(JSON.stringify(x)), [k, m]);
+    for (const [k, role] of [['juht', { kind: 'admin' }], ['mees', { kind: 'side', side: 'r', node: 'r' }]] as const) await host.evaluate(([n, c, r]: any[]) => new Promise<void>((ok) => {
+      const ws = (window as any)[n] = new WebSocket(location.origin.replace('http', 'ws') + '/ws'); ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: c, role: r })); ws.onmessage = (e: MessageEvent) => { if (JSON.parse(e.data).t === 'joined') ok(); };
+    }), [k, code, role]);
+    const p = await ctx.newPage(); p.on('pageerror', (e: Error) => errors.push(e.message)); await p.goto(`${base}/#join=${watch}`);
+    await p.waitForSelector('#tomwait'); expect(await p.locator('#tomStart').count()).toBe(0); expect(await p.locator('#tomwait').textContent()).not.toContain(watch);
+    await say('juht', { t: 'control', next: true }); await p.waitForSelector('#left .lcol.c-r [data-s="own"]', { state: 'attached' });
+    const brief = { ...emptyBrief(), text: { order: 'PUNASE UUS KÄSK' } };
+    await say('mees', { t: 'plan', data: { layers: [], features: [], brief }, part: { units: [], graphics: [], brief } });
+    await expect.poll(() => p.locator('#left').evaluate((l: HTMLElement) => l.textContent! + [...l.querySelectorAll('textarea')].map((x) => x.value).join())).toContain('PUNASE UUS KÄSK');
+    for (let i = 0; i < 80 && await p.evaluate(() => { const b = document.querySelector<HTMLElement>('#left [data-sec][aria-expanded="false"]'); b?.click(); return !!b; }); i++) await p.waitForTimeout(20);
+    expect(await p.locator('#left :is(textarea, input[type=text]):not([disabled]):not([readonly]), #tomNext, #tomPause, #tomReady, #left [data-draw]:not([disabled])').count()).toBe(0);
+    if (process.env.PILDID) await p.screenshot({ path: `${process.env.PILDID}/vaatleja-tom.png` });
+    expect(errors).toEqual([]); await ctx.close();
+  }, 90_000);
+
   // Markko 2027-01-01: plaani ja mängu saab ümber nimetada ja uue nimega kopeerida, mängust saab plaani, millega uute mängijatega mängida.
   it.each([[1400, 900], [390, 844]])('plaani ja mängu uus nimi, koopia ja plaan mängust, ekraan %i x %i', async (width, height) => {
     const ctx = await fresh(`nimed${width}`, width, height, true), errors: string[] = [], ours = `Valmis ${width}`;

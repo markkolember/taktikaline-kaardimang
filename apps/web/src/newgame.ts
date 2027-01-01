@@ -85,6 +85,8 @@ export function formHtml(d: FormData, esc: Esc, when: (ms: number) => string, in
 
 // --- Kood ja link ---
 
+/** Vaatleja kood on 8 märki, mängu kood kuni 6: sama lahter ja link sobivad mõlemale. */
+export const isWatchCode = (code: string) => /^[A-Z0-9]{8}$/.test(code);
 export const joinLink = (code: string) => `${location.origin}${location.pathname}#join=${code}`;
 export const joinCodeHtml = (code: string, esc: Esc) => `<div class="code">${esc(code)}</div><div class="acts codeacts"><button data-copy="${esc(code)}">${esc(t('cdCopy'))}</button><button data-copy="${esc(joinLink(code))}">${esc(t('cdLink'))}</button></div>`;
 /** Kopeerib teksti. Ilma https-ita brauser lõikelauda ei anna, siis tehakse seda vanal viisil. */
