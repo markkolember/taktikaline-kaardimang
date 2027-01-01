@@ -555,7 +555,7 @@ function planSections(col?: Side): Section[] {
   const point = (id: PointId, body: string, tools = '', kids?: Section[], layer = ''): Section => ({ id, title: t(`sec_${id}`), body: `${cp(id)}${body}`, kids, drop: drop(tools, layer) });
   // TOM: kõigepealt etapp ja valmisolek; lahtimõtlemise ajal ainult olukord ja ülesanne, sest kaarti see etapp ei muuda
   const s = inTom() ? session!.tom! : null;
-  const tom: Section[] = s && (!col || col === mainCol()) ? [{ id: 'tom', title: t('tomTitle'), body: tomSectionHtml(s, session!.role.kind === 'side' ? session!.side : null, session!.isHost, !!currentUser()?.admin && !session!.observer) }] : [];
+  const tom: Section[] = s && (!col || col === mainCol()) ? [{ id: 'tom', title: t('tomTitle'), body: tomSectionHtml(s, session!.role.kind === 'side' ? session!.side : null, session!.isHost, !!currentUser()?.admin && !session!.observer, session!.observer) }] : [];
   if (s?.phase === 'wait') return tom;
   const think = s?.phase === 'think', still = think || p.op?.stage === 'think';
   // TOM-is näeb pool admini käsku ainult lugemiseks; enda plaanis (ilma ühise mänguta) saab kirjutada mõlemad
