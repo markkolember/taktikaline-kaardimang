@@ -530,7 +530,7 @@ export class Rooms {
 
   private create(ws: WebSocket, account: Account, from: { scenario?: unknown; op?: number; snap?: number; replay?: string; at?: number }, role: Role, ai?: AiSide, keepH?: number, level?: AiLevel, help?: boolean, own: NewGame = {}, lead = false) {
     if (from.snap !== undefined) return this.createFromSnap(ws, account, Number(from.snap), role, keepH);
-    if (from.replay !== undefined) return this.createFromReplay(ws, account, String(from.replay), Number(from.at), role, ai, keepH);
+    if (from.replay !== undefined) return this.createFromReplay(ws, account, String(from.replay), Number(from.at), role, ai, keepH, own.name);
     const fromOp = 'op' in from;
     if (fromOp && !this.opts.loadOp) throw new Error('noOp');
     const loaded: OpGame = fromOp ? this.opts.loadOp!(Number(from.op), account.admin) : { scenario: parseScenario(from.scenario) };
@@ -624,12 +624,14 @@ export class Rooms {
   }
 
   /** Uus mäng lõppenud mängu salvestise hetkest. Algab pausil, et mängijad jõuaksid liituda ja olukorda vaadata. */
-  private createFromReplay(ws: WebSocket, account: Account, from: string, at: number, role: Role, ai?: AiSide, keepH?: number) {
+  private createFromReplay(ws: WebSocket, account: Account, from: string, at: number, role: Role, ai?: AiSide, keepH?: number, own?: unknown) {
     const sides = aiSides(ai, role), replay = this.opts.loadReplay?.(account, from);
     if (!replay?.frames.length) throw new Error('noAar');
     // peidetud plaaniga poolt juhib ka uues mängus arvuti, muidu saaks selle plaani kätte teise poole rollis
     if (!account.admin && replay.hide?.some((s) => !sides.includes(s))) throw new Error('planHidden');
     if (!Number.isFinite(at) || at < 0 || at > replay.frames.at(-1)!.t) throw new Error('badMessage');
+    const name = typeof own === 'string' ? own.trim().slice(0, 80) : '';
+    if (name) replay.scenario.name = name;
     const code = this.newCode(), game = gameAt(replay, at, sides);
     const room: Room = {
       code, game, host: account.id, players: new Set(), paused: true, speed: 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,

@@ -296,10 +296,10 @@ export class NetSession implements Session {
   }
 
   /** Uus mäng lõppenud mängu salvestise hetkest `at` (sekundites). */
-  static hostReplay(replay: string, at: number, role: Role, ai?: AiSide, keepH?: number): Promise<NetSession> {
+  static hostReplay(replay: string, at: number, role: Role, ai?: AiSide, keepH?: number, name?: string): Promise<NetSession> {
     const s = new NetSession(NetSession.url());
     s.setRole(role);
-    return s.open({ t: 'create', replay, at, role, ai, keepH }, 'joined');
+    return s.open({ t: 'create', replay, at, role, ai, keepH, name }, 'joined');
   }
 
   static join(code: string, role: Role): Promise<NetSession> {

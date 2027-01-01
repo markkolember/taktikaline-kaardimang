@@ -39,6 +39,13 @@ const playedSide = (d: any, u: { id: number; username: string }): Side | null =>
 
 class HttpError extends Error { constructor(public status: number, code: string) { super(code); } }
 
+/** Nimi, mille kasutaja uuele koopiale või ümbernimetamisel andis: tühi ei sobi. */
+function givenName(x: unknown): string {
+  const name = typeof x === 'string' ? x.trim().slice(0, 80) : '';
+  if (!name) throw new HttpError(400, 'noName');
+  return name;
+}
+
 async function body(req: IncomingMessage, limit = 64 * 1024): Promise<any> {
   if (!String(req.headers['content-type'] || '').startsWith('application/json')) throw new HttpError(415, 'badRequest');
   const chunks: Buffer[] = [];
@@ -543,6 +550,16 @@ export class Api {
         this.db.sharePlan(u.id, p.id, b.shared === true);
         return send(200, { ok: true });
       }
+      // oma plaani uus nimi või koopia uue nimega: mõlemal juhul serverisse salvestatud seisust
+      if (route === 'POST /api/plans/rename' || route === 'POST /api/plans/duplicate') {
+        const u = need(), b = await body(req);
+        this.db.freshNames(b);
+        const name = givenName(b.name), id = Number(b.id), copy = route.endsWith('duplicate');
+        if (copy && this.db.planCount(u.id) >= PLANS_PER_USER) throw new HttpError(400, 'tooManyPlans');
+        const plan = copy ? this.db.duplicatePlan(u.id, id, name) : this.db.renamePlan(u.id, id, name);
+        if (!plan) throw new HttpError(404, 'noPlan');
+        return send(200, { plan });
+      }
       // teise kasutaja avaliku plaani avamine: avaja saab oma koopia ja algne plaan ei muutu. Kui koopia samast salvestusest
       // on juba olemas, avatakse see; `fresh` teeb ikka uue
       if (route === 'POST /api/plans/copy') {
@@ -611,13 +628,14 @@ export class Api {
         const b = await body(req, 2 * PLAN_MAX);
         this.db.freshNames(b);
         const act = path.slice('/api/ops/'.length);
-        if (['publish', 'delete', 'meta', 'org', 'free'].includes(act)) needAdmin();
+        if (['publish', 'delete', 'meta', 'org', 'free', 'copy'].includes(act)) needAdmin();
         const name = String(b.name ?? '').trim().slice(0, 80) || 'Operatsioon';
         try {
           if (act === 'get') return send(200, this.ops.get(Number(b.id), u, b.role));
           if (act === 'given') return send(200, this.ops.given(Number(b.id), u, b.role));
           if (act === 'start') return send(200, { points: this.ops.foeStart(Number(b.id), u, b.role) });
           if (act === 'publish') return send(200, { op: this.ops.publish(b.id == null ? null : Number(b.id), name, b.data, b.scenario, String(b.about ?? '').trim().slice(0, 1000), { rev: Number.isInteger(b.rev) ? b.rev : null, from: Number.isInteger(b.from) ? b.from : null, by: u.username }) });
+          if (act === 'copy') { const op = this.db.duplicateOp(Number(b.id), givenName(b.name)); if (!op) throw new HttpError(404, 'noOp'); return send(200, { op }); }
           if (act === 'meta') { this.ops.meta(Number(b.id), b); return send(200, { ops: this.ops.list(true) }); }
           if (act === 'free') { this.ops.free(Number(b.id)); return send(200, { ok: true }); }
           if (act === 'org') {
@@ -649,6 +667,14 @@ export class Api {
 
       // ------------------------------------------------ mängude tulemused ja kasutaja vaate seaded
       if (route === 'GET /api/results') { const u = need(); return send(200, { results: this.db.results(u.id, u.admin) }); }
+      if (route === 'POST /api/results/rename') {
+        const u = need(), b = await body(req), code = String(b.code ?? ''), r = this.db.resultOf(code);
+        if (!r) throw new HttpError(404, 'noAar');
+        if (!this.db.mayRename(code, r.data, u.id, u.admin)) throw new HttpError(403, 'forbidden');
+        this.db.freshNames(b);
+        this.db.renameResult(code, givenName(b.name));
+        return send(200, { ok: true });
+      }
       // salvestatud olukorrad: loend ja kustutamine; salvestamine ja avamine käib mänguühenduse kaudu (rooms.ts)
       if (route === 'GET /api/snaps') { const u = need(); return send(200, { snaps: this.db.snaps(u.id, u.admin) }); }
       if (route === 'POST /api/snaps/delete') {

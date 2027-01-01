@@ -1945,4 +1945,72 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);
+
+  // Markko 2027-01-01: plaani ja mängu saab ümber nimetada ja uue nimega kopeerida, mängust saab plaani, millega uute mängijatega mängida.
+  it.each([[1400, 900], [390, 844]])('plaani ja mängu uus nimi, koopia ja plaan mängust, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`nimed${width}`, width, height, true), errors: string[] = [], ours = `Valmis ${width}`;
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })));
+    await ctx.request.post(`${base}/api/plans/save`, { data: { name: 'Vana', data: { ...presetPlan('defend', blankTerrain()), name: 'Vana' } } });
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click()), title = () => page.locator('#planName').inputValue();
+    const plans = async () => (await (await ctx.request.get(`${base}/api/plans`)).json()).plans as { id: number; name: string }[];
+    const sec = async (sel: string) => { if (!(await page.locator(sel).count())) await press(sel === '#fRes' ? '#right [data-sec="replay"]' : '#saveNow'); await page.locator(sel).waitFor({ state: 'attached' }); await press(sel); };
+    /** Nime küsimus: pakutud nimi, uus nimi ja kinnitus. */
+    const name = async (offer: string, to: string) => { await expect.poll(() => page.locator('#askName').inputValue()).toBe(offer); await page.fill('#askName', to); await page.keyboard.press('Enter'); await page.waitForSelector('#askName', { state: 'detached' }); };
+    /** Akna nupud mahuvad ekraanile ega kattu. */
+    const fits = async (what: string) => {
+      if (process.env.PILDID) await page.screenshot({ path: `${process.env.PILDID}/${what}-${width}.png` });
+      expect(await page.evaluate(() => {
+        const d = [...document.querySelectorAll('dialog[open]')].at(-1)!, box = d.getBoundingClientRect(), all = [...d.querySelectorAll('button')].filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect()).filter((r) => r.width), out: string[] = [];
+        if (d.scrollWidth > d.clientWidth + 1) out.push('aken läheb laiusest üle');
+        all.forEach((a, i) => { if (a.right > box.right + 1 || a.right > innerWidth) out.push(`nupp ${i} on väljas`); for (const b of all.slice(i + 1)) if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push(`nupud ${i} kattuvad`); });
+        return out;
+      }), what).toEqual([]);
+    };
+
+    await sec('#fSrvList'); await press('[data-po]'); await expect.poll(title).toBe('Vana');
+    // lahti oleval plaanil on salvestamata muudatus: see jääb alles, tagasivõtmine vana nime tagasi ei too
+    await page.evaluate(() => { const w = document.querySelector('#planName') as HTMLInputElement; w.value = 'Pooleli'; w.dispatchEvent(new Event('change')); });
+    await sec('#fSrvList'); await page.waitForSelector('dialog .mine'); await fits('plaanid'); await press('[data-pn]'); await fits('nimi'); await name('Vana', 'Uus nimi');
+    await expect.poll(title).toBe('Uus nimi'); await expect.poll(async () => (await plans()).map((p) => p.name)).toEqual(['Uus nimi']);
+    await page.waitForSelector('dialog .mine');
+    await press('[data-pc]'); await name('Uus nimi 2', 'Teine'); await expect.poll(async () => (await plans()).map((p) => p.name).sort()).toEqual(['Teine', 'Uus nimi']);
+    expect(await title()).toBe('Uus nimi');
+    await press('#pClose'); await page.evaluate(() => (document.activeElement as HTMLElement)?.blur()); await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
+    expect(await title()).toBe('Uus nimi');
+
+    // mäng: lõpust plaan uue nimega, siis mängu enda nimi
+    await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
+    await page.locator('[data-endex]').first().waitFor({ state: 'attached' });
+    await press('[data-sp="30"]'); await press('#clockCtl [data-run="pause"]'); await page.waitForTimeout(2500);
+    await press('[data-endex]'); await page.waitForTimeout(700); await press('[data-endex]'); await page.waitForSelector('#banner'); await press('#banner [data-again="plan"]');
+    await expect.poll(title).toBe('Uus nimi');
+    await sec('#fRes'); await page.waitForSelector('[data-ap]'); await fits('tulemused');
+    await press('[data-ap]'); await name('Uus nimi', 'Kordus'); await page.waitForFunction(() => (document.querySelector('#planName') as HTMLInputElement).value === 'Kordus' || document.querySelector('[data-ask]'));
+    if (await page.locator('[data-ask="drop"]').count()) await press('[data-ask="drop"]');
+    await expect.poll(title).toBe('Kordus'); await page.waitForSelector('#saveNow.saved'); expect((await plans()).map((p) => p.name)).toContain('Kordus');
+    const copy = await page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!)); expect(copy.features.filter((f: any) => f.kind === 'symbol').length).toBeGreaterThan(3); expect(copy.op).toBeUndefined();
+    await sec('#fRes'); await press('[data-an]'); await page.waitForSelector('#askName'); await page.fill('#askName', `Õppus ${width}`); await press('dialog [data-ok]');
+    await expect.poll(async () => (await (await ctx.request.get(`${base}/api/results`)).json()).results.map((r: any) => r.name)).toContain(`Õppus ${width}`);
+    await expect.poll(() => page.locator('dialog').last().innerText()).toContain(`Õppus ${width}`);
+    await press('[data-ag]'); await page.waitForSelector('#askName'); await page.fill('#askName', 'Uus ring'); await press('dialog [data-ok]');
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('tkm-code'))).toMatch(/^\w{6}$/);
+
+    // valmis mängud: mängu juht nimetab, kopeerib ja teeb plaaniks; mõlemad pooled tulevad kaasa
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })));
+    const { data } = (await (await ctx.request.post(`${base}/api/plans/get`, { data: { id: (await plans()).find((p) => p.name === 'Teine')!.id } })).json()).plan, { scenarioFromPlan } = await import('../src/session'), { serializeScenario } = await import('@tkm/engine');
+    expect((await ctx.request.post(`${base}/api/ops/publish`, { data: { name: ours, data, scenario: serializeScenario(scenarioFromPlan(data, true)) } })).ok()).toBe(true);
+    await page.evaluate(() => sessionStorage.clear()); await page.reload(); await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    const card = (n: string) => page.locator('dialog .game', { has: page.locator('b', { hasText: new RegExp(`^${n}$`) }) }), click = (n: string, sel: string) => card(n).locator(sel).evaluate((e: HTMLElement) => e.click());
+    await sec('#fOps'); await card(ours).waitFor(); await fits('mangud');
+    await click(ours, '[data-gr]'); await name(ours, `${ours} uus`); await card(`${ours} uus`).waitFor();
+    await click(`${ours} uus`, '[data-gc]'); await name(`${ours} uus 2`, `${ours} koopia`); await card(`${ours} koopia`).waitFor(); expect(await card(`${ours} uus`).count()).toBe(1);
+    await click(`${ours} koopia`, '[data-gp]'); await name(`${ours} koopia`, 'Plaan mängust'); await page.waitForTimeout(500);
+    if (await page.locator('[data-ask="drop"]').count()) await press('[data-ask="drop"]');
+    await expect.poll(title).toBe('Plaan mängust'); await page.waitForSelector('#saveNow.saved');
+    const own = await page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!)); expect(own.op).toBeUndefined(); expect(new Set(own.features.filter((f: any) => f.kind === 'symbol').map((f: any) => f.aff))).toEqual(new Set(['F', 'H']));
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 120_000);
 });
