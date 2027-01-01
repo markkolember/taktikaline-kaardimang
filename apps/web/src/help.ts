@@ -56,7 +56,7 @@ const H: Record<string, Txt> = {
   buildings3d: { et: 'Hooned kõrgusega 3D-s. Kasutab serveris olevat Maa-ameti 3D hoonete faili, selle puudumisel OpenStreetMapi.', en: 'Buildings in 3D.' },
   showTerrain: { et: 'Näitab värvidega, kuidas mäng maastikku loeb: mets, asula, vesi, soo, teed.', en: 'Shows how the game reads the terrain.' },
   symbolSize: { et: 'Tingmärkide suurus pikslites kõigil suumidel.', en: 'Symbol size in pixels.' },
-  levels: { et: 'Koondamine suumi järgi: kaugemalt vaates liidetakse väiksemad üksused suuremaks märgiks. Arv on mehi tasemel ja „alates suumist“ millal tase eraldi paistab.', en: 'Aggregation by zoom.' },
+  levels: { et: 'Koondamine suumi järgi: kaugemalt vaates liidetakse väiksemad üksused suuremaks märgiks. 1x on suum, kus iga jagu on eraldi märk. „Alates“ näitab, millisest suumist tase eraldi paistab; sama akna leiad kaardil suuminuppude kõrvalt.', en: 'Aggregation by zoom.' },
   // --- struktuuri redaktor ja varustus
   lead: { et: 'Ülem: see ametikoht juhib kogu oma üksust. Mängija, kes valib selle rolli, käsutab kõiki selle üksuse alluvaid.', en: 'Leader: this position commands the whole unit.' },
   pair: { et: 'Lahingpaar: kaks sama jao või pooljao võitlejat, kes liiguvad ja katavad teineteist. Lähimal suumil näidatakse paari koos.', en: 'Combat pair: two soldiers who move and cover each other.' },
