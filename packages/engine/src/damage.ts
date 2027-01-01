@@ -6,7 +6,7 @@ import { lineOfSight } from './sight.js';
 import { seeRange } from './weather.js';
 import { men, random, report } from './sim.js';
 import { ISR_SEE } from './drones.js';
-import { Terrain, landAt } from './terrain.js';
+import { Terrain, isMire, landAt } from './terrain.js';
 
 // --- Kaevumine: kui kaua see kestab ja kui palju kaitseb ---
 
@@ -50,7 +50,7 @@ export function digIn(g: GameState, u: Unit, dt: number): boolean {
     if (UNITS[u.type].armored && u.type !== 'boat' && landAt(g.scenario.terrain, u.x, u.y) !== Terrain.water) u.dug = Math.min(1, u.dug + dt / 120);
     return false;
   }
-  const max = landAt(g.scenario.terrain, u.x, u.y) === Terrain.swamp ? 1 : u.digTo;
+  const max = isMire(landAt(g.scenario.terrain, u.x, u.y)) ? 1 : u.digTo;
   if (u.dug >= max) return false;
   if (u.dug >= 1 && (u.firing || g.t - u.hitAt < 20)) return false;
   const at = [0, ...digMinutes(g.scenario.digMin)], before = Math.floor(u.dug), pace = u.dug >= 1 ? Math.max(0.3, u.hp / 100) : 1;

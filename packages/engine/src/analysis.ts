@@ -4,7 +4,7 @@
  * küsija pool juba teab (nähtud, viimati nähtud või enda hinnatud vastane), seega ei saa siit midagi uut lekkida.
  */
 import type { Pt, TerrainGrid, UnitType } from './types.js';
-import { Terrain, cellAt, cellCenter, terrainAt } from './terrain.js';
+import { Terrain, cellAt, cellCenter, isMire, terrainAt } from './terrain.js';
 import { heightAt } from './elevation.js';
 import { UNITS, speedsOn } from './units.js';
 import { findPath } from './path.js';
@@ -141,7 +141,7 @@ export function keyTerrain(g: TerrainGrid): TerrainPoint[] {
     }
   }
   const at = (cx: number, cy: number) => (cx < 0 || cy < 0 || cx >= g.w || cy >= g.h || g.data[cy * g.w + cx] === Terrain.outside ? -1 : g.data[cy * g.w + cx]);
-  const wet = (c: number) => c === Terrain.water || c === Terrain.swamp, road = (c: number) => c >= Terrain.road && c <= Terrain.track, shut = (c: number) => wet(c) || c === Terrain.forest;
+  const wet = (c: number) => c === Terrain.water || isMire(c), road = (c: number) => c >= Terrain.road && c <= Terrain.track, shut = (c: number) => wet(c) || c === Terrain.forest;
   const cross: (TerrainPoint & { w: number })[] = [], gaps: (TerrainPoint & { w: number })[] = [];
   const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
   // mitu ruutu saab siit suunas (dx, dy) minna, enne kui tuleb takistus; kaardi serv ei ole takistus
