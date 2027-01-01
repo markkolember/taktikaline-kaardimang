@@ -27,7 +27,7 @@ import {
   type GameArea,
 } from './plan';
 import {
-  DEFAULT_SETTINGS, REL_KEYS, SIZE_MAX, SIZE_MIN, loadSettings, onSettingsSave, parseSettings, saveSettings, sizeFor, manSize, ALL_MEN_ZOOM, splitUnit,
+  DEFAULT_SETTINGS, REL_KEYS, SIZE_MAX, SIZE_MIN, loadSettings, onSettingsSave, parseSettings, saveSettings, sizeFor, manSize, partSize, ALL_MEN_ZOOM, splitUnit,
   type RelKey,
 } from './settings';
 import { ownScope, renderShowMenus } from './showmenu';
@@ -85,7 +85,8 @@ import { countdown, elapsed, passed, prepAct, prepLeft, remember, resume, type P
 import { overHtml, trimReports } from './endex';
 import { ReplaySession, commandHtml, compareHtml, damageListHtml, loadReplay, ordersLogHtml, planStepsHtml, scrubHtml, watchHtml, type Who } from './aar';
 import { centreUnits, manImage, metersPerPixel, moveArrow, watchArrow } from './soldierview';
-import { mergeUnits, tierOf, type ShowKey } from './aggregate';
+import { heapUnits, mergeUnits, tierOf, tiersAt, type ShowKey } from './aggregate';
+import { ZoomLevel, fromSelect, xText, zoomToX } from './zoomlevel';
 import { pushApart } from './declutter';
 import { ammoNote, supplyHtml, supplyLines, supplyNote, supplyOf } from './supply';
 import { TASKS, isTask, task, taskSvg } from './tasks';
@@ -130,6 +131,9 @@ const layerPicker = new LayerPicker(() => settings, (v) => {
   if (more && !situation()?.foes.length) toast(t('an_noFoe'));
 }, (v) => { settings.opacity = v.opacity; applyBasemap(map, settings); });
 map.addControl(layerPicker, 'top-right');
+/** Suumi näit (0,25x, 1x, 2x …) suuminuppude kõrval ja tasemete aken selle taga. */
+const zoomLevel = new ZoomLevel(() => settings, () => { saveSettings(settings); drawShowMenus(); renderPlanMap(); renderGame(); if (document.getElementById('rb_config')) renderRight(); });
+map.addControl(zoomLevel, 'top-right');
 /** Koha ja aadressi otsing kihtide nupust vasakul. */
 map.addControl(new PlaceSearch(), 'top-right');
 
@@ -646,7 +650,7 @@ function topRow(): HTMLElement {
 }
 /** Rea aken: real lühike tekst, kursori all kasvab ainult see aken ja näitab kogu teksti suurelt. Teised ei liigu. */
 const rowTile = (small: string, big = small, cls = '') => `<div class="tile ${cls}"><span class="sm">${small}</span><span class="big" aria-hidden="true">${big}</span></div>`;
-const drawShowMenus = () => renderShowMenus(topRow(), settings, session instanceof ReplaySession ? null : myNode(), esc, () => { saveSettings(settings); drawShowMenus(); renderPlanMap(); renderGame(); }, canFoeStart() ? () => toggleFoeStart(map, loadFoeStart, () => (session ? 1000 : store.plan.op ? 5000 : 500), toast) : undefined);
+const drawShowMenus = () => renderShowMenus(topRow(), settings, session instanceof ReplaySession ? null : myNode(), esc, () => { saveSettings(settings); drawShowMenus(); zoomLevel.render(); renderPlanMap(); renderGame(); }, canFoeStart() ? () => toggleFoeStart(map, loadFoeStart, () => (session ? 1000 : store.plan.op ? 5000 : 500), toast) : undefined);
 
 // --- Lüliti „VA algpositsioon“ (foestart.ts) ---
 const canFoeStart = () => !(session instanceof ReplaySession) && session?.tom?.phase !== 'wait';
@@ -2092,15 +2096,15 @@ function renderConfig(body: HTMLElement) {
     <button id="cSizeReset">${esc(t('resetSizes'))}</button>
     <h3>${esc(t('levels'))}</h3>
     <p class="small">${esc(t('levelsHelp'))}</p>
-    <p class="small">${esc(t('zoomNow'))}: <b id="zoomNow">${map.getZoom().toFixed(1)}</b></p>
+    <p class="small">${esc(t('zoomNow'))}: <b id="zoomNow">${xText(zoomToX(map.getZoom()))}</b></p>
     <table class="levels"><tbody>${s.levels.map((l, i) => `<tr>
       <td><input type="checkbox" data-le="${i}" ${l.enabled ? 'checked' : ''} aria-label="Sees"></td>
       <td>${esc(t(l.label))}</td>
       <td><input type="number" data-ls="${i}" value="${l.size}" min="1" max="20" title="${esc(t('men'))}" aria-label="${esc(t('men'))}"></td>
-      <td><input type="number" data-lz="${i}" value="${l.minZoom}" min="10" max="22" step="0.1" title="${esc(t('fromZoom'))}" aria-label="${esc(t('fromZoom'))}"></td>
+      <td>${fromSelect(`data-lz="${i}"`, l.minZoom, esc(t('fromZoom')))}</td>
     </tr>`).join('')}</tbody></table>
     <p class="small">☐ · ${esc(t('label'))} · ${esc(t('men'))} · ${esc(t('fromZoom'))}${info('levels')}</p>`;
-  const changed = () => { saveSettings(s); applyBasemap(map, s); renderPlanMap(); renderGame(); renderTerrainOverlay(); layerPicker.render(); };
+  const changed = () => { saveSettings(s); applyBasemap(map, s); renderPlanMap(); renderGame(); renderTerrainOverlay(); layerPicker.render(); zoomLevel.render(); };
   $<HTMLInputElement>('c3d').onchange = () => $('mb3d').click();
   const ex = document.getElementById('cEx') as HTMLInputElement | null;
   if (ex) ex.oninput = () => { s.exag = +ex.value; $('cExV').textContent = `${s.exag}×`; saveSettings(s); applyRelief(map, s, false); };
@@ -2113,10 +2117,10 @@ function renderConfig(body: HTMLElement) {
     body.querySelector(`[data-relv="${k}"]`)!.textContent = `${Math.round(s.rel[k] * 100)}%`;
     changed();
   }));
-  $('cSizeReset').onclick = () => { s.symbolSize = DEFAULT_SETTINGS.symbolSize; s.rel = { ...DEFAULT_SETTINGS.rel }; changed(); renderRight(); };
+  $('cSizeReset').onclick = () => { s.symbolSize = DEFAULT_SETTINGS.symbolSize; s.rel = { ...DEFAULT_SETTINGS.rel }; s.levels.forEach((l) => (l.rel = 1)); changed(); renderRight(); };
   body.querySelectorAll<HTMLInputElement>('[data-le]').forEach((c) => (c.onchange = () => { s.levels[+c.dataset.le!].enabled = c.checked; changed(); }));
   body.querySelectorAll<HTMLInputElement>('[data-ls]').forEach((c) => (c.onchange = () => { s.levels[+c.dataset.ls!].size = Math.max(1, Math.min(20, Math.round(+c.value || 1))); changed(); }));
-  body.querySelectorAll<HTMLInputElement>('[data-lz]').forEach((c) => (c.onchange = () => { s.levels[+c.dataset.lz!].minZoom = Math.max(10, Math.min(22, +c.value || 16)); changed(); }));
+  body.querySelectorAll<HTMLSelectElement>('[data-lz]').forEach((c) => (c.onchange = () => { s.levels[+c.dataset.lz!].minZoom = +c.value; changed(); }));
 }
 
 /** Mängu alustaja valitud vastase raskusaste; null = plaanis olev. */
@@ -2430,8 +2434,6 @@ interface MapUnit {
 }
 /** Koondatud rühma või kompanii märk kaardil: id on "grp:<struktuurisõlm>". */
 let mergedMembers = new Map<string, string[]>();
-/** Sellest suumist lähemal on iga jagu eraldi märk ja eraldi juhitav ka siis, kui jaod on muidu rühmaks koondatud. */
-const SQUAD_ZOOM = 15;
 /** Jooned struktuuris seotud lahingpaaride vahel, kui üksikvõitlejad on kaardil näha. */
 let pairLinks: Feature[] = [];
 /** Vaatlussuunad: sinine punktiir igal lahti oleval võitlejal ja oma üksusel. */
@@ -2475,9 +2477,9 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
     });
   };
   const draw = (u: MapUnit) => {
-    const parts = splitUnit(u, z, settings, u.alive, orgNodes(), centre.has(u.id));
+    const parts = splitUnit(u, z, settings, u.alive, orgNodes(), centre.has(u.id) || !settings.show.sqd);
     const on = (d: { slots?: number[] }) => sel.has(u.id) && (man?.id === u.id && d.slots ? d.slots.includes(man.slot) : !part || part.id !== u.id || !d.slots || d.slots.every((k) => part!.slots.includes(k)));
-    for (const d of parts) add(u, d, d.role ? manSize(settings, u.pos[1], z) : sizeFor(settings, d.whole ? tierOf(u.echelon) : 'part'), on(d));
+    for (const d of parts) add(u, d, d.role ? manSize(settings, u.pos[1], z) : d.whole ? sizeFor(settings, tierOf(u.echelon)) : partSize(settings, d.rel), on(d));
     const w = u.stance?.watch;
     if (w !== undefined) {
       if (parts[0].look !== undefined) for (const d of parts) watchLines.push(...watchArrow(d.pos, d.look!, z, sizeFor(settings, 'part') / 2 + 4, on(d) && man ? 60 : 22));
@@ -2495,26 +2497,44 @@ function symbolFeatures(list: MapUnit[], sel: Set<string>): Feature[] {
   };
   // vastase kihid: mängus peidetakse need tasemed, mille kasutaja ise välja lülitas
   const E = settings.showE, foe = mode === 'plan' && planSide() === 'r' ? 'F' : 'H';
-  for (const u of list) if (u.always && (u.aff !== foe || (u.id.startsWith('seen:') ? E.contacts : u.id.startsWith('drone:') || E[tierOf(u.echelon)]))) draw(u);
+  // nii lähedal, et jao osad on lahti: iga üksus on eraldi märk
+  const near = settings.levels.some((l) => l.enabled && z >= l.minZoom);
+  /** Koondatud märk; relvaliik on see, mida koondatud üksuste seas on kõige rohkem. */
+  const addGroup = (id: string, name: string, tier: 'plt' | 'coy', pos: LngLat, members: MapUnit[], aff: Aff) => {
+    mergedMembers.set(id, members.map((m) => m.id));
+    const count = new Map<string, number>();
+    for (const m of members) if (!m.app6) count.set(m.key, (count.get(m.key) ?? 0) + 1);
+    const key = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'inf', est = members.every((m) => m.est) ? members[0].est : undefined;
+    const u: MapUnit = { id, key, aff, echelon: tier === 'plt' ? 'D' : 'E', hq: false, pos, designation: name, roster: [], note: `×${members.length}`, est, opacity: Math.max(...members.map((m) => m.opacity ?? 1)) };
+    add(u, { pos, sidc: unitSidc(u), designation: name, whole: true }, sizeFor(settings, tier), members.some((m) => sel.has(m.id)));
+  };
+  /** Üksused, mille struktuuri ei teata: kaugemal koondatakse lähestikku olevad, üksik jääb oma märgiks ilma suurusmärgita. */
+  const loose = (units: MapUnit[], eff: ReturnType<typeof tiersAt>) => {
+    const small = (u: MapUnit) => { const k = tierOf(u.echelon); return k !== 'coy' && !eff[k]; };
+    units.filter((u) => !small(u)).forEach(draw);
+    const { single, heaps } = heapUnits(units.filter(small), (p) => map.project(p), eff.plt ? 'plt' : 'coy');
+    single.forEach((u) => draw({ ...u, echelon: '-', roster: [] }));
+    for (const h of heaps) addGroup(`grp:near:${h.members[0].id}`, '', h.tier, h.pos, h.members, h.members[0].aff);
+  };
+  const seen: MapUnit[] = [], old: MapUnit[] = [];
+  for (const u of list) if (u.always) {
+    if (u.id.startsWith('drone:')) draw(u);
+    else if (u.id.startsWith('seen:')) { if (E.contacts) old.push(u); }
+    else if (u.aff !== foe || E[tierOf(u.echelon)]) seen.push(u);
+  }
+  loose(seen, tiersAt(E, settings.from, z, near)); loose(old, tiersAt({ sqd: true, plt: true, coy: true }, settings.from, z, near));
   for (const aff of ['F', 'H', 'N', 'U'] as Aff[]) {
     const all = list.filter((u) => !u.always && u.aff === aff), own = aff !== foe && (aff === 'F' || aff === 'H'), node = myNode();
     const units = own ? ownScope(all, settings.who, node, orgNodes()) : all;
     if (!units.length) continue;
-    const show = aff === foe ? { ...settings.show, ...E } : settings.show;
+    const show = aff === foe ? { ...settings.show, ...E } : settings.show, eff = tiersAt(show, settings.from, z, near);
     // „ainult minu üksus“: kõik alluvad ühe märgina, kuni suumitakse jagudeni
-    const one = own && node && settings.who === 'me' && units.length > 1 && z < SQUAD_ZOOM;
+    const one = own && node && settings.who === 'me' && units.length > 1 && z < settings.from.sqd;
     const { single, merged } = one ? { single: [], merged: [{ node, tier: node.kind === 'plt' ? 'plt' as const : 'coy' as const, members: units, pos: [0, 1].map((i) => units.reduce((n, u) => n + u.pos[i], 0) / units.length) as LngLat }] }
-      : mergeUnits(units, z >= SQUAD_ZOOM && (show.plt || show.coy) ? { ...show, sqd: true, plt: true } : show, orgNodes());
-    single.forEach(draw);
+      : mergeUnits(units, { ...show, ...eff }, orgNodes());
+    loose(single, eff);
     for (const g of merged) {
-      const id = `grp:${g.node.id}`;
-      mergedMembers.set(id, g.members.map((m) => m.id));
-      // relvaliik on see, mida koondatud üksuste seas on kõige rohkem
-      const count = new Map<string, number>();
-      for (const m of g.members) if (!m.app6) count.set(m.key, (count.get(m.key) ?? 0) + 1);
-      const key = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'inf';
-      const u: MapUnit = { id, key, aff, echelon: g.tier === 'plt' ? 'D' : 'E', hq: false, pos: g.pos, designation: g.node.name, roster: [], note: `×${g.members.length}` };
-      add(u, { pos: g.pos, sidc: unitSidc(u), designation: u.designation, whole: true }, sizeFor(settings, g.tier), g.members.some((m) => sel.has(m.id)));
+      addGroup(`grp:${g.node.id}`, g.node.name, g.tier === 'plt' ? 'plt' : 'coy', g.pos, g.members, aff);
     }
   }
   if (mode === 'play') separate(out);
@@ -3065,7 +3085,7 @@ window.addEventListener('keydown', (e) => {
 map.on('moveend', () => { if (map.getZoom() >= Math.min(...settings.levels.filter((l) => l.enabled).map((l) => l.minZoom))) { renderPlanMap(); renderGame(); } });
 map.on('zoom', () => {
   const z = $('zoomNow');
-  if (z) z.textContent = map.getZoom().toFixed(1);
+  if (z) z.textContent = xText(zoomToX(map.getZoom()));
 });
 map.on('zoomend', () => { renderPlanMap(); renderGame(); });
 
@@ -4400,6 +4420,9 @@ function playClick(e: MapMouseEvent, ll: LngLat) {
   closeUnitMenu();
   const to = toLocal(session.scenario.bbox, ll[0], ll[1]);
   const sel = selectedUnits();
+  // koondatud märk, mille üksusi mängija ei käsuta (nähtud vastane): suumitakse nii lähedale, et üksused on eraldi; käsku ei anta
+  const big = aim === 'move' && !missionAim ? hit(e, ['sym']) : null, inBig = big ? mergedMembers.get(big) : null;
+  if (inBig && (canFix() || !inBig.some((id) => session!.cmd.has(id)))) return void map.easeTo({ center: ll, zoom: Math.max(settings.from.sqd, settings.from.plt, map.getZoom() + 1) });
   // admini korrektuur: klõps üksusel valib selle (ka vastase), klõps mujal viib valitud üksuse sinna
   if (canFix()) {
     const id = hit(e, ['sym']);
