@@ -1,7 +1,7 @@
 /**
  * KIHT: MÄNGUMOOTOR. Võitleja enda relv ja sõiduk (OrgNode.kit ametikohal): kes ta jaos on, mida ta kannab ja mis masinaga sõidab.
  * Jao ühine varustus on jao sõlmel; `dealKit` annab selle võitlejatele ja `takeKit` annab neile ühe asja. Asi liigub, seega summad ei muutu.
- * Võitleja masin on kaardil eraldi üksus. Jao tuli on mängus üks arv: üksiku võitleja relv seda ei muuda, vaid määrab tema rolli.
+ * Võitleja masin on kaardil eraldi üksus. Relv määrab võitleja rolli ja muudab jao tuld (guns.ts).
  */
 import { emptyKit, kitEmpty, kitFromDef, type Kit, type KitDef, type KitItem, type KitKind } from './equipment.js';
 import { crewOf, type OrgNode } from './org.js';
@@ -83,7 +83,8 @@ export function dealKit(nodes: OrgNode[], squad: string): OrgNode[] {
       if (to) out = takeKit(out, to.id, squad, kind, i); else i++;
     }
   };
-  const bare = (kind: KitKind) => crew().filter((n) => !n.kit?.[kind].length);
+  // püstol on lisarelv: selle kõrvale saab mees jao relva ikka
+  const bare = (kind: KitKind) => crew().filter((n) => !n.kit?.[kind].some((i) => i.key !== 'pistol'));
   deal('wpn', (k) => k in WEAPON_ROLE, (k) => bare('wpn').find((n) => !n.lead && roleOf(n) === WEAPON_ROLE[k]));
   deal('wpn', (k) => RIFLES.includes(k), () => bare('wpn')[0]);
   deal('veh', (k) => k in RIDE_UNIT, () => bare('veh').find((n) => roleOf(n) === 'driver'));

@@ -529,7 +529,7 @@ function directFire(g: GameState, dt: number, vis: Record<Side, Set<string>>, dm
     const at = isArmor(t) ? antiTank(u, bd) : null, hard = !!at?.power, far = hard ? Math.max(spec.range, anti) : gunReach(u, spec.range);
     k *= 1 - 0.5 * Math.min(1, bd / (hard ? far : spec.range));
     // soomuki vastu loeb tankitõrjerelvade arv, muidu elus meeste relvad, mis nii kaugele ulatuvad
-    const power = shareOf(u) * (hard ? at!.power : bd > far ? gunFactor(u) : gunFactor(u, bd, spec.range)) * spec.firepower * (0.4 + 0.6 * (u.hp / 100)) * (1 - 0.7 * (u.supp / 100));
+    const power = shareOf(u) * (hard ? at!.power : bd > far ? gunFactor(u, bd) : gunFactor(u, bd, spec.range)) * spec.firepower * (0.4 + 0.6 * (u.hp / 100)) * (1 - 0.7 * (u.supp / 100));
     // sama tuli teeb väiksemale meeskonnale protsentides suurema kahju (sama palju mehi)
     hurt(dmg, t, 'direct', ((bd > far ? FAR_HURT : 1) * power * (arms.effect / 100) * dt * k * (0.75 + 0.5 * random(g))) / shareOf(t));
     suppress(g, t, power * dt * k * 9 * (arms.harass / 100));
