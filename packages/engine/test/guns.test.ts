@@ -59,6 +59,26 @@ describe('jao tuli võitlejate relvade järgi', () => {
     // rakettmees on langenud: kauge tuli lõpeb
     expect(loss(armed(jav), 1500, 'bmd2', 20)).toBe(0);
   });
+  // Markko 2027-01-01: „lisa relvastusse püstol“
+  it('püstol lisarelvana tuld ei muuda, ainsa relvana on väike osa ja loeb ainult kuni 50 m', () => {
+    for (const side of ['b', 'r'] as const) {
+      const org = tree(side), std = squadGuns(org, SQ[side])!, id = crewOf(org, SQ[side])[0].id;
+      expect(squadGuns(giveKit(org, id, kitDef('pistol')!), SQ[side])).toEqual(std);
+      const one = squadGuns(arm(org, side, 0, 'pistol'), SQ[side])!, norm = std.men.reduce((n, m) => n + m.norm, 0);
+      expect(gunFactor(u(std)) - gunFactor(u(one))).toBeCloseTo(0.8 / norm, 5);
+      expect(gunFactor(u(std), 51, 450) - gunFactor(u(one), 51, 450)).toBeCloseTo(1 / norm, 5);
+      expect(parseGuns(one, one.men.length)).toEqual(one);
+    }
+    let all = tree('b');
+    for (let i = 0; i < 8; i++) all = arm(all, 'b', i, 'pistol');
+    const g = { men: squadGuns(all, SQ.b)!.men };
+    expect([gunReach(u(g), 450), antiTank(u(g))!.reach]).toEqual([50, 0]);
+    expect(loss(armed(g), 100)).toBe(0);
+    expect(loss(armed(g), 40)).toBeGreaterThan(0);
+    // püstoliga mees saab jao ühisest varustusest ikka automaadi
+    const bare = forceOrg(forceOf('motor')!, 'r', defaultEnemy('motor')), id = crewOf(bare, SQ.r)[0].id;
+    expect(crewOf(dealKit(giveKit(bare, id, kitDef('pistol')!), SQ.r), SQ.r)[0].kit!.wpn.map((i) => i.key)).toEqual(['pistol', 'ak74']);
+  });
   it('vigane kirje jääb ära ja üksus laseb tavaliselt', () => {
     const g = squadGuns(tree('b'), SQ.b)!;
     expect(parseGuns(g, g.men.length)).toEqual(g);
