@@ -12,10 +12,12 @@ type Esc = (s: unknown) => string;
 
 const visionOptions = (cur: Vision, esc: Esc, own = false) => VISIONS.map((k) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(t((own ? `eye_${k}` : `vis_${k}`) as Key))}</option>`).join('');
 export const visionSelect = (id: string, cur: Vision, esc: Esc, dis = '') => `<select id="${id}" ${dis}>${visionOptions(cur, esc)}</select><p class="small">${esc(t(`visH_${cur}`))}</p>`;
-export function visionHtml(vision: Vision, eye: Eye, pickSide: boolean, esc: Esc): string {
+export const visionHtml = (vision: Vision, eye: Eye, pickSide: boolean, esc: Esc) => `<label for="gVision">${esc(t('visTitle'))}</label>${visionSelect('gVision', vision, esc)}
+    ${eyeHtml(eye, pickSide, esc)}`;
+/** Ainult enda vaade, mängijaid see ei mõjuta: admini ja vaatleja oma. */
+export function eyeHtml(eye: Eye, pickSide: boolean, esc: Esc, title: Key = 'eyeTitle'): string {
   const side = (s: Side) => `<button data-eyes="${s}" class="p-${s}${eye.side === s ? ' on' : ''}" aria-pressed="${eye.side === s}">${esc(t(s === 'b' ? 'eyeB' : 'eyeR'))}</button>`;
-  return `<label for="gVision">${esc(t('visTitle'))}</label>${visionSelect('gVision', vision, esc)}
-    <label for="gEye">${esc(t('eyeTitle'))}</label><select id="gEye">${visionOptions(eye.vision, esc, true)}</select>
+  return `<label for="gEye">${esc(t(title))}</label><select id="gEye">${visionOptions(eye.vision, esc, true)}</select>
     ${pickSide && eye.vision !== 'all' ? `<div class="row side2 eyes">${side('b')}${side('r')}</div>` : ''}`;
 }
 

@@ -708,6 +708,8 @@ export class Db {
       ON CONFLICT(code) DO UPDATE SET name = excluded.name, expires = excluded.expires, data = excluded.data`).run(code, name, expires, data);
   }
   game(code: string): { expires: number; data: string } | null { return (this.sql.prepare('SELECT expires, data FROM games WHERE code = ?').get(code) as any) ?? null; }
+  /** Seisva mängu kood vaatleja koodi järgi. */
+  watchedGame(watch: string): string | null { return (this.sql.prepare(`SELECT code FROM games WHERE json_extract(data, '$.watch') = ?`).get(watch) as { code: string } | undefined)?.code ?? null; }
   takeGame(code: string) { this.sql.prepare('DELETE FROM games WHERE code = ?').run(code); }
   /** Mängud, mis aegusid enne antud hetke. */
   expiredGames(before: number): { code: string; name: string; expires: number }[] {

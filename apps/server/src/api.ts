@@ -77,13 +77,15 @@ export class Api {
   openGames: (user: number, admin: boolean) => OpenGame[] = () => [];
   /** Liitumiskood valmis mängule (rooms.ts). */
   prepareGame: (op: number, user: number) => { code: string; expires: number } = () => { throw new HttpError(404, 'noOp'); };
+  /** Vaatleja kood: teeb (või annab olemasoleva) või tühistab (rooms.ts). */
+  watchCode: (code: string, on: boolean) => string | null = () => { throw new HttpError(404, 'noGame'); };
   /** Mäng, kuhu külaline selle koodiga pääseb (rooms.ts). */
   guestGame: (code: string, guest: number | null) => GuestGame | null = () => null;
   /** Valed koodid: ühelt aadressilt ja kogu serveris. */
   private guestIp = new Limiter(10, 15 * 60_000);
   private guestAll = new Limiter(2000, 15 * 60_000);
   /** Struktuur, millest külaline oma koha valib. Varustust ta ei näe. */
-  private guestAnswer(g: Guest, game: GuestGame) { return { guest: { id: g.id, username: g.username }, game: { code: game.code, name: game.name, ai: game.ai }, nodes: this.db.org().map(({ kit: _kit, ...n }) => n) }; }
+  private guestAnswer(g: Guest, game: GuestGame) { return { guest: { id: g.id, username: g.username }, game: { code: game.code, name: game.name, ai: game.ai, ...(game.watch ? { watch: true } : {}) }, nodes: this.db.org().map(({ kit: _kit, ...n }) => n) }; }
   /** Mängud, millega kasutaja saab liituda ilma koodi küsimata: avalikud ja need, kus ta juba osaleb. */
   joinGames: (user: number) => JoinGame[] = () => [];
   onOrgChange: () => void = () => {};
@@ -252,7 +254,7 @@ export class Api {
         const b = await body(req), name = guestName(b.name), code = String(b.code ?? '').trim().toUpperCase(), old = this.sessions.guest(req);
         if (!name) throw new HttpError(400, 'badGuestName');
         // samasse mängu tagasi tulles jääb külaline samaks, et ta ei saaks poolt vahetada
-        const same = old?.code === code ? old : null, game = /^[A-Z0-9]{4,6}$/.test(code) ? this.guestGame(code, same?.id ?? null) : null;
+        const same = old?.code === code ? old : null, game = /^[A-Z0-9]{4,8}$/.test(code) ? this.guestGame(code, same?.id ?? null) : null;
         if (!game) { this.guestIp.hit(ip); this.guestAll.hit('all'); throw new HttpError(404, 'noGame'); }
         const g = same ?? { id: -randomInt(1, 2 ** 47), username: name, code };
         return send(200, this.guestAnswer(g, game), this.sessions.guestCookie(req, { ...g, until: game.until }));
@@ -655,6 +657,11 @@ export class Api {
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
       if (route === 'GET /api/games') return send(200, { games: this.joinGames(need().id).map(({ host, ...g }) => ({ ...g, by: shortName((host !== null && this.db.userById(host)?.username) || '') })) });
       if (route === 'POST /api/ops/code') { const u = need(); if (!u.admin) throw new HttpError(403, 'adminOnly'); const id = Number((await body(req)).id); try { return send(200, this.prepareGame(id, u.id)); } catch (e) { throw new HttpError(404, (e as Error).message); } }
+      if (route === 'POST /api/games/watch') {
+        needAdmin();
+        const b = await body(req);
+        try { return send(200, { watch: this.watchCode(String(b.code ?? '').toUpperCase(), b.on === true) }); } catch (e) { throw new HttpError(404, (e as Error).message); }
+      }
       if (route === 'GET /api/ops') { const u = need(), ops = this.ops.list(u.admin), seen = new Set(ops.map((o) => o.id)); return send(200, { ops, open: this.openGames(u.id, u.admin).filter((g) => seen.has(g.op)) }); }
       if (path.startsWith('/api/ops/') && method === 'POST') {
         const u = need();

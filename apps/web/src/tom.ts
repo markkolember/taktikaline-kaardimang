@@ -35,7 +35,7 @@ export const tomSettingsHtml = (p: Plan) => `<h3>${esc(t('tomTitle'))}</h3>
 
 export const tomWaitHtml = (s: TomStatus, code: string, host: boolean) => `<div><p class="small">${esc(t('tomTitle'))}</p><h2>${esc(s.name)}</h2>
   <ol class="tomsteps"><li><b>${s.set.thinkMin} min</b> ${esc(t('tom_think'))}</li><li><b>${s.set.planMin} min</b> ${esc(t('tom_plan'))}</li><li>${esc(t('tomLocks'))}</li></ol>${drawNote(s) ? `<p class="small">${esc(drawNote(s))}</p>` : ''}
-  <p class="small">${esc(t('joinCode'))}: <b>${esc(code)}</b></p><p>${esc(t(host ? 'tomWaitHost' : 'tomWaitOther'))}</p>
+  ${code ? `<p class="small">${esc(t('joinCode'))}: <b>${esc(code)}</b></p>` : ''}<p>${esc(t(host ? 'tomWaitHost' : 'tomWaitOther'))}</p>
   <div class="row">${host ? `<button id="tomStart" class="on">${esc(t('tomStart'))}</button>` : ''}<button id="tomLeave">${esc(t('quit'))}</button></div></div>`;
 
 // --- Esimese etapi selgitus: mida selle ajaga valmis teha (väljad on lahenduskäigu all) ---
