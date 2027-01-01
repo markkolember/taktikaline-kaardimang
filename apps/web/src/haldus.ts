@@ -36,6 +36,8 @@ function toast(s: string) {
 type Pick = string;
 interface Open { pick: Pick; name: string; panel: OrgPanel; /** Taktika; mängu struktuuril puudub. */ sheet: EnemySheet | null; base: SheetKey; /** Kas struktuur või taktika on siin lehel muudetav. */ mine: boolean }
 
+/** Kummal poolel struktuur või leht kasutusele läheb: tavaliselt tüübi enda pool, aga sama tüüpi saab mängida ka teisel poolel. */
+let target: Side = 'b';
 let side: Side = 'b', tab: 'str' | 'arms' | 'tac' = 'str', cur: Open | null = null, dirty = false, sure = '', busy = false;
 let saved: SavedTemplate[] = [], maps: MapTab[] = [];
 
@@ -56,7 +58,7 @@ async function load(pick: Pick): Promise<Open> {
 }
 async function go(pick: Pick) {
   busy = true; draw();
-  try { cur = await load(pick); dirty = false; } catch (e) { toast(errText(e)); } finally { busy = false; draw(); }
+  try { cur = await load(pick); dirty = false; target = side; } catch (e) { toast(errText(e)); } finally { busy = false; draw(); }
 }
 
 // --- Vaade ---
@@ -93,7 +95,8 @@ function draw() {
       <div class="acts end">${btn('copyAll', t('um_copy'), { off: isDirty() })}
         ${k === 'tpl' && cur.mine ? btn('delAll', t(sure === 'delAll' ? 'deleteSure' : 'del'), { danger: true }) : ''}${key ? btn('reset', t(sure === 'reset' ? 'deleteSure' : 'enReset'), { off: !sheetChanged(key) && !isDirty() }) : ''}
         ${p.undo ? btn('undo', t('undo')) : ''}<span class="grow"></span>
-        ${tab === 'str' && k !== 'live' ? btn('live', t(sure === 'live' ? 'halLiveSure' : 'halToLive')) : ''}${tab !== 'str' && cur.sheet ? btn('use', t('enUse'), { off: !here?.sides.includes(side) }) : ''}
+        ${k !== 'live' ? `<select id="halFor" aria-label="${esc(t('halFor'))}" title="${esc(t('halFor'))}">${(['b', 'r'] as Side[]).map((s) => `<option value="${s}" ${s === target ? 'selected' : ''}>${esc(t(s === 'b' ? 'halForB' : 'halForR'))}</option>`).join('')}</select>` : ''}
+        ${tab === 'str' && k !== 'live' ? btn('live', t(sure === 'live' ? 'halLiveSure' : 'halToLive')) : ''}${tab !== 'str' && cur.sheet ? btn('use', t('enUse'), { off: !here?.sides.includes(target) }) : ''}
         ${btn('save', t('enSave'), { off: !isDirty() || !cur.mine, on: isDirty() })}</div></section></div>`);
 }
 
@@ -145,14 +148,14 @@ async function run(act: string, was: string) {
   } else if (act === 'use') {
     if (isDirty() && c.mine && !(await save())) return;
     const to = maps[0];
-    if (to) link.send({ act: 'use', to: to.id, side, key: c.base, sheet: c.sheet! });
+    if (to) link.send({ act: 'use', to: to.id, side: target, key: c.base, sheet: c.sheet! });
   } else if (act === was) {
     // teine vajutus: kustutamine, vaikeväärtused või struktuuri kasutuselevõtt
     busy = true; draw();
     try {
       if (act === 'delAll') { saved = (await api<{ templates: SavedTemplate[] }>('/api/org/templates/delete', { id: +c.pick.slice(4) })).templates; dirty = false; await go(`key:${firstBase(side)}`); }
       else if (act === 'reset') { await sendSheet('reset', key!); await go(c.pick); toast(t('enResetDone')); }
-      else if (act === 'live') { if (isDirty() && c.mine && !(await save())) return; await api('/api/org/templates/apply', { ...(key ? { key } : { id: +c.pick.slice(4) }), side }); toast(t('forceOrgDone')); }
+      else if (act === 'live') { if (isDirty() && c.mine && !(await save())) return; await api('/api/org/templates/apply', { ...(key ? { key } : { id: +c.pick.slice(4) }), side: target }); toast(t('forceOrgDone')); }
       link.send({ act: 'saved' });
     } catch (e) { toast(errText(e)); } finally { busy = false; }
   } else sure = act;
@@ -188,6 +191,7 @@ el.addEventListener('change', (e) => {
   const x = e.target as HTMLInputElement, c = cur;
   if (!c) return;
   sure = ''; c.panel.calm();
+  if (x.id === 'halFor') { target = x.value as Side; return draw(); }
   if (x.dataset.k) {
     c.sheet = setField(c.base, c.sheet!, x.dataset.k, x.value); dirty = true;
     if (x.dataset.k.startsWith('structure.')) c.panel.replace(roodNames(forceOrg(forceOf(c.base)!, side, c.sheet)));

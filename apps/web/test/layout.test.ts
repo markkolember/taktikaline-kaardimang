@@ -706,7 +706,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' }));
       if (!localStorage.getItem('tkm-plan')) localStorage.setItem('tkm-plan', p);
     }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Vastane', enemy: undefined, doctrine: {} }));
-    const map = await ctx.newPage();
+    const org0 = (await (await ctx.request.get(`${base}/api/org`)).json()).nodes, map = await ctx.newPage();
     map.on('pageerror', (e: Error) => errors.push(e.message));
     await map.goto(base); await map.waitForSelector('#rHal', { state: 'attached' });
     // vanad read on kaardi menüüdest läinud: struktuuri, relvi ja taktikat muudetakse ainult halduses
@@ -744,6 +744,12 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect([saved.structure.coys, saved.arms.mtlb.far, saved.go.mtlb.swamp, saved.attack.width, saved.march.roads.large]).toEqual([2, 2200, 0, 700, 0]);
     await dlg.locator('[data-t="arms"]').click(); await act('use').click();
     await expect.poll(() => map.evaluate(() => { const p = JSON.parse(localStorage.getItem('tkm-plan')!); return [p.doctrine?.r, p.enemy?.r?.sheet.attack.width, p.arms?.mtlb?.far, p.go?.mtlb?.swamp]; })).toEqual(['motor', 700, 2200, 0]);
+    // sama tüüpi saab kasutada ka siniste poolel
+    await page.selectOption('#halFor', 'b'); await act('use').click();
+    await expect.poll(() => map.evaluate(() => { const p = JSON.parse(localStorage.getItem('tkm-plan')!); return [p.doctrine?.b, p.doctrine?.r]; })).toEqual(['motor', 'motor']);
+    await dlg.locator('[data-t="str"]').click(); await act('live').click(); await act('live').click();
+    await expect.poll(async () => (await (await ctx.request.get(`${base}/api/org`)).json()).nodes.some((n: any) => n.side === 'b' && n.name.includes('motolaskurkompanii'))).toBe(true);
+    await ctx.request.post(`${base}/api/org/import`, { data: { nodes: org0 } });
     // vaikeväärtused tagasi: avatud plaani koopia ei muutu
     await act('reset').click(); await act('reset').click(); await dlg.locator('[data-t="str"]').click();
     await expect.poll(() => dlg.locator('#enSum').textContent()).toContain('27 jagu');
