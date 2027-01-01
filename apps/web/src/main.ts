@@ -5,6 +5,7 @@ import { kitTableHtml } from './kitview';
 import { ENEMY_ARROWS, OWN_ARROWS, arrowIcon, strikeName } from './quickbar';
 import { pickMark } from './firemark';
 import { LayerPicker } from './layerpicker';
+import { Kiled } from './kiled';
 import { PlaceSearch } from './placesearch';
 import './style.css';
 import type { Feature } from 'geojson';
@@ -132,6 +133,9 @@ const layerPicker = new LayerPicker(() => settings, (v) => {
   if (more && !situation()?.foes.length) toast(t('an_noFoe'));
 }, (v) => { settings.opacity = v.opacity; applyBasemap(map, settings); });
 map.addControl(layerPicker, 'top-right');
+/** Kasutaja oma kaardikiled: ainult selles brauseris, plaani ega serverisse need ei lähe. */
+const kiled = new Kiled(map, (s) => toast(s));
+layerPicker.extra = kiled; kiled.render = () => layerPicker.render(); kiled.close = () => layerPicker.close();
 /** Suumi näit (0,25x, 1x, 2x …) suuminuppude kõrval ja tasemete aken selle taga. */
 const zoomLevel = new ZoomLevel(() => settings, () => { saveSettings(settings); drawShowMenus(); renderPlanMap(); renderGame(); if (document.getElementById('rb_config')) renderRight(); });
 map.addControl(zoomLevel, 'top-right');
@@ -3769,8 +3773,7 @@ function renderTimeline() {
 }
 
 function exportPng() {
-  map.once('render', () => download((store.plan.name || 'kaart') + '.png', map.getCanvas().toDataURL('image/png')));
-  map.triggerRepaint();
+  kiled.without(() => download((store.plan.name || 'kaart') + '.png', map.getCanvas().toDataURL('image/png')));
 }
 
 /** Miks mänguala määramine viimati ebaõnnestus: näidatakse nupu juures, kuni ala on määratud. */
@@ -4982,6 +4985,8 @@ placePanels();
 function renderAll() {
   renderTop(); renderLeft(); renderFlyout(); renderRight(); renderMapButtons(); renderHandles(); renderTimeline();
   if (mode === 'plan') renderPlanMap(); else renderGame();
+  const me = currentUser();
+  void kiled.use(!me ? null : me.guest ? 'guest' : String(me.id)); void kiled.draw();
   renderTerrainOverlay(); renderTomWait(); renderClock(); renderScrub(); renderRadio();
 }
 
