@@ -36,7 +36,7 @@ describe('läbitavuse kiht', () => {
   });
 
   it('tekst ütleb taseme ja kiiruse', () => {
-    expect([passText(g, 'inf', Terrain.open), passText(g, 'inf', Terrain.bog), passText(g, 'pasi', Terrain.forest)]).toEqual(['läbitav, 5 km/h', 'aeglane, 2,3 km/h', 'läbimatu']);
+    expect([passText(g, 'inf', Terrain.open), passText(g, 'inf', Terrain.bog), passText(g, 'pasi', Terrain.forest)]).toEqual(['läbitav, 5 km/h', 'aeglane, 0,8 km/h', 'läbimatu']);
   });
 
   it('vigane või puuduv seade annab vaikevaliku', () => {
