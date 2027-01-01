@@ -43,4 +43,10 @@ describe('vastase leht veebis', () => {
     const p = presetPlan('defend', blankTerrain(), (k) => (k === 'motor' ? wide : defaultEnemy(k)));
     expect(sheetOf(p, 'r')?.attack.width).toBe(p.doctrine?.r === 'motor' ? 900 : defaultEnemy('airborne').attack.width);
   });
+  it('omade taktika läheb plaani ainult siis, kui see on salvestatud', () => {
+    const d = defaultEnemy('own'), own = parseEnemy('own', { ...d, attack: { ...d.attack, echelons: 2 } });
+    expect(presetPlan('attack', blankTerrain()).doctrine?.b).toBeUndefined();
+    const p = validatePlan(JSON.parse(JSON.stringify(presetPlan('attack', blankTerrain(), undefined, own))));
+    expect(sheetOf(p, 'b')).toEqual(own); expect(p.enemy?.r?.key).toBe('motor');
+  });
 });

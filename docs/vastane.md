@@ -42,6 +42,20 @@ Pioneerid on mängus üksustena olemas, aga tüüpstruktuurid neid ei kasuta. V�
 
 Tabeli arvud kehtivad plaanis, millel vastase lehte ei ole. Lehega plaanis tulevad laius, sügavus, ešelonid, mahaminek ja tuleettevalmistus lehelt.
 
+### Halduse leht (admin)
+
+Parema serva nupp **Haldus** avab eraldi vahekaardi (`/haldus.html`). Vasakul valitakse pool, tüüp ja üksus, paremal on lehed **Struktuur** ja **Taktika**. Väljad on mõlemal poolel samad.
+
+| Mis on valitud | Mida saab muuta | Kus see on |
+| --- | --- | --- |
+| Mängu struktuur | praegu kehtiv puu | tabel `org` |
+| Valmis tüüp | taktika, vastasel ka koosseisu arvud | tabel `enemy_forces` |
+| Koopia | puu, varustus, nimi ja taktika | tabelid `org_templates` ja `force_sheets` |
+
+- Siniste taktika lehel on ainult mängu üldised arvud, **mitte** tüüptaktika. Kuni admin lehte ei salvesta, juhib arvuti siniseid üldiste reeglitega.
+- Avatud plaan ja mängud muutuvad ainult nupust „Kasuta avatud plaanis“, mängu struktuur nupust „Võta struktuur kasutusele“.
+- Relvastus on esialgu vanas aknas **Vastane**.
+
 ### Vastase leht (admin)
 
 **Struktuur (P) → Vastane** avab ühe akna, kus valitakse pataljon ja muudetakse kolme osa. Iga väli on eeltäidetud ja vaikeväärtusest erinev on kollane.

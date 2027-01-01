@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { BRIEF_TIERS, parseBrief, ENEMY_KEYS, defaultEnemy, parseEnemy, type EnemyKey, type EnemySheet, CHILD_KINDS, defaultOrg, parseKit, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { BRIEF_TIERS, parseBrief, SHEET_KEYS, defaultEnemy, isSheetKey, parseEnemy, type SheetKey, type EnemySheet, CHILD_KINDS, defaultOrg, parseKit, orgToSide, tacticUnits, type Tactic, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
 import { sha256 } from './auth.js';
 import { OrderLog, planParts } from './orderlog.js';
 import { freshTitles, renameGame, renameJson, renameTitle, short } from './rename.js';
@@ -221,6 +221,8 @@ export class Db {
     }
     // vastase lehed (enemies()): samuti ilma versiooninumbrita
     this.sql.exec('CREATE TABLE IF NOT EXISTS enemy_forces (key TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL)');
+    // salvestatud struktuuri juurde kuuluv pool ja taktikaleht (haldusleht); mallil, mis tehti varem või mujal, seda rida ei ole
+    this.sql.exec('CREATE TABLE IF NOT EXISTS force_sheets (tpl INTEGER PRIMARY KEY REFERENCES org_templates(id) ON DELETE CASCADE, base TEXT NOT NULL, data TEXT NOT NULL)');
     // endised kasutajanimed räsina: nime ennast (sageli isiklik e-posti aadress) alles ei hoita
     this.sql.exec('CREATE TABLE IF NOT EXISTS old_names (hash TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE)');
     // uus e-posti aadress, mis ootab kinnitamist (kuni lingi avamiseni kehtib vana). Ilma versiooninumbrita,
@@ -298,14 +300,14 @@ export class Db {
 
   // ------------------------------------------------------------ vastase lehed: struktuur, relvastus ja taktika (kuju: mängumootori enemy.ts)
   /** Admini muudetud lehed; muutmata vastasel kehtib mängumootori vaikeväärtus. */
-  enemies(): Record<EnemyKey, { sheet: EnemySheet; changed: boolean }> {
+  enemies(): Record<SheetKey, { sheet: EnemySheet; changed: boolean }> {
     const rows = new Map((this.sql.prepare('SELECT key, data FROM enemy_forces').all() as { key: string; data: string }[]).map((r) => [r.key, r.data]));
-    return Object.fromEntries(ENEMY_KEYS.map((k) => [k, { sheet: rows.has(k) ? parseEnemy(k, JSON.parse(rows.get(k)!)) : defaultEnemy(k), changed: rows.has(k) }])) as Record<EnemyKey, { sheet: EnemySheet; changed: boolean }>;
+    return Object.fromEntries(SHEET_KEYS.map((k) => [k, { sheet: rows.has(k) ? parseEnemy(k, JSON.parse(rows.get(k)!)) : defaultEnemy(k), changed: rows.has(k) }])) as Record<SheetKey, { sheet: EnemySheet; changed: boolean }>;
   }
-  saveEnemy(key: EnemyKey, sheet: EnemySheet) {
+  saveEnemy(key: SheetKey, sheet: EnemySheet) {
     this.sql.prepare('INSERT INTO enemy_forces (key, data, updated) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated = excluded.updated').run(key, JSON.stringify(sheet), Date.now());
   }
-  resetEnemy(key: EnemyKey) { this.sql.prepare('DELETE FROM enemy_forces WHERE key = ?').run(key); }
+  resetEnemy(key: SheetKey) { this.sql.prepare('DELETE FROM enemy_forces WHERE key = ?').run(key); }
 
   close() { this.sql.close(); }
 
@@ -470,20 +472,28 @@ export class Db {
 
   // ------------------------------------------------------------ struktuurimallid
   /** Kasutajale nähtavad mallid: enda omad, teiste avalikud ja adminile ka vanad ilma omanikuta mallid. */
-  orgTemplates(user: { id: number; admin: boolean }): { id: number; name: string; units: number; updated: number; shared: boolean; mine: boolean; by: string | null }[] {
-    return (this.sql.prepare(`SELECT o.id, o.name, o.nodes, o.updated, o.shared, o.owner, u.username AS by FROM org_templates o LEFT JOIN users u ON u.id = o.owner
+  orgTemplates(user: { id: number; admin: boolean }): { id: number; name: string; units: number; updated: number; shared: boolean; mine: boolean; by: string | null; base: SheetKey | null }[] {
+    return (this.sql.prepare(`SELECT o.id, o.name, o.nodes, o.updated, o.shared, o.owner, u.username AS by, s.base FROM org_templates o LEFT JOIN users u ON u.id = o.owner LEFT JOIN force_sheets s ON s.tpl = o.id
         WHERE o.owner = ? OR o.shared = 1 OR (o.owner IS NULL AND ?) ORDER BY o.name`).all(user.id, user.admin ? 1 : 0) as any[])
-      .map((r) => ({ id: r.id, name: r.name, units: (JSON.parse(r.nodes) as OrgNode[]).filter((n) => n.kind !== 'pos').length, updated: r.updated, shared: !!r.shared, mine: r.owner === user.id || (r.owner === null && user.admin), by: r.by }));
+      .map((r) => ({ id: r.id, name: r.name, units: (JSON.parse(r.nodes) as OrgNode[]).filter((n) => n.kind !== 'pos').length, updated: r.updated, shared: !!r.shared, mine: r.owner === user.id || (r.owner === null && user.admin), by: r.by, base: isSheetKey(r.base) ? r.base : null }));
   }
   /** Mitu malli kontol juba on. */
   orgTemplateCount(owner: number): number { return (this.sql.prepare('SELECT COUNT(*) AS n FROM org_templates WHERE owner = ?').get(owner) as { n: number }).n; }
   /** Salvestab ühe poole praeguse struktuuri mallina. */
   saveOrgTemplate(owner: number, name: string, side: Side) { this.putOrgTemplate(owner, null, name, this.org().filter((n) => n.side === side)); }
   /** Salvestab malli otse sõlmedest (redaktorist). id = olemasoleva malli ülekirjutamine. Sõlmed ja õigus on juba kontrollitud. */
-  putOrgTemplate(owner: number, id: number | null, name: string, nodes: OrgNode[]): boolean {
+  putOrgTemplate(owner: number, id: number | null, name: string, nodes: OrgNode[]): number | null {
     const data = JSON.stringify(orgToSide(nodes, 'b'));
-    if (id == null) { this.sql.prepare('INSERT INTO org_templates (name, nodes, updated, owner) VALUES (?, ?, ?, ?)').run(name, data, Date.now(), owner); return true; }
-    return this.sql.prepare('UPDATE org_templates SET name = ?, nodes = ?, updated = ? WHERE id = ?').run(name, data, Date.now(), id).changes > 0;
+    if (id == null) { return Number(this.sql.prepare('INSERT INTO org_templates (name, nodes, updated, owner) VALUES (?, ?, ?, ?)').run(name, data, Date.now(), owner).lastInsertRowid); }
+    return this.sql.prepare('UPDATE org_templates SET name = ?, nodes = ?, updated = ? WHERE id = ?').run(name, data, Date.now(), id).changes > 0 ? id : null;
+  }
+  /** Malli taktikaleht ja liik, mille järgi see tehti (liik määrab ka poole). */
+  forceSheet(tpl: number): { base: SheetKey; sheet: EnemySheet } | null {
+    const r = this.sql.prepare('SELECT base, data FROM force_sheets WHERE tpl = ?').get(tpl) as { base: string; data: string } | undefined;
+    return r && isSheetKey(r.base) ? { base: r.base, sheet: parseEnemy(r.base, JSON.parse(r.data)) } : null;
+  }
+  putForceSheet(tpl: number, base: SheetKey, sheet: EnemySheet) {
+    this.sql.prepare('INSERT INTO force_sheets (tpl, base, data) VALUES (?, ?, ?) ON CONFLICT(tpl) DO UPDATE SET base = excluded.base, data = excluded.data').run(tpl, base, JSON.stringify(sheet));
   }
   shareOrgTemplate(id: number, shared: boolean) { this.sql.prepare('UPDATE org_templates SET shared = ? WHERE id = ?').run(shared ? 1 : 0, id); }
   orgTemplate(id: number): { name: string; nodes: OrgNode[] } | null {
@@ -649,15 +659,28 @@ export class Db {
   }
   /** Mängu salvestuse uus nimi. Lõpuaeg ja sisu jäävad samaks. */
   renameResult(game: string, name: string) { this.sql.prepare("UPDATE results SET name = ?, data = json_set(data, '$.named', json('true')) WHERE game = ?").run(name, game); }
-  /** Mängu salvestust nimetab ümber mängu looja (esimene osaleja) või admin, ja alles siis, kui mäng enam ei käi. */
-  mayRename(game: string, data: any, user: number, admin: boolean) { return (admin || data.who?.[0] === user) && (!data.running || this.closedGame(game)); }
+  /** Mängu salvestust nimetab ümber ja kustutab mängu looja (esimene osaleja) või admin, ja alles siis, kui mäng enam ei käi. */
+  mayManage(game: string, data: any, user: number, admin: boolean) { return (admin || data.who?.[0] === user) && (!data.running || this.closedGame(game)); }
+  /** Kustutab mängud koos tulemuse, salvestise ja käskude arhiiviga. Plaanid, struktuurid ja mängudest õpitu jäävad alles. */
+  deleteResults(codes: string[]) {
+    this.sql.exec('BEGIN');
+    try {
+      for (const code of codes) {
+        for (const [table, key] of [['results', 'game'], ['replay', 'game'], ['games', 'code']]) this.sql.prepare(`DELETE FROM ${table} WHERE ${key} = ?`).run(code);
+        this.orders.remove(`g:${code}`);
+      }
+      this.sql.exec('COMMIT');
+    } catch (e) { this.sql.exec('ROLLBACK'); throw e; }
+  }
+  /** Salvestise päis: mängu algus ilma kulguta. */
+  replayHead(game: string): Uint8Array | null { return (this.sql.prepare('SELECT data FROM replay WHERE game = ? AND n = 0').get(game) as { data: Uint8Array } | undefined)?.data ?? null; }
   /** Tulemused. `aar` on mängu kood, kui antud kasutaja tohib selle järelarutelu avada (osales mängus või on admin). */
   results(user: number, admin: boolean, limit = 50): object[] {
     return (this.sql.prepare('SELECT id, ended, name, data, game, EXISTS (SELECT 1 FROM replay WHERE replay.game = results.game AND n = 0) AS rec FROM results ORDER BY id DESC LIMIT ?').all(limit) as any[]).flatMap((r) => {
       const { who, ...data } = JSON.parse(r.data), mine = admin || who?.includes(user);
       // pooleli mängu näevad ainult osalejad ja admin
       if (data.running && !mine) return [];
-      return { ...data, id: r.id, ended: r.ended, name: r.name, ...(r.rec && mine && (!data.running || admin || this.closedGame(r.game)) ? { aar: r.game } : {}), ...(this.mayRename(r.game, { ...data, who }, user, admin) ? { renames: r.game } : {}) };
+      return { ...data, id: r.id, ended: r.ended, name: r.name, ...(r.rec && mine && (!data.running || admin || this.closedGame(r.game)) ? { aar: r.game } : {}), ...(this.mayManage(r.game, { ...data, who }, user, admin) ? { renames: r.game } : {}) };
     });
   }
   /** Lõpetamata mäng, mille tähtaeg on möödas: seda enam edasi mängida ei saa. */

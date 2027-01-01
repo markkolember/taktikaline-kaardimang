@@ -172,6 +172,9 @@ const et = {
   select: 'Vali', addSymbol: 'Lisa tingmärk', route: 'Marsruut', area: 'Mänguala', area2: 'Mänguala kahe klõpsuga',
   del: 'Kustuta', undo: 'Võta tagasi', redo: 'Tee uuesti', save: 'Salvesta fail', open: 'Ava fail',
   exportPng: 'Pilt (PNG)', print: 'Prindi', newPlan: 'Uus plaan',
+  glDel: 'Kustuta valitud ({n})', glAll: 'Vali kõik', glMark: 'Märgi „{n}“', glNoDel: 'Kustutada saab mängu looja või admin, kui mäng enam ei käi.', glLoad: 'Laen eelvaadet…', gl_new: 'Uuemad ees', gl_old: 'Vanemad ees', gl_name: 'Nime järgi',
+  glDelT: 'Kustutan ({n})?', glResDelH: 'Mängu tulemus ja järelarutelu kaovad kõigil mängijatel ja neid tagasi ei saa. Plaanid ja struktuurid jäävad alles.', glOpDelH: 'Kaovad ka poolte plaanid selles mängus ja neid tagasi ei saa. Sinu salvestatud plaanid, struktuurid ja mängitud mängud jäävad alles.',
+  glUnits: 'üksusi alguses', glHid: 'Teine pool on sinu eest peidetud', glNoSide: 'Üksusi näed siis, kui oled mängu oma poolega avanud.', glNoMap: 'Kaarti näevad selle mängu mängijad ja admin.', glWon: 'Võitja', glSum: '{p} punkti, kaotas {l}/{n} üksust',
   nmRename: 'Nimeta ümber', nmCopy: 'Kopeeri', nmCopyGo: 'Tee koopia', nmPlan: 'Tee plaaniks', nmNew: 'Uus nimi',
   nmRenT: 'Nimeta „{n}“ ümber', nmRenamed: 'Uus nimi on „{n}“.', nmCopyT: 'Koopia: „{n}“', nmCopyH: 'Koopia tehakse viimati salvestatud seisust. Algne plaan jääb muutmata.', nmCopied: 'Koopia „{n}“ on sinu plaanide nimekirjas.',
   nmOpCopyH: 'Koopiasse lähevad algseis, struktuur ja mõlema poole plaanid. Mängijad näevad koopiat alles siis, kui sa selle neile annad.',
@@ -283,6 +286,12 @@ const et = {
   supp: 'Mahasurumine', ammo: 'Laskemoon', dug: 'Kaevumine', range: 'Tuleulatus', vision: 'Nähtavus praegu', task: 'Tegevus', lastSeen: 'Viimati nähtud',
   // masinad, tüüpüksused ja arvuti taktika
   ut_tank: 'Tank', ut_eng: 'Pioneerid', ut_mor81: '81/82 mm miinipilduja', ut_ags: 'Automaatgranaadiheitja (AGM)', doc_custom: 'Taktikaleht',
+  // halduse leht (haldus.ts)
+  halTitle: 'Haldus', halOpen: 'Haldus: struktuurid ja taktika ↗', halPick: 'Pool, tüüp ja üksus', halLive: 'Mängu struktuur', halLiveN: 'praegu kasutusel', halTypes: 'Valmis tüübid', halCopies: 'Koopiad ja salvestatud', halNone: 'Koopiaid veel ei ole.', halChanged: 'muudetud', halNoSide: 'pool valimata',
+  halFixed: 'Valmis tüübi üksusi siin muuta ei saa. Vajuta „Tee koopia“ ja muuda koopiat.', halNotMine: 'Selle on salvestanud teine kasutaja. Muutmiseks tee koopia.', halNoTac: 'Taktika kuulub tüübi juurde. Vali vasakult valmis tüüp või koopia.', halTacFor: 'Taktika kehtib tervele tüübile; laius ja sügavus on ühe kompanii kohta. Arvuti järgib seda, kui ta juhib seda poolt.',
+  halOwn: 'Siniste tüüptaktikat ei ole veel tehtud: väljadel on mängu üldised arvud. Kuni sa midagi ei salvesta, juhib arvuti siniseid üldiste reeglitega.', halSheets: 'Kolonni elemendid ja lahingurivi täpsemalt.', doc_own: 'Omade taktika',
+  halMap: 'Avatud plaan: {n}', halMapBusy: 'Kaart on lahti, aga plaani reegleid praegu muuta ei saa ({n})', halNoMap: 'Kaarti ei ole lahti', halToMap: 'Ava kaart', halToLive: 'Võta struktuur kasutusele', halLiveSure: 'Asendab mängu struktuuri. Kindel?',
+  halSaved: 'Salvestatud.', halCopied: 'Koopia on tehtud ja salvestatud.', halUsed: 'Taktika on avatud plaanis.', halUseFail: 'Avatud plaani ei saanud muuta.', halLogin: 'Logi kaardi lehel sisse ja ava haldus uuesti.', halAdminOnly: 'Haldus on ainult adminile.',
   // vastase leht (enemyedit.ts)
   enTitle: 'Vastane', enBtn: 'Vastane: struktuur, relvastus, taktika', en_motor: 'Motolaskurpataljon', en_airborne: 'Õhudessantpataljon', enStrT: 'Struktuur', enArmsT: 'Relvastus', enTacT: 'Taktika',
   enBase: 'Põhikoosseis', enSup: 'Tuletoetus', enExtra: 'Juhtimine ja tugevdused',
@@ -661,6 +670,9 @@ const en: Partial<Record<Key, string>> = {
   appTitle: 'Tactical map game', plan: 'Planning', play: 'Game',
   select: 'Select', addSymbol: 'Add symbol', route: 'Route', area: 'Game area', area2: 'Game area, two clicks', del: 'Delete',
   undo: 'Undo', redo: 'Redo', save: 'Save file', open: 'Open file', exportPng: 'Image (PNG)', print: 'Print',
+  glDel: 'Delete selected ({n})', glAll: 'Select all', glMark: 'Mark “{n}”', glNoDel: 'The creator or an admin can delete a game once it is no longer running.', glLoad: 'Loading the preview…', gl_new: 'Newest first', gl_old: 'Oldest first', gl_name: 'By name',
+  glDelT: 'Delete ({n})?', glResDelH: 'The result and the review disappear for all players and cannot be brought back. Plans and structures are kept.', glOpDelH: 'The plans of both sides in this game disappear too and cannot be brought back. Your saved plans, structures and played games are kept.',
+  glUnits: 'units at the start', glHid: 'The other side is hidden from you', glNoSide: 'You see units after opening the game with your side.', glNoMap: 'Only the players of this game and the admin see the map.', glWon: 'Winner', glSum: '{p} points, lost {l}/{n} units',
   nmRename: 'Rename', nmCopy: 'Copy', nmCopyGo: 'Make the copy', nmPlan: 'Make a plan', nmNew: 'New name',
   nmRenT: 'Rename “{n}”', nmRenamed: 'The new name is “{n}”.', nmCopyT: 'Copy of “{n}”', nmCopyH: 'The copy is made from the last saved state. The original plan does not change.', nmCopied: 'The copy “{n}” is in your list of plans.',
   nmOpCopyH: 'The copy gets the starting position, the structure and the plans of both sides. Players see it only when you hand it out.',
@@ -762,6 +774,12 @@ const en: Partial<Record<Key, string>> = {
   st_auto: 'computer controlled', st_pinned: 'pinned', st_fire: 'firing', st_mission: 'fire mission', st_moving: 'moving', st_dug: 'dug in', st_shelter: 'in fortification', st_idle: 'stationary',
   supp: 'Suppression', ammo: 'Ammunition', dug: 'Dug in', range: 'Weapon range', vision: 'Current visibility', task: 'Activity', lastSeen: 'Last seen',
   ut_tank: 'Tank', ut_eng: 'Engineers', ut_mor81: '81/82 mm mortar', ut_ags: 'Automatic grenade launcher', doc_custom: 'Tactics sheet',
+  // admin page (haldus.ts)
+  halTitle: 'Administration', halOpen: 'Administration: structures and tactics ↗', halPick: 'Side, type and unit', halLive: 'Structure in the game', halLiveN: 'in use now', halTypes: 'Ready-made types', halCopies: 'Copies and saved', halNone: 'No copies yet.', halChanged: 'changed', halNoSide: 'no side set',
+  halFixed: 'Units of a ready-made type cannot be changed here. Make a copy and change that.', halNotMine: 'Saved by another user. Make a copy to change it.', halNoTac: 'Tactics belong to a type. Pick a ready-made type or a copy on the left.', halTacFor: 'The tactics apply to the whole type; width and depth are per company. The computer follows them when it commands this side.',
+  halOwn: 'Blue has no typical tactics yet: the fields show the general numbers of the game. Until you save something, the computer commands blue by the general rules.', halSheets: 'Column elements and battle line in detail.', doc_own: 'Own tactics',
+  halMap: 'Open plan: {n}', halMapBusy: 'The map is open, but the plan rules cannot be changed now ({n})', halNoMap: 'No map is open', halToMap: 'Open the map', halToLive: 'Put structure into use', halLiveSure: 'Replaces the game structure. Sure?',
+  halSaved: 'Saved.', halCopied: 'Copy made and saved.', halUsed: 'The tactics are in the open plan.', halUseFail: 'The open plan could not be changed.', halLogin: 'Log in on the map page and open this page again.', halAdminOnly: 'This page is for admins only.',
   // enemy sheet (enemyedit.ts)
   enTitle: 'Enemy', enBtn: 'Enemy: structure, weapons, tactics', en_motor: 'Motor rifle battalion', en_airborne: 'Airborne battalion', enStrT: 'Structure', enArmsT: 'Weapons', enTacT: 'Tactics',
   enBase: 'Main body', enSup: 'Fire support', enExtra: 'Command and reinforcements',

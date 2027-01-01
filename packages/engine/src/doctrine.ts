@@ -13,7 +13,7 @@ import { phaseCost, sheetOf, widthFor, type AttackRules } from './enemy.js';
  */
 
 /** Tuleettevalmistuse pikkus sekundites. Päriselt kuni 40–50 minutit, mängus lühem, et ootamine ei veniks. */
-const PREP: Record<'motor' | 'airborne', number> = { motor: 300, airborne: 90 };
+const PREP: Record<'motor' | 'airborne' | 'own', number> = { motor: 300, airborne: 90, own: 0 };
 /** Teine ešelon hoiab esimesest nii kaugele taha. */
 const ECHELON_GAP = 1500;
 /** Nii suurte kaotuste korral läheb teine ešelon lahingusse. */
@@ -34,7 +34,8 @@ const groupOf = (u: Unit, i: number) => (u.org ? u.org.split('.').slice(0, 3).jo
 
 export function staffFor(g: GameState, side: Side): Staff | undefined {
   const kind = g.scenario.doctrine?.[side];
-  if ((kind !== 'motor' && kind !== 'airborne') || !g.ai.includes(side)) return undefined;
+  // omade taktika on ainult lehel: ilma leheta mängib arvuti üldiste reeglitega
+  if ((kind !== 'motor' && kind !== 'airborne' && (kind !== 'own' || !sheetOf(g.scenario, side))) || !g.ai.includes(side)) return undefined;
   g.staff ??= {};
   const old = g.staff[side];
   if (old) return old;

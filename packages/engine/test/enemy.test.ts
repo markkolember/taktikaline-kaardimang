@@ -75,7 +75,7 @@ describe('vastase leht', () => {
     expect([s.attack.width, s.attack.gap, s.march.roads.large]).toEqual([500, 30, 2]);
     expect(s.arms).toEqual({ mtlb: { far: 2400 } });
     expect(s.go).toEqual({ mtlb: { forest: 20 } });
-    expect(parseEnemies({ r: { key: 'own', sheet: {} }, b: 3 })).toBeUndefined();
+    expect(parseEnemies({ r: { key: 'muu', sheet: {} }, b: 3 })).toBeUndefined();
     expect(enemyTypes('airborne', defaultEnemy('airborne').structure)).toEqual(['inf', 'bmd2', 'tank', 'mor81', 'brdm']);
   });
 
@@ -224,5 +224,26 @@ describe('rivistus kaardil', () => {
     expect(arrange(f, units, 'march', [3000, 2000], 0, r)).toMatchObject({ rows: 2, width: 50 });
     expect(marchSize(s).width).toBe(50);
     expect(marchSize(sheetWith('motor', (x) => { x.march.files = 1; })).depth).toBe(700);
+  });
+});
+
+describe('omade taktika leht', () => {
+  const units = () => [1, 2, 3, 4, 5, 6].map((i) => unit(`b${i}`, 'b', 'inf', 800, 1500 + i * 120, { org: `b.1.${Math.ceil(i / 2)}.${i}` }));
+  const own = (ch: (s: EnemySheet) => void) => { const s = defaultEnemy('own'); ch(s); return parseEnemy('own', s); };
+  const game = (sc: Scenario) => { const g = createGame(sc, ['b', 'r']); run(g, 20); return g; };
+  const sc = (ch: Partial<Scenario>) => reload(scenario([...units(), unit('r1', 'r', 'inf', 6500, 2000)], { objectives: [{ id: 'o', name: 'o', x: 4500, y: 2000, r: 150 }] as Scenario['objectives'], ...ch }));
+  it('arvuti järgib lehte ka sinistel, ilma leheta kehtivad üldised reeglid', () => {
+    const sheet = own((s) => { s.attack.echelons = 2; s.attack.flank = 500; });
+    const withSheet = sc(applyEnemy({}, 'b', 'own', sheet) as Partial<Scenario>);
+    expect(sheetOf(withSheet, 'b')).toEqual(sheet);
+    const staff = game(withSheet).staff?.b;
+    expect(staff?.second.length).toBeGreaterThan(0); expect(staff?.wing.length).toBeGreaterThan(0);
+    expect(game(sc({ doctrine: { b: 'own' } })).staff?.b).toBeUndefined();
+    expect(game(sc({})).staff?.b).toBeUndefined();
+  });
+  it('punased siniste lehte ei näe', () => {
+    const s = sc(applyEnemy({}, 'b', 'own', defaultEnemy('own')) as Partial<Scenario>);
+    expect(scenarioForSide(s, 'r').enemy).toBeUndefined();
+    expect(scenarioForSide(s, 'b').enemy?.b?.key).toBe('own');
   });
 });

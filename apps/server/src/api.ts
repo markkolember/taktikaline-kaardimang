@@ -2,12 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { copyName, shortName } from './names.js';
 import { randomBytes, randomInt } from 'node:crypto';
 import { gzipSync, inflateRawSync } from 'node:zlib';
-import { BRIEF_TIERS, tiersOf, isEnemyKey, parseEnemy, ORG_KINDS, coverReplay, parseRole, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
+import { BRIEF_TIERS, tiersOf, isEnemyKey, isSheetKey, parseEnemy, ORG_KINDS, coverReplay, parseRole, serializeScenario, forceOf, forceOrg, orgToSide, parseTactic, validateOrg, parseScenario, type OrgKind, type Replay, type Side } from '@tkm/engine';
 import type { Alert, Db, User } from './db.js';
 import {
   Limiter, Sessions, checkPassword, clientIp, guestName, hashPassword, makeSetupToken, normEmail, normUsername, sameOrigin, sha256, verifyPassword,
   type Guest,
 } from './auth.js';
+import { toLngLat, type Scenario } from '@tkm/engine';
 import { Ops, dropForeign, publicFor } from './ops.js';
 import type { GuestGame, JoinGame, OpenGame } from './rooms.js';
 import { WeatherSource } from './weather.js';
@@ -85,6 +86,8 @@ export class Api {
   joinGames: (user: number) => JoinGame[] = () => [];
   onOrgChange: () => void = () => {};
   /** Kutsutakse, kui kasutaja vahetas nime (pooleli mängud ja avatud ühendused saavad uue nime). */
+  /** Mäng kustutati: lõppenud mängutuba ei tohi seda hiljem hoidlasse tagasi panna. */
+  onDelete: (code: string) => void = () => {};
   onRename: (id: number, old: string, name: string) => void = () => {};
 
   constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly maps = new MapFiles(null), readonly ollama = new Ollama(), readonly lessons = new Lessons(db)) {
@@ -179,14 +182,35 @@ export class Api {
 
   /** Lõppenud mängu salvestis (jupid JSON-tekstina). Avada tohib osaleja või admin: seal on mõlema poole andmed. */
   private replayFile(u: { id: number; admin: boolean }, code: string) {
+    const r = this.mayReplay(u, code);
+    const [head, ...parts] = this.db.replay(code).map((x) => inflateRawSync(x).toString());
+    if (!head) throw new HttpError(404, 'noAar');
+    return { r, head, parts };
+  }
+  private mayReplay(u: { id: number; admin: boolean }, code: string) {
     const r = this.db.resultOf(code);
     if (!r) throw new HttpError(404, 'noAar');
     if (!u.admin && !r.data.who?.includes(u.id)) throw new HttpError(403, 'forbidden');
     // salvestis näitab mõlemat poolt: mängija saab selle alles siis, kui mängu enam jätkata ei saa
     if (r.data.running && !u.admin && !this.db.closedGame(code)) throw new HttpError(403, 'aarRunning');
-    const [head, ...parts] = this.db.replay(code).map((x) => inflateRawSync(x).toString());
-    if (!head) throw new HttpError(404, 'noAar');
-    return { r, head, parts };
+    return r;
+  }
+  /** Nimekirja eelvaade: mänguala ja üksuste algkohad. Mängitud mängul kehtib sama piirang mis järelarutelul, peidetud poolest ei tule midagi. */
+  private preview(u: { id: number; admin: boolean }, b: any) {
+    let scenario: Scenario, sides: Side[] = ['b', 'r'];
+    if (b.op != null) {
+      try { ({ scenario, sides } = this.ops.preview(Number(b.op), u, b.role)); } catch (e) { throw new HttpError(404, (e as Error).message); }
+    } else {
+      const code = String(b.code ?? '');
+      this.mayReplay(u, code);
+      const raw = this.db.replayHead(code);
+      if (!raw) throw new HttpError(404, 'noAar');
+      const h = JSON.parse(inflateRawSync(raw).toString());
+      scenario = parseScenario(h.scenario);
+      if (!u.admin) sides = sides.filter((s) => !h.hide?.includes(s));
+    }
+    const ll = (x: number, y: number) => toLngLat(scenario.bbox, x, y).map((v) => +v.toFixed(5));
+    return { bbox: scenario.bbox, sides, units: scenario.units.filter((x) => sides.includes(x.side)).map((x) => [x.side, ...ll(x.x, x.y)]) };
   }
   /** Sama salvestis uue mängu alustamiseks (rooms.ts); null, kui seda pole või kasutaja seda avada ei tohi. */
   replayFor(u: { id: number; admin: boolean }, code: string): Replay | null {
@@ -439,7 +463,7 @@ export class Api {
         if (act === 'get') {
           const f = forceOf(b.key), saved = f ? null : seen(Number(b.id)), nodes = f ? forceOrg(f, 'b', isEnemyKey(f.key) ? this.db.enemies()[f.key].sheet : undefined) : saved?.nodes;
           if (!nodes) throw new HttpError(404, 'noTemplate');
-          return send(200, { nodes, name: f ? f.et : saved!.name });
+          return send(200, { nodes, name: f ? f.et : saved!.name, ...(f ? {} : this.db.forceSheet(Number(b.id))) });
         }
         // malli salvestamine redaktorist: sõlmed kaasas, id puudub = uus mall, id = olemasoleva muutmine
         if (act === 'put') {
@@ -452,8 +476,13 @@ export class Api {
             const mine = orgToSide(validateOrg([...(Array.isArray(b.nodes) ? b.nodes : []).filter((n: any) => n?.side === 'b'), { id: 'r', side: 'r', parent: null, kind: 'bn', name: '-' }]).filter((n) => n.side === 'b'), 'b');
             nodes = mine;
           } catch { throw new HttpError(400, 'badOrg'); }
-          if (!this.db.putOrgTemplate(u.id, id, name, nodes)) throw new HttpError(404, 'noTemplate');
-          return send(200, { templates: this.templatesFor(u) });
+          const sheet = b.sheet === undefined ? null : b.sheet;
+          // taktikaleht malli juures on mängu juhi asi (haldusleht); ilma leheta salvestamine olemasolevat lehte ei muuda
+          if (sheet) { needAdmin(); if (!isSheetKey(b.base) || typeof sheet !== 'object') throw new HttpError(400, 'badRequest'); }
+          const tpl = this.db.putOrgTemplate(u.id, id, name, nodes);
+          if (tpl == null) throw new HttpError(404, 'noTemplate');
+          if (sheet) this.db.putForceSheet(tpl, b.base, parseEnemy(b.base, sheet));
+          return send(200, { id: tpl, templates: this.templatesFor(u) });
         }
         if (!side) throw new HttpError(400, 'badRequest');
         if (act === 'save') {
@@ -480,7 +509,7 @@ export class Api {
       if (route === 'POST /api/enemy/save' || route === 'POST /api/enemy/reset') {
         needAdmin();
         const b = await body(req);
-        if (!isEnemyKey(b.key)) throw new HttpError(400, 'badRequest');
+        if (!isSheetKey(b.key)) throw new HttpError(400, 'badRequest');
         if (route.endsWith('reset')) this.db.resetEnemy(b.key);
         else { if (!b.sheet || typeof b.sheet !== 'object') throw new HttpError(400, 'badRequest'); this.db.saveEnemy(b.key, parseEnemy(b.key, b.sheet)); }
         return send(200, { enemy: this.db.enemies() });
@@ -668,10 +697,23 @@ export class Api {
 
       // ------------------------------------------------ mängude tulemused ja kasutaja vaate seaded
       if (route === 'GET /api/results') { const u = need(); return send(200, { results: this.db.results(u.id, u.admin) }); }
+      if (route === 'POST /api/preview') { const u = need(); return send(200, this.preview(u, await body(req))); }
+      // mitu mängu korraga: kui mõnda kustutada ei tohi, jäävad kõik alles
+      if (route === 'POST /api/results/delete') {
+        const u = need(), b = await body(req), codes = Array.isArray(b.codes) ? [...new Set<string>(b.codes.map(String))].slice(0, 500) : [];
+        for (const c of codes) {
+          const r = this.db.resultOf(c);
+          if (!r) throw new HttpError(404, 'noAar');
+          if (!this.db.mayManage(c, r.data, u.id, u.admin)) throw new HttpError(403, 'forbidden');
+        }
+        this.db.deleteResults(codes);
+        for (const c of codes) this.onDelete(c);
+        return send(200, { ok: true });
+      }
       if (route === 'POST /api/results/rename') {
         const u = need(), b = await body(req), code = String(b.code ?? ''), r = this.db.resultOf(code);
         if (!r) throw new HttpError(404, 'noAar');
-        if (!this.db.mayRename(code, r.data, u.id, u.admin)) throw new HttpError(403, 'forbidden');
+        if (!this.db.mayManage(code, r.data, u.id, u.admin)) throw new HttpError(403, 'forbidden');
         this.db.freshNames(b);
         this.db.renameResult(code, givenName(b.name));
         return send(200, { ok: true });

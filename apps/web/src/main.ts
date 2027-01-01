@@ -11,7 +11,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  AI_LEVELS, AI_MODES, type AiMode, isSideMark, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  AI_LEVELS, AI_MODES, type AiMode, isSideMark, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, isSheetKey, parseEnemy, parseTactic, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BBox, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, orderFor, postOf, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsRad, milsTo, crewOf, type Formation, partSlots, rootOf, type MissionKind, type Order, type Stance, lineTime,
 } from '@tkm/engine';
@@ -44,7 +44,8 @@ import { nextQuick, quickFrame, quickPlanHtml, quickPlayHtml, type QuickRows } f
 import { openOrgEditor } from './orgedit';
 import { pickRole, roleBarHtml, roleLine } from './rolepick';
 import { openTacticEditor } from './tacticedit';
-import { enemySheet, loadEnemies, openEnemyEditor } from './enemyedit';
+import { enemySheet, loadEnemies, openEnemyEditor, ownTactics } from './enemyedit';
+import { openLink } from './link';
 import { codeHtml, infoCode } from './labels';
 import { assistUrgent, renderAssist, type AssistState } from './adviser';
 import { battleTodo, planTips, planTodo, tomTodo } from './nextstep';
@@ -96,7 +97,9 @@ import { damageHtml, reportLevel, reportText } from './reports';
 import { COLORS, EST_COLORS, bboxRing, graphicToGeoJSON, isArrow } from './geometry';
 import { hardCanvas } from './hardground';
 import { isObstacle } from './plan';
-import { applyBasemap, circle, createMap, ensureImage, setData, setLight } from './mapview';
+import { applyBasemap, circle, createMap, ensureImage, miniMap, setData, setLight } from './mapview';
+import type { MiniData } from './mapview';
+import { gameList } from './gamelist';
 import { BASEMAPS, OVERLAYS } from './maplayers';
 import { loadElevation } from './elevation';
 import { FogLayer, GridLayer } from './gridlayer';
@@ -1689,7 +1692,9 @@ const RIGHT: Record<string, (body: HTMLElement) => void> = {
 function renderRight() {
   const el = $('right'), keep = document.getElementById('rtop'), list = rightSections();
   const scroll = document.getElementById('rlist')?.scrollTop ?? 0;
-  el.innerHTML = `<div id="rlist">${sectionsHtml(list, ui, { pin: t('pin') }, esc)}</div>`;
+  // haldus avaneb omaette vahekaardis ja teine vajutus toob sama vahekaardi ette
+  const hal = currentUser()?.admin ? `<a id="rHal" class="halbtn" href="/haldus.html" target="tkm-haldus">${esc(t('halOpen'))}</a>` : '';
+  el.innerHTML = `<div id="rlist">${hal}${sectionsHtml(list, ui, { pin: t('pin') }, esc)}</div>`;
   if (keep) el.prepend(keep);
   document.body.classList.toggle('pins-right', anyPin(list, ui.pins));
   for (const k in RIGHT) { const b = document.getElementById('rb_' + k); if (b) RIGHT[k](b); }
@@ -1804,14 +1809,15 @@ async function tplCall(act: string, data?: object, done = '') {
 // --- Taktikalehed (tacticedit.ts): kolonn ja lahingurivi ---
 /** Leht, mille kolonn pannakse järgmise klõpsuga kaardile. */
 let tacticPick: { tactic: Tactic; side: Side } | null = null;
-const openTactics = () => void openTacticEditor({ esc, toast, org: orgNodes(), sides: forceSides(), place: (tactic, side) => {
+const openTactics = () => void openTacticEditor({ esc, toast, org: orgNodes(), sides: forceSides(), place: pickColumn });
+function pickColumn(tactic: Tactic, side: Side) {
   if (!canEdit(store.plan, store.plan.activeLayer)) return toast(t('forceLocked'));
   if (!store.plan.area) return toast(t('needArea'));
   tacticPick = { tactic, side }; tool = 'force'; fly = null; placing = null; draft = [];
   if (isNarrow()) togglePanel('right', false);
   toast(t('tacClick').replace('{t}', tactic.name));
   renderLeft(); renderFlyout(); renderDraft(); renderRight();
-} });
+}
 
 // --- Vastase leht (enemyedit.ts): struktuur, relvastus ja taktika ---
 const openEnemy = () => void openEnemyEditor({
@@ -1822,6 +1828,27 @@ const openEnemy = () => void openEnemyEditor({
     toast(t('enUsed').replace('{s}', t(side === 'b' ? 'sideB' : 'sideR')));
     renderLeft(); renderRight();
   },
+});
+
+// --- Halduse leht teises vahekaardis (haldus.ts) ---
+const tabId = Math.random().toString(36).slice(2);
+let tabUsed = Date.now();
+addEventListener('focus', () => { tabUsed = Date.now(); });
+/** Pooled, mille taktikat haldusest tohib avatud plaani panna: ainult admin, plaanimise ajal. */
+const halSides = (): Side[] => (currentUser()?.admin && mode === 'plan' && !session && !rulesLock() ? forceSides() : []);
+const halLink = openLink(async (m) => {
+  if (!currentUser()?.admin) return;
+  if (m.act === 'who') halLink.send({ act: 'here', id: tabId, plan: store.plan.name, sides: halSides(), at: tabUsed });
+  else if (m.act === 'saved') {
+    await loadEnemies();
+    if (templates) try { templates = (await api<{ templates: SavedTemplate[] }>('/api/org/templates')).templates; } catch { /* nimekiri jääb vanaks */ }
+    if (!session) try { setOrg((await api<{ nodes: OrgNode[] }>('/api/org')).nodes); } catch { /* struktuur jääb vanaks */ }
+    renderLeft(); renderRight();
+  } else if (m.act === 'use' && m.to === tabId) {
+    const ok = halSides().includes(m.side) && isSheetKey(m.key);
+    if (ok) { const sheet = parseEnemy(m.key, m.sheet); store.change((p) => { Object.assign(p, applyEnemy(p, m.side, m.key, sheet)); }); toast(t('halUsed')); renderLeft(); renderRight(); }
+    halLink.send({ act: 'done', id: tabId, ok });
+  } else if (m.act === 'place' && m.to === tabId && halSides().includes(m.side)) pickColumn(parseTactic(m.tactic), m.side);
 });
 
 /** Kolonn kaardile. Sama poole varasem kolonn asendatakse ja leht läheb mänguga koopiana kaasa. */
@@ -1846,7 +1873,7 @@ function placeForce(ll: LngLat) {
   const list = forceFeatures(p0, { ...forcePick, sheet }, ll, p0.activeLayer), f = FORCES.find((x) => x.key === forcePick.key)!;
   // varitsuse skeemi märk saab üksuse nime ja suuruse
   for (const x of list) if (x.kind === 'graphic' && x.gtype === 't_ambush' && !x.label) x.label = tagNear(orgNodes(), list.filter((k): k is SymbolFeature => k.kind === 'symbol'), x.coords[0], null);
-  store.change((p) => { p.features.push(...list); if (!tiers().canWeather) return; if (foe) Object.assign(p, applyEnemy(p, forcePick.side, foe, sheet!)); else p.doctrine = { ...p.doctrine, [forcePick.side]: f.doctrine }; });
+  store.change((p) => { p.features.push(...list); if (!tiers().canWeather) return; const own = forcePick.key === 'own' ? ownTactics() : undefined; if (foe) Object.assign(p, applyEnemy(p, forcePick.side, foe, sheet!)); else if (own) Object.assign(p, applyEnemy(p, forcePick.side, 'own', own)); else p.doctrine = { ...p.doctrine, [forcePick.side]: f.doctrine }; });
   tool = 'select';
   toast(t('forcePlaced').replace('{n}', String(list.filter((x) => x.kind === 'symbol').length)));
   renderLeft(); renderRight();
@@ -2175,7 +2202,7 @@ function renderRules(body: HTMLElement) {
   const p = store.plan, dis = rulesLock() ? 'disabled' : '';
   body.innerHTML = `<label for="gDig">${esc(t('digTime'))}</label><input type="number" id="gDig" min="0.5" max="12" step="0.5" ${dis} value="${p.digMin / 60}">
     <p class="small">${esc(t('digTimeHelp'))}</p>
-    <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => p.op === undefined || p.op.as === 'a' || p.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.filter((k) => k !== 'custom' || p.tactics?.[x]).map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(k === 'custom' ? `${t('doc_custom')}: ${p.tactics![x]!.name}` : t(`doc_${k}`))}</option>`).join('')}</select>${p.doctrine?.[x] === 'custom' && p.tactics?.[x] ? `<select data-sty="${x}" ${dis} aria-label="${esc(t('tacStyle'))}">${(['book', 'free'] as const).map((k) => `<option value="${k}" ${k === p.tactics![x]!.style ? 'selected' : ''}>${esc(t(`style_${k}`))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>
+    <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => p.op === undefined || p.op.as === 'a' || p.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.filter((k) => (k !== 'custom' || p.tactics?.[x]) && (k !== 'own' || p.doctrine?.[x] === 'own' || (x === 'b' && ownTactics()))).map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(k === 'custom' ? `${t('doc_custom')}: ${p.tactics![x]!.name}` : t(`doc_${k}`))}</option>`).join('')}</select>${p.doctrine?.[x] === 'custom' && p.tactics?.[x] ? `<select data-sty="${x}" ${dis} aria-label="${esc(t('tacStyle'))}">${(['book', 'free'] as const).map((k) => `<option value="${k}" ${k === p.tactics![x]!.style ? 'selected' : ''}>${esc(t(`style_${k}`))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>
     ${p.op === undefined || p.op.as === 'a' ? aiModeSelect('gAiMode2', p.aiMode ?? 'both', false, dis) : ''}
     <label for="gMode">${esc(t('defaultMode'))}</label><select id="gMode" ${dis}>${MODES.map((k) => `<option value="${k}" ${k === p.defaultMode ? 'selected' : ''}>${esc(t(`mode_${k}`))}</option>`).join('')}</select>
     <label class="chk"><input type="checkbox" id="gFriendly" ${dis} ${p.friendlyAi ? 'checked' : ''}> ${esc(t('friendlyAi'))}</label>
@@ -2183,7 +2210,7 @@ function renderRules(body: HTMLElement) {
   $<HTMLInputElement>('gDig').onchange = (e) => store.change((pl) => (pl.digMin = parseDigMin(60 * +(e.target as HTMLInputElement).value || undefined)));
   body.querySelectorAll<HTMLSelectElement>('[data-doc]').forEach((x) => (x.onchange = () => store.change((pl) => {
     const s = x.dataset.doc as Side;
-    if (isEnemyKey(x.value)) Object.assign(pl, applyEnemy(pl, s, x.value, enemySheet(x.value))); else pl.doctrine = { ...pl.doctrine, [s]: x.value as Doctrine };
+    if (isSheetKey(x.value)) Object.assign(pl, applyEnemy(pl, s, x.value, enemySheet(x.value))); else pl.doctrine = { ...pl.doctrine, [s]: x.value as Doctrine };
   })));
   body.querySelectorAll<HTMLSelectElement>('[data-sty]').forEach((x) => (x.onchange = () => store.change((pl) => { const s = x.dataset.sty as Side; pl.tactics = { ...pl.tactics, [s]: { ...pl.tactics![s]!, style: x.value as Tactic['style'] } }; })));
   document.getElementById('gAiMode2')?.addEventListener('change', (e) => { store.change((pl) => (pl.aiMode = (e.target as HTMLSelectElement).value as AiMode)); modePick = null; renderRight(); });
@@ -3316,25 +3343,40 @@ async function showSnaps() {
   }));
 }
 
+/** Viimati eelvaates olnud valmis mäng ja mängitud mäng. */
+let pickedOp = '', pickedRes = '';
+/** Mänguala ja üksuste algkohad serverist. Server jätab välja selle, mida kasutaja näha ei tohi. */
+async function gamePreview(what: { op: number } | { code: string }): Promise<MiniData & { note?: string }> {
+  try {
+    const d = await api<MiniData & { sides: Side[] }>('/api/preview', { ...what, role: currentRole() });
+    const n = (s: Side) => d.units.filter((u) => u[0] === s).length;
+    return { ...d, note: d.sides.length ? d.sides.map((s) => `${t(s === 'b' ? 'sideB' : 'sideR')}: ${n(s)}`).join(', ') + ` (${t('glUnits')})` + (d.sides.length < 2 ? `. ${t('glHid')}` : '') : t('glNoSide') };
+  } catch (e) { throw new Error(errText(e)); }
+}
+/** Tagasivõtmatu kustutamine: näitab nimesid ja küsib üle. */
+const sureDelete = async (names: string[], text: string) => (await choose(t('glDelT').replace('{n}', String(names.length)), `${names.slice(0, 8).map((n) => `„${n}“`).join(', ')}${names.length > 8 ? ` +${names.length - 8}` : ''}. ${text}`, [['yes', t('del')]])) === 'yes';
+
 async function showOps() {
   let ops: OpMeta[], open: OpenGame[];
   try { ({ ops, open } = await listOps()); } catch (e) { return toast(errText(e)); }
   const adm = currentRole()?.kind === 'admin', p = store.plan;
   const orgText = (o: OpMeta) => esc(t(o.org === 'same' ? 'gmOrgSame' : o.org === 'other' ? 'gmOrgOther' : 'gmOrgNone'));
-  const card = (o: OpMeta) => `<div class="card game${o.id === p.op?.id ? ' cur' : ''}"><b>${esc(o.name)}</b> ${o.tom ? '<span class="tag">TOM</span> ' : ''}${adm ? `<span class="tag${o.shared ? '' : ' off'}">${esc(t(o.shared ? 'gmShared' : 'gmDraft'))}</span> ` : ''}<span class="small">${esc(dateText(o.updated))}</span>
+  const card = (o: OpMeta) => `<h3>${esc(o.name)}</h3><p>${o.tom ? '<span class="tag">TOM</span> ' : ''}${adm ? `<span class="tag${o.shared ? '' : ' off'}">${esc(t(o.shared ? 'gmShared' : 'gmDraft'))}</span> ` : ''}<span class="small">${esc(dateText(o.updated))}</span></p>
     ${open.filter((g) => g.op === o.id).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' || g.ai === 'both' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' || g.ai === 'both' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>`).join('')}
     ${o.about ? `<p class="about">${esc(o.about)}</p>` : ''}
     <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}<button data-ng="${o.id}" ${session ? 'disabled' : ''}>${esc(t('startGame'))}</button>
       ${o.tom && !adm ? '' : `<button data-gp="${o.id}" ${session ? 'disabled' : ''}>${esc(t('nmPlan'))}</button>`}${adm ? `<button data-gr="${o.id}">${esc(t('nmRename'))}</button><button data-gc="${o.id}">${esc(t('nmCopy'))}</button>` : ''}
-      ${adm ? `<button data-gs="${o.id}" data-on="${o.shared ? '' : '1'}">${esc(t(o.shared ? 'gmUnshare' : 'gmShare'))}</button>` : ''}</div>
+      ${adm ? `<button data-gs="${o.id}" data-on="${o.shared ? '' : '1'}">${esc(t(o.shared ? 'gmUnshare' : 'gmShare'))}</button><button data-pd="${o.id}">${esc(t('del'))}</button>` : ''}</div>
     ${adm ? `<details><summary class="small">${esc(t('gmEdit'))}</summary><label>${esc(t('gmName'))}</label><input data-gn maxlength="80" value="${esc(o.name)}"><label>${esc(t('gmAbout'))}</label><textarea data-gb rows="3" maxlength="1000">${esc(o.about)}</textarea>
-      <div class="acts"><button data-gm="${o.id}">${esc(t('saveBtn'))}</button><button data-pd="${o.id}">${esc(t('del'))}</button><button data-gf="${o.id}">${esc(t('gmFree'))}</button></div>
-      <p class="small">${orgText(o)}</p><div class="acts">${o.org === 'other' ? `<button data-go="${o.id}">${esc(t('gmOrgUse'))}</button>` : ''}${o.org === 'same' ? '' : `<button data-gk="${o.id}">${esc(t('gmOrgKeep'))}</button>`}</div></details>` : ''}</div>`;
+      <div class="acts"><button data-gm="${o.id}">${esc(t('saveBtn'))}</button><button data-gf="${o.id}">${esc(t('gmFree'))}</button></div>
+      <p class="small">${orgText(o)}</p><div class="acts">${o.org === 'other' ? `<button data-go="${o.id}">${esc(t('gmOrgUse'))}</button>` : ''}${o.org === 'same' ? '' : `<button data-gk="${o.id}">${esc(t('gmOrgKeep'))}</button>`}</div></details>` : ''}`;
+  const live = (o: OpMeta) => open.filter((g) => g.op === o.id).map((g) => `<span class="tag">${esc(t(g.started ? 'opRuns' : 'opWaits'))}</span>`).join(' ');
   const dlg = dialog(`<h2>${esc(t('opsT'))}</h2><p class="small">${esc(t(adm ? 'gmHelpAdmin' : 'opsHelp'))}</p>
     ${adm ? `<details class="card" ${ops.length ? '' : 'open'}><summary><b>${esc(t('gmNew'))}</b></summary><label for="gmN">${esc(t('gmName'))}</label><input id="gmN" maxlength="80" value="${esc(p.name)}"><label for="gmA">${esc(t('gmAbout'))}</label><textarea id="gmA" rows="3" maxlength="1000"></textarea><div class="acts"><button id="gmAdd" class="on">${esc(t('gmCreate'))}</button></div></details>` : ''}
-    ${ops.map(card).join('') || `<p>${esc(t('opsEmpty'))}</p>`}${presetsHtml(adm, !!session, esc)}${closeRow()}`);
-  dlg.classList.add('games');
-  const all = (sel: string, fn: (b: HTMLElement) => void) => dlg.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.onclick = () => fn(b)));
+    ${ops.length ? '<div id="opList"></div>' : `<p>${esc(t('opsEmpty'))}</p>`}${presetsHtml(adm, !!session, esc)}${closeRow()}`);
+  dlg.classList.add('games', 'wide');
+  let root: HTMLElement = dlg;
+  const all = (sel: string, fn: (b: HTMLElement) => void) => root.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.onclick = () => fn(b)));
   const again = () => { dlg.close(); void showOps(); };
   const post = async (path: string, body: object) => { try { const r = await api(path, body); if (r.nodes) setOrg(r.nodes); again(); } catch (e) { toast(errText(e)); } };
   // tagasivõtmatu tegevus küsib teist vajutust
@@ -3345,8 +3387,6 @@ async function showOps() {
     store.change((x) => (x.name = name));
     if (await saveOp(true, $<HTMLTextAreaElement>('gmA').value)) { renderAll(); again(); }
   });
-  all('[data-ng]', (b) => { const o = ops.find((x) => x.id === +b.dataset.ng!)!; dlg.close(); void openNewGame({ id: o.id, name: o.name, tom: !!o.tom }); });
-  all('[data-oj]', (b) => { dlg.close(); void joinGame(b.dataset.oj!); });
   all('[data-pr]', async (b) => { if (store.plan.features.length && !sure(b)) return; dlg.close(); const p = await presetOn(b.dataset.pr!); store.reset(p); selected = null; setServerPlan(null); map.fitBounds([[p.area!.bbox[0], p.area!.bbox[1]], [p.area!.bbox[2], p.area!.bbox[3]]], { padding: 40 }); });
   all('[data-pradd]', async (b) => {
     dlg.close();
@@ -3357,43 +3397,59 @@ async function showOps() {
     toast(t('prAdded'));
     void showOps();
   });
-  all('[data-po]', async (b) => { try { if (!(await settle('open'))) return; await loadOp(+b.dataset.po!); dlg.close(); } catch (e) { toast(errText(e)); } });
-  all('[data-gs]', (b) => void post('/api/ops/meta', { id: +b.dataset.gs!, shared: !!b.dataset.on }));
-  all('[data-gk]', (b) => { if (sure(b)) void post('/api/ops/meta', { id: +b.dataset.gk!, org: true }); });
-  all('[data-go]', (b) => { if (sure(b)) void post('/api/ops/org', { id: +b.dataset.go! }); });
-  // poole valiku vabastamine: mängija saab siis näha ka teise poole plaani, seega küsitakse üle
-  all('[data-gf]', async (b) => { if (!sure(b)) return; try { await api('/api/ops/free', { id: +b.dataset.gf! }); toast(t('gmFreed')); } catch (e) { toast(errText(e)); } });
-  const named = (id: number, name: string) => {
-    // avatud mängu nimi muutub ka plaanis, muidu paneks järgmine salvestus vana nime tagasi
-    if (name && store.plan.op?.id === id) {
-      const base = saveState(store.plan, null) === 'saved' ? baseOf(store.plan, null) : null;
-      store.change((x) => { x.name = name; x.op!.name = name; });
-      // nimi läheb serverisse kohe: ainult selle pärast ei ole algseis veel muudetud
-      if (base) markSaved('op', store.plan, id, base.at);
-    }
+  const rows = ops.map((o) => ({ key: String(o.id), name: o.name, at: o.updated, del: adm, o, note: `${esc(dateText(o.updated))}${adm && !o.shared ? ` · ${esc(t('gmDraft'))}` : ''} ${live(o)}` }));
+  const removeOps = async (list: typeof rows) => {
+    if (!(await sureDelete(list.map((r) => r.name), t('glOpDelH')))) return;
+    try {
+      for (const r of list) {
+        await api('/api/ops/delete', { id: r.o.id });
+        if (store.plan.op?.id === r.o.id) store.live((x) => { delete x.op; });
+      }
+    } catch (e) { toast(errText(e)); }
+    again();
   };
-  all('[data-gr]', async (b) => {
-    const o = ops.find((x) => x.id === +b.dataset.gr!)!, name = await askName(t('nmRenT').replace('{n}', o.name), '', o.name, t('nmRename'));
-    if (!name || name === o.name) return;
-    named(o.id, name);
-    void post('/api/ops/meta', { id: o.id, name });
-  });
-  all('[data-gc]', async (b) => {
-    const o = ops.find((x) => x.id === +b.dataset.gc!)!, name = await askName(t('nmCopyT').replace('{n}', o.name), t('nmOpCopyH'), freeName(o.name, ops.map((x) => x.name)), t('nmCopyGo'));
-    if (name) void post('/api/ops/copy', { id: o.id, name });
-  });
-  all('[data-gp]', async (b) => { const o = ops.find((x) => x.id === +b.dataset.gp!)!; if (await planFromGame(o.name, async () => { const plan = await openOp(o.id); return { plan, hidden: plan.op!.as !== 'a' }; })) dlg.close(); });
-  all('[data-gm]', (b) => {
-    const box = b.closest('details')!, id = +b.dataset.gm!, name = box.querySelector<HTMLInputElement>('[data-gn]')!.value.trim();
-    named(id, name);
-    void post('/api/ops/meta', { id, name, about: box.querySelector<HTMLTextAreaElement>('[data-gb]')!.value });
-  });
-  all('[data-pd]', async (b) => {
-    if (!sure(b)) return;
-    const id = +b.dataset.pd!;
-    if (store.plan.op?.id === id) store.live((x) => { delete x.op; });
-    void post('/api/ops/delete', { id });
-  });
+  const bind = (pane: HTMLElement) => {
+    root = pane;
+    all('[data-ng]', (b) => { const o = ops.find((x) => x.id === +b.dataset.ng!)!; dlg.close(); void openNewGame({ id: o.id, name: o.name, tom: !!o.tom }); });
+    all('[data-oj]', (b) => { dlg.close(); void joinGame(b.dataset.oj!); });
+    all('[data-po]', async (b) => { try { if (!(await settle('open'))) return; await loadOp(+b.dataset.po!); dlg.close(); } catch (e) { toast(errText(e)); } });
+    all('[data-gs]', (b) => void post('/api/ops/meta', { id: +b.dataset.gs!, shared: !!b.dataset.on }));
+    all('[data-gk]', (b) => { if (sure(b)) void post('/api/ops/meta', { id: +b.dataset.gk!, org: true }); });
+    all('[data-go]', (b) => { if (sure(b)) void post('/api/ops/org', { id: +b.dataset.go! }); });
+    // poole valiku vabastamine: mängija saab siis näha ka teise poole plaani, seega küsitakse üle
+    all('[data-gf]', async (b) => { if (!sure(b)) return; try { await api('/api/ops/free', { id: +b.dataset.gf! }); toast(t('gmFreed')); } catch (e) { toast(errText(e)); } });
+    const named = (id: number, name: string) => {
+      // avatud mängu nimi muutub ka plaanis, muidu paneks järgmine salvestus vana nime tagasi
+      if (name && store.plan.op?.id === id) {
+        const base = saveState(store.plan, null) === 'saved' ? baseOf(store.plan, null) : null;
+        store.change((x) => { x.name = name; x.op!.name = name; });
+        // nimi läheb serverisse kohe: ainult selle pärast ei ole algseis veel muudetud
+        if (base) markSaved('op', store.plan, id, base.at);
+      }
+    };
+    all('[data-gr]', async (b) => {
+      const o = ops.find((x) => x.id === +b.dataset.gr!)!, name = await askName(t('nmRenT').replace('{n}', o.name), '', o.name, t('nmRename'));
+      if (!name || name === o.name) return;
+      named(o.id, name);
+      void post('/api/ops/meta', { id: o.id, name });
+    });
+    all('[data-gc]', async (b) => {
+      const o = ops.find((x) => x.id === +b.dataset.gc!)!, name = await askName(t('nmCopyT').replace('{n}', o.name), t('nmOpCopyH'), freeName(o.name, ops.map((x) => x.name)), t('nmCopyGo'));
+      if (!name) return;
+      try { pickedOp = String((await api<{ op: OpMeta }>('/api/ops/copy', { id: o.id, name })).op.id); again(); } catch (e) { toast(errText(e)); }
+    });
+    all('[data-gp]', async (b) => { const o = ops.find((x) => x.id === +b.dataset.gp!)!; if (await planFromGame(o.name, async () => { const plan = await openOp(o.id); return { plan, hidden: plan.op!.as !== 'a' }; })) dlg.close(); });
+    all('[data-gm]', (b) => {
+      const box = b.closest('details')!, id = +b.dataset.gm!, name = box.querySelector<HTMLInputElement>('[data-gn]')!.value.trim();
+      named(id, name);
+      void post('/api/ops/meta', { id, name, about: box.querySelector<HTMLTextAreaElement>('[data-gb]')!.value });
+    });
+    all('[data-pd]', (b) => void removeOps(rows.filter((r) => r.key === b.dataset.pd)));
+  };
+  if (ops.length) dlg.addEventListener('close', gameList(dlg.querySelector<HTMLElement>('#opList')!, {
+    rows, esc, detail: (r) => card(r.o), bind, remove: (list) => void removeOps(list), map: (box) => miniMap(box, settings), picked: pickedOp, onPick: (k) => { pickedOp = k; },
+    preview: (r) => gamePreview({ op: r.o.id }),
+  }));
 }
 
 /** Salvestab oma kihi: admin algplaani, pool oma plaani. Tagastab, kas õnnestus. */
@@ -3558,27 +3614,44 @@ async function showResults() {
   let list: Result[];
   try { list = (await api<{ results: Result[] }>('/api/results')).results; } catch (e) { return toast(errText(e)); }
   const who = (r: Result, s: Side) => r.players.filter((p) => p.side === s).map((p) => p.name).join(', ') || (r.ai.includes(s) ? t('resAi') : '–');
-  const dlg = dialog(`<h2>${esc(t('results'))}</h2><p class="small">${esc(t('resHelp'))}</p>${list.length ? `<table class="mine"><tr class="head"><td></td><td></td><td class="s-b">${esc(t('sideB'))}</td><td class="s-r">${esc(t('sideR'))}</td></tr>${list.map((r) => `<tr>
-    <td>${r.tom !== undefined ? '<span class="tag">TOM</span> ' : ''}${esc(r.name)}<br><span class="small">${esc(dateText(r.ended))} · ${r.minutes} ${esc(t('resMin'))}</span></td><td>${esc(r.running ? t('resRunning') : r.winner ? t(r.winner === 'b' ? 'sideB' : 'sideR') : t('draw'))}</td>
-    ${(['b', 'r'] as Side[]).map((s) => `<td class="who" data-side="${esc(t(s === 'b' ? 'sideB' : 'sideR'))}">${esc(who(r, s))}<br><span class="small">${r.summary?.[s].score ?? 0} · −${r.summary?.[s].unitsLost ?? 0}/${r.summary?.[s].units ?? 0}</span></td>`).join('')}<td>${r.aar ? `<button data-aar="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('aarTitle'))}</button> <button data-ag="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('resAgain'))}</button> <button data-ap="${esc(r.aar)}" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('nmPlan'))}</button>` : ''}${r.renames ? ` <button data-an="${esc(r.renames)}">${esc(t('nmRename'))}</button>` : ''}</td></tr>`).join('')}</table>` : `<p>${esc(t('resEmpty'))}</p>`}${closeRow()}`);
-  dlg.querySelectorAll<HTMLElement>('[data-aar]').forEach((b) => (b.onclick = () => { dlg.close(); void openReplay(b.dataset.aar!); }));
-  const plain = (r: Result) => planNameOf(r.name, r.players.map((p) => p.name));
-  dlg.querySelectorAll<HTMLElement>('[data-ag]').forEach((b) => (b.onclick = async () => {
-    const r = list.find((x) => x.aar === b.dataset.ag)!, name = await askName(t('resAgain'), t('nmAgainH'), plain(r), t('startGame'));
-    if (name) { dlg.close(); void playAgain(r.aar!, 0, name); }
-  }));
-  dlg.querySelectorAll<HTMLElement>('[data-ap]').forEach((b) => (b.onclick = async () => {
-    const r = list.find((x) => x.aar === b.dataset.ap)!;
-    if (await planFromGame(plain(r), async () => {
-      const s = await loadReplay(r.aar!), me = currentRole();
-      s.close();
-      return { plan: planFromScenario(s.scenario, me?.kind === 'side' ? me.side : null), hidden: !!s.replay.hide?.length };
-    })) dlg.close();
-  }));
-  dlg.querySelectorAll<HTMLElement>('[data-an]').forEach((b) => (b.onclick = async () => {
-    const r = list.find((x) => x.renames === b.dataset.an)!, name = await askName(t('nmRenT').replace('{n}', r.name), t('nmGameH'), r.name, t('nmRename'));
-    if (!name || name === r.name) return;
-    try { await api('/api/results/rename', { code: r.renames, name }); dlg.close(); void showResults(); } catch (e) { toast(errText(e)); }
+  const off = mode === 'play' || session ? 'disabled' : '', won = (r: Result) => esc(r.running ? t('resRunning') : r.winner ? t(r.winner === 'b' ? 'sideB' : 'sideR') : t('draw'));
+  const detail = (r: Result) => `<h3>${r.tom !== undefined ? '<span class="tag">TOM</span> ' : ''}${esc(r.name)}</h3>
+    <p class="small">${esc(dateText(r.ended))} · ${r.minutes} ${esc(t('resMin'))}</p><p>${r.running || !r.winner ? '' : `${esc(t('glWon'))}: `}<b>${won(r)}</b></p>
+    <table>${(['b', 'r'] as Side[]).map((s) => `<tr><td class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</td><td>${esc(who(r, s))}</td><td class="small">${r.summary ? esc(t('glSum').replace('{p}', String(r.summary[s].score)).replace('{l}', String(r.summary[s].unitsLost)).replace('{n}', String(r.summary[s].units))) : ''}</td></tr>`).join('')}</table>
+    <div class="acts">${r.aar ? `<button data-aar="${esc(r.aar)}" class="on" ${off}>${esc(t('aarTitle'))}</button><button data-ag="${esc(r.aar)}" ${off}>${esc(t('resAgain'))}</button><button data-ap="${esc(r.aar)}" ${off}>${esc(t('nmPlan'))}</button>` : ''}${r.renames ? `<button data-an="${esc(r.renames)}">${esc(t('nmRename'))}</button><button data-ad>${esc(t('del'))}</button>` : ''}</div>`;
+  const dlg = dialog(`<h2>${esc(t('results'))}</h2><p class="small">${esc(t('resHelp'))}</p>${list.length ? '<div id="resList"></div>' : `<p>${esc(t('resEmpty'))}</p>`}${closeRow()}`);
+  dlg.classList.add('games', 'wide');
+  if (!list.length) return;
+  const rows = list.map((r) => ({ key: String(r.id), name: r.name, at: r.ended, del: !!r.renames, r, note: `${esc(dateText(r.ended))} · ${r.running || !r.winner ? '' : `${esc(t('glWon'))}: `}${won(r)}` }));
+  const remove = async (del: typeof rows) => {
+    if (!(await sureDelete(del.map((x) => x.name), t('glResDelH')))) return;
+    try { await api('/api/results/delete', { codes: del.map((x) => x.r.renames) }); } catch (e) { toast(errText(e)); }
+    dlg.close(); void showResults();
+  };
+  const bind = (pane: HTMLElement, row: (typeof rows)[number]) => {
+    pane.querySelector<HTMLElement>('[data-ad]')?.addEventListener('click', () => void remove([row]));
+    const plain = (r: Result) => planNameOf(r.name, r.players.map((p) => p.name));
+    pane.querySelectorAll<HTMLElement>('[data-ag]').forEach((b) => (b.onclick = async () => {
+      const r = list.find((x) => x.aar === b.dataset.ag)!, name = await askName(t('resAgain'), t('nmAgainH'), plain(r), t('startGame'));
+      if (name) { dlg.close(); void playAgain(r.aar!, 0, name); }
+    }));
+    pane.querySelectorAll<HTMLElement>('[data-ap]').forEach((b) => (b.onclick = async () => {
+      const r = list.find((x) => x.aar === b.dataset.ap)!;
+      if (await planFromGame(plain(r), async () => {
+        const s = await loadReplay(r.aar!), me = currentRole();
+        s.close();
+        return { plan: planFromScenario(s.scenario, me?.kind === 'side' ? me.side : null), hidden: !!s.replay.hide?.length };
+      })) dlg.close();
+    }));
+    pane.querySelectorAll<HTMLElement>('[data-an]').forEach((b) => (b.onclick = async () => {
+      const r = list.find((x) => x.renames === b.dataset.an)!, name = await askName(t('nmRenT').replace('{n}', r.name), t('nmGameH'), r.name, t('nmRename'));
+      if (!name || name === r.name) return;
+      try { await api('/api/results/rename', { code: r.renames, name }); dlg.close(); void showResults(); } catch (e) { toast(errText(e)); }
+    }));
+  };
+  dlg.addEventListener('close', gameList(dlg.querySelector<HTMLElement>('#resList')!, {
+    rows, esc, detail: (x) => detail(x.r), bind, remove: (x) => void remove(x), map: (box) => miniMap(box, settings), picked: pickedRes, onPick: (k) => { pickedRes = k; },
+    preview: async (x) => { if (!x.r.aar) throw new Error(t(x.r.running ? 'err_aarRunning' : 'glNoMap')); return gamePreview({ code: x.r.aar }); },
   }));
 }
 
@@ -4179,7 +4252,7 @@ async function sampleArea(): Promise<GameArea> {
   if (!res.ok) toast(t('scanFailed'));
   return { bbox: SAMPLE_BBOX, terrain: res.encoded };
 }
-const presetOn = async (key: string) => presetPlan(key, await sampleArea(), enemySheet);
+const presetOn = async (key: string) => presetPlan(key, await sampleArea(), enemySheet, ownTactics());
 async function loadSample(b: HTMLElement) {
   if (store.plan.features.length && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('tomSampleSure'); return; }
   const area = await sampleArea();

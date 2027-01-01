@@ -4,6 +4,7 @@ import type { Feature } from 'geojson';
 import { RING } from './actionmarks';
 import { COLORS } from './geometry';
 import { pointImage } from './pointmarks';
+import type { Side } from '@tkm/engine';
 import type { Settings } from './settings';
 import type { SymbolImage } from './symbols';
 import { BASEMAPS, OVERLAYS } from './maplayers';
@@ -69,6 +70,36 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
     applyBasemap(map, s);
   });
   return map;
+}
+
+/** Väike vaadatav kaart eelvaate jaoks: aluskaart seadetest, mänguala piir ja üksused poole värvi täppidena. */
+export interface MiniData { bbox: [number, number, number, number]; units: [Side, number, number][] }
+export function miniMap(container: HTMLElement, s: Settings) {
+  const on = BASEMAPS.filter((l) => s.bases.includes(l.id)), bases = on.length ? on : [BASEMAPS[0]];
+  const map = new maplibregl.Map({
+    container, interactive: false, fadeDuration: 0, attributionControl: { compact: true }, bounds: ESTONIA,
+    style: { version: 8, sources: Object.fromEntries(bases.map((l) => [l.id, l.source])), layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#dfe6e2' } }, ...bases.map((l) => ({ id: l.id, type: 'raster' as const, source: l.id, paint: { 'raster-opacity': s.opacity[l.id] ?? 1 } }))] },
+  });
+  let data: MiniData | null = null;
+  const draw = () => {
+    if (!data || !map.getSource('pv')) return;
+    const [w, a, e, n] = data.bbox;
+    const features: Feature[] = [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[w, a], [e, a], [e, n], [w, n], [w, a]] } },
+      ...data.units.map(([side, lng, lat]): Feature => ({ type: 'Feature', properties: { side }, geometry: { type: 'Point', coordinates: [lng, lat] } }))];
+    (map.getSource('pv') as GeoJSONSource).setData({ type: 'FeatureCollection', features });
+    container.dataset.units = String(data.units.length);
+  };
+  // mitte „load“: see ootaks aluskaardi ruute ja üksused ilmuksid aeglase kaardiserveri korral hilja
+  map.once('style.load', () => {
+    map.addSource('pv', { type: 'geojson', data: empty });
+    map.addLayer({ id: 'pv-area', type: 'line', source: 'pv', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#f2b631', 'line-width': 2, 'line-dasharray': [4, 3] } });
+    map.addLayer({ id: 'pv-units', type: 'circle', source: 'pv', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': ['match', ['get', 'side'], 'r', '#d63a32', '#2b7fe0'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
+    draw();
+  });
+  return {
+    show(d: MiniData) { data = d; map.resize(); map.fitBounds([[d.bbox[0], d.bbox[1]], [d.bbox[2], d.bbox[3]]], { padding: 14, duration: 0 }); draw(); },
+    remove() { map.remove(); },
+  };
 }
 
 export function applyBasemap(map: MLMap, s: Settings) {
