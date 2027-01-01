@@ -21,7 +21,7 @@ export interface OrgNode {
   /** Ametikoht on oma üksuse ülem (näiteks jaoülem juhib kogu jagu). */
   lead: boolean;
   sort: number;
-  /** Üksuse masinad, relvad ja nende võimekuse kirjeldus (ametikohal puudub). */
+  /** Üksuse masinad, relvad ja nende võimekuse kirjeldus; ametikohal võitleja enda relv ja sõiduk (crew.ts). */
   kit?: Kit;
   /** Lahingpaar: sama jao teise ametikoha id. Seos on mõlemal pool sama. */
   pair?: string;
@@ -188,7 +188,7 @@ export function validateOrg(raw: unknown): OrgNode[] {
     const name = String(r.name ?? '').trim().slice(0, 60);
     if (!side || !kind || !name) throw new Error('badOrg');
     const parent = r.parent == null || r.parent === '' ? null : String(r.parent);
-    const kit = kind === 'pos' ? undefined : parseKit(r.kit);
+    const kit = parseKit(r.kit);
     const pair = kind === 'pos' && typeof r.pair === 'string' && r.pair && r.pair !== id ? r.pair : undefined;
     return { id, side, parent, kind, name, lead: kind === 'pos' && !!r.lead, sort: Number.isFinite(+r.sort) ? Math.round(+r.sort) : i, ...(kit ? { kit } : {}), ...(pair ? { pair } : {}) };
   });

@@ -44,21 +44,29 @@ Tabeli arvud kehtivad plaanis, millel vastase lehte ei ole. Lehega plaanis tulev
 
 ### Halduse leht (admin)
 
-Parema serva nupp **Haldus** avab eraldi vahekaardi (`/haldus.html`). Vasakul valitakse pool, tüüp ja üksus, paremal on lehed **Struktuur** ja **Taktika**. Väljad on mõlemal poolel samad.
+Parema serva nupp **Haldus** avab eraldi vahekaardi (`/haldus.html`). Vasakul valitakse pool, tüüp ja üksus, paremal on lehed **Struktuur**, **Relvastus** ja **Taktika**. Väljad on mõlemal poolel samad.
 
 | Mis on valitud | Mida saab muuta | Kus see on |
 | --- | --- | --- |
 | Mängu struktuur | praegu kehtiv puu | tabel `org` |
-| Valmis tüüp | taktika, vastasel ka koosseisu arvud | tabel `enemy_forces` |
-| Koopia | puu, varustus, nimi ja taktika | tabelid `org_templates` ja `force_sheets` |
+| Valmis tüüp | relvastus ja taktika, vastasel ka koosseisu arvud | tabel `enemy_forces` |
+| Koopia | puu, varustus, nimi, relvastus ja taktika | tabelid `org_templates` ja `force_sheets` |
 
 - Siniste taktika lehel on ainult mängu üldised arvud, **mitte** tüüptaktika. Kuni admin lehte ei salvesta, juhib arvuti siniseid üldiste reeglitega.
 - Avatud plaan ja mängud muutuvad ainult nupust „Kasuta avatud plaanis“, mängu struktuur nupust „Võta struktuur kasutusele“.
-- Relvastus on esialgu vanas aknas **Vastane**.
 
-### Vastase leht (admin)
+**Struktuur pildina ja võitleja varustus.** Pilt näitab valitud üksust koos alluvatega; jao valimisel on näha kogu rühm. Klõps võitlejal avab samas reas relva ja sõiduki valiku, esimesena jao ühisest varustusest. „Jaga võitlejatele“ annab jao ühised asjad õigetele inimestele (`dealKit` failis `packages/engine/src/crew.ts`); summad ei muutu.
 
-**Struktuur (P) → Vastane** avab ühe akna, kus valitakse pataljon ja muudetakse kolme osa. Iga väli on eeltäidetud ja vaikeväärtusest erinev on kollane.
+| Mida võitlejale anda | Mida see mängus teeb |
+| --- | --- |
+| Sõiduk | jagu struktuurist kaardile pannes tuleb masin eraldi üksusena kaasa ja veab jagu, kuni neli masinat jao kohta |
+| Relv | määrab võitleja rolli ja märgi kaardil; jao tuli on mängus üks arv ja sellest **ei** muutu |
+
+Maastikusõiduk ja KamAZ on mängus Sisu veoki, BTR-82A ja juhtimismasin MT-LB omadustega, sest neid mängus eraldi ei ole. Kaardil juba olevaid jagusid struktuuri muudatus ei puuduta.
+
+### Tüübi leht (admin)
+
+**Haldus → tüüp** avab kolm lehte. Relvastus ja taktika on mõlemal poolel, koosseisu arvud ainult vastasel. Iga väli on eeltäidetud ja vaikeväärtusest erinev on kollane.
 
 | Osa | Mida saab muuta |
 | --- | --- |
@@ -86,7 +94,7 @@ Mängu oletused, mida saab lehel muuta:
 
 ### Taktikalehed (admin)
 
-Liikumiskorraldust ja lahingurivi saab muuta mängus: **Struktuur → Taktikalehed**. Leht on andmebaasis (tabel `tactics`), mitte koodis, ja mäng saab lehest koopia.
+Liikumiskorraldust ja lahingurivi saab muuta mängus: **Haldus → Taktika → Taktikalehed**. Leht on andmebaasis (tabel `tactics`), mitte koodis, ja mäng saab lehest koopia.
 
 | Osa | Mida saab muuta | Kus see koodis on |
 | --- | --- | --- |
@@ -119,4 +127,4 @@ Teeliigid tulevad OpenStreetMapist. Pinnas on seal märgitud ainult osal teedest
 
 ## Kuidas malli muuta
 
-Vastast muuda mängus lehel **Vastane** (vt punkt 2). Koodis on lehe vaikeväärtused failis `packages/engine/src/enemy.ts`, mallid failis `packages/engine/src/forces.ts` (struktuuripuu ja kaardile pandav komplekt), taktika failis `packages/engine/src/doctrine.ts` ja masinate arvud failis `packages/engine/src/units.ts`.
+Vastast muuda mängus vahekaardil **Haldus** (vt punkt 2). Koodis on lehe vaikeväärtused failis `packages/engine/src/enemy.ts`, mallid failis `packages/engine/src/forces.ts` (struktuuripuu ja kaardile pandav komplekt), taktika failis `packages/engine/src/doctrine.ts` ja masinate arvud failis `packages/engine/src/units.ts`.

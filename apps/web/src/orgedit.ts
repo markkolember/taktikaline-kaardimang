@@ -1,12 +1,13 @@
 /**
- * KIHT: FRONTEND. Struktuuri redaktor adminile. Töötab mustandiga brauseris: andmebaasi (tabel org) läheb kogu puu
- * korraga alles nupust "Salvesta" (POST /api/org/import), kus server kontrollib õigust ja puu õigsust (validateOrg).
- * Olemasolevate sõlmede id-d ei muutu, nii jäävad plaanide üksused oma ülema alla.
+ * KIHT: FRONTEND. Struktuuri redaktor. `orgPanel` on mustand brauseris: puu, üksuse väljad ja pilt halduse lehel (haldus.ts), kus kogu puu
+ * salvestub korraga ning server kontrollib õigust ja puu õigsust (validateOrg). `openOrgEditor` on sama puu aknana uue mängu aknas, kus
+ * mängija teeb enda struktuure. Olemasolevate sõlmede id-d ei muutu, nii jäävad plaanide üksused oma ülema alla.
  */
-import { CHILD_KINDS, addBrigade, forceOf, setPair, emptyKit, kitDef, kitEmpty, kitFromDef, sumKits, type KitKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
-import { kindName, roodNames } from './rood';
+import { CHILD_KINDS, addBrigade, dealKit, forceOf, giveKit, takeKit, setPair, emptyKit, kitDef, kitEmpty, kitFromDef, sumKits, type KitKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { kindName } from './rood';
 import { info } from './help';
 import { kitEditHtml, kitTableHtml, readKitField } from './kitview';
+import { dealable, pictureHtml } from './orgpic';
 import { api, errText } from './account';
 import { morph } from './morph';
 import { t, type Key } from './i18n';
@@ -88,7 +89,7 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
       <label for="oeParent">${esc(t('oeUnder'))}${info('oeUnder')}</label><select id="oeParent">${parents.map((x) => `<option value="${esc(x.id)}" ${x.id === n.parent ? 'selected' : ''}>${esc(path(x))}</option>`).join('')}</select>
       <div class="acts"><button data-do="del" class="danger">${esc(t(sure === 'del' ? 'deleteSure' : 'deleteNode'))}</button></div>` : ''}
       ${!n.parent && n.kind === 'bn' ? `<div class="acts"><button data-do="bde">${esc(t('addBde'))}</button>${info('addBde')}</div>` : ''}
-      ${n.kind === 'pos' ? '' : `<h4>${esc(t('kitTitle'))}${info('kit')}</h4>${kitEditHtml(n.kit ?? emptyKit(), side, esc, kitOpen, kitPick)}${below(n.id).length > 1 ? `<details class="kitsum"><summary>${esc(t('kitSum'))}${info('kitSum')}</summary>${kitTableHtml(sumKits(below(n.id).slice(1).map((x) => node(x)?.kit)), esc)}</details>` : ''}`}`;
+      <h4>${esc(t(n.kind === 'pos' ? 'kitMan' : 'kitTitle'))}${info(n.kind === 'pos' ? 'kitMan' : 'kit')}</h4>${kitEditHtml(n.kit ?? emptyKit(), side, esc, kitOpen, kitPick)}${below(n.id).length > 1 ? `<details class="kitsum"><summary>${esc(t('kitSum'))}${info('kitSum')}</summary>${kitTableHtml(sumKits(below(n.id).slice(1).map((x) => node(x)?.kit)), esc)}</details>` : ''}`;
   };
   /** Varustuse muutmine mustandis: tühi varustus kustutatakse sõlmelt. */
   const editKit = (fn: (k: NonNullable<OrgNode['kit']>) => void) => change(() => {
@@ -120,7 +121,8 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
       const kind = b.dataset.kitdel as KitKind, i = +b.dataset.i!;
       editKit((k) => { k[kind].splice(i, 1); });
       for (const x of [...kitOpen]) if (x.startsWith(kind)) kitOpen.delete(x);
-    } else return false;
+    } else if (b.dataset.deal) { const list = dealable(nodes, b.dataset.deal); change(() => { for (const id of list) nodes = dealKit(nodes, id); }); }
+    else return false;
     return true;
   };
   /** Muudetud väli. Tagastab true, kui pilt tuleb uuesti joonistada. */
@@ -128,8 +130,15 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
     const n = node(pick);
     if (!n) return false;
     if (x.id === 'oeName' && x.value.trim() && x.value.trim() !== n.name) change(() => { node(pick)!.name = x.value.trim(); });
+    // relv või sõiduk võitleja reas: kataloogist (c:võti) või tema üksuse ühisest varustusest (s:üksus:rida)
+    if (x.dataset.man) {
+      const [from, id, i] = x.value.split(':'), kind = x.dataset.man as KitKind, d = from === 'c' ? kitDef(id) : undefined;
+      if (d) change(() => { nodes = giveKit(nodes, n.id, d); }); else if (from === 's') change(() => { nodes = takeKit(nodes, n.id, id, kind, +i); });
+      x.value = '';
+      return true;
+    }
     if (x.dataset.kitpick) { kitPick[x.dataset.kitpick as KitKind] = x.value; return false; }
-    if (x.dataset.kit && n.kind !== 'pos') { editKit((k) => { readKitField(k, x); }); return true; }
+    if (x.dataset.kit) { editKit((k) => { readKitField(k, x); }); return true; }
     if (x.id === 'oePair') change(() => { nodes = setPair(nodes, n.id, x.value || null); });
     if (x.id === 'oeCount') count = Math.max(1, Math.min(12, Math.round(+x.value) || 1));
     // üksusel on üks ülem
@@ -139,6 +148,8 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
   };
   return {
     treeHtml: () => tree(null), toolsHtml: tools, click, input,
+    /** Sama puu pildina (orgpic.ts). */
+    picHtml: (can: boolean) => pictureHtml(nodes, pick, side, can, esc, nameSide()),
     /** Ametikohtade pakkumised nimeväljale. */
     postsHtml: () => `<datalist id="oePosts">${node(pick)?.kind === 'pos' ? POSTS.map((x) => `<option value="${esc(x)}">`).join('') : ''}</datalist>`,
     toggle: (d: HTMLDetailsElement) => { const k = d.dataset?.open; if (k) { if (d.open) kitOpen.add(k); else kitOpen.delete(k); } },
@@ -155,24 +166,23 @@ export type OrgPanel = ReturnType<typeof orgPanel>;
 /** Tüüpstruktuuri muutmine: valmis tüüp (key) avaneb koopiana, enda mall (id) salvestub enda peale või uue mallina. */
 export interface TemplateEdit { id: number | null; key?: string; name: string }
 
-export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => void, toast: (s: string) => void, start: Side = 'b', tpl?: TemplateEdit) {
-  let nodes: OrgNode[], tplName = tpl?.name ?? '';
+export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => void, toast: (s: string) => void, tpl: TemplateEdit) {
+  let nodes: OrgNode[], tplName = tpl.name;
   try {
-    nodes = tpl ? (await api<{ nodes: OrgNode[]; name: string }>('/api/org/templates/get', tpl.key ? { key: tpl.key } : { id: tpl.id })).nodes : (await api<{ nodes: OrgNode[] }>('/api/org')).nodes;
-    if (!tpl) nodes = roodNames(nodes);
+    nodes = (await api<{ nodes: OrgNode[] }>('/api/org/templates/get', tpl.key ? { key: tpl.key } : { id: tpl.id })).nodes;
   } catch (e) { return toast(errText(e)); }
   // mallil poolt ei ole: vastase tüüpüksuse puhul kasutatakse vastase nimetusi
-  const p = orgPanel(esc, nodes, tpl ? 'b' : start, tpl ? () => forceOf(tpl.key)?.side ?? 'b' : undefined);
+  const p = orgPanel(esc, nodes, 'b', () => forceOf(tpl.key)?.side ?? 'b');
   let sure = '';
   const dlg = document.createElement('dialog');
   dlg.className = 'plans orged';
-  const draw = () => morph(dlg, `<h2>${esc(t(tpl ? 'tplEditTitle' : 'oeTitle'))}</h2><p class="small">${esc(t(tpl ? (tpl.key ? 'tplEditCopy' : 'tplEditHelp') : 'oeHelp'))}</p>
-    ${tpl ? `<label for="oeTpl">${esc(t('tplName'))}${info('tpl')}</label><input id="oeTpl" maxlength="60" value="${esc(tplName)}">` : ''}
-    <div class="acts">${tpl ? '' : (['b', 'r'] as Side[]).map((s) => `<button data-s="${s}" class="${p.side === s ? 'on' : ''}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</button>`).join('')}<span class="grow"></span>
+  const draw = () => morph(dlg, `<h2>${esc(t('tplEditTitle'))}</h2><p class="small">${esc(t(tpl.key ? 'tplEditCopy' : 'tplEditHelp'))}</p>
+    <label for="oeTpl">${esc(t('tplName'))}${info('tpl')}</label><input id="oeTpl" maxlength="60" value="${esc(tplName)}">
+    <div class="acts"><span class="grow"></span>
       <button data-do="all">${esc(t('oeOpen'))}</button><button data-do="none">${esc(t('oeFold'))}</button><button data-do="undo" ${p.undo ? '' : 'disabled'}>${esc(t('undo'))}</button></div>
     <div class="cols"><div class="tree">${p.treeHtml()}</div><div class="side">${p.toolsHtml()}</div></div>
     ${p.postsHtml()}
-    <div class="acts end"><button data-do="close">${esc(t(sure === 'close' ? 'oeDrop' : 'close'))}</button>${tpl ? `${tpl.id != null ? `<button data-do="saveNew">${esc(t('tplSaveNew'))}</button>` : ''}<button data-do="save" class="on" ${p.dirty || tpl.id == null ? '' : 'disabled'}>${esc(t(tpl.id != null ? 'tplSave' : 'tplSaveNew'))}</button>` : `<button data-do="save" class="on" ${p.dirty ? '' : 'disabled'}>${esc(t('oeSave'))}</button>`}</div>`);
+    <div class="acts end"><button data-do="close">${esc(t(sure === 'close' ? 'oeDrop' : 'close'))}</button>${tpl.id != null ? `<button data-do="saveNew">${esc(t('tplSaveNew'))}</button>` : ''}<button data-do="save" class="on" ${p.dirty || tpl.id == null ? '' : 'disabled'}>${esc(t(tpl.id != null ? 'tplSave' : 'tplSaveNew'))}</button></div>`);
 
   // --- Klõpsud ja väljad ---
   dlg.addEventListener('click', (e) => {
@@ -199,15 +209,11 @@ export async function openOrgEditor(esc: Esc, onSaved: (nodes: OrgNode[]) => voi
   dlg.addEventListener('close', () => dlg.remove());
   async function save(asNew = false) {
     const list = p.list();
-    if (tpl) {
-      if (!tplName) return toast(t('err_noName'));
-      try {
-        await api('/api/org/templates/put', { id: asNew || tpl.id == null ? null : tpl.id, name: tplName, nodes: list });
-        p.touch(false); onSaved(list); dlg.close(); toast(t('templateSaved'));
-      } catch (e) { toast(errText(e)); }
-      return;
-    }
-    try { const r = await api<{ nodes: OrgNode[] }>('/api/org/import', { nodes: list }); onSaved(r.nodes); dlg.close(); toast(t('oeSaved')); } catch (e) { toast(errText(e)); }
+    if (!tplName) return toast(t('err_noName'));
+    try {
+      await api('/api/org/templates/put', { id: asNew || tpl.id == null ? null : tpl.id, name: tplName, nodes: list });
+      p.touch(false); onSaved(list); dlg.close(); toast(t('templateSaved'));
+    } catch (e) { toast(errText(e)); }
   }
   document.body.appendChild(dlg);
   draw();
