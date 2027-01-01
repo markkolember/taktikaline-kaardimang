@@ -41,6 +41,8 @@ export * from './ai.js';
 export * from './geo.js';
 export * from './scenario.js';
 export * from './org.js';
+export * from './orgtext.js';
+export * from './orgalike.js';
 export * from './crew.js';
 export * from './guns.js';
 export * from './attach.js';

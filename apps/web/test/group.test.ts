@@ -24,6 +24,22 @@ describe('mitu üksust korraga', () => {
     expect(matesOf(units, org, 'ub.1.1.1').map((m) => [m.node.id, m.ids.length])).toEqual([['b.1.1', 2], ['b.1', 3]]);
     expect(matesOf(units, org, 'ub.2.1.1')).toEqual([]);
   });
+  // Markko 2027-01-01: „pane autod kompanii alla ja masinate jaotust on veebel otsustada“
+  it('kompanii autod tulevad kaardile kompanii alla, kordamisel juurde ei teki; jagu võib olla otse pataljoni all', () => {
+    const org = giveKit(giveKit(defaultOrg(), 'b.1', kitDef('man')!), 'b.1', kitDef('man')!), p = { ...emptyPlan(), area: blankTerrain() };
+    org.push({ ...org.find((n) => n.id === 'b.1.1.1')!, id: 'tag', parent: 'b', name: 'Tagamisjagu' });
+    const put = (node: string) => { expect(placeStructure(p, org, 'b', node, { add: true, move: () => true })).toHaveProperty('ids'); return p.features.filter((f): f is SymbolFeature => f.kind === 'symbol' && f.key === 'man').map((f) => [f.org, f.roster.length]); };
+    expect(put('b.1')).toEqual([['b.1', 1], ['b.1', 1]]);
+    expect(put('b.1')).toHaveLength(2);
+    put('tag');
+    expect(p.features.some((f) => f.kind === 'symbol' && f.org === 'tag')).toBe(true);
+  });
+  it('valmis tüüpide kompaniid tulevad kaardile ilma lisamasinateta', () => {
+    for (const k of ['motor', 'airborne', 'own'] as const) {
+      const o = forceOrg(forceOf(k)!, 'r'), p = { ...emptyPlan(), area: blankTerrain() };
+      for (const c of o.filter((n) => n.kind === 'coy' && o.some((x) => x.kind === 'sqd' && x.parent?.startsWith(`${n.id}.`)))) { placeStructure(p, o, 'r', c.id, { add: true, move: () => true }); expect(p.features.filter((f) => f.kind === 'symbol' && f.org === c.id).map((f) => (f as SymbolFeature).key), `${k} ${c.name}`).toEqual([]); }
+    }
+  });
   // Markko 2027-01-01: „jaoülemal kalašnikov või jaos autojuht ning ma saan lisada talle auto või soomuki“
   it('võitleja relv annab kaardil rolli ja tema sõiduk tuleb jao juurde eraldi üksusena', () => {
     const list = (org: ReturnType<typeof defaultOrg>, side: 'b' | 'r', node: string) => {

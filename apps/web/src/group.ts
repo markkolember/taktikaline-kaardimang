@@ -4,7 +4,7 @@
  */
 import type { Feature } from 'geojson';
 import {
-  UNITS, arrange, arrangeRules, bboxSize, chain, crewRides, edgeStart, sheetOf, slide, milsRad, orgToSide, toLngLat, toLocal,
+  RIDE_UNIT, UNITS, arrange, arrangeRules, bboxSize, chain, crewRides, edgeStart, sheetOf, slide, milsRad, orgToSide, toLngLat, toLocal,
   type Arranged, type Formation, type OrgNode, type Pt, type Side, type UnitType,
 } from '@tkm/engine';
 import { t } from './i18n';
@@ -84,6 +84,22 @@ function missingSymbols(org: OrgNode[], node: string, side: Side, layer: string,
   return out;
 }
 
+/**
+ * Kompanii (ka pataljoni või jagudega rühma) enda autod ja soomukid: eraldi märgid selle üksuse all, jaotuse otsustab veebel või ülem (Markko 2027-01-01).
+ * Kui allüksuste jagudel on sama masin juba küljes, on ülema real nende koguarv ja seda topelt ei panda. `have` on juba kaardil olevad masinad.
+ */
+function companyRides(org: OrgNode[], node: string, side: Side, layer: string, have: SymbolFeature[]): SymbolFeature[] {
+  const rides = (n: OrgNode) => (n.kit?.veh ?? []).flatMap((v) => (RIDE_UNIT[v.key ?? ''] && v.key !== 'cpr' && UNITS[RIDE_UNIT[v.key!]].seats ? Array<UnitType>(Math.min(v.n, 12)).fill(RIDE_UNIT[v.key!]) : []));
+  return org.filter((n) => n.side === side && !['sqd', 'half', 'pos'].includes(n.kind) && chain(org, n.id).includes(node)).flatMap((n) => {
+    const low = org.filter((x) => x.id !== n.id && chain(org, x.id).includes(n.id)), squads = low.filter((x) => x.kind === 'sqd');
+    if (!squads.length) return [];
+    const theirs = new Set(squads.flatMap((x) => [...rides(x), ...crewRides(org, x.id)])), onMap = have.filter((f) => f.org === n.id).map((f) => gameTypeOf(f));
+    // ka mehe külge antud auto (kompanii autojuht) on kompanii oma
+    return [n, ...low.filter((x) => x.parent === n.id && x.kind === 'pos')].flatMap(rides).filter((c) => !theirs.has(c)).filter((c) => { const i = onMap.indexOf(c); if (i >= 0) onMap.splice(i, 1); return i < 0; })
+      .map((c, i) => symbol(c, side, layer, `${n.name} ${i + 1}`, n.id));
+  });
+}
+
 const MAX_UNITS = 95;
 /** `est`: valmis mängus paneb pool vastase struktuuri kaardile ainult oletusena; eelmine sama valik asendatakse. */
 interface Placing { add: boolean; move: (f: SymbolFeature) => boolean; est?: Side }
@@ -95,7 +111,7 @@ export function placeStructure(p: Plan, org: OrgNode[], side: Side, node: string
   const f = field(p);
   if (!f) return 'needArea';
   const mine = p.features.filter((x): x is SymbolFeature => x.kind === 'symbol' && x.aff === AFF[side] && !!gameTypeOf(x)), under = (x: SymbolFeature) => chain(org, x.org).includes(node);
-  const have = mine.filter((x) => under(x) && may.move(x)), fresh = may.add ? missingSymbols(org, node, side, p.activeLayer, mine.map((x) => x.org)) : [], all = [...have, ...fresh];
+  const have = mine.filter((x) => under(x) && may.move(x)), fresh = may.add ? [...missingSymbols(org, node, side, p.activeLayer, mine.map((x) => x.org)), ...companyRides(org, node, side, p.activeLayer, mine)] : [], all = [...have, ...fresh];
   if (!all.length) return 'empty';
   if (all.length > MAX_UNITS) return 'tooMany';
   const laid = edgeStart(f, unitsOf(all), side, rulesFor(p, side));

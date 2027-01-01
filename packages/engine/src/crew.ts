@@ -22,7 +22,8 @@ export const RIDE_UNIT: Record<string, UnitType> = {
 
 const byName = (name: string): CrewRole | null => {
   const s = name.toLowerCase(), has = (...w: string[]) => w.some((x) => s.includes(x));
-  if (has('abi')) return has('kuulipild') ? 'amg' : has('ülem') ? 'asl' : 'rifle';
+  // „staabiülem“ ei ole abi
+  if (/(?<!sta)abi/.test(s)) return has('kuulipild') ? 'amg' : has('ülem') ? 'asl' : 'rifle';
   if (has('parameedik', 'sanitar', 'meedik')) return 'medic';
   if (has('autojuht', 'masinajuht', 'mehaanik', 'sõidukijuht')) return 'driver';
   if (has('miinipild')) return 'mortar';

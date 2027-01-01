@@ -320,7 +320,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   // Markko 2026-12-28: D1.4 tingmärkide valikus on enamkasutatavad ülal, siis joon ja siis kõik märgid (ülemised on koopiad).
   it.each([[1500, 900], [390, 844], [320, 640]])('tingmärkide valik: enamkasutatavad ülal, joon, siis kõik märgid, ekraan %i x %i', async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
-    await ownAdmin(ctx, `margid${width}`);
+    await ownAdmin(ctx, `tingmark${width}`);
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-plan', p);
@@ -966,6 +966,73 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.click('[data-hs="b"]'); await page.locator('[data-p="key:own"].on').waitFor(); await dlg.locator('[data-t="arms"]').click();
     expect(await dlg.locator('#h_arms .card').evaluateAll((l: HTMLElement[]) => l.map((x) => x.dataset.type))).toEqual(['inf', 'cv90', 'pasi', 'sisu', 'man', 'rec', 'mor', 'spg']); expect(await faults()).toEqual([]); await shot('sinine-relvastus');
     await page.click('[data-p="live"]'); await expect.poll(() => dlg.locator('#h_arms').textContent()).toContain('Vali vasakult');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
+  // Markko 2027-01-01: „tahtsin ise struktuuri teha aga see oli jube ebamugav“
+  it.each([[1400, 850], [390, 844]])('haldus: uus pataljon tekstist ja pildil ehitades, samasugused korraga, lohistamine, ekraan %i x %i', async (width, height) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }), errors: string[] = [];
+    ctx.setDefaultTimeout(8000);
+    await ownAdmin(ctx, `ehitus${width}`);
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    const shot = async (n: string) => { if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/ehitus-${n}-${width}.png` }); };
+    const fits = () => page.evaluate(() => [...(document.documentElement.scrollWidth > innerWidth ? [`leht ${document.documentElement.scrollWidth}`] : []), ...[...document.querySelectorAll<HTMLElement>('#orgPic button, #orgPic input, #orgPic select, #orgPic textarea')].filter((x) => { const r = x.getBoundingClientRect(), c = x.closest('.ucard, .otext')?.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || (c && r.right > c.right + 1) || (x.tagName === 'BUTTON' && x.scrollWidth > x.clientWidth + 1)); }).map((x) => x.outerHTML.slice(0, 90))]);
+    await page.goto(`${base}/haldus.html`);
+    let clicks = 0;
+    const tap = async (s: string, n = 0) => { await page.locator(s).nth(n).click(); clicks++; };
+    await tap('[data-do="fresh"]'); await page.locator('[data-p^="tpl:"].on').waitFor();
+    await tap('[data-do="text"]');
+    await page.fill('[data-orgtext]', 'Juhtkond: ülem, staabiülem, 2 sidemeest, auto\n3 kompaniid: ülem, veebel, 2 veoautot\n  3 rühma: ülem, sidemees\n    3 jagu: jaoülem, kuulipildur, 4 laskurit\nDroonirühm: ülem\n  2 droonimeeskonda: ülem, 2 droonioperaatorit, auto\nTagamismeeskond: ülem, 2 autojuhti, 2 veoautot\nmidagi muud: ülem');
+    expect(await page.locator('#orgPrev > b').textContent()).toBe('Eelvaade: 44 üksust, 200 meest, 11 masinat');
+    expect(await page.locator('.otext .note').allTextContents()).toEqual(['„midagi muud“: taset ei ole öeldud, sellest saab jagu.']);
+    expect(await page.locator('#orgPrev li > b').allTextContents()).toEqual(['1.–3. kompanii', '1.–3. rühm', '1.–3. jagu', 'Droonirühm', '1.–2. droonimeeskond', 'Tagamismeeskond', 'Midagi muud']);
+    await shot('tekst'); expect(await fits()).toEqual([]);
+    await tap('[data-do="textGo"]'); expect(clicks).toBe(3);
+    expect(await page.locator('#orgPic .ugrid > .ucard .uh b').allTextContents()).toEqual(['1. kompanii', '2. kompanii', '3. kompanii', 'Droonirühm', 'Tagamismeeskond', 'Midagi muud']);
+    // sõiduki nimi ei murdu tähthaaval
+    expect(await page.locator('#orgPic .sub .chip.veh').evaluateAll((l) => Math.max(...l.map((x) => x.clientHeight)))).toBeLessThan(45);
+    await shot('pataljon'); expect(await fits()).toEqual([]);
+    // kustutamine kohapeal, teine vajutus kinnitab
+    const card = (n: string) => page.locator('#orgPic .ugrid > .ucard', { has: page.locator('.uh b', { hasText: n }) }).first();
+    await card('Midagi muud').locator('.uh').click(); await card('Midagi muud').locator('[data-do="del"]').click(); await card('Midagi muud').locator('[data-do="del"]').click();
+    expect(await card('Midagi muud').count()).toBe(0);
+    // tagamismeeskonda mees, auto ja uus nimi otse pildil
+    const sup = card('Tagamismeeskond'), man = () => sup.locator('.man .who').allTextContents();
+    await sup.locator('[data-plus]').click(); await sup.locator('[data-post="Parameedik"]').click(); await sup.locator('[data-putveh="car"]').click();
+    expect([await man(), (await sup.locator('.common .chip').allTextContents()).map((x) => x.trim())]).toEqual([['Meeskonnaülem ★', 'Autojuht', 'Autojuht', 'Parameedik'], ['2× Sisu', 'Maastikusõiduk']]);
+    expect(await fits()).toEqual([]); await shot('lisa');
+    await sup.locator('[data-less="veh"]').first().click(); expect((await sup.locator('.common .chip').first().textContent())!.trim()).toBe('Sisu');
+    await sup.locator('.man').nth(3).locator('button').first().click(); await sup.locator('[data-nm]').fill('Sanitar'); await sup.locator('[data-nm]').press('Enter'); await sup.locator('[data-do="again"]').click();
+    expect(await man()).toEqual(['Meeskonnaülem ★', 'Autojuht', 'Autojuht', 'Sanitar', 'Sanitar']); expect(await fits()).toEqual([]);
+    await sup.locator('[data-do="off"]').click(); expect(await man()).toHaveLength(4);
+    // valmis plokk ja kopeerimine koos sisuga
+    await page.locator('#orgPic .ucard.top .uh').click(); await page.locator('#orgPic .ucard.top [data-plus]').click(); await page.locator('#orgPic .ucard.top [data-block="sup"]').click();
+    expect(await page.locator('#orgPic .ugrid > .ucard').count()).toBe(6);
+    await page.locator('#orgPic .ucard.top [data-plus=""]').click(); await page.locator('.hright [data-do="undo"]').click();
+    await card('3. kompanii').locator('.uh').click(); await page.locator('#orgPic .ucard.top [data-times]').fill('2'); await page.locator('#orgPic .ucard.top [data-do="clone"]').click();
+    expect(await page.locator('.tree .k-coy').count()).toBe(5);
+    await page.locator('.hright [data-do="undo"]').click(); expect(await page.locator('.tree .k-coy').count()).toBe(3);
+    // samasugused korraga: ühe jao uus mees läheb kõigisse 27 jakku
+    await page.locator('#orgPic .ugrid .ucard .uh').first().click();
+    await page.locator('#orgPic .ugrid .ucard .uh').first().click();
+    expect(await page.locator('#orgPic .build .chk').textContent()).toContain('(26)'); await page.locator('[data-same]').check();
+    const sq = page.locator('#orgPic .ugrid > .ucard').first();
+    await sq.locator('[data-plus]').click(); await sq.locator('[data-post="Parameedik"]').click();
+    expect(await page.locator('#toast').textContent()).toBe('Sama muudatus läks veel 26 üksusesse.'); expect(await fits()).toEqual([]); await shot('samasugused');
+    await page.locator('[data-same]').uncheck();
+    if (width > 800) {
+      // lohistamine: parameedik esimesest jaost teise, siis jagu teise kompanii alla puus
+      await sq.locator('.man', { hasText: 'Parameedik' }).locator('.grip').dragTo(page.locator('#orgPic .ugrid > .ucard').nth(1).locator('.uh'));
+      expect(await page.locator('#orgPic .ugrid > .ucard').evaluateAll((l) => l.map((x) => x.querySelectorAll('.man').length))).toEqual([6, 8, 7]);
+      await sq.locator('.grip').first().dragTo(page.locator('.tree .k-coy').nth(1));
+      // vaade läheb tõstetud jaoga kaasa: 2. kompanii kolm rühma ja see jagu
+      expect([await page.locator('#orgPic .ucard.top .uh b').first().textContent(), await page.locator('#orgPic .ugrid > .ucard').count()]).toEqual(['2. kompanii', 4]);
+    }
+    await page.locator('.hright [data-do="save"]').click(); await expect.poll(() => page.locator('#toast').textContent()).toBe('Salvestatud.');
+    const tpl = (await (await ctx.request.get(`${base}/api/org/templates`)).json()).templates.find((x: any) => x.mine && x.name.startsWith('Uus pataljon')), got = (await (await ctx.request.post(`${base}/api/org/templates/get`, { data: { id: tpl.id } })).json()).nodes;
+    expect([got.filter((n: any) => n.kind === 'pos' && n.name === 'Parameedik').length, got.find((n: any) => n.kind === 'plt' && n.name === 'Droonirühm').parent]).toEqual([27, 'b']);
+    await ctx.request.post(`${base}/api/org/templates/delete`, { data: { id: tpl.id } });
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);

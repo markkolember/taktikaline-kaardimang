@@ -226,6 +226,8 @@ export const FIELDS: Record<string, FieldHelp> = {
   '#fcSize': ['Kas kaardile läheb rühm või terve kompanii koos toetusega.', 'Whether a platoon or a whole company with support is placed.'],
   '#fcCoy': ['Mitmes kompanii see on. Number tuleb üksuste nimedesse.', 'Which company it is. The number goes into the unit names.'],
   '#fcScheme': ['Kuidas üksused kaardil paiknevad, näiteks kaitses või rännakul. Ilma skeemita tulevad nad rivisse.', 'How the units are arranged, for example in defence or on the march. Without one they form a line.'],
+  'data-nm': OLD_NAME, 'data-times': 'bldCopy', 'data-same': 'bldSame', 'data-orgtext': 'bldText',
+  'data-putkit': ['Vali kataloogist masin või relv: see lisatakse kohe üksuse ühisesse varustusse, üks korraga.', 'Pick a vehicle or weapon from the catalogue: one is added to the unit’s shared equipment at once.'],
   '#oeName': OLD_NAME, '#oeLead': 'lead', '#oePair': 'pair', '#oeCount': 'oeCount', '#oeParent': 'oeUnder', '#oeTpl': 'tpl', '#halName': 'tpl',
   '#halFor': ['Kumma poole heaks seda struktuuri või taktikat kasutatakse, kui vajutad kõrval olevat nuppu.', 'The side that gets this structure or tactics when you press the button beside it.'],
   'data-kit.name': ['Masina või relva nimi, nagu see nimekirjas ja kaardil on.', 'Name of the vehicle or weapon as shown in lists.'],
