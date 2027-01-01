@@ -1,6 +1,6 @@
 import { parseSched } from './types.js';
 import type { GameState, Graphic, Scenario, Side, TerrainFile, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
-import { DOCTRINES, MODES } from './types.js';
+import { AI_MODES, DOCTRINES, MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
 import { UNITS } from './units.js';
 import { parseOdds } from './odds.js';
@@ -116,6 +116,7 @@ export function parseScenario(raw: unknown): Scenario {
     ...(date ? { date } : {}),
     month: date ? +date.slice(5, 7) : isNum(f.month) ? Math.max(1, Math.min(12, Math.round(f.month!))) : DEFAULT_MONTH,
     aiLevel: f.aiLevel === 'easy' || f.aiLevel === 'hard' ? f.aiLevel : 'normal',
+    ...(AI_MODES.includes(f.aiMode!) ? { aiMode: f.aiMode } : {}),
     doctrine: parseDoctrine(f.doctrine),
     tactics: parseTactics(f.tactics),
     friendlyAi: f.friendlyAi === true,

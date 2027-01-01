@@ -11,7 +11,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  AI_LEVELS, isSideMark, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  AI_LEVELS, AI_MODES, type AiMode, isSideMark, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BBox, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, orderFor, postOf, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsRad, milsTo, crewOf, type Formation, partSlots, rootOf, type MissionKind, type Order, type Stance, lineTime,
 } from '@tkm/engine';
@@ -2131,6 +2131,8 @@ function renderConfig(body: HTMLElement) {
 
 /** Mängu alustaja valitud vastase raskusaste; null = plaanis olev. */
 let aiPick: AiLevel | null = null;
+/** Mängu alustamisel valitud viis, mille järgi arvuti juhitav pool tegutseb; null = nagu plaanis või valmis mängus. */
+let modePick: AiMode | null = null;
 /** Mängijate valik: arvuti arvuti vastu (vaatab ainult admin), arvuti vastu, inimese vastu või inimese vastu nii, et arvuti juhib mängijata üksusi. */
 const PLAY_MODES = ['aa', 'ah', 'hh', 'hha'] as const;
 let playMode: (typeof PLAY_MODES)[number] = 'ah';
@@ -2162,12 +2164,15 @@ function renderArea(body: HTMLElement) {
     if (d) store.change((pl) => { pl.date = d; pl.month = +d.slice(5, 7); }); else renderRight();
   };
 }
+/** Mille järgi arvuti juhitav pool tegutseb. `asIs` lisab valiku jätta nii, nagu mäng ette valmistati. */
+const aiModeSelect = (id: string, now: AiMode | '', asIs: boolean, dis = '') => `<label for="${id}">${esc(t('aiMode'))}</label><select id="${id}" ${dis}>${([...(asIs ? [''] : []), ...AI_MODES] as (AiMode | '')[]).map((k) => `<option value="${k}" ${k === now ? 'selected' : ''}>${esc(t(k ? `aiMode_${k}` : 'aiMode_asis'))}</option>`).join('')}</select><p class="small">${esc(t(now ? `aiModeH_${now}` : 'aiModeH_asis'))}</p>`;
 /** T2. Mängu reeglid: kaevumise aeg, taktika, vaikekäsk, arvuti abi ja nähtavus. */
 function renderRules(body: HTMLElement) {
   const p = store.plan, dis = rulesLock() ? 'disabled' : '';
   body.innerHTML = `<label for="gDig">${esc(t('digTime'))}</label><input type="number" id="gDig" min="0.5" max="12" step="0.5" ${dis} value="${p.digMin / 60}">
     <p class="small">${esc(t('digTimeHelp'))}</p>
     <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => p.op === undefined || p.op.as === 'a' || p.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.filter((k) => k !== 'custom' || p.tactics?.[x]).map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(k === 'custom' ? `${t('doc_custom')}: ${p.tactics![x]!.name}` : t(`doc_${k}`))}</option>`).join('')}</select>${p.doctrine?.[x] === 'custom' && p.tactics?.[x] ? `<select data-sty="${x}" ${dis} aria-label="${esc(t('tacStyle'))}">${(['book', 'free'] as const).map((k) => `<option value="${k}" ${k === p.tactics![x]!.style ? 'selected' : ''}>${esc(t(`style_${k}`))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>
+    ${p.op === undefined || p.op.as === 'a' ? aiModeSelect('gAiMode2', p.aiMode ?? 'both', false, dis) : ''}
     <label for="gMode">${esc(t('defaultMode'))}</label><select id="gMode" ${dis}>${MODES.map((k) => `<option value="${k}" ${k === p.defaultMode ? 'selected' : ''}>${esc(t(`mode_${k}`))}</option>`).join('')}</select>
     <label class="chk"><input type="checkbox" id="gFriendly" ${dis} ${p.friendlyAi ? 'checked' : ''}> ${esc(t('friendlyAi'))}</label>
     ${currentRole()?.kind === 'admin' ? `<label>${esc(t('visTitle'))}</label>${visionSelect('gVision', p.vision, esc, dis)}` : ''}`;
@@ -2177,6 +2182,7 @@ function renderRules(body: HTMLElement) {
     if (isEnemyKey(x.value)) Object.assign(pl, applyEnemy(pl, s, x.value, enemySheet(x.value))); else pl.doctrine = { ...pl.doctrine, [s]: x.value as Doctrine };
   })));
   body.querySelectorAll<HTMLSelectElement>('[data-sty]').forEach((x) => (x.onchange = () => store.change((pl) => { const s = x.dataset.sty as Side; pl.tactics = { ...pl.tactics, [s]: { ...pl.tactics![s]!, style: x.value as Tactic['style'] } }; })));
+  document.getElementById('gAiMode2')?.addEventListener('change', (e) => { store.change((pl) => (pl.aiMode = (e.target as HTMLSelectElement).value as AiMode)); modePick = null; renderRight(); });
   $<HTMLSelectElement>('gMode').onchange = (e) => store.change((pl) => (pl.defaultMode = (e.target as HTMLSelectElement).value as Mode));
   $<HTMLInputElement>('gFriendly').onchange = (e) => store.change((pl) => (pl.friendlyAi = (e.target as HTMLInputElement).checked));
   document.getElementById('gVision')?.addEventListener('change', (e) => store.change((pl) => (pl.vision = (e.target as HTMLSelectElement).value as Vision)));
@@ -3792,6 +3798,7 @@ async function openNewGame(op?: GameDraft['op']) {
         <p class="small">${esc(t(`pmH_${playMode}`))}</p>
         ${watch ? '' : `<label for="gSide">${esc(t('mySide'))}</label>${admin ? `<select id="gSide"><option value="b">${esc(t('sideB'))} (${esc(t('aff_F'))})</option><option value="r" ${was === 'r' ? 'selected' : ''}>${esc(t('sideR'))} (${esc(t('aff_H'))})</option></select>` : `<p class="role-now">${esc(roleLabel())}</p>`}`}
         ${ai || playMode === 'hha' ? `<label for="gLevel">${esc(t('aiLevel'))}</label><select id="gLevel">${AI_LEVELS.map((k) => `<option value="${k}" ${k === level ? 'selected' : ''}>${esc(t(`ai_${k}`))}</option>`).join('')}</select><p class="small">${esc(t(`aiHelp_${level}`))}</p>` : ''}
+        ${ai ? aiModeSelect('gAiMode', modePick ?? (ng.op || store.plan.op ? '' : store.plan.aiMode ?? 'both'), !!(ng.op || store.plan.op)) : ''}
         ${ai ? '' : `<p class="small">${esc(t('ngCodeH'))}</p>`}` }, esc, dateText, info);
     for (const id of lists) (document.getElementById(id) as HTMLDetailsElement | null)?.setAttribute('open', '');
     dlg.scrollTop = scroll;
@@ -3840,6 +3847,11 @@ async function openNewGame(op?: GameDraft['op']) {
       if (!ng.op && !rulesLock() && !store.plan.op) store.change((pl) => (pl.aiLevel = aiPick!));
       draw();
     });
+    all('#gAiMode', 'onchange', (x) => {
+      modePick = x.value || null;
+      if (modePick && !ng.op && !rulesLock() && !store.plan.op) store.change((pl) => (pl.aiMode = modePick!));
+      draw();
+    });
     all('#ngGo', 'onclick', async (x) => { x.disabled = true; if (await go()) dlg.close(); else x.disabled = false; });
   };
   const go = async (): Promise<boolean> => {
@@ -3847,7 +3859,7 @@ async function openNewGame(op?: GameDraft['op']) {
     if (!name) { toast(t('err_noName')); return false; }
     const miss = ng.op ? [] : planTodo(store.plan, planCtx());
     if (miss.length) { toast(t(miss[0].text)); return false; }
-    const kind = playMode === 'aa' ? 'watch' : playMode === 'ah' ? 'ai' : 'host', help = playMode === 'hha', own = { name, pub: ng.pub };
+    const kind = playMode === 'aa' ? 'watch' : playMode === 'ah' ? 'ai' : 'host', help = playMode === 'hha', own = { name, pub: ng.pub, ...(kind !== 'host' && modePick ? { aiMode: modePick } : {}) };
     keepH = ng.keepH;
     if (ng.op) {
       // teine pool juba ootab samas valmis mängus: liitutakse temaga, mitte ei tehta uut mängu
@@ -3968,7 +3980,7 @@ async function startGame(kind: 'ai' | 'host' | 'watch', side: Side, help?: boole
         session = await NetSession.host(scn, role, otherSide(side), keepH, aiPick ?? undefined, own);
       } catch (e) {
         if ((e as Error).message !== 'noServer') throw e;
-        session = new LocalSession({ ...scn, aiLevel: aiPick ?? scn.aiLevel }, side, role, orgNodes());
+        session = new LocalSession({ ...scn, aiLevel: aiPick ?? scn.aiLevel, aiMode: modePick ?? scn.aiMode }, side, role, orgNodes());
         toast(t('localGame'));
       }
     }
