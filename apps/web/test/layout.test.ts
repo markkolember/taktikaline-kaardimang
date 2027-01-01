@@ -1521,7 +1521,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await press('[data-gldel]'); await press('[data-ask="yes"]'); await expect.poll(names).toEqual(sorted.filter((n) => !n.startsWith(ours)));
     expect((await plans()).map((p) => p.name)).toContain('Plaan mängust');
     await page.evaluate(() => { for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close(); });
-    await sec('#fRes'); await first(); await expect.poll(() => page.locator('.gl-pane h3').count()).toBe(1);
+    // teiste testide pooleli mängud samas serveris võivad vahepeal lõppeda ja nimekirja esimeseks tõusta: valitakse enda mäng nime järgi
+    await sec('#fRes'); await page.waitForSelector('.gl-pick'); await page.locator('.gl-pick', { hasText: `Õppus ${width}` }).first().evaluate((e: HTMLElement) => e.click()); await expect.poll(() => page.locator('.gl-pane h3').textContent()).toContain(`Õppus ${width}`);
     const game = (await page.locator('.gl-pane h3').textContent())!; await press('[data-ad]'); await press('[data-ask="yes"]');
     await expect.poll(async () => (await (await ctx.request.get(`${base}/api/results`)).json()).results.map((r: any) => r.name)).not.toContain(game);
     expect(errors).toEqual([]);
