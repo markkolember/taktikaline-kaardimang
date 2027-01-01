@@ -1,5 +1,5 @@
 import type { TerrainGrid, Weather } from './types.js';
-import { CONCEAL, Terrain, cellCenter, terrainAt } from './terrain.js';
+import { CONCEAL, Terrain, cellCenter, landAt } from './terrain.js';
 import { heightAt } from './elevation.js';
 import { seeRange } from './weather.js';
 
@@ -29,7 +29,7 @@ export function blockedBy(g: TerrainGrid, ax: number, ay: number, bx: number, by
     const x = ax + ((bx - ax) * i) / n, y = ay + ((by - ay) * i) / n;
     const above = za + ((zb - za) * i) / n - heightAt(g, x, y);
     if (above < -GROUND_SLACK) return 'ground';
-    const cls = terrainAt(g, x, y);
+    const cls = landAt(g, x, y);
     if (!blocks(cls) || above >= topOf(cls)) continue;
     depth += step;
     if (depth > BLOCK_DEPTH) return cls === Terrain.forest ? 'forest' : 'town';
@@ -75,7 +75,7 @@ export function viewshed(
     const c = (cy + j) * g.w + cx + i, [px, py] = cellCenter(g, c), d = Math.hypot(px - x, py - y);
     if (d > range) continue;
     const seen = !(spot?.smokes?.length && throughSmoke(spot.smokes, x, y, px, py)) && lineOfSight(g, x, y, px, py);
-    data[j * w + i] = !seen ? HIDDEN : spot && d <= (near[g.data[c]] ?? near[0]) ? SPOTTED : SEEN;
+    data[j * w + i] = !seen ? HIDDEN : spot && d <= (near[(g.land ?? g.data)[c]] ?? near[0]) ? SPOTTED : SEEN;
   }
   return { cx, cy, w, h, data };
 }

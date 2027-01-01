@@ -1,6 +1,6 @@
 import type { Drone, DroneKit, GameState, Pt, Side, Unit } from './types.js';
 import { UNITS } from './units.js';
-import { Terrain, terrainAt } from './terrain.js';
+import { Terrain, landAt } from './terrain.js';
 import { lightAt } from './light.js';
 import { PINNED, dist, random, report, say, suppress } from './sim.js';
 import { shareOf } from './teams.js';
@@ -74,7 +74,7 @@ export function orderDrop(g: GameState, u: Unit, vis: () => Set<string>): boolea
 
 /** Tabamise tõenäosus ilma, valguse, maastiku ja liikumise järgi. */
 function hitChance(g: GameState, e: Unit, kind: 'fpv' | 'drop'): number {
-  const ter = terrainAt(g.scenario.terrain, e.x, e.y);
+  const ter = landAt(g.scenario.terrain, e.x, e.y);
   const cover = ter === Terrain.forest ? 0.5 : ter === Terrain.town ? 0.75 : 1;
   return HIT[kind] * (1 - g.weather.wind / 30) * (0.6 + 0.4 * lightAt(g.scenario, g.t)) * cover * (e.path.length ? 0.8 : 1);
 }

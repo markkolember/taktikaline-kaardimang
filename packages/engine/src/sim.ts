@@ -1,7 +1,8 @@
+import { within } from './area.js';
 import type { UnitType, Contact, DamageEntry, DigLevel, Drone, DroneKit, EventCode, FireTask, GameEvent, GameState, Graphic, Mission, Mode, Order, Pt, Scenario, Side, TeamPart, Unit, Vision, Weather } from './types.js';
 import { firstLook, lookAt, milsRad, postSoldier, stepFormation, type Post } from './formation.js';
 import { otherSide } from './types.js';
-import { CONCEAL, COVER, Terrain, isRoad, terrainAt } from './terrain.js';
+import { CONCEAL, COVER, Terrain, isRoad, landAt, terrainAt } from './terrain.js';
 import { UNITS, canEnter, speedsOn } from './units.js';
 import { armsOf, canShell, fireRange, loadOf, specOf } from './arms.js';
 import { findPath, footCost } from './path.js';
@@ -77,7 +78,7 @@ function armorFactor(g: GameState, from: Unit, t: Unit, d: number): number {
   // võitlejate relvadega jagu: kas mõni tankitõrjerelv ulatub; ilma nendeta teevad käsirelvad soomukile väga vähe
   if (at && !at.power) k = foe.tough * (at.reach ? spec.anti : NO_AT);
   if (spec.role === 'inf' && (at ? at.power > 0 : d <= CLOSE_AT)) {
-    const cls = terrainAt(g.scenario.terrain, from.x, from.y);
+    const cls = landAt(g.scenario.terrain, from.x, from.y);
     const alone = !t.cargo?.length && !g.units.some((x) => x.side === t.side && UNITS[x.type].dismounted && dist(x, t) <= ESCORT_RADIUS);
     k = foe.tough * (d <= CLOSE_AT && alone && (cls === Terrain.forest || cls === Terrain.town) ? 1.5 : 1);
   }
@@ -196,7 +197,7 @@ export function applyOrder(g: GameState, side: Side, order: Order, byAi = false)
   if (!(byAi && u.mission?.done) && (o.kind === 'mode' || o.kind === 'stop' || o.kind === 'move' || o.kind === 'mount' || o.kind === 'fire')) delete u.mission;
   switch (o.kind) {
     case 'mission': {
-      const to: Pt = [clamp(o.to[0], 0, g.scenario.width), clamp(o.to[1], 0, g.scenario.height)];
+      const to: Pt = within(g.scenario, o.to);
       u.route = [];
       if (!setPath(g, u, to)) { say(g, u, 'noRoute'); return false; }
       startMission(u, o.mission, to);
@@ -215,7 +216,7 @@ export function applyOrder(g: GameState, side: Side, order: Order, byAi = false)
       return true;
     // droonid
     case 'fpv': case 'isr':
-      return launch(g, u, o.kind, [clamp(o.to[0], 0, g.scenario.width), clamp(o.to[1], 0, g.scenario.height)], () => visibleTo(g, side));
+      return launch(g, u, o.kind, within(g.scenario, o.to), () => visibleTo(g, side));
     case 'drop': return orderDrop(g, u, () => visibleTo(g, side));
     // jagunemine ja ühinemine
     case 'split': {
@@ -254,7 +255,7 @@ export function applyOrder(g: GameState, side: Side, order: Order, byAi = false)
       return !!f && !g.fired.includes(f.id) && startFireTask(g, side, f);
     }
     case 'move': {
-      const to: Pt = [clamp(o.to[0], 0, g.scenario.width), clamp(o.to[1], 0, g.scenario.height)];
+      const to: Pt = within(g.scenario, o.to);
       u.fire = null;
       if (o.append && (u.path.length || u.route.length)) { u.route.push(to); return true; }
       u.route = [];
@@ -289,7 +290,9 @@ function firePlans(g: GameState, vis: Record<Side, Set<string>>) {
   }
 }
 
-export function setPath(g: GameState, u: Unit, to: Pt): boolean {
+export function setPath(g: GameState, u: Unit, aim: Pt): boolean {
+  // ala kujust välja jääv koht (ka plaani marsruudil): minnakse lähimasse kohta alal
+  const to = g.scenario.terrain.ring ? within(g.scenario, aim) : aim;
   // arvuti juhitav vastane valib tee oma lehe järgi: mis teid ja maastikku ta eelistab või väldib (doctrine.ts)
   // jalavägi eelistab metsa ja muud varju lagedale (path.ts footCost)
   const own = routeOf(g, u), ter = g.scenario.terrain, cost = onFoot(u) ? footCost(ter, u.pace === 'fast', own) : own;
@@ -307,7 +310,7 @@ export function visibleTo(g: GameState, side: Side): Set<string> {
   const mine = g.units.filter((u) => u.side === side);
   for (const e of g.units) {
     if (e.side === side) continue;
-    let k = CONCEAL[terrainAt(ter, e.x, e.y)] ?? 1;
+    let k = CONCEAL[landAt(ter, e.x, e.y)] ?? 1;
     // suuliek ja laskmise heli paljastavad ka pimedas
     if (e.firing) k = Math.max(k, 0.9 * Math.max(1, 0.6 / vf)) * 1.6;
     else if (e.path.length) k *= PACE[e.pace].conceal;
@@ -443,11 +446,11 @@ function move(g: GameState, dt: number) {
     if (isArmor(u)) u.face = Math.atan2(u.path[0][1] - u.y, u.path[0][0] - u.x);
     const spec = UNITS[u.type];
     let left = spec.speed * dt * PACE[u.pace].speed * (u.hp < 40 ? 0.7 : 1) * (1 - 0.7 * (u.supp / 100)) * obstacleAt(g, u) * followPace(g, u)
-      * (u.type === 'boat' ? 1 : weatherMove(g.weather, isRoad(terrainAt(ter, u.x, u.y)) && terrainAt(ter, u.x, u.y) !== Terrain.track));
+      * (u.type === 'boat' ? 1 : weatherMove(g.weather, isRoad(landAt(ter, u.x, u.y)) && landAt(ter, u.x, u.y) !== Terrain.track));
     while (left > 0 && u.path.length) {
       const [tx, ty] = u.path[0];
       const here = terrainAt(ter, u.x, u.y);
-      const mul = Math.max(0.05, speedsOn(ter, u.type)[here] || 0.05);
+      const mul = Math.max(0.05, speedsOn(ter, u.type)[landAt(ter, u.x, u.y)] || 0.05);
       const d = Math.hypot(tx - u.x, ty - u.y);
       const can = left * mul * climb(ter, u, tx, ty, d);
       if (d <= can) {
@@ -549,7 +552,7 @@ function minefields(g: GameState, dt: number, dmg: Hits) {
 
 /** Kui palju kahjust sihtmärgini jõuab: metsas relva enda väärtus, mujal maastiku oma. */
 function coverAt(ter: Scenario['terrain'], t: Unit, trees = COVER[Terrain.forest] as number): number {
-  const cls = terrainAt(ter, t.x, t.y);
+  const cls = landAt(ter, t.x, t.y);
   return cls === Terrain.forest ? trees : COVER[cls] ?? 1;
 }
 
@@ -708,7 +711,7 @@ export function fixUnit(g: GameState, f: Fix): boolean {
     return true;
   }
   if (f.to) {
-    const x = Math.max(0, Math.min(g.scenario.width, f.to[0])), y = Math.max(0, Math.min(g.scenario.height, f.to[1]));
+    const [x, y] = within(g.scenario, f.to);
     // uues kohas algab kõik puhtalt lehelt: vana teekond, tuleülesanne ja kaevik jäävad maha
     if (dist(u, { x, y }) > 1) Object.assign(u, { x, y, path: [], route: [], fire: null, dug: 0 }), delete u.mission, delete u.fight;
   }

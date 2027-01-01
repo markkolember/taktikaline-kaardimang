@@ -1,5 +1,5 @@
 import {
-  EYE, HOUSE_TOP, SEEN, SPOTTED, TREE_TOP, Terrain, blocks, heightAt, lineOfSight, sightline, terrainAt, viewshed,
+  EYE, HOUSE_TOP, SEEN, SPOTTED, TREE_TOP, Terrain, blocks, heightAt, lineOfSight, sightline, landAt, viewshed,
   type TerrainGrid, type Viewshed, type Weather,
 } from '@tkm/engine';
 import { t, type Key } from './i18n';
@@ -82,7 +82,7 @@ export function drawSketch(canvas: HTMLCanvasElement, o: Lookout, dir: number) {
     for (let i = dist.length - 1; i >= 0; i--) {
       const d = dist[i], x = o.x + dx * d, y = o.y + dy * d;
       if (!inside(x, y)) continue;
-      const cls = terrainAt(g, x, y), rise = heightAt(g, x, y) - eye, gy = yOf(rise, d);
+      const cls = landAt(g, x, y), rise = heightAt(g, x, y) - eye, gy = yOf(rise, d);
       ctx.fillStyle = paint(GROUND[cls] ?? GROUND[0], d); ctx.fillRect(px, gy, COL, H - gy);
       // harja joon seal, kus lähem maapind varjab kaugema
       if (gy < top - 0.5 && top !== Infinity) { ctx.fillStyle = paint([70, 78, 48], d); ctx.fillRect(px, gy, COL, 1); }
