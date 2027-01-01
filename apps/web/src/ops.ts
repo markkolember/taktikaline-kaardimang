@@ -42,7 +42,7 @@ export const canSetUp = (p: Plan, f: Plan['features'][number]) =>
 // --- Avamine: admini plaan ja selle peal poole oma kihid ---
 
 /** Käimasolev mäng valmis mängust: kes on kohal ja kas see on juba alanud. */
-export interface OpenGame { op: number; code: string; b: number; r: number; a: number; ai?: AiSide; started: boolean }
+export interface OpenGame { op: number; code: string; b: number; r: number; a: number; ai?: AiSide; started: boolean; expires: number; closed: boolean }
 export const listOps = () => api<{ ops: OpMeta[]; open: OpenGame[] }>('/api/ops');
 
 export async function openOp(id: number): Promise<Plan> {

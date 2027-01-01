@@ -81,6 +81,8 @@ interface Room {
   pub?: boolean;
   /** Valmis mäng, millest see tuba tehti: selle järgi leiavad pooled üksteist ilma koodita. */
   op?: number;
+  /** Kood tehti valmis mängule ette: tuba ootab kuni tähtajani ja võtab mängu viimase seisu, kui esimene mängija liitub. */
+  prep?: boolean;
 }
 /** Enne kahe arvuti mängu oli salvestatud mängus üks ülema otsus ilma pooleta: see kuulub poolele, mida juhib arvuti. */
 function oldCommand(c: any, ai?: Side[]): Room['command'] {
@@ -106,7 +108,7 @@ export interface GuestGame { code: string; name: string; until: number; ai?: AiS
 const PLAYERS_MAX = 60;
 /** Mäng liitumise loendis. `host` on looja konto, `mine` = kasutaja on selles mängus juba osalenud. */
 export interface JoinGame { code: string; name: string; host: number | null; b: number; r: number; a: number; ai?: AiSide; started: boolean; expires: number; pub: boolean; mine: boolean }
-export interface OpenGame { op: number; code: string; b: number; r: number; a: number; ai?: AiSide; started: boolean }
+export interface OpenGame { op: number; code: string; b: number; r: number; a: number; ai?: AiSide; started: boolean; expires: number; /** Liituda saab ainult koodiga. Nii näevad mängu loendis ainult selle looja ja admin. */ closed: boolean }
 
 /** Nii mitu kaadrit kogutakse, enne kui need andmebaasi kirjutatakse (vähem kirjutamist kettale). */
 const REPLAY_CHUNK = 24;
@@ -117,6 +119,8 @@ const TOM_SAVE_MS = 60_000;
 const TAKEOVER_MS = 60_000;
 /** Mängu säilitamise aeg tundides: vaikimisi ööpäev, kõige rohkem 90 päeva. */
 const DEFAULT_KEEP_H = 24, MAX_KEEP_H = 90 * 24;
+/** Ette tehtud kood kehtib nädala. */
+const PREP_KEEP_H = 7 * 24;
 
 /** Mängud, mida parajasti ei mängita: need ei ole mälus ega korduvalt kirjutatavas failis. */
 export interface GameStore {
@@ -304,7 +308,7 @@ export class Rooms {
     return room;
   }
 
-  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, jumpStop: r.jumpStop, expires: r.expires, op: r.op, pub: r.pub, tom: r.tom, rec: r.rec, who: r.who, names: r.names, started: r.started, sides: r.sides, hide: r.hide, command: r.command, game: serializeGame(r.game) }; }
+  private dump(r: Room) { return { code: r.code, host: r.host, speed: r.speed, recorded: r.recorded, jumpStop: r.jumpStop, expires: r.expires, op: r.op, pub: r.pub, prep: r.prep, tom: r.tom, rec: r.rec, who: r.who, names: r.names, started: r.started, sides: r.sides, hide: r.hide, command: r.command, game: serializeGame(r.game) }; }
 
   private load() {
     if (!this.file) return;
@@ -325,7 +329,7 @@ export class Rooms {
         code, game: parseGame(r.game), host: typeof r.host === 'number' ? r.host : null, players: new Set(),
         paused: true, speed: typeof r.speed === 'number' && SPEEDS.includes(r.speed) ? r.speed : 1,
         acc: 0, emptySince: Date.now(), dirty: false, autoAt: null, jumpTo: null, jumpStop: r.jumpStop !== false, recorded: r.recorded === true, expires: typeof r.expires === 'number' ? r.expires : Date.now() + DEFAULT_KEEP_H * 3600_000,
-        eyes: new Map(), ...(typeof r.op === 'number' ? { op: r.op } : {}), ...(typeof r.pub === 'boolean' ? { pub: r.pub } : {}), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [], names: Array.isArray(r.names) ? r.names.map(String) : [], ...(typeof r.started === 'number' ? { started: r.started } : {}), sides: parseSides(r.sides), hide: Array.isArray(r.hide) ? r.hide.filter((s: unknown) => s === 'b' || s === 'r') : [],
+        eyes: new Map(), ...(typeof r.op === 'number' ? { op: r.op } : {}), ...(typeof r.pub === 'boolean' ? { pub: r.pub } : {}), ...(r.prep === true ? { prep: true } : {}), tom: parseTomState(r.tom), rec: r.rec && Array.isArray(r.rec.frames) && this.opts.replay ? r.rec : null, who: Array.isArray(r.who) ? r.who : [], names: Array.isArray(r.names) ? r.names.map(String) : [], ...(typeof r.started === 'number' ? { started: r.started } : {}), sides: parseSides(r.sides), hide: Array.isArray(r.hide) ? r.hide.filter((s: unknown) => s === 'b' || s === 'r') : [],
         command: oldCommand(r.command, r.game?.ai),
       };
     } catch (e) {
@@ -337,13 +341,15 @@ export class Rooms {
   /** Mängud, millega kasutaja saab liituda: avalikud ja need, kus ta juba osaleb. */
   list(user: number): JoinGame[] {
     const now = Date.now();
-    return [...this.rooms.values()].filter((r) => !r.game.over && r.expires > now && (r.pub || r.who.includes(user))).map((r) => ({
-      code: r.code, name: r.game.scenario.name, host: r.host, ...this.peers(r), started: r.game.t > 0 || (!!r.tom && r.tom.phase !== 'wait'), expires: r.expires, pub: r.pub === true, mine: r.who.includes(user) }));
+    return [...this.rooms.values()].filter((r) => !r.game.over && r.expires > now && (r.pub || r.who.includes(user) || (r.prep && r.host === user))).map((r) => ({
+      code: r.code, name: r.game.scenario.name, host: r.host, ...this.peers(r), started: r.game.t > 0 || (!!r.tom && r.tom.phase !== 'wait'), expires: r.expires, pub: r.pub === true, mine: r.who.includes(user) || r.host === user }));
   }
-  /** Mängud, mis on tehtud valmis mängust ja mida parajasti mängitakse. Privaatset ei näidata. */
-  open(): OpenGame[] {
-    return [...this.rooms.values()].filter((r) => r.op !== undefined && r.pub !== false && r.players.size && !r.game.over).map((r) => ({ op: r.op!, code: r.code, ...this.peers(r), started: r.game.t > 0 || (!!r.tom && r.tom.phase !== 'wait') }));
+  /** Mängud, mis on tehtud valmis mängust: kõigile need, mida parajasti mängitakse ja mis pole privaatsed; loojale ja adminile ka ootavad ja privaatsed koos koodiga. */
+  open(user: number, admin: boolean): OpenGame[] {
+    const now = Date.now();
+    return [...this.rooms.values()].filter((r) => r.op !== undefined && !r.game.over && r.expires > now && (admin || r.host === user || (r.pub !== false && r.players.size))).map((r) => ({ op: r.op!, code: r.code, ...this.peers(r), started: this.began(r), expires: r.expires, closed: r.pub === false }));
   }
+  private began(r: Room) { return r.game.t > 0 || (!!r.tom && r.tom.phase !== 'wait'); }
 
   get size() { return this.rooms.size; }
 
@@ -579,6 +585,24 @@ export class Rooms {
     this.broadcast(room);
   }
 
+  // --- Liitumiskood valmis mängule enne, kui keegi seda mängima hakkab ---
+
+  /** Teeb valmis mängule koodi. Keegi ei ole veel sees ja aeg seisab, kuni mängu looja või admin selle käivitab. */
+  prepare(op: number, user: number): { code: string; expires: number } {
+    const code = this.newCode();
+    const room: Room = {
+      code, ...this.fromReady(op), host: user, players: new Set(), paused: true, speed: 1, acc: 0, emptySince: Date.now(), dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
+      expires: expiry(PREP_KEEP_H), eyes: new Map(), op, pub: false, prep: true, rec: this.opts.replay ? newRecorder() : null, who: [], names: [], sides: {}, command: null,
+    };
+    this.rooms.set(code, room);
+    return { code, expires: room.expires };
+  }
+  private fromReady(op: number): Pick<Room, 'game' | 'tom' | 'hide'> {
+    if (!this.opts.loadOp) throw new Error('noOp');
+    const { scenario, tom, planned } = this.opts.loadOp(op, true);
+    return { game: createGame({ ...scenario }, []), tom: tom ? newTom(tom.set, tom.plan) : null, hide: [...(planned ?? [])] };
+  }
+
   // --- Vastase ülem: reeglid valivad variandi kohe, sisse lülitatud keelemudel võib selle enne lahingu algust asendada ---
 
   private planEnemy(room: Room, side: Side) {
@@ -622,7 +646,7 @@ export class Rooms {
     const name = raw.trim().slice(0, 80);
     if (!name) throw new Error('noName');
     // järelarutelu salvestis jääb algse mängu juurde
-    this.opts.snaps.put(p.account.id, name, Math.round(room.game.t / 60), JSON.stringify({ ...this.dump(room), op: undefined, pub: undefined, rec: null, who: [], names: [], started: undefined, recorded: false }));
+    this.opts.snaps.put(p.account.id, name, Math.round(room.game.t / 60), JSON.stringify({ ...this.dump(room), op: undefined, pub: undefined, prep: undefined, rec: null, who: [], names: [], started: undefined, recorded: false }));
     this.send(p.ws, { t: 'saved', name });
   }
 
@@ -714,7 +738,11 @@ export class Rooms {
     // lõppenud mängu näeb ainult see, kes selles osales
     if (!room || (room.game.over && !account.admin && !room.who.includes(account.id))) { this.wrong.hit(key); throw new Error('noGame'); }
     if (account.guest && !room.who.includes(account.id) && room.who.length >= PLAYERS_MAX) throw new Error('gameFull');
+    // pärast koodi tegemist võis mängu juht valmis mängu veel muuta: esimene liituja saab viimase seisu
+    const first = room.prep && !room.who.length;
+    if (first) Object.assign(room, this.fromReady(room.op!));
     const p = this.addPlayer(ws, account, room, role, lead);
+    if (first) this.opts.orders?.fromOp(room.op!, code, !!room.tom);
     this.sendJoined(room, p);
     this.sendPeers(room);
     this.broadcast(room);
@@ -886,8 +914,8 @@ export class Rooms {
     this.lastTick = now;
     this.sendTick = (this.sendTick + 1) % this.sendEvery;
     for (const room of this.rooms.values()) {
-      // aegunud mäng suletakse, 2 tundi tühjana seisnud mäng pannakse hoidlasse (sealt saab sama koodiga jätkata)
-      if (now >= room.expires || (room.emptySince && now - room.emptySince > 2 * 60 * 60_000)) { this.park(room); if (now >= room.expires && !room.game.over) this.opts.onEnd?.(room.code); continue; }
+      // aegunud mäng suletakse, 2 tundi tühjana seisnud mäng pannakse hoidlasse (sealt saab sama koodiga jätkata); ette tehtud kood jääb mängijaid ootama
+      if (now >= room.expires || (room.emptySince && !(room.prep && !this.began(room)) && now - room.emptySince > 2 * 60 * 60_000)) { this.park(room); if (now >= room.expires && !room.game.over) this.opts.onEnd?.(room.code); continue; }
       if (room.autoAt !== null && now >= room.autoAt) this.updateAuto(room);
       if (room.tom && tomPlanning(room.tom.phase)) {
         // planeerimise ajal käib ainult kell; nulli jõudes loeb see edasi üle läinud aega

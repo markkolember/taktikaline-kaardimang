@@ -74,7 +74,9 @@ export class Api {
   readonly ops: Ops;
   /** Kutsutakse, kui struktuur muutub (mängutoad arvutavad käsuõigused ümber). */
   /** Käimasolevad mängud, mille saab valmis mängude loendist valida (rooms.ts). */
-  openGames: () => OpenGame[] = () => [];
+  openGames: (user: number, admin: boolean) => OpenGame[] = () => [];
+  /** Liitumiskood valmis mängule (rooms.ts). */
+  prepareGame: (op: number, user: number) => { code: string; expires: number } = () => { throw new HttpError(404, 'noOp'); };
   /** Mäng, kuhu külaline selle koodiga pääseb (rooms.ts). */
   guestGame: (code: string, guest: number | null) => GuestGame | null = () => null;
   /** Valed koodid: ühelt aadressilt ja kogu serveris. */
@@ -652,7 +654,8 @@ export class Api {
 
       // ------------------------------------------------ operatsioonid: admini algplaan ja poolte plaanid (ops.ts)
       if (route === 'GET /api/games') return send(200, { games: this.joinGames(need().id).map(({ host, ...g }) => ({ ...g, by: shortName((host !== null && this.db.userById(host)?.username) || '') })) });
-      if (route === 'GET /api/ops') { const ops = this.ops.list(need().admin), seen = new Set(ops.map((o) => o.id)); return send(200, { ops, open: this.openGames().filter((g) => seen.has(g.op)) }); }
+      if (route === 'POST /api/ops/code') { const u = need(); if (!u.admin) throw new HttpError(403, 'adminOnly'); const id = Number((await body(req)).id); try { return send(200, this.prepareGame(id, u.id)); } catch (e) { throw new HttpError(404, (e as Error).message); } }
+      if (route === 'GET /api/ops') { const u = need(), ops = this.ops.list(u.admin), seen = new Set(ops.map((o) => o.id)); return send(200, { ops, open: this.openGames(u.id, u.admin).filter((g) => seen.has(g.op)) }); }
       if (path.startsWith('/api/ops/') && method === 'POST') {
         const u = need();
         const b = await body(req, 2 * PLAN_MAX);
