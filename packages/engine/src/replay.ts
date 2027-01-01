@@ -4,6 +4,7 @@ import { CONTACT_TTL, createGame, heardBy, ownDamage, totalScore, visibleTo, typ
 import { UNITS } from './units.js';
 import { firesOf, scenarioForSide } from './brief.js';
 import { distToLine, isWork, shelterAt } from './works.js';
+import { holdRoutes } from './commander.js';
 import { rootOf } from './teams.js';
 import { allUnits } from './transport.js';
 import { DRONE_HEARD } from './drones.js';
@@ -211,10 +212,12 @@ export function gameAt(r: Replay, t: number, ai: Side[]): GameState {
     const m = meta.get(id), root = m && plan.get(rootOf({ id, part: m.part }));
     if (!m || !root) return [];
     gone.delete(root.id);
+    const { fallTo: _fallTo, ...base } = root;
     const passed = r.frames.slice(0, i + 1).flatMap((k) => k.u.filter((u) => u[0] === id)), p = r.scenario.units.find((u) => u.id === root.id)!;
     const next = p.route.reduce((n, q, k) => (k === n && passed.some((u) => Math.hypot(u[1] - q[0], u[2] - q[1]) <= REACHED_M) ? n + 1 : n), 0);
-    return [{ ...structuredClone(root), id, name: m.name, strength: m.strength, ...(m.part ? { part: m.part } : {}), x, y, hp, supp, ammo, dug: dug / 100, route: structuredClone(p.route.slice(next)) }];
+    return [{ ...structuredClone(base), id, name: m.name, strength: m.strength, ...(m.part ? { part: m.part } : {}), x, y, hp, supp, ammo, dug: dug / 100, route: structuredClone(p.route.slice(next)) }];
   });
+  holdRoutes(g);
   g.dead = [...gone].map((id) => plan.get(id)!).map((u) => ({ id: u.id, side: u.side, type: u.type, name: u.name, t: f.t, strength: u.strength! }));
   g.control = { ...g.control, ...f.c };
   g.score = { b: f.p[0], r: f.p[1] };

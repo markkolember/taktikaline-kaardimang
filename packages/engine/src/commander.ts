@@ -93,9 +93,26 @@ export function withAiMode(sc: Scenario, sides: Side[]): Scenario {
 
 /** Tüüpskeemid, mille järgi jäädakse kohale (schemes.ts): varitsus, varjestus ja kaitse kaevikutes. */
 const STAY_MARKS = ['t_ambush', 't_screen', 't_guard', 't_block', 'trench'];
+/** Viivituse skeemi nool, mille suunas üksus oma marsruudil taganeb. */
+const delayMarks = (sc: Scenario, side: Side) => (sc.graphics ?? []).filter((g) => g.gtype === 't_delay' && !g.est && g.color === side && g.pts.length > 1);
+/** Viivituse skeemiga üksused ei lähe taha kohe mängu algul: nende marsruut jääb ootele, kuni vastane peale surub (ai.ts). */
+export function holdRoutes(g: Pick<GameState, 'scenario' | 'ai' | 'units'>) {
+  for (const side of g.ai) {
+    const marks = delayMarks(g.scenario, side);
+    if (marks.length) for (const u of g.units) {
+      const end = u.route.at(-1);
+      if (u.side !== side || !end) continue;
+      const x = end[0] - u.x, y = end[1] - u.y;
+      // ainult tagasitee: edasi või kõrvale viiv marsruut täidetakse nagu ikka
+      if (!marks.some(({ pts: [a, b] }) => { const ax = b[0] - a[0], ay = b[1] - a[1]; return x * ax + y * ay > 0.7 * Math.hypot(x, y) * Math.hypot(ax, ay); })) continue;
+      u.fallTo = u.route; u.route = [];
+    }
+  }
+}
 /** Ainult tüüptaktika: ülem ei vali midagi, tegevus tuleb kaardile pandud skeemist või sellest, kas eesmärk on juba käes. */
 export function sheetCommand(sc: Scenario, side: Side): Command {
   const level = sc.aiLevel ?? 'normal', inf = sc.units.filter((u) => u.side === side && UNITS[u.type].role === 'inf');
+  if (delayMarks(sc, side).length) return { coa: 'delay', why: 'Ainult tüüptaktika: viivituse skeem, järgmisele joonele minnakse vastase survel.', by: 'rules', level, stay: true };
   const dug = inf.filter((u) => u.dugIn || (u.dig ?? 0) >= 2).length * 2 > inf.length;
   if (dug || sc.graphics?.some((g) => !g.est && g.color === side && STAY_MARKS.includes(g.gtype))) return { coa: 'defend', why: 'Ainult tüüptaktika: üksused jäävad kaardile pandud skeemi järgi kohale.', by: 'rules', level, stay: true };
   return situation(sc, side).holding ? { coa: 'defend', why: 'Ainult tüüptaktika: eesmärk on käes, seda hoitakse.', by: 'rules', level } : { coa: 'attack', why: 'Ainult tüüptaktika: rünnak eesmärgile tüüptaktika järgi.', by: 'rules', level };

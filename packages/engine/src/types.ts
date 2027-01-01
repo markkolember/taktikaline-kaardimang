@@ -352,6 +352,8 @@ export interface Unit extends UnitPlan {
   /** Kes viimati tema pihta tulistas (enesekaitse jaoks). */
   attackedBy: string[];
   home: Pt;
+  /** Arvuti juhitava poole viivituse skeem: tee järgmisele joonele, kuhu minnakse alles vastase survel (commander.ts holdRoutes). */
+  fallTo?: Pt[];
   /** On alguspunktist ära liikunud (startpoints.ts). */
   gone?: true;
   /** Allesjäänud suitsugranaadid. */

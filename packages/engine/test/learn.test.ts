@@ -116,4 +116,24 @@ describe('mille järgi arvuti tegutseb', () => {
     expect(moved(mark('r'))).toBeLessThan(50);
     expect(moved(sheet())).toBeGreaterThan(300);
   }, 30_000);
+
+  it('viivituse skeem: üksus hoiab joont ja läheb järgmisele alles vastase survel, masin koos jaoga', () => {
+    const back: Pt = [4600, 2500], delay = (blue: number, ch: Partial<Scenario> = {}) => sheet({
+      units: [{ ...unit('r1', 'r', 3800, 2500), org: 'r.1.1.1', route: [back] }, { ...unit('rv', 'r', 3850, 2520), type: 'mtlb', org: 'r.1.1.1', route: [[4650, 2520]] }, { ...unit('b1', 'b', blue, 2500), roe: 'hold' }, unit('b2', 'b', 200, 4800)],
+      graphics: [{ id: 'g', gtype: 't_delay', color: 'r', label: '', pts: [[3800, 2500], [4500, 2500]] }], ...ch });
+    const run = (sc: Scenario, sec: number, coa?: CourseId) => { const g = createGame(sc, ['r']); g.command = { r: coa ? { coa, why: '', by: 'rules', level: 'hard' } : sheetCommand(sc, 'r') }; for (let i = 0; i < sec; i++) step(g, 1); return g; };
+    const at = (g: ReturnType<typeof run>, id: string) => g.units.find((u) => u.id === id)!;
+    expect(sheetCommand(delay(300), 'r')).toMatchObject({ coa: 'delay', stay: true });
+    const calm = run(delay(300), 900);
+    for (const id of ['r1', 'rv']) expect(Math.hypot(at(calm, id).x - at(calm, id).home[0], at(calm, id).y - at(calm, id).home[1]), id).toBeLessThan(50);
+    const push = run(delay(3600), 900);
+    for (const id of ['r1', 'rv']) if (at(push, id)) expect(at(push, id).x, id).toBeGreaterThan(4400);
+    expect(at(push, 'rv') ?? at(push, 'r1')).toBeDefined();
+    // edasi viivat marsruuti ootele ei panda ja mängija poolel jääb kõik endiseks
+    const g0 = createGame(delay(300, { units: [{ ...unit('r1', 'r', 3800, 2500), route: [[3000, 2500]] }, unit('b1', 'b', 300, 2500)] }), ['r']);
+    expect(g0.units[0].route).toHaveLength(1);
+    expect(createGame(delay(300), []).units[0].route).toHaveLength(1);
+    // kui AI valib rünnaku, siis skeemi tagasitee ei kehti
+    expect(at(run(delay(300), 600, 'attack'), 'r1').x).toBeLessThan(3800);
+  }, 30_000);
 });

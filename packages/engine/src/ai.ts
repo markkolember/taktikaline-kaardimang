@@ -94,7 +94,24 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     }
 
     if (column.has(u.id)) continue;
-    if (riders.includes(u) && ride(g, u, goals, riders, known, order)) continue;
+    // viivituse skeem: järgmisele joonele minnakse siis, kui vastane on lähedal või kaotused kasvavad; masin läheb koos oma jaoga
+    if (u.fallTo && g.ai.includes(side)) {
+      if (course !== 'delay') delete u.fallTo;
+      else {
+        const squad = u.org ? units.filter((x) => x.org === u.org && UNITS[x.type].role === 'inf') : [];
+        if (!(squad.length ? squad : [u]).some((x) => !x.fallTo || pressed(x, seen, specOf(g.scenario, x.type).range))) { if (spec.role === 'inf' && u.digTo < 2) order({ kind: 'dig', unitId: u.id, level: 2 }); continue; }
+        const way = u.fallTo;
+        delete u.fallTo;
+        if (lv.smoke && recentFire && u.smoke > 0) order({ kind: 'smoke', unitId: u.id });
+        way.forEach((to, i) => order({ kind: 'move', unitId: u.id, to, append: i > 0 }));
+        // edaspidi on see tema koht: siit enam tagasi vanale joonele ei minda
+        u.home = [...way.at(-1)!];
+        continue;
+      }
+    }
+    // pooleli tagasitõmbumist ei katkestata selleks, et tulistama jääda
+    if (stay && course === 'delay' && busy && headingTo(u, home)) continue;
+    if (!stay && riders.includes(u) && ride(g, u, goals, riders, known, order)) continue;
     // tühi veok lahingusse ei lähe
     if (spec.role === 'truck' && !u.cargo?.length) continue;
 
@@ -235,6 +252,12 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     } else if (open) search(g, u, o, order);
     pace();
   }
+}
+
+/** Kas vastane on viivitavale üksusele liiga lähedal. */
+function pressed(u: Unit, seen: Contact[], range: number): boolean {
+  const foe = nearest(u, seen), d = foe ? dist(u, foe) : Infinity;
+  return d < range * 0.6 || (u.hp < 70 && d < range);
 }
 
 /** Kiirelt, kui vastast pole lähedal teada; luure läheb kontakti lähedal varjatult. */
