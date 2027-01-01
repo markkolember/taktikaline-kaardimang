@@ -1453,7 +1453,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await press('.layerpick > button');
     await page.evaluate((c: number[]) => { document.body.classList.add('hide-left', 'hide-right'); const m = (window as any).tkm.map; m.resize(); m.jumpTo({ center: c, zoom: 12.6 }); }, at(0.5, 0.5));
     const level = (cls: number) => page.locator(`#passbox [data-cls="${cls}"] b`).textContent();
-    expect([await level(3), await level(1), await level(2), await level(9), await level(8)]).toEqual(['läbimatu', 'läbitav, 3,5 km/h', 'aeglane, 2,3 km/h', 'aeglane, 2,3 km/h', 'läbitav, 5,5 km/h']);
+    expect([await level(3), await level(1), await level(2), await level(9), await level(8)]).toEqual(['läbimatu', 'läbitav, 3,5 km/h', 'aeglane, 2,3 km/h', 'aeglane, 0,8 km/h', 'läbitav, 5,5 km/h']);
     await press('[data-pawho="cv90"]');
     expect([await level(3), await level(1), await level(2), await level(9), await level(5)]).toEqual(['läbimatu', 'läbimatu', 'läbimatu', 'läbimatu', 'läbitav, 52 km/h']);
     // aken mahub kaardile ja nupud ei ulatu aknast välja

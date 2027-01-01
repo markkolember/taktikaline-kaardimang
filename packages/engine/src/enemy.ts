@@ -170,7 +170,9 @@ export function withGo(g: TerrainGrid, go: GoSet | undefined): TerrainGrid {
   if (!go) return g;
   return { ...g, go: Object.fromEntries(Object.entries(go).map(([type, own]) => {
     const base = UNITS[type as UnitType].terrainSpeed;
-    return [type, base.map((v, i) => { const land = landOf(i), n = land && own?.[land]; return n === undefined ? v : n / 100; })];
+    return [type, base.map((v, i) => { const land = landOf(i), n = land && own?.[land]; if (n === undefined) return v;
+      // raba muutub soo väärtusega samas suhtes: jalgsi jääb raba soost aeglasemaks
+      return i === Terrain.bog && base[Terrain.swamp] > 0 ? (v * n) / 100 / base[Terrain.swamp] : n / 100; })];
   })) };
 }
 

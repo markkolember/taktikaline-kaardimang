@@ -14,7 +14,7 @@ export const Terrain = {
   smallRoad: 6,
   gravel: 7,
   track: 8,
-  /** Raba. Liigutakse nagu soos; vanemates plaanides on raba soo sees. */
+  /** Raba. Jalgsi palju aeglasem kui soo (units.ts BOG_KMH), muus nagu soo; vanemates plaanides on raba soo sees. */
   bog: 9,
   /** Väljaspool mänguala kuju (area.ts). Faili seda ei salvestata; number on teistest kaugel, et uued klassid saaksid järge. */
   outside: 255,
@@ -24,7 +24,7 @@ export type TerrainClass = (typeof Terrain)[keyof typeof Terrain];
 export const TERRAIN_NAMES = ['Lage maa', 'Mets', 'Soo', 'Vesi', 'Asula', 'Suur tee', 'Väike tee', 'Kruusatee', 'Metsarada', 'Raba'] as const;
 
 export const isRoad = (cls: number) => cls >= Terrain.road && cls <= Terrain.track;
-/** Soo või raba: liikumisel, kaevumisel ja hindamisel kehtib mõlemale sama. */
+/** Soo või raba: kaevumisel ja maastiku hindamisel kehtib mõlemale sama. */
 export const isMire = (cls: number) => cls === Terrain.swamp || cls === Terrain.bog;
 
 /** Kui palju maastik vähendab sihtmärgile tekitatud kahju (1 = katteta). */
