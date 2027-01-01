@@ -121,6 +121,86 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 60_000);
 
+  // Markko 2027-01-01: igal väljal on i. Märk ei tohi katta nuppu, välja teksti ega nime, ka telefonis.
+  it.each([[1400, 900], [390, 844]])('igal nähtaval väljal on i-selgitus ja see ei kata midagi, ekraan %i x %i', async (width, height) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }), errors: string[] = [], seen = new Set<string>();
+    ctx.setDefaultTimeout(8000);
+    const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], tri = [mid, [mid[0] + 0.002, mid[1]], [mid[0] + 0.002, mid[1] + 0.002]];
+    const unit = (id: string, more: object) => ({ id, kind: 'symbol', layer: 'l', key: 'inf', aff: 'F', echelon: 'B', hq: false, pos: mid, designation: id, higher: '', info: '', roster: ['sl', 'rifle'], route: [], roe: 'hold', ...more });
+    const line = (id: string, gtype: string) => ({ id, kind: 'graphic', layer: 'l', gtype, color: 'b', up: true, label: id, coords: tri });
+    const brief = { ...emptyBrief(), timeline: [{ id: 't', start: 600, end: 660, text: 'Algus', who: '1. jagu', indirect: false }], drones: [{ id: 'd', kind: 'fpv', task: '', pos: '', channel: '', time: '', line: '', notify: '', about: '', freq: '', stream: '', alt: '' }],
+      fires: ['time', 'enemy'].map((kind) => ({ id: kind, name: kind, unit: '', to: [0, 0], shell: 'smoke', rounds: 2, trigger: kind === 'time' ? { kind, at: 10 } : { kind, r: 200 }, what: '', why: '', end: '' })) };
+    await ctx.request.post(`${base}/api/login`, { data: { username: 'test', password: 'test' } }); await ctx.request.post(`${base}/api/password/keep`, { data: {} });
+    await ownAdmin(ctx, `margid${width}`);
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...base0, name: 'Selgitused', weatherMode: 'fixed', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', briefs: { ab: brief, b: brief }, tom: { ...base0.tom, on: true },
+      features: [unit('sinine', {}), unit('oletus', { aff: 'H', est: 'b', pos: tri[1] }), line('ALA', 'area'), line('PIIR', 'boundary'), line('JOON', 'phase')] }));
+    const look = async (page: any, name: string) => {
+      await page.waitForTimeout(150);
+      const r = await page.evaluate(() => {
+        const out: string[] = [], rect = (x: Element | Range) => x.getBoundingClientRect(), hit = (a: DOMRect, b: DOMRect) => b.width > 0 && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        // keritav loend ja kinnitatud alumine rida on eri kihid: kerimisel võib sisu rea alla minna
+        const layer = (x: Element | null) => { for (; x; x = x.parentElement) { const c = getComputedStyle(x); if (c.position === 'sticky' || /auto|scroll/.test(c.overflowY)) break; } return x; };
+        const all = [...document.querySelectorAll<HTMLElement>('.info[data-auto], .zoompop .info')].filter((i) => i.getClientRects().length);
+        for (const i of all) {
+          const a = rect(i), over = i.classList.contains('over') ? i.nextElementSibling : null, near = i.closest('label, .row, .two, .card, .chips, tr, .acts, .kitrow, h3, h4, .zh')?.parentElement ?? i.parentElement!, mine = layer(i);
+          for (const x of near.querySelectorAll<HTMLElement>('button, input, select, textarea, .info')) if (x !== i && x !== over && hit(a, rect(x)) && layer(x) === mine && x.checkVisibility()) out.push(`i „${i.dataset.head}“ katab: ${x.outerHTML.slice(0, 80)}`);
+          if (over) { const b = rect(over); if (a.left < b.left || a.right > b.right || a.top < b.top || a.bottom > b.bottom || parseFloat(getComputedStyle(over).paddingRight) < b.right - a.left) out.push(`i „${i.dataset.head}“ ei ole välja vabas servas`); }
+          const walk = document.createTreeWalker(near, NodeFilter.SHOW_TEXT);
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.nodeValue!.trim() && !i.contains(n) && !n.parentElement!.closest('option') && layer(n.parentElement) === mine && n.parentElement!.checkVisibility()) { const q = document.createRange(); q.selectNodeContents(n); if ([...q.getClientRects()].some((b) => hit(a, b))) out.push(`i „${i.dataset.head}“ katab kirja „${n.nodeValue!.trim().slice(0, 40)}“`); }
+          if (a.width < 14 || a.height < 14) out.push(`i „${i.dataset.head}“ on kokku surutud`);
+        }
+        return { out, missing: (window as any).tkmNoInfo() as string[], keys: all.map((i) => i.dataset.info!) };
+      });
+      expect.soft(r.missing, `${name}: i puudub`).toEqual([]); expect.soft(r.out, name).toEqual([]);
+      for (const k of r.keys) seen.add(k);
+      if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/i-${name}-${width}.png` });
+    };
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    const go = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await page.goto(base); await page.waitForSelector('.lcol .lbody', { state: 'attached' }); await page.waitForTimeout(800);
+    for (let i = 0; i < 120 && await page.evaluate(() => { const b = document.querySelector<HTMLElement>('.lcol.c-b [data-sec][aria-expanded="false"], #right [data-sec][aria-expanded="false"]'); b?.click(); return !!b; }); i++) await page.waitForTimeout(20);
+    await look(page, 'menuud');
+    if (process.env.PILT && width > 1000) for (const s of ['ord', 'own', 'env', 'foe', 'time', 'fire', 'pos']) { await page.locator(`.c-b [data-s="${s}"]`).first().evaluate((e: HTMLElement) => e.scrollIntoView()); await page.screenshot({ path: `${process.env.PILT}/i-vasak-${s}.png` }); }
+    if (process.env.PILT && width > 1000) for (const s of ['players', 'games', 'templates', 'layers', 'area', 'rules', 'tomset', 'config']) { await page.locator(`#right [data-s="${s}"]`).first().evaluate((e: HTMLElement) => e.scrollIntoView()); await page.screenshot({ path: `${process.env.PILT}/i-parem-${s}.png` }); }
+    // i avab selgituse ega muuda välja enda väärtust; teksti keskel kirjutades jääb väli samaks
+    const was = await page.isChecked('#gFriendly');
+    await page.locator('label:has(#gFriendly) .info').evaluate((e: HTMLElement) => e.click());
+    expect(await page.locator('.infopop').textContent()).toContain('ootavad nad käsku'); expect(await page.isChecked('#gFriendly')).toBe(was);
+    await page.keyboard.press('Escape');
+    for (const s of ['fires', 'drones']) { await go(`[data-sheet="${s}"]`); await look(page, s); }
+    await go('#sheet [data-close]');
+    // valitud märk ja joonis, tingmärkide aken, kihid, suum
+    for (const id of ['sinine', 'oletus', 'ALA']) { await page.evaluate((f: string) => { const b = document.querySelector<HTMLElement>('#left [data-upgo]')!; b.dataset.upgo = f; b.click(); }, id); await look(page, `valitud-${id}`); }
+    await go('.zoomlevel > button'); await look(page, 'suum'); await go('.zoomlevel > button');
+    const layers = '.layerpick:not(.placefind) > button'; await go(layers); await look(page, 'kihid'); await go(layers);
+    await go('[data-ms="showF"]'); await look(page, 'omad');
+    // aknad
+    for (const [sel, name] of [['#gStart', 'uus-mang'], ['#fOps', 'mangud'], ['#fSrvList', 'plaanid']]) {
+      await go(sel); await page.waitForSelector('dialog[open]');
+      if (name === 'uus-mang') await go('[data-pm="ah"]');
+      await page.evaluate(() => document.querySelectorAll('dialog details').forEach((d) => d.setAttribute('open', ''))); await look(page, name);
+      await page.evaluate(() => document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((d) => d.close()));
+    }
+    // haldus ja taktikalehed
+    const hal = await ctx.newPage(); hal.on('pageerror', (e: Error) => errors.push(e.message));
+    await hal.goto(`${base}/haldus.html`); await hal.click('[data-hs="r"]'); await hal.locator('[data-p="key:motor"].on').waitFor();
+    for (const x of ['str', 'arms', 'tac']) { await hal.click(`[data-t="${x}"]`); await look(hal, `haldus-${x}`); }
+    await hal.click('[data-do="sheets"]'); await hal.waitForSelector('#tac_march'); await look(hal, 'kolonn');
+    await hal.click('dialog [data-t="battle"]'); await look(hal, 'rivi'); await hal.click('dialog [data-t="march"]'); await look(hal, 'kolonn2');
+    // lahing ja mängu juhi vaade
+    await go('#gStart'); await page.waitForSelector('#ngGo'); await go('[data-pm="aa"]'); await look(page, 'arvutid');
+    // sisselogimine, koodiga liitumine ja admini aken
+    const out = await browser.newContext({ viewport: { width, height } }), gate = await out.newPage(); await gate.goto(base); await gate.waitForSelector('#aUser'); await look(gate, 'sisse'); await out.close();
+    const first = await ctx.newPage(); await first.addInitScript(() => localStorage.removeItem('tkm-role')); await first.goto(base);
+    await first.waitForSelector('#gate [data-side="admin"]'); await look(first, 'pool'); await first.click('#gate [data-side="admin"]'); await first.waitForSelector('#lrnOn'); await look(first, 'admin');
+    expect(seen.size).toBeGreaterThan(90);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 120_000);
+
   // Markko 2026-12-28: lihtne mängujuhend küsimärgi taga ülaservas. Küsimärk ei tohi ülariba nuppe katta ja „Näita“ peab õige koha päriselt nähtavale tooma.
   it.each([[1500, 900], [1100, 700], [950, 700], [390, 844], [320, 640]])('mängujuhend: küsimärk ei kata midagi ja „Näita“ avab õige koha, ekraan %i x %i', async (width, height) => {
     const errors: string[] = [];
