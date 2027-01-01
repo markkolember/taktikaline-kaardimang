@@ -81,6 +81,26 @@ export function ruleCommand(sc: Scenario, side: Side): Command {
   return s.cover[coa] > s.cover.attack + 0.25 ? pick(coa, 'Sellelt tiivalt on lähenemistee kõige varjatum.') : pick('attack', 'Otsetee on sama varjatud kui tiivad ja lühem.');
 }
 
+// --- Mille järgi arvuti tegutseb: tüüptaktika, oma valik või mõlemad ---
+
+/** Arvuti juhitavate poolte taktika valitud viisi järgi. Teise poole seadeid see ei muuda. */
+export function withAiMode(sc: Scenario, sides: Side[]): Scenario {
+  if (!sides.length || (sc.aiMode !== 'ai' && sc.aiMode !== 'sheet')) return sc;
+  if (sc.aiMode === 'ai') return { ...sc, doctrine: Object.fromEntries(Object.entries(sc.doctrine ?? {}).filter(([s]) => !sides.includes(s as Side))) };
+  // ainult tüüptaktika: ka taktikalehest ei kalduta kõrvale
+  return { ...sc, tactics: sc.tactics && Object.fromEntries(Object.entries(sc.tactics).map(([s, t]) => [s, sides.includes(s as Side) ? { ...t, style: 'book' as const } : t])) };
+}
+
+/** Tüüpskeemid, mille järgi jäädakse kohale (schemes.ts): varitsus, varjestus ja kaitse kaevikutes. */
+const STAY_MARKS = ['t_ambush', 't_screen', 't_guard', 't_block', 'trench'];
+/** Ainult tüüptaktika: ülem ei vali midagi, tegevus tuleb kaardile pandud skeemist või sellest, kas eesmärk on juba käes. */
+export function sheetCommand(sc: Scenario, side: Side): Command {
+  const level = sc.aiLevel ?? 'normal', inf = sc.units.filter((u) => u.side === side && UNITS[u.type].role === 'inf');
+  const dug = inf.filter((u) => u.dugIn || (u.dig ?? 0) >= 2).length * 2 > inf.length;
+  if (dug || sc.graphics?.some((g) => !g.est && g.color === side && STAY_MARKS.includes(g.gtype))) return { coa: 'defend', why: 'Ainult tüüptaktika: üksused jäävad kaardile pandud skeemi järgi kohale.', by: 'rules', level, stay: true };
+  return situation(sc, side).holding ? { coa: 'defend', why: 'Ainult tüüptaktika: eesmärk on käes, seda hoitakse.', by: 'rules', level } : { coa: 'attack', why: 'Ainult tüüptaktika: rünnak eesmärgile tüüptaktika järgi.', by: 'rules', level };
+}
+
 /** Mängu käimasolev variant, ainult arvuti juhitaval poolel. */
 export const courseOf = (g: GameState, side: Side): CourseId | undefined => (g.ai.includes(side) ? g.command?.[side]?.coa : undefined);
 

@@ -1969,4 +1969,22 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await ctx.close();
   }, 60_000);
+
+  it.each([[1100, 800], [390, 844]])('mängu alustades saab valida, kas punast juhib tüüptaktika, AI või mõlemad, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`viis${width}`, width, height, true), errors: string[] = [];
+    await ctx.addInitScript((p: string) => { if (localStorage.getItem('tkm-plan')) return; localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })); localStorage.setItem('tkm-plan', p); }, JSON.stringify(presetPlan('defend', blankTerrain())));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForSelector('#left section', { state: 'attached' });
+    const go = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await go('#mPlay'); await go('#gStart'); await page.waitForSelector('#ngGo'); await go('[data-pm="ah"]');
+    expect(await page.inputValue('#gAiMode')).toBe('both');
+    for (const k of ['sheet', 'ai']) { await page.selectOption('#gAiMode', k); expect(await page.inputValue('#gAiMode')).toBe(k); }
+    expect(await page.evaluate(() => (window as any).tkm.store.plan.aiMode)).toBe('ai');
+    await page.locator('#gAiMode').scrollIntoViewIfNeeded();
+    if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/viis-${width}.png` });
+    expect(await page.evaluate(() => { const d = document.querySelector('#gAiMode')!.closest('dialog')!; return d.scrollWidth - d.clientWidth; })).toBeLessThanOrEqual(1);
+    await go('#ngGo'); await page.waitForSelector('.hud', { state: 'attached' });
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 60_000);
 });

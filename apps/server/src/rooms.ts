@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import {
-  mergeSide, openOrders, plannedStarts, presentStarts, parseShell, gameAt, AI_LEVELS, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, foreignMark, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
+  mergeSide, openOrders, plannedStarts, presentStarts, parseShell, gameAt, AI_LEVELS, AI_MODES, sheetCommand, withAiMode, parseOdds, ruleCommand, JUMP_MINUTES, MODES, attachUnit, commandNode, foreignMark, squadOf, SPEEDS, TICK, advise, allUnits, applyOrder, commandSets, createGame, drawConditions, endGame, fixUnit, jump, newRecorder, noteOrder, notePlan, planActs, parseGame, parseRole, parseScenario, parseSidePart, record, resolvePart, parseMission, scenarioForSide, serializeGame, serializeScenario, VISIONS, step, tomPlanning, viewAll, viewFor,
   BRIEF_TIERS, tiersOf, type BriefTier, type AiLevel, type Replay, type Command, type Scenario, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Recorder, type Role, type Side,
 } from '@tkm/engine';
 import type { AiSide, ClientMsg, NewGame, Peers, ServerMsg } from './protocol.js';
@@ -549,9 +549,10 @@ export class Rooms {
     // kogu vastast tohib algusest peale näidata ainult admin
     if (!fromOp && !account.admin && scenario.vision === 'all') scenario.vision = 'memory';
     const sides = aiSides(ai, role);
+    if (ai && AI_MODES.includes(own.aiMode!)) scenario.aiMode = own.aiMode;
     const code = this.newCode();
     const room: Room = {
-      code, game: createGame(scenario, sides), host: account.id, players: new Set(),
+      code, game: createGame(withAiMode(scenario, sides), sides), host: account.id, players: new Set(),
       // arvuti mäng arvuti vastu algab kohe ja vaatamiseks paraja kiirusega
       paused: ai !== 'both', speed: ai === 'both' ? WATCH_SPEED : 1, acc: 0, emptySince: null, dirty: true, autoAt: null, jumpTo: null, jumpStop: true, recorded: false,
       expires: expiry(keepH), eyes: new Map(), ...(fromOp ? { op: Number(from.op) } : {}), ...(typeof own.pub === 'boolean' ? { pub: own.pub } : {}),
@@ -573,6 +574,8 @@ export class Rooms {
   private planEnemy(room: Room, side: Side) {
     // admini enda taktikalehe järgi liikuval poolel varianti ei valita: järelarutelu näitaks muidu plaani, mida ei järgitud
     if (room.game.scenario.doctrine?.[side] === 'custom') return;
+    // ainult tüüptaktika: ei õpitu ega keelemudel ei vali midagi
+    if (room.game.scenario.aiMode === 'sheet') return this.setCommand(room, side, sheetCommand(room.game.scenario, side));
     const sc = room.game.scenario, rule = ruleCommand(sc, side);
     this.setCommand(room, side, this.opts.learned?.(sc, side, rule) ?? rule);
     void this.opts.redCommander?.(sc, side).then((c) => {

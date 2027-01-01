@@ -42,11 +42,11 @@ describe('mängudest õpitu serveris', () => {
   const dir = newDir();
   let s: Awaited<ReturnType<typeof start>>, admin = '', user = '';
   beforeAll(async () => { s = await start(dir); admin = await s.login('juht', true); user = await s.login('mangija'); });
-  const create = async (x: typeof s, cookie: string, sc: Scenario, level = 'hard') => {
+  const create = async (x: typeof s, cookie: string, sc: Scenario, level = 'hard', aiMode?: string) => {
     const ws = new WebSocket(x.base.replace('http', 'ws') + '/ws', { headers: { cookie } }), inbox: string[] = [];
     ws.on('message', (d) => inbox.push(d.toString()));
     await new Promise((r) => ws.on('open', r));
-    ws.send(JSON.stringify({ t: 'create', scenario: serializeScenario(sc), role: { kind: 'side', side: 'b', node: 'b' }, ai: 'r', level }));
+    ws.send(JSON.stringify({ t: 'create', scenario: serializeScenario(sc), role: { kind: 'side', side: 'b', node: 'b' }, ai: 'r', level, aiMode }));
     await until(() => inbox.some((m) => m.includes('"created"')));
     return { ws, room: [...(x.app.rooms as any).rooms.values()].at(-1) as any };
   };
@@ -107,6 +107,16 @@ describe('mängudest õpitu serveris', () => {
     const c = await create(fresh, u, far);
     expect(c.room.game.command.r).toMatchObject({ by: 'learned', coa: 'flank_left' });
     c.ws.close();
+    // ainult tüüptaktika: õpitu ei vali midagi; ainult AI: õpitu kehtib, tüüptaktikat ei järgita
+    const motor: Scenario = { ...far, doctrine: { r: 'motor' } };
+    const only = await create(fresh, u, motor, 'hard', 'sheet');
+    expect(only.room.game.command.r).toMatchObject({ by: 'rules', coa: 'attack' });
+    expect(only.room.game.scenario.doctrine).toEqual({ r: 'motor' });
+    only.ws.close();
+    const free = await create(fresh, u, motor, 'hard', 'ai');
+    expect(free.room.game.command.r).toMatchObject({ by: 'learned', coa: 'flank_left' });
+    expect(free.room.game.scenario.doctrine).toEqual({});
+    free.ws.close();
     expect((await fresh.call('/api/admin/learned', a, { on: false })).data.on).toBe(false);
     const off = await create(fresh, u, far);
     expect(off.room.game.command.r.by).toBe('rules');

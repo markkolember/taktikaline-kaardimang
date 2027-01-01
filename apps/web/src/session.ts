@@ -2,7 +2,7 @@ import {
   TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, encodeTerrain, withGo, endGame, fixUnit, jump, otherSide, parseScenario, presentStarts, serializeScenario, step, toLngLat, toLocal, viewAll, viewFor,
   type Advice, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Pt, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
-import { ruleCommand, type AiLevel, type Odds, type TomPhase, type TomSettings } from '@tkm/engine';
+import { ruleCommand, sheetCommand, withAiMode, type AiLevel, type Odds, type TomPhase, type TomSettings } from '@tkm/engine';
 import type { OrderQuery } from './orderlog';
 import { emptyPlan, uid, type GraphicFeature, type LngLat, type Plan, type SymbolFeature } from './plan';
 import { t } from './i18n';
@@ -129,7 +129,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
   return {
     id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
     terrain: withGo(decodeTerrain(plan.area.terrain), plan.go), ...(plan.go ? { go: plan.go } : {}), ...(plan.enemy ? { enemy: plan.enemy } : {}), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin, ...(plan.arms ? { arms: plan.arms } : {}), ...(plan.odds ? { odds: plan.odds } : {}),
-    startMin: plan.startMin, month: plan.month, date: plan.date, aiLevel: plan.aiLevel, doctrine: plan.doctrine, tactics: plan.tactics, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
+    startMin: plan.startMin, month: plan.month, date: plan.date, aiLevel: plan.aiLevel, ...(plan.aiMode ? { aiMode: plan.aiMode } : {}), doctrine: plan.doctrine, tactics: plan.tactics, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
     vision: plan.vision, weatherMode: plan.weatherMode, weather: plan.weather,
     briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),
     seed: Math.floor(Math.random() * 2 ** 31),
@@ -155,7 +155,7 @@ export function planFromScenario(sc: Scenario, me: Side | null): Plan {
   const keep = <K extends keyof Scenario & keyof Plan>(...ks: K[]) => Object.fromEntries(ks.filter((k) => sc[k] !== undefined).map((k) => [k, structuredClone(sc[k])]));
   return {
     ...base, layers, activeLayer: layers[0].id, name: sc.name, area: { bbox, terrain: encodeTerrain(sc.terrain) },
-    ...keep('durationMin', 'digMin', 'odds', 'arms', 'go', 'enemy', 'startMin', 'month', 'date', 'aiLevel', 'doctrine', 'tactics', 'friendlyAi', 'defaultMode', 'vision', 'weatherMode', 'weather'),
+    ...keep('durationMin', 'digMin', 'odds', 'arms', 'go', 'enemy', 'startMin', 'month', 'date', 'aiLevel', 'aiMode', 'doctrine', 'tactics', 'friendlyAi', 'defaultMode', 'vision', 'weatherMode', 'weather'),
     features: [...goals, ...drawn, ...sc.units.map((u) => unit(u, false)), ...(sc.reserve ?? []).map((u) => unit(u, true))],
     briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: ll(f.to) })) }])),
   };
@@ -184,8 +184,9 @@ export class LocalSession implements Session {
 
   /** `side` on pool, mida mängija mängib; teist poolt juhib arvuti. Admin käsutab kogu oma poolt. */
   constructor(public scenario: Scenario, public side: Side, public role: Role, private org: OrgNode[]) {
+    scenario = this.scenario = withAiMode(scenario, [otherSide(side)]);
     this.g = createGame(scenario, [otherSide(side)]);
-    if (scenario.doctrine?.[otherSide(side)] !== 'custom') this.g.command = { [otherSide(side)]: ruleCommand(scenario, otherSide(side)) };
+    if (scenario.doctrine?.[otherSide(side)] !== 'custom') this.g.command = { [otherSide(side)]: (scenario.aiMode === 'sheet' ? sheetCommand : ruleCommand)(scenario, otherSide(side)) };
     this.cmd = this.rights();
     if (role.kind === 'admin') this.eye = { vision: 'all', side };
     if (scenario.friendlyAi) this.g.auto = scenario.units.filter((u) => u.side === side && !this.cmd.has(u.id)).map((u) => u.id);

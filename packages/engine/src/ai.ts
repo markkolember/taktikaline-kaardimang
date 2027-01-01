@@ -45,6 +45,7 @@ export const thinkInterval = (l?: AiLevel) => levelOf(l).think;
 export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<string>) {
   const lv = levelOf(g.ai.includes(side) ? g.scenario.aiLevel : 'normal');
   const course = courseOf(g, side), holding = course === 'defend' || course === 'delay';
+  const stay = holding && !!g.command?.[side]?.stay;
   const post = holding ? holdPoint(g.scenario, side) : undefined;
   const order = (o: Order) => applyOrder(g, side, o, true);
   const known = g.contacts[side].filter((c) => visible.has(c.id) || g.t - c.t <= lv.memory);
@@ -60,7 +61,7 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
   const staff = holding ? undefined : staffFor(g, side);
   if (staff) commitSecond(g, side, staff);
   // vastase lehe järgi (enemy.ts): kaitsepositsioonid, lahingrivi laius ja kolonni vahed
-  const sheet = staff || post ? sheetOf(g.scenario, side) : undefined, posts = post && sheet ? holdPosts(g, side, post, known) : undefined;
+  const sheet = staff || post ? sheetOf(g.scenario, side) : undefined, posts = post && sheet && !stay ? holdPosts(g, side, post, known) : undefined;
 
   // admini taktikalehe järgi liikuvad üksused; tagasi tuleb nende nimekiri, kellele käsk on juba antud
   const column = runColumns(g, side, units.filter(led), known, seen, order);
@@ -188,7 +189,7 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       if (dist(u, { x: spot[0], y: spot[1] }) > SPACING && order({ kind: 'move', unitId: u.id, to: coverNear(g, u, spot[0], spot[1], 60) })) continue;
     }
     // kaitses jääb juba kohal olev üksus oma positsioonile ja kaevub
-    if (holding && o && combat && (spot || dist(u, o) <= HOLD_RADIUS)) {
+    if (holding && o && combat && (stay || spot || dist(u, o) <= HOLD_RADIUS)) {
       if (spec.role === 'inf' && u.digTo < 2) order({ kind: 'dig', unitId: u.id, level: 2 });
       continue;
     }
@@ -197,7 +198,8 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       if (u.digTo < 2) order({ kind: 'dig', unitId: u.id, level: 2 });
       continue;
     }
-    if (!o) continue;
+    // skeemi järgi kohale jäädes ei lähe ka toetus ja luure eesmärgile
+    if (!o || stay) continue;
     const open = combat && !holding && g.control[o.id] !== side;
     if (dist(u, o) < 60 && !open) continue;
     // tühi soomuk toetab jalaväge tulega tagantpoolt, mitte ei sõida ees eesmärgile

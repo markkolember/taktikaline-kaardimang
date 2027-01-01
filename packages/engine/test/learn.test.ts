@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyOrder, courseValues, createGame, flatTerrain, learnedCommand, lessonFrom, newRecorder, noteOrder, parseLesson, record, ruleCommand, step,
+  applyOrder, courseValues, createGame, flatTerrain, learnedCommand, lessonFrom, newRecorder, noteOrder, parseLesson, parseScenario, record, ruleCommand, scenarioForSide, serializeScenario, sheetCommand, step, withAiMode,
   type CourseId, type Lesson, type LessonSide, type Pt, type Replay, type Scenario, type UnitPlan,
 } from '../src/index.js';
 
@@ -93,4 +93,27 @@ describe('õpitu arvutivastase valikus', () => {
     const l = games(4, 'flank_left', 0.6), other = attack({ units: [unit('r1', 'r', 4800, 2500), unit('r2', 'r', 4800, 2600), unit('b9', 'b', 200, 4000), unit('b8', 'b', 3900, 3600)] });
     expect(learnedCommand(other, 'r', ruleCommand(other, 'r'), l)).toEqual(learnedCommand(sc, 'r', rule, l));
   });
+});
+
+// Markko 2027-01-01: punast juhivad AI, tüüpskeemid või mõlemad koos
+describe('mille järgi arvuti tegutseb', () => {
+  const sheet = (ch: Partial<Scenario> = {}) => attack({ aiMode: 'sheet', doctrine: { r: 'motor', b: 'motor' }, ...ch });
+  it('ainult AI jätab tüüptaktika kõrvale ainult arvuti poolel, mõlemad koos jätab selle alles', () => {
+    expect(withAiMode(sheet({ aiMode: 'ai' }), ['r']).doctrine).toEqual({ b: 'motor' });
+    expect(withAiMode(sheet({ aiMode: 'both' }), ['r']).doctrine).toEqual({ b: 'motor', r: 'motor' });
+    expect(parseScenario(JSON.parse(JSON.stringify(serializeScenario(sheet())))).aiMode).toBe('sheet');
+    expect(scenarioForSide(sheet(), 'b').aiMode).toBeUndefined();
+  });
+  it('ainult tüüptaktika: ründab, hoiab võetud eesmärki või jääb skeemi järgi kohale', () => {
+    expect(sheetCommand(sheet(), 'r')).toMatchObject({ coa: 'attack', by: 'rules' });
+    expect(sheetCommand(scenario(), 'r')).toMatchObject({ coa: 'defend' });
+    const mark = (color: 'b' | 'r', est?: 'b') => sheet({ graphics: [{ id: 'g', gtype: 't_ambush', color, label: '', pts: [[4700, 2500], [4600, 2500]], ...(est ? { est } : {}) }] });
+    expect(sheetCommand(mark('r'), 'r')).toMatchObject({ coa: 'defend', stay: true });
+    // teise poole skeem või oletus vastase kohta punast ei juhi
+    expect(sheetCommand(mark('b'), 'r').stay).toBeUndefined();
+    expect(sheetCommand(mark('r', 'b'), 'r').stay).toBeUndefined();
+    const moved = (sc: Scenario) => { const g = createGame(sc, ['r']); g.command = { r: sheetCommand(sc, 'r') }; for (let i = 0; i < 900; i++) step(g, 1); return Math.max(...g.units.filter((u) => u.side === 'r').map((u) => Math.hypot(u.x - u.home[0], u.y - u.home[1]))); };
+    expect(moved(mark('r'))).toBeLessThan(50);
+    expect(moved(sheet())).toBeGreaterThan(300);
+  }, 30_000);
 });
