@@ -35,7 +35,7 @@ describe('vastase lehed', () => {
     expect(a.data.enemy.motor.sheet.structure.plts).toBeLessThan(10);
     expect(a.data.enemy.motor.sheet.attack.width).toBe(700);
     expect(a.data.enemy.airborne.changed).toBe(false);
-    expect((await call('/api/enemy/save', adm, { key: 'own', sheet })).status).toBe(400);
+    expect((await call('/api/enemy/save', adm, { key: 'muu', sheet })).status).toBe(400);
     expect((await call('/api/enemy/save', adm, { key: 'motor' })).status).toBe(400);
     expect((await call('/api/enemy/reset', adm, { key: 'motor' })).data.enemy.motor).toEqual({ sheet, changed: false });
   });
@@ -48,5 +48,28 @@ describe('vastase lehed', () => {
   it('vastaspoole leht mängijale kaasa ei lähe', () => {
     const e = { key: 'motor', sheet: defaultEnemy('motor') }, d = { layers: [], features: [], briefs: {}, enemy: { r: e, b: e } } as unknown as Parameters<typeof planForSide>[0];
     expect((planForSide(d, 'b') as any).enemy).toEqual({ b: e });
+  });
+  it('haldus: koopia hoiab poolt ja taktikat, vana redaktor ja kasutuselevõtt lehte ei kaota', async () => {
+    await call('/api/enemy/reset', adm, { key: 'airborne' });
+    const { nodes } = (await call('/api/org/templates/get', adm, { key: 'airborne' })).data, sheet = { ...defaultEnemy('airborne') };
+    sheet.attack = { ...sheet.attack, width: 777 };
+    const made = await call('/api/org/templates/put', adm, { id: null, name: 'Dessant B', nodes, base: 'airborne', sheet }), id = made.data.id;
+    expect(made.data.templates.find((x: any) => x.id === id)).toMatchObject({ name: 'Dessant B', base: 'airborne', mine: true });
+    // ilma leheta salvestamine (vana redaktor) jätab taktika alles
+    await call('/api/org/templates/put', adm, { id, name: 'Dessant C', nodes });
+    expect((await call('/api/org/templates/get', adm, { id })).data).toMatchObject({ name: 'Dessant C', base: 'airborne', sheet: { attack: { width: 777 } } });
+    // valmis tüübi leht ei muutunud
+    expect((await call('/api/enemy', adm)).data.enemy.airborne).toMatchObject({ changed: false });
+    // mängija lehte lisada ei saa, oma malli ilma leheta küll
+    expect((await call('/api/org/templates/put', usr, { id: null, name: 'X', nodes, base: 'own', sheet })).status).toBe(403);
+    expect((await call('/api/org/templates/put', usr, { id: null, name: 'X', nodes })).data.templates.find((x: any) => x.name === 'X').base).toBeNull();
+    expect((await call('/api/org/templates/delete', adm, { id })).status).toBe(200);
+    expect(app.db.forceSheet(id)).toBeNull();
+  });
+  it('omade taktika salvestub samade väljadega nagu vastasel', async () => {
+    expect((await call('/api/enemy', adm)).data.enemy.own.changed).toBe(false);
+    const d = defaultEnemy('own'), r = await call('/api/enemy/save', adm, { key: 'own', sheet: { ...d, defend: { ...d.defend, width: 1200 } } });
+    expect(r.data.enemy.own).toMatchObject({ changed: true, sheet: { defend: { width: 1200 } } });
+    expect((await call('/api/enemy/reset', adm, { key: 'own' })).data.enemy.own.changed).toBe(false);
   });
 });

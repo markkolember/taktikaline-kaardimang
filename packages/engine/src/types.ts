@@ -2,7 +2,7 @@ import type { Post } from './formation.js';
 import type { BriefText } from './brief.js';
 import type { ColumnState } from './column.js';
 import type { Tactic } from './tactics.js';
-import type { EnemyKey, EnemySheet, Land } from './enemy.js';
+import type { SheetKey, EnemySheet, Land } from './enemy.js';
 
 /** Pool: sinine (b) või punane (r). */
 export type Side = 'b' | 'r';
@@ -19,8 +19,8 @@ export type UnitType = 'inf' | 'mech' | 'rec' | 'mor' | 'boat'
   | 'ags';
 
 /** Mille järgi arvutivastane tegutseb: üldine, motolaskurid (tuli ja kaks ešeloni) või õhudessant (tiivalt ja kiiresti) või admini taktikaleht (tactics.ts). */
-export type Doctrine = 'general' | 'motor' | 'airborne' | 'custom';
-export const DOCTRINES: Doctrine[] = ['general', 'motor', 'airborne', 'custom'];
+export type Doctrine = 'general' | 'motor' | 'airborne' | 'own' | 'custom';
+export const DOCTRINES: Doctrine[] = ['general', 'motor', 'airborne', 'own', 'custom'];
 
 /** Tulereeglid. */
 export type Roe = 'free' | 'return' | 'hold';
@@ -282,7 +282,7 @@ export interface Scenario {
   /** Plaanis muudetud masinate läbivus. */
   go?: GoSet;
   /** Vastase lehe koopia poole kohta (enemy.ts): struktuur ja taktika, mille järgi arvuti seda poolt juhib. Vastaspoolele ei saadeta. */
-  enemy?: Partial<Record<Side, { key: EnemyKey; sheet: EnemySheet }>>;
+  enemy?: Partial<Record<Side, { key: SheetKey; sheet: EnemySheet }>>;
   seed: number;
   graphics?: Graphic[];
   /** Mängu algusaeg minutites keskööst (kohalik aeg) ja kuu 1–12. Neist sõltub valgus. */

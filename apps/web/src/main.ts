@@ -11,7 +11,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  AI_LEVELS, isSideMark, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  AI_LEVELS, isSideMark, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, isSheetKey, parseEnemy, parseTactic, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BBox, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, orderFor, postOf, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsRad, milsTo, crewOf, type Formation, partSlots, rootOf, type MissionKind, type Order, type Stance, lineTime,
 } from '@tkm/engine';
@@ -44,7 +44,8 @@ import { nextQuick, quickFrame, quickPlanHtml, quickPlayHtml, type QuickRows } f
 import { openOrgEditor } from './orgedit';
 import { pickRole, roleBarHtml, roleLine } from './rolepick';
 import { openTacticEditor } from './tacticedit';
-import { enemySheet, loadEnemies, openEnemyEditor } from './enemyedit';
+import { enemySheet, loadEnemies, openEnemyEditor, ownTactics } from './enemyedit';
+import { openLink } from './link';
 import { codeHtml, infoCode } from './labels';
 import { assistUrgent, renderAssist, type AssistState } from './adviser';
 import { battleTodo, planTips, planTodo, tomTodo } from './nextstep';
@@ -1685,7 +1686,9 @@ const RIGHT: Record<string, (body: HTMLElement) => void> = {
 function renderRight() {
   const el = $('right'), keep = document.getElementById('rtop'), list = rightSections();
   const scroll = document.getElementById('rlist')?.scrollTop ?? 0;
-  el.innerHTML = `<div id="rlist">${sectionsHtml(list, ui, { pin: t('pin') }, esc)}</div>`;
+  // haldus avaneb omaette vahekaardis ja teine vajutus toob sama vahekaardi ette
+  const hal = currentUser()?.admin ? `<a id="rHal" class="halbtn" href="/haldus.html" target="tkm-haldus">${esc(t('halOpen'))}</a>` : '';
+  el.innerHTML = `<div id="rlist">${hal}${sectionsHtml(list, ui, { pin: t('pin') }, esc)}</div>`;
   if (keep) el.prepend(keep);
   document.body.classList.toggle('pins-right', anyPin(list, ui.pins));
   for (const k in RIGHT) { const b = document.getElementById('rb_' + k); if (b) RIGHT[k](b); }
@@ -1800,14 +1803,15 @@ async function tplCall(act: string, data?: object, done = '') {
 // --- Taktikalehed (tacticedit.ts): kolonn ja lahingurivi ---
 /** Leht, mille kolonn pannakse järgmise klõpsuga kaardile. */
 let tacticPick: { tactic: Tactic; side: Side } | null = null;
-const openTactics = () => void openTacticEditor({ esc, toast, org: orgNodes(), sides: forceSides(), place: (tactic, side) => {
+const openTactics = () => void openTacticEditor({ esc, toast, org: orgNodes(), sides: forceSides(), place: pickColumn });
+function pickColumn(tactic: Tactic, side: Side) {
   if (!canEdit(store.plan, store.plan.activeLayer)) return toast(t('forceLocked'));
   if (!store.plan.area) return toast(t('needArea'));
   tacticPick = { tactic, side }; tool = 'force'; fly = null; placing = null; draft = [];
   if (isNarrow()) togglePanel('right', false);
   toast(t('tacClick').replace('{t}', tactic.name));
   renderLeft(); renderFlyout(); renderDraft(); renderRight();
-} });
+}
 
 // --- Vastase leht (enemyedit.ts): struktuur, relvastus ja taktika ---
 const openEnemy = () => void openEnemyEditor({
@@ -1818,6 +1822,27 @@ const openEnemy = () => void openEnemyEditor({
     toast(t('enUsed').replace('{s}', t(side === 'b' ? 'sideB' : 'sideR')));
     renderLeft(); renderRight();
   },
+});
+
+// --- Halduse leht teises vahekaardis (haldus.ts) ---
+const tabId = Math.random().toString(36).slice(2);
+let tabUsed = Date.now();
+addEventListener('focus', () => { tabUsed = Date.now(); });
+/** Pooled, mille taktikat haldusest tohib avatud plaani panna: ainult admin, plaanimise ajal. */
+const halSides = (): Side[] => (currentUser()?.admin && mode === 'plan' && !session && !rulesLock() ? forceSides() : []);
+const halLink = openLink(async (m) => {
+  if (!currentUser()?.admin) return;
+  if (m.act === 'who') halLink.send({ act: 'here', id: tabId, plan: store.plan.name, sides: halSides(), at: tabUsed });
+  else if (m.act === 'saved') {
+    await loadEnemies();
+    if (templates) try { templates = (await api<{ templates: SavedTemplate[] }>('/api/org/templates')).templates; } catch { /* nimekiri jääb vanaks */ }
+    if (!session) try { setOrg((await api<{ nodes: OrgNode[] }>('/api/org')).nodes); } catch { /* struktuur jääb vanaks */ }
+    renderLeft(); renderRight();
+  } else if (m.act === 'use' && m.to === tabId) {
+    const ok = halSides().includes(m.side) && isSheetKey(m.key);
+    if (ok) { const sheet = parseEnemy(m.key, m.sheet); store.change((p) => { Object.assign(p, applyEnemy(p, m.side, m.key, sheet)); }); toast(t('halUsed')); renderLeft(); renderRight(); }
+    halLink.send({ act: 'done', id: tabId, ok });
+  } else if (m.act === 'place' && m.to === tabId && halSides().includes(m.side)) pickColumn(parseTactic(m.tactic), m.side);
 });
 
 /** Kolonn kaardile. Sama poole varasem kolonn asendatakse ja leht läheb mänguga koopiana kaasa. */
@@ -1842,7 +1867,7 @@ function placeForce(ll: LngLat) {
   const list = forceFeatures(p0, { ...forcePick, sheet }, ll, p0.activeLayer), f = FORCES.find((x) => x.key === forcePick.key)!;
   // varitsuse skeemi märk saab üksuse nime ja suuruse
   for (const x of list) if (x.kind === 'graphic' && x.gtype === 't_ambush' && !x.label) x.label = tagNear(orgNodes(), list.filter((k): k is SymbolFeature => k.kind === 'symbol'), x.coords[0], null);
-  store.change((p) => { p.features.push(...list); if (!tiers().canWeather) return; if (foe) Object.assign(p, applyEnemy(p, forcePick.side, foe, sheet!)); else p.doctrine = { ...p.doctrine, [forcePick.side]: f.doctrine }; });
+  store.change((p) => { p.features.push(...list); if (!tiers().canWeather) return; const own = forcePick.key === 'own' ? ownTactics() : undefined; if (foe) Object.assign(p, applyEnemy(p, forcePick.side, foe, sheet!)); else if (own) Object.assign(p, applyEnemy(p, forcePick.side, 'own', own)); else p.doctrine = { ...p.doctrine, [forcePick.side]: f.doctrine }; });
   tool = 'select';
   toast(t('forcePlaced').replace('{n}', String(list.filter((x) => x.kind === 'symbol').length)));
   renderLeft(); renderRight();
@@ -2167,14 +2192,14 @@ function renderRules(body: HTMLElement) {
   const p = store.plan, dis = rulesLock() ? 'disabled' : '';
   body.innerHTML = `<label for="gDig">${esc(t('digTime'))}</label><input type="number" id="gDig" min="0.5" max="12" step="0.5" ${dis} value="${p.digMin / 60}">
     <p class="small">${esc(t('digTimeHelp'))}</p>
-    <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => p.op === undefined || p.op.as === 'a' || p.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.filter((k) => k !== 'custom' || p.tactics?.[x]).map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(k === 'custom' ? `${t('doc_custom')}: ${p.tactics![x]!.name}` : t(`doc_${k}`))}</option>`).join('')}</select>${p.doctrine?.[x] === 'custom' && p.tactics?.[x] ? `<select data-sty="${x}" ${dis} aria-label="${esc(t('tacStyle'))}">${(['book', 'free'] as const).map((k) => `<option value="${k}" ${k === p.tactics![x]!.style ? 'selected' : ''}>${esc(t(`style_${k}`))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>
+    <label>${esc(t('doctrine'))}</label><div class="row">${(['b', 'r'] as Side[]).filter((x) => p.op === undefined || p.op.as === 'a' || p.op.as === x).map((x) => `<div><small>${esc(t(x === 'b' ? 'sideB' : 'sideR'))}</small><select data-doc="${x}" ${dis}>${DOCTRINES.filter((k) => (k !== 'custom' || p.tactics?.[x]) && (k !== 'own' || p.doctrine?.[x] === 'own' || (x === 'b' && ownTactics()))).map((k) => `<option value="${k}" ${k === (p.doctrine?.[x] ?? 'general') ? 'selected' : ''}>${esc(k === 'custom' ? `${t('doc_custom')}: ${p.tactics![x]!.name}` : t(`doc_${k}`))}</option>`).join('')}</select>${p.doctrine?.[x] === 'custom' && p.tactics?.[x] ? `<select data-sty="${x}" ${dis} aria-label="${esc(t('tacStyle'))}">${(['book', 'free'] as const).map((k) => `<option value="${k}" ${k === p.tactics![x]!.style ? 'selected' : ''}>${esc(t(`style_${k}`))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>
     <label for="gMode">${esc(t('defaultMode'))}</label><select id="gMode" ${dis}>${MODES.map((k) => `<option value="${k}" ${k === p.defaultMode ? 'selected' : ''}>${esc(t(`mode_${k}`))}</option>`).join('')}</select>
     <label class="chk"><input type="checkbox" id="gFriendly" ${dis} ${p.friendlyAi ? 'checked' : ''}> ${esc(t('friendlyAi'))}</label>
     ${currentRole()?.kind === 'admin' ? `<label>${esc(t('visTitle'))}</label>${visionSelect('gVision', p.vision, esc, dis)}` : ''}`;
   $<HTMLInputElement>('gDig').onchange = (e) => store.change((pl) => (pl.digMin = parseDigMin(60 * +(e.target as HTMLInputElement).value || undefined)));
   body.querySelectorAll<HTMLSelectElement>('[data-doc]').forEach((x) => (x.onchange = () => store.change((pl) => {
     const s = x.dataset.doc as Side;
-    if (isEnemyKey(x.value)) Object.assign(pl, applyEnemy(pl, s, x.value, enemySheet(x.value))); else pl.doctrine = { ...pl.doctrine, [s]: x.value as Doctrine };
+    if (isSheetKey(x.value)) Object.assign(pl, applyEnemy(pl, s, x.value, enemySheet(x.value))); else pl.doctrine = { ...pl.doctrine, [s]: x.value as Doctrine };
   })));
   body.querySelectorAll<HTMLSelectElement>('[data-sty]').forEach((x) => (x.onchange = () => store.change((pl) => { const s = x.dataset.sty as Side; pl.tactics = { ...pl.tactics, [s]: { ...pl.tactics![s]!, style: x.value as Tactic['style'] } }; })));
   $<HTMLSelectElement>('gMode').onchange = (e) => store.change((pl) => (pl.defaultMode = (e.target as HTMLSelectElement).value as Mode));
@@ -4062,7 +4087,7 @@ async function sampleArea(): Promise<GameArea> {
   if (!res.ok) toast(t('scanFailed'));
   return { bbox: SAMPLE_BBOX, terrain: res.encoded };
 }
-const presetOn = async (key: string) => presetPlan(key, await sampleArea(), enemySheet);
+const presetOn = async (key: string) => presetPlan(key, await sampleArea(), enemySheet, ownTactics());
 async function loadSample(b: HTMLElement) {
   if (store.plan.features.length && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('tomSampleSure'); return; }
   const area = await sampleArea();
