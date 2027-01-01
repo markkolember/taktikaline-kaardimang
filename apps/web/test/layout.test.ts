@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { blankTerrain } from './blank';
@@ -396,6 +396,21 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.locator('.krow').first().locator('[data-kkeep]').check();
     const kept = () => page.evaluate(() => new Promise<number[]>((ok) => { const o = indexedDB.open('tkm-kiled', 1); o.onupgradeneeded = () => { o.result.createObjectStore('info'); o.result.createObjectStore('pilt'); }; o.onsuccess = () => { const tx = o.result.transaction(['info', 'pilt']), a = tx.objectStore('info').count(), b = tx.objectStore('pilt').count(); tx.oncomplete = () => { o.result.close(); ok([a.result, b.result]); }; }; }));
     await expect.poll(kept).toEqual([1, 1]);
+
+    // alla laaditud kaardipilt on ilma kiledeta: kile keskkoht on pildil aluskaardi värvi, pärast on kiled kaardil tagasi
+    if (!(await page.locator('#fPng').count())) for (const id of ['setup', 'file']) if (await page.locator(`#right [data-sec="${id}"]`).count() && !(await page.locator('#fPng').count())) await go(`#right [data-sec="${id}"]`);
+    const look = (png: string | null) => page.evaluate(async (src: string | null) => { // sama koht pildil ja ekraanil: punase kile sisu kaardi koordinaatides
+      const m = (window as any).tkm.map, cv = m.getCanvas(), id = m.getLayersOrder().find((x: string) => x.startsWith('kile:')), q = m.getSource(id).coordinates.map((p: number[]) => m.project(p)), k = cv.width / cv.clientWidth, c = document.createElement('canvas'), x = c.getContext('2d')!;
+      let im: CanvasImageSource = cv; if (src) { const i = new Image(); i.src = `data:image/png;base64,${src}`; await i.decode(); im = i; }
+      c.width = cv.width; c.height = cv.height; x.drawImage(im, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let f = 0.2; f < 0.8; f += 0.03) for (let g = 0.25; g < 0.75; g += 0.03) { const px = Math.round((q[0].x + (q[1].x - q[0].x) * f + (q[3].x - q[0].x) * g) * k), py = Math.round((q[0].y + (q[1].y - q[0].y) * f + (q[3].y - q[0].y) * g) * k), o = (py * c.width + px) * 4; if (d[o] > d[o + 1] + 40 && d[o] > d[o + 2] + 20) n++; }
+      return n;
+    }, png);
+    await expect.poll(() => look(null)).toBeGreaterThan(50);
+    const [png] = await Promise.all([page.waitForEvent('download'), go('#fPng')]);
+    expect(await look(readFileSync(await png.path()).toString('base64'))).toBeLessThan(10);
+    await expect.poll(() => look(null)).toBeGreaterThan(50);
 
     // plaan ei muutunud; muudetud plaan salvestub ja mäng algab ilma kiledeta
     expect(await page.evaluate(() => JSON.stringify((window as any).tkm.store.plan))).toBe(before);
