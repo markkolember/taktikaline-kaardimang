@@ -320,7 +320,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   // Markko 2026-12-28: D1.4 tingmärkide valikus on enamkasutatavad ülal, siis joon ja siis kõik märgid (ülemised on koopiad).
   it.each([[1500, 900], [390, 844], [320, 640]])('tingmärkide valik: enamkasutatavad ülal, joon, siis kõik märgid, ekraan %i x %i', async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
-    await ownAdmin(ctx, `margid${width}`);
+    await ownAdmin(ctx, `tingmark${width}`);
     await ctx.addInitScript((p: string) => {
       if (localStorage.getItem('tkm-plan')) return;
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-plan', p);

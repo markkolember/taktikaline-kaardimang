@@ -142,8 +142,8 @@ describe('plaanid serveris', () => {
       { id: 'r', side: 'r', parent: null, kind: 'bn', name: 'Vastane' },
     ];
     expect((await call('/api/org/import', { nodes }, user)).status).toBe(403);
-    // jagu otse pataljoni all ei ole lubatud
-    const bad = [...nodes, { id: 'b.x', side: 'b', parent: 'b', kind: 'sqd', name: 'Vale' }];
+    // pooljagu otse pataljoni all ei ole lubatud, jagu või meeskond on
+    const bad = [...nodes, { id: 'b.x', side: 'b', parent: 'b', kind: 'half', name: 'Vale' }];
     expect((await call('/api/org/import', { nodes: bad }, admin)).data.error).toBe('badOrg');
     expect((await call('/api/org', undefined, admin)).data.nodes).toEqual(before);
     const ok = await call('/api/org/import', { nodes }, admin);
