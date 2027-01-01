@@ -154,7 +154,9 @@ export const FIELDS: Record<string, FieldHelp> = {
   'data-lv+': 'sec.layers', 'data-ln+': 'sec.layers',
   'data-lsh': ['Kes selle kihi märke mängus näeb: kumbki pool oma, mõlemad kõike või ainult üks pool.', 'Who sees the marks of this layer: each side its own, both everything or one side only.'],
   // --- kaardi ja vaate seaded
-  '#placeQ': 'place', 'data-lpb+': 'basemap', 'data-lp+': 'overlays', 'data-lpa+': 'analysis', '#lpMgrs': 'mgrs', '#lpTer': 'showTerrain',
+  '#placeQ': 'place', 'data-lpb+': 'basemap', 'data-lp+': 'overlays', 'data-lpa+': 'analysis', '#lpMgrs': 'mgrs', '#lpTer': 'showTerrain', '#lpPass': 'pass', 'data-pass': 'pass',
+  'data-pakind+': ['Linnukesega on see maastiku liik kaardil värviga näha, linnukeseta peidus.', 'When ticked, this kind of ground is coloured on the map.'],
+  'data-paother': ['Vali üksus või masin, kelle läbipääsu kaart näitab, kui seda ülal nuppude seas ei ole.', 'Pick the unit or vehicle whose movement the map shows, if it is not among the buttons above.'],
   'data-lpo+': ['Kihi läbipaistvus: 0% katab kõik enda all, suurema arvuga paistab alumine kiht läbi.', 'Transparency: 0% covers everything below, a larger number lets it show through.'],
   '#c3d': 'relief', '#cEx': 'exag', '#cBld': 'buildings3d', '#cSize': 'symbolSize',
   'data-rel+': ['Kui suur on iga taseme märk võrreldes teistega. 100% on tavaline suurus.', 'How big the symbol of each level is compared with the others. 100% is the usual size.'],

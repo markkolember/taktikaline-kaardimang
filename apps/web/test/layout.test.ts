@@ -964,7 +964,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(await map.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).enemy.r.sheet.attack.width)).toBe(700);
     // siniste relvastus on samasugune leht, mängu struktuuril eraldi relvastust ei ole
     await page.click('[data-hs="b"]'); await page.locator('[data-p="key:own"].on').waitFor(); await dlg.locator('[data-t="arms"]').click();
-    expect(await dlg.locator('#h_arms .card').evaluateAll((l: HTMLElement[]) => l.map((x) => x.dataset.type))).toEqual(['inf', 'cv90', 'pasi', 'sisu', 'rec', 'mor', 'spg']); expect(await faults()).toEqual([]); await shot('sinine-relvastus');
+    expect(await dlg.locator('#h_arms .card').evaluateAll((l: HTMLElement[]) => l.map((x) => x.dataset.type))).toEqual(['inf', 'cv90', 'pasi', 'sisu', 'man', 'rec', 'mor', 'spg']); expect(await faults()).toEqual([]); await shot('sinine-relvastus');
     await page.click('[data-p="live"]'); await expect.poll(() => dlg.locator('#h_arms').textContent()).toContain('Vali vasakult');
     expect(errors).toEqual([]);
     await ctx.close();
@@ -1034,6 +1034,9 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(await squad.locator('.fire').textContent()).toContain('Tulejõud 124%');
     await squad.locator('.man').nth(5).locator('button').first().click(); await squad.locator('[data-man="veh"]').selectOption('c:kamaz');
     expect(await chips(0)).toEqual(['AK-74M', 'PKM']); expect(await chips(5)).toContain('KamAZ/Ural');
+    // püstol on lisarelv: jao tuli jääb samaks
+    await squad.locator('.man').nth(0).locator('button').first().click(); await squad.locator('[data-man="wpn"]').selectOption('c:pistol');
+    expect([await chips(0), (await squad.locator('.fire').textContent())!.includes('Tulejõud 124%')]).toEqual([['AK-74M', 'PKM', 'Püstol 9 mm'], true]);
     expect(await faults()).toEqual([]); await shot('pilt');
     await act('save').click(); await expect.poll(async () => JSON.stringify((await (await ctx.request.post(`${base}/api/org/templates/get`, { data: { id: tpl.id } })).json()).nodes.filter((n: any) => n.kind === 'pos' && n.kit?.veh.length).map((n: any) => n.kit.veh[0].key))).toBe('["kamaz","mtlb"]');
     // kasutuselevõtt asendab ainult punaste struktuuri, teine vajutus kinnitab

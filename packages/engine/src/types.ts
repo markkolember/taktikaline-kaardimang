@@ -123,8 +123,9 @@ export interface UnitPlan {
   bags?: true;
 }
 
-/** Ühe võitleja relv: tuleosa (automaat = 1), tema ametikoha tavaline osa, relva optimaalne kaugus ja tankitõrje kaugus (0 = ei ole), meetrites. */
-export interface Gun { fire: number; norm: number; reach: number; anti: number }
+/** Ühe võitleja relv: tuleosa (automaat = 1), tema ametikoha tavaline osa, relva optimaalne kaugus ja tankitõrje kaugus (0 = ei ole), meetrites.
+ *  `max`: kaugemal see relv ei loe (püstol); puudub, kui relv laseb jao tavalise kauguseni. */
+export interface Gun { fire: number; norm: number; reach: number; anti: number; max?: number }
 /** `shared`: jao ühises varustuses on tankitõrjerelv. */
 export interface SquadGuns { men: Gun[]; shared?: true }
 

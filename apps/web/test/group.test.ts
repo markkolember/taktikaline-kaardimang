@@ -56,7 +56,7 @@ describe('mitu üksust korraga', () => {
     const red = forceOrg(forceOf('motor')!, 'r', defaultEnemy('motor')), by = (name: string) => red.find((n) => n.name.startsWith(name))!;
     expect(['r.1.1.1.1', 'r.1.1.1', 'r.1.1', 'r.1'].map((id) => shownUnit(red, id)!.id)).toEqual(['r.1.1', 'r.1.1', 'r.1.1', 'r.1']);
     expect([by('1. motolaskurkompanii'), by('Miinipildujarühm'), by('Juhtimispunkt'), by('Luure')].map((n) => unitKey(red, n))).toEqual(['mechinf', 'mortar', 'hq', 'recon']);
-    expect(['ak74', 'rpg26', 'kornet', 'rahe', 'mag', 'at4', 'jav', 'mor120'].map((k) => modelName({ ...kitDef(k)!, n: 1 }))).toEqual(['AK-74M', 'RPG-26', '9M133 Kornet', 'R20 Rahe', 'KSP 58 / MAG', 'AT4 / M72', 'Javelin', 'Miinipilduja 120 mm']);
+    expect(['ak74', 'rpg26', 'kornet', 'rahe', 'mag', 'at4', 'jav', 'mor120', 'pistol'].map((k) => modelName({ ...kitDef(k)!, n: 1 }))).toEqual(['AK-74M', 'RPG-26', '9M133 Kornet', 'R20 Rahe', 'KSP 58 / MAG', 'AT4 / M72', 'Javelin', 'Miinipilduja 120 mm', 'Püstol 9 mm']);
   });
   it('kontuur võib olla nõgus ja ristküliku nurgad ükskõik mis järjekorras', () => {
     const horseshoe: XY[] = [[0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [10, 10], [10, 30], [0, 30]];

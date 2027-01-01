@@ -82,7 +82,7 @@ Maastikusõiduk ja KamAZ on mängus Sisu veoki, BTR-82A ja juhtimismasin MT-LB o
 
 | Osa | Kuidas arvestatakse |
 | --- | --- |
-| Tuleosa | automaat 1, täpsuspüss 1,5, allakinnitatav granaadiheitja 2, kuulipilduja 4, raskekuulipilduja 6; mitme relvaga mees laseb korraga ühest |
+| Tuleosa | püstol 0,2 (loeb ainult kuni suurima kauguseni, 50 m), automaat 1, täpsuspüss 1,5, allakinnitatav granaadiheitja 2, kuulipilduja 4, raskekuulipilduja 6; mitme relvaga mees laseb korraga ühest |
 | Kaugus | tavalisest jao kaugusest kaugemale laseb ainult relv, mille optimaalne kaugus sinna ulatub |
 | Tankitõrje | juhitav rakett suurima, granaadiheitja optimaalse kauguseni (vähemalt 250 m); iga järgmine relv lisab poole, kuni 2 korda. Ilma tankitõrjeta on mõju soomukile väga väike |
 | Kaotused | mehed langevad koosseisu lõpust nagu kaardil ja nende relvad kaovad |

@@ -2,8 +2,8 @@
  * KIHT: MÄNGUMOOTOR. Üksuse varustus (masinad ja relvad) ning valmis kataloog relvade võimekuse kirjeldusega.
  *
  * Kataloogi arvud on avalikest allikatest ligikaudsed väärtused (efektiivne laskekaugus, mille vastu relv mõjub).
- * Need on vaikekirjeldused: admin saab iga üksuse juures kirjelduse üle kirjutada. Mängumootor neid veel ei kasuta,
- * need on struktuuri ja planeerimise jaoks.
+ * Need on vaikekirjeldused: admin saab iga üksuse juures kirjelduse üle kirjutada. Võitlejale antud relva kaugus loeb jao tules (guns.ts),
+ * muu on struktuuri ja planeerimise jaoks.
  */
 import type { Side } from './types.js';
 
@@ -68,6 +68,7 @@ export const KIT_CATALOG: KitDef[] = [
   { key: 'mor82r', kind: 'wpn', side: 'r', name: 'Miinipilduja 82 mm', cap: 'Kaudtuli kuni ~4000 m. Elavjõud, suits.', rng: [85, 2000, 4000], eff: [20, 10, 4, null] },
   { key: 'igla', kind: 'wpn', side: 'r', name: 'Igla/Verba (õhutõrje raketikompleks)', cap: 'Kopterid, droonid ja lennukid kuni ~5000 m.' },
   // --- mõlemad
+  { key: 'pistol', kind: 'wpn', name: 'Püstol 9 mm', cap: 'Lisarelv lähikaitseks: elavjõud täpselt kuni ~25 m, kõige rohkem ~50 m.', rng: [0, 25, 50], eff: [0, 0, null, null] },
   { key: 'gren', kind: 'wpn', name: 'Käsigranaat', cap: 'Elavjõud varjes ja ruumides, viskekaugus ~30 m.', rng: [0, 20, 35], eff: [10, 5, 2, null] },
   { key: 'fpv', kind: 'wpn', name: 'FPV-droon', cap: 'Ründedroon kuni ~10 km. Soomustehnika ja elavjõud, juhitakse kaamerapildi järgi.', rng: [0, 3000, 10000], eff: [5, 3, 1, 0] },
   { key: 'isr', kind: 'wpn', name: 'Luuredroon', cap: 'Vaatlus ja tule juhtimine kuni ~10 km. Mõnel saab heita granaadi.' },
