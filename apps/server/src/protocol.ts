@@ -1,13 +1,13 @@
 import type { Advice } from '@tkm/engine';
 import type { OrderVersion } from './orderlog.js';
-import type { AiLevel, Attach, Eye, Fix, Odds, Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
+import type { AiLevel, AiMode, Attach, Eye, Fix, Odds, Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
 import type { ScenarioFile } from '@tkm/engine';
 
 /** Brauser -> server. Roll valitakse pärast sisselogimist (pool + struktuuri sõlm või admin). */
 /** Kumba poolt juhib arvuti; `both` on arvuti mäng arvuti vastu, mida vaatab admin. */
 export type AiSide = Side | 'both';
 /** Uue mängu nimi ja kas see on avalik: avalikku mängu näevad loendis kõik kasutajad, privaatsega liitutakse koodi või lingiga. */
-export interface NewGame { name?: string; pub?: boolean; /** Mäng tehti redaktoris olevast oma plaanist: selle käskude arhiiv läheb mänguga kaasa. */ archive?: boolean; /** Mängu juht kirjutab TOM-is ise ühe poole plaani, aga jääb juhiks. Kehtib ainult admini kontol. */ lead?: boolean }
+export interface NewGame { name?: string; /** Mille järgi arvuti juhitav pool tegutseb; puudub = nii, nagu plaanis või valmis mängus. */ aiMode?: AiMode; pub?: boolean; /** Mäng tehti redaktoris olevast oma plaanist: selle käskude arhiiv läheb mänguga kaasa. */ archive?: boolean; /** Mängu juht kirjutab TOM-is ise ühe poole plaani, aga jääb juhiks. Kehtib ainult admini kontol. */ lead?: boolean }
 export type ClientMsg =
   /** `keepH` on aegumistähtaeg tundides: selle möödudes kustutatakse mäng ja tulemus. `ai` on pool, mida juhib serveris arvuti (puudub = mõlemal poolel on mängijad), `level` selle raskusaste. */
   | ({ t: 'create'; scenario: ScenarioFile; role: Role; ai?: AiSide; keepH?: number; level?: AiLevel } & NewGame)

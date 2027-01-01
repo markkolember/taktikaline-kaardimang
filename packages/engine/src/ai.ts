@@ -45,6 +45,7 @@ export const thinkInterval = (l?: AiLevel) => levelOf(l).think;
 export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<string>) {
   const lv = levelOf(g.ai.includes(side) ? g.scenario.aiLevel : 'normal');
   const course = courseOf(g, side), holding = course === 'defend' || course === 'delay';
+  const stay = holding && !!g.command?.[side]?.stay;
   const post = holding ? holdPoint(g.scenario, side) : undefined;
   const order = (o: Order) => applyOrder(g, side, o, true);
   const known = g.contacts[side].filter((c) => visible.has(c.id) || g.t - c.t <= lv.memory);
@@ -60,7 +61,7 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
   const staff = holding ? undefined : staffFor(g, side);
   if (staff) commitSecond(g, side, staff);
   // vastase lehe järgi (enemy.ts): kaitsepositsioonid, lahingrivi laius ja kolonni vahed
-  const sheet = staff || post ? sheetOf(g.scenario, side) : undefined, posts = post && sheet ? holdPosts(g, side, post, known) : undefined;
+  const sheet = staff || post ? sheetOf(g.scenario, side) : undefined, posts = post && sheet && !stay ? holdPosts(g, side, post, known) : undefined;
 
   // admini taktikalehe järgi liikuvad üksused; tagasi tuleb nende nimekiri, kellele käsk on juba antud
   const column = runColumns(g, side, units.filter(led), known, seen, order);
@@ -93,7 +94,24 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     }
 
     if (column.has(u.id)) continue;
-    if (riders.includes(u) && ride(g, u, goals, riders, known, order)) continue;
+    // viivituse skeem: järgmisele joonele minnakse siis, kui vastane on lähedal või kaotused kasvavad; masin läheb koos oma jaoga
+    if (u.fallTo && g.ai.includes(side)) {
+      if (course !== 'delay') delete u.fallTo;
+      else {
+        const squad = u.org ? units.filter((x) => x.org === u.org && UNITS[x.type].role === 'inf') : [];
+        if (!(squad.length ? squad : [u]).some((x) => !x.fallTo || pressed(x, seen, specOf(g.scenario, x.type).range))) { if (spec.role === 'inf' && u.digTo < 2) order({ kind: 'dig', unitId: u.id, level: 2 }); continue; }
+        const way = u.fallTo;
+        delete u.fallTo;
+        if (lv.smoke && recentFire && u.smoke > 0) order({ kind: 'smoke', unitId: u.id });
+        way.forEach((to, i) => order({ kind: 'move', unitId: u.id, to, append: i > 0 }));
+        // edaspidi on see tema koht: siit enam tagasi vanale joonele ei minda
+        u.home = [...way.at(-1)!];
+        continue;
+      }
+    }
+    // pooleli tagasitõmbumist ei katkestata selleks, et tulistama jääda
+    if (stay && course === 'delay' && busy && headingTo(u, home)) continue;
+    if (!stay && riders.includes(u) && ride(g, u, goals, riders, known, order)) continue;
     // tühi veok lahingusse ei lähe
     if (spec.role === 'truck' && !u.cargo?.length) continue;
 
@@ -188,7 +206,7 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       if (dist(u, { x: spot[0], y: spot[1] }) > SPACING && order({ kind: 'move', unitId: u.id, to: coverNear(g, u, spot[0], spot[1], 60) })) continue;
     }
     // kaitses jääb juba kohal olev üksus oma positsioonile ja kaevub
-    if (holding && o && combat && (spot || dist(u, o) <= HOLD_RADIUS)) {
+    if (holding && o && combat && (stay || spot || dist(u, o) <= HOLD_RADIUS)) {
       if (spec.role === 'inf' && u.digTo < 2) order({ kind: 'dig', unitId: u.id, level: 2 });
       continue;
     }
@@ -197,7 +215,8 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
       if (u.digTo < 2) order({ kind: 'dig', unitId: u.id, level: 2 });
       continue;
     }
-    if (!o) continue;
+    // skeemi järgi kohale jäädes ei lähe ka toetus ja luure eesmärgile
+    if (!o || stay) continue;
     const open = combat && !holding && g.control[o.id] !== side;
     if (dist(u, o) < 60 && !open) continue;
     // tühi soomuk toetab jalaväge tulega tagantpoolt, mitte ei sõida ees eesmärgile
@@ -233,6 +252,12 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     } else if (open) search(g, u, o, order);
     pace();
   }
+}
+
+/** Kas vastane on viivitavale üksusele liiga lähedal. */
+function pressed(u: Unit, seen: Contact[], range: number): boolean {
+  const foe = nearest(u, seen), d = foe ? dist(u, foe) : Infinity;
+  return d < range * 0.6 || (u.hp < 70 && d < range);
 }
 
 /** Kiirelt, kui vastast pole lähedal teada; luure läheb kontakti lähedal varjatult. */

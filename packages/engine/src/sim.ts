@@ -7,6 +7,7 @@ import { armsOf, canShell, fireRange, loadOf, specOf } from './arms.js';
 import { findPath, footCost } from './path.js';
 import { betterEnd, followPace, onFoot, stepAside } from './spacing.js';
 import { routeOf } from './doctrine.js';
+import { holdRoutes } from './commander.js';
 import { lightAt } from './light.js';
 import { visionFactor } from './light.js';
 import { seeRange, smokeDrift, smokeFactor, startWeather, weatherMove, windSpread } from './weather.js';
@@ -142,6 +143,7 @@ export function createGame(scenario: Scenario, ai: Side[] = []): GameState {
     dead: [],
     found: { b: [], r: [] },
   };
+  holdRoutes(g);
   // plaanis antud missioonid; arvuti juhitud pool otsustab ise
   for (const u of g.units) if (u.task && u.route.length && !ai.includes(u.side)) startMission(u, u.task, u.route.at(-1)!);
   return g;

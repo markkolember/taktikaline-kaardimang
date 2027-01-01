@@ -43,6 +43,8 @@ export function planForSide(data: any, side: Side) {
     layers: (data.layers ?? []).filter((l: any) => used.has(l.id) || open(l)),
     // taktikalehte näeb ainult admin
     tactics: undefined,
+    // mille järgi arvuti vastast juhib, teab ainult mängu ettevalmistaja
+    aiMode: undefined,
     // vastase valitud struktuuriüksus ei ole poole teada
     structure: data.structure?.[side] ? { [side]: data.structure[side] } : undefined,
     // arvuti taktika on poole enda teada

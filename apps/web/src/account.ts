@@ -6,6 +6,7 @@
 import { CHILD_KINDS, commandNode, squadOf, type OrgKind, type OrgNode, type Role, type Side } from '@tkm/engine';
 import { kindName, roodNames } from './rood';
 import { info } from './help';
+import { bindLearned, learnedHtml, type LearnedInfo } from './learned';
 import { t, type Key } from './i18n';
 
 export interface Me { id: number; username: string; email: string | null; admin: boolean; pwDefault?: boolean; verified?: boolean; /** Admini loendis: teise konto aadressi asemel ainult see, kas aadress on olemas. */ hasEmail?: boolean; /** Koodiga liitunud külaline: ainult üks mäng. */ guest?: GuestGame }
@@ -376,7 +377,7 @@ let lobbySide: Side | 'admin' = 'b';
 let pick: string | null = null;
 /** Kasutaja valis poole ise: siis ei panda praegust rolli enam valiku peale tagasi. */
 let sideChosen = false;
-let adminData: { users: Me[]; registration: boolean; registrationLocked: boolean; mail: boolean; emailVerify: boolean; commander?: { on: boolean; model: string; models: string[] | null } } | null = null;
+let adminData: { users: Me[]; registration: boolean; registrationLocked: boolean; mail: boolean; emailVerify: boolean; commander?: { on: boolean; model: string; models: string[] | null }; learned?: LearnedInfo } | null = null;
 
 /** Rolli valik. Kutsutakse pärast sisselogimist ja ülemise riba nupust "Vaheta rolli". */
 export function showLobby(err = '') {
@@ -463,6 +464,8 @@ function adminHtml(): string {
     <p class="small">${esc(t('orgImportHelp'))}</p>
     <h3>${esc(t('redCmdT'))}</h3>
     ${commanderHtml()}
+    <h3>${esc(t('lrnT'))}</h3>
+    ${learnedHtml(adminData.learned)}
     <h3>${esc(t('accounts'))}</h3>
     <label><input type="checkbox" id="aRegOpen" ${adminData.registration ? 'checked' : ''} ${adminData.registrationLocked ? 'disabled' : ''}> ${esc(t('registrationOpen'))}</label>
     <label><input type="checkbox" id="aVerify" ${adminData.emailVerify ? 'checked' : ''} ${adminData.mail ? '' : 'disabled'}> ${esc(t('emailVerifyOn'))}</label>
@@ -487,7 +490,7 @@ function commanderHtml(): string {
 
 async function loadAdmin() {
   try { const base = await api<any>('/api/admin');
-    adminData = { ...base, commander: await api<any>('/api/admin/commander') }; showLobby(); } catch (e) { showLobby(errText(e)); }
+    adminData = { ...base, commander: await api<any>('/api/admin/commander'), learned: await api<LearnedInfo>('/api/admin/learned') }; showLobby(); } catch (e) { showLobby(errText(e)); }
 }
 
 function bindLobby(el: HTMLElement) {
@@ -537,6 +540,7 @@ function bindLobby(el: HTMLElement) {
   };
   if ($('aCmdOn')) ($('aCmdOn') as HTMLInputElement).onchange = saveCommander;
   if ($('aCmdModel')) ($('aCmdModel') as HTMLSelectElement).onchange = () => { if (($('aCmdOn') as HTMLInputElement).checked) saveCommander(); };
+  bindLearned((x, msg) => { if (adminData && x) adminData.learned = x; showLobby(msg); });
   if ($('oExport')) $('oExport')!.onclick = () => {
     const blob = new Blob([JSON.stringify({ format: 'tkm-org', version: 1, nodes: org }, null, 1)], { type: 'application/json' });
     const a = document.createElement('a');

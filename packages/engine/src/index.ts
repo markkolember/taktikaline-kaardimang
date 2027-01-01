@@ -43,5 +43,6 @@ export * from './equipment.js';
 export * from './tom.js';
 export * from './planlog.js';
 export * from './replay.js';
+export * from './learn.js';
 export * from './analysis.js';
 export * from './startpoints.js';

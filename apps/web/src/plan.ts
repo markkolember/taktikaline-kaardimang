@@ -1,8 +1,8 @@
 import { parseSched, type AreaSched } from '@tkm/engine';
 import {
-  CLEAR, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBrief, parseBriefs, parseDate, parseTom, parseWeather,
+  CLEAR, AI_MODES, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBrief, parseBriefs, parseDate, parseTom, parseWeather,
   parseDoctrine, parseMils, parseTactics, type Scenario,
-  type AiLevel, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
+  type AiLevel, type AiMode, type BBox, type Brief, type BriefTier, type Mode, type Roe, type Side, type TomSettings, type UnitType, type Weather, type Vision, type WeatherMode,
   DEFAULT_DIG_MIN, decodeTerrain, withGo, parseEnemies, parseGo, type TerrainGrid, parseArms, parseOdds, type Odds, parseDigMin, parseDrones, parseMission, type MissionKind, type DigLevel, type DroneKit, type TerrainFile,
 } from '@tkm/engine';
 import { TASKS, isTask } from './tasks';
@@ -165,6 +165,8 @@ export interface Plan {
   /** Mängu kuupäev (AAAA-KK-PP); vanemas plaanis on ainult kuu. */
   date?: string;
   aiLevel: AiLevel;
+  /** Mille järgi arvuti juhitav pool tegutseb (puudub = mõlemad koos). */
+  aiMode?: AiMode;
   /** Kumma poole arvuti millise taktika järgi tegutseb. */
   doctrine?: Scenario['doctrine'];
   /** Taktikalehe koopia poole kohta (ainult admini plaanis). */
@@ -364,7 +366,7 @@ export function validatePlan(raw: any): Plan {
     startMin: Number.isFinite(raw.startMin) ? raw.startMin : GAME_DEFAULTS.startMin,
     ...(date ? { date } : {}), month: date ? +date.slice(5, 7) : Number.isFinite(raw.month) ? raw.month : GAME_DEFAULTS.month,
     aiLevel: ['easy', 'normal', 'hard'].includes(raw.aiLevel) ? raw.aiLevel : GAME_DEFAULTS.aiLevel,
-    doctrine: parseDoctrine(raw.doctrine), tactics: parseTactics(raw.tactics), ...(parseEnemies(raw.enemy) ? { enemy: parseEnemies(raw.enemy) } : {}), ...(parseGo(raw.go) ? { go: parseGo(raw.go) } : {}),
+    ...(AI_MODES.includes(raw.aiMode) ? { aiMode: raw.aiMode } : {}), doctrine: parseDoctrine(raw.doctrine), tactics: parseTactics(raw.tactics), ...(parseEnemies(raw.enemy) ? { enemy: parseEnemies(raw.enemy) } : {}), ...(parseGo(raw.go) ? { go: parseGo(raw.go) } : {}),
     friendlyAi: raw.friendlyAi !== false,
     defaultMode: MODES.includes(raw.defaultMode) ? raw.defaultMode : GAME_DEFAULTS.defaultMode,
     vision: VISIONS.includes(raw.vision) ? raw.vision : 'memory',
