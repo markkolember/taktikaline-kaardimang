@@ -1,3 +1,4 @@
+import { inArea } from './area.js';
 import type { GameState, Order, Pt, Side, Unit, UnitType } from './types.js';
 import { UNITS, canEnter } from './units.js';
 import { terrainAt } from './terrain.js';
@@ -27,10 +28,10 @@ const smokeCap = (n: number) => Math.min(2, n);
 
 /** Vaba koht uuele meeskonnale: kõrval, maastikul, kuhu ta pääseb. Kui sellist pole, jääb samasse kohta. */
 export function beside(g: GameState, u: Unit): Pt {
-  const { width, height, terrain } = g.scenario;
+  const { terrain } = g.scenario;
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4, x = u.x + Math.cos(a) * SPLIT_STEP, y = u.y + Math.sin(a) * SPLIT_STEP;
-    if (x >= 0 && y >= 0 && x <= width && y <= height && canEnter(u.type, terrainAt(terrain, x, y))) return [x, y];
+    if (inArea(g.scenario, x, y) && canEnter(u.type, terrainAt(terrain, x, y))) return [x, y];
   }
   return [u.x, u.y];
 }

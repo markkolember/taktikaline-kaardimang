@@ -4,7 +4,7 @@
  * küsija pool juba teab (nähtud, viimati nähtud või enda hinnatud vastane), seega ei saa siit midagi uut lekkida.
  */
 import type { Pt, TerrainGrid, UnitType } from './types.js';
-import { Terrain, cellAt, cellCenter } from './terrain.js';
+import { Terrain, cellAt, cellCenter, terrainAt } from './terrain.js';
 import { heightAt } from './elevation.js';
 import { UNITS, speedsOn } from './units.js';
 import { findPath } from './path.js';
@@ -127,6 +127,7 @@ export function keyTerrain(g: TerrainGrid): TerrainPoint[] {
   if (g.elev) {
     const step = 100, hs = (x: number, y: number) => heightAt(g, x, y);
     for (let y = step; y < H - step; y += step) for (let x = step; x < W - step; x += step) {
+      if (terrainAt(g, x, y) === Terrain.outside) continue;
       const z = hs(x, y);
       let low = 0, top = true;
       for (let k = 0; k < 16 && top; k++) for (const r of [150, 300, 500]) {
@@ -139,7 +140,7 @@ export function keyTerrain(g: TerrainGrid): TerrainPoint[] {
       if (top && low >= 4) heights.push({ kind: 'height', x, y, m: Math.round(z), w: low });
     }
   }
-  const at = (cx: number, cy: number) => (cx < 0 || cy < 0 || cx >= g.w || cy >= g.h ? -1 : g.data[cy * g.w + cx]);
+  const at = (cx: number, cy: number) => (cx < 0 || cy < 0 || cx >= g.w || cy >= g.h || g.data[cy * g.w + cx] === Terrain.outside ? -1 : g.data[cy * g.w + cx]);
   const wet = (c: number) => c === Terrain.water || c === Terrain.swamp, road = (c: number) => c >= Terrain.road && c <= Terrain.track, shut = (c: number) => wet(c) || c === Terrain.forest;
   const cross: (TerrainPoint & { w: number })[] = [], gaps: (TerrainPoint & { w: number })[] = [];
   const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
@@ -150,6 +151,7 @@ export function keyTerrain(g: TerrainGrid): TerrainPoint[] {
   };
   for (let cy = 0; cy < g.h; cy++) for (let cx = 0; cx < g.w; cx++) {
     const c = g.data[cy * g.w + cx], [x, y] = [(cx + 0.5) * g.cell, (cy + 0.5) * g.cell];
+    if (c === Terrain.outside) continue;
     if (road(c)) {
       if (DIRS.some(([dx, dy]) => wet(at(cx + dx * 2, cy + dy * 2)) && wet(at(cx - dx * 2, cy - dy * 2)))) cross.push({ kind: 'crossing', x, y, m: g.cell, w: 10 - (c - Terrain.road) });
       continue;

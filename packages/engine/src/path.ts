@@ -19,7 +19,7 @@ export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNo
   if (start === goal) return [to];
   // läbimatule maastikule (näiteks metsa) paigutatud sõiduk tohib seda mööda ainult välja sõita
   const stuck = ok(start) ? -1 : g.data[start];
-  const speedAt = (i: number) => Math.max(0.05, spd[g.data[i]]);
+  const speedAt = (i: number) => Math.max(0.05, spd[g.data[i]] || 0);
 
   const N = g.w * g.h;
   const cost = new Float32Array(N).fill(Infinity);

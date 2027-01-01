@@ -4,7 +4,7 @@
  */
 import type { Feature } from 'geojson';
 import {
-  UNITS, arrange, arrangeRules, bboxSize, chain, crewRides, edgeStart, sheetOf, milsRad, orgToSide, toLngLat, toLocal,
+  UNITS, arrange, arrangeRules, bboxSize, chain, crewRides, edgeStart, sheetOf, slide, milsRad, orgToSide, toLngLat, toLocal,
   type Arranged, type Formation, type OrgNode, type Pt, type Side, type UnitType,
 } from '@tkm/engine';
 import { t } from './i18n';
@@ -169,10 +169,10 @@ export function matesOf(units: { id: string; org?: string }[], org: OrgNode[], i
  * Liikumise sihtkoht igale üksusele: kogu grupp nihkub ühepalju ja hoiab paigutust, keskpunkt läheb klõpsatud kohta.
  * Mänguala servas peatub terve grupp koos, et äärmised üksused ei jääks teistele otsa.
  */
-export function keepShape<T extends { x: number; y: number }>(list: T[], to: Pt, area?: { width: number; height: number }): [T, Pt][] {
+export function keepShape<T extends { x: number; y: number }>(list: T[], to: Pt, area?: { width: number; height: number; ring?: Pt[] }): [T, Pt][] {
   const mean = (v: number[]) => v.reduce((n, x) => n + x, 0) / v.length;
   const shift = (v: number[], goal: number, size?: number) => (size === undefined ? goal - mean(v) : Math.max(Math.min(0, -Math.min(...v)), Math.min(Math.max(0, size - Math.max(...v)), goal - mean(v))));
-  const dx = shift(list.map((u) => u.x), to[0], area?.width), dy = shift(list.map((u) => u.y), to[1], area?.height);
+  const [dx, dy] = slide(area?.ring, list.map((u) => [u.x, u.y]), shift(list.map((u) => u.x), to[0], area?.width), shift(list.map((u) => u.y), to[1], area?.height));
   return list.map((u) => [u, [u.x + dx, u.y + dy]]);
 }
 

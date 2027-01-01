@@ -1,7 +1,7 @@
-import { Terrain, bboxSize, clampMove, decodeTerrain, emptyBrief, terrainAt, toLngLat, toLocal, type BBox, type Pt, type Side, type TerrainGrid } from '@tkm/engine';
+import { Terrain, bboxSize, clampMove, emptyBrief, terrainAt, toLngLat, toLocal, within, type BBox, type Pt, type Side, type TerrainGrid } from '@tkm/engine';
 import { t, type Key } from './i18n';
 import { esc } from './orderbook';
-import { emptyPlan, uid, type GameArea, type LngLat, type Plan, type SymbolFeature } from './plan';
+import { areaTerrain, emptyPlan, uid, type GameArea, type LngLat, type Plan, type SymbolFeature } from './plan';
 import { GAME_KEY, type TomStatus } from './session';
 import { entry } from './symbols';
 
@@ -79,9 +79,9 @@ export function nearestCell(g: TerrainGrid, p: Pt, classes: number[], max: numbe
 }
 
 export function samplePlan(area: GameArea): Plan {
-  const { bbox } = area, { width, height } = bboxSize(bbox), g = decodeTerrain(area.terrain), T = Terrain;
+  const { bbox } = area, { width, height } = bboxSize(bbox), g = areaTerrain(area), T = Terrain;
   const DRY = [T.open, T.forest, T.town, T.road], HIDE = [T.forest, T.town];
-  const inside = (x: number, y: number): Pt => [Math.max(100, Math.min(width - 100, x)), Math.max(100, Math.min(height - 100, y))];
+  const inside = (x: number, y: number): Pt => within({ width, height, terrain: g }, [x, y], 100);
   // varjatud koht soovitud punkti lähedal, muidu lihtsalt kuiv maa; sõiduk jääb teele või lagedale
   const cover = (p: Pt) => { const c = nearestCell(g, p, HIDE, 250); return c === p ? nearestCell(g, p, DRY, 800) : c; };
   const obj = nearestCell(g, [width * 0.6, height * 0.42], [T.town, T.road], 700);
