@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { blankTerrain } from './blank';
+import { blankTerrain, landscape } from './blank';
 import { presetPlan } from '../src/presets';
 import { emptyBrief } from '@tkm/engine';
 
@@ -1428,6 +1428,59 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   }, 120_000);
 
   // Markko 29.12.2026: „liiga seljas on üksused“ ja „laskemoona kulu ja DOS, kus on“
+  it.each([[1400, 900], [390, 844]])('läbitavus: liikuja vahetus, liigid eraldi, koha selgitus ja senised kihid, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`labitavus${width}`, width, height), errors: string[] = [];
+    const base0 = presetPlan('defend', landscape()), bb = base0.area!.bbox, at = (x: number, y: number) => [bb[0] + (bb[2] - bb[0]) * x, bb[3] - (bb[3] - bb[1]) * y];
+    const tank = { id: 'tank', kind: 'symbol', layer: 'l', key: 'mtlb', aff: 'F', echelon: '-', hq: false, pos: at(0.6, 0.5), designation: 'V1', higher: '', info: '', roster: [], route: [], roe: 'hold' };
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));
+      localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...base0, name: 'Läbitavus', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [tank] }));
+    const page = await ctx.newPage();
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    await press('.layerpick > button');
+    // senised kihid on alles
+    expect(await page.locator('#lpTer, #lpMgrs, [data-lpa]').count()).toBeGreaterThan(3);
+    await press('#lpPass');
+    await page.waitForFunction(() => (window as any).tkm.map.getLayer('pass'));
+    await press('.layerpick > button');
+    await page.evaluate((c: number[]) => { document.body.classList.add('hide-left', 'hide-right'); const m = (window as any).tkm.map; m.resize(); m.jumpTo({ center: c, zoom: 12.6 }); }, at(0.5, 0.5));
+    const level = (cls: number) => page.locator(`#passbox [data-cls="${cls}"] b`).textContent();
+    expect([await level(3), await level(1), await level(2), await level(9), await level(8)]).toEqual(['läbimatu', 'läbitav, 3,5 km/h', 'aeglane, 2,3 km/h', 'aeglane, 2,3 km/h', 'läbitav, 5,5 km/h']);
+    await press('[data-pawho="cv90"]');
+    expect([await level(3), await level(1), await level(2), await level(9), await level(5)]).toEqual(['läbimatu', 'läbimatu', 'läbimatu', 'läbimatu', 'läbitav, 52 km/h']);
+    // aken mahub kaardile ja nupud ei ulatu aknast välja
+    const fits = () => page.evaluate(() => { const m = document.querySelector('#map')!.getBoundingClientRect(), b = document.querySelector('#passbox')!, r = b.getBoundingClientRect(); return [r.left >= m.left && r.right <= m.right && r.top >= m.top && r.bottom <= m.bottom, [...b.querySelectorAll('button, .pa-row')].filter((e) => e.scrollWidth > e.clientWidth + 1).length]; });
+    expect(await fits()).toEqual([true, 0]);
+    // küljemenüüde sakid ei kata akna nuppe
+    const covered = () => page.evaluate(() => [...document.querySelectorAll('#passbox header button')].filter((e) => { const r = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) || [...document.querySelectorAll('.handle')].some((h) => { const q = h.getBoundingClientRect(); return q.width && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top; }); }).length);
+    expect(await covered()).toBe(0);
+    // koha selgitus: hiir või puudutus vee kohal
+    const tap = async (x: number, y: number) => { const p = await page.evaluate((c: number[]) => { const m = (window as any).tkm.map, q = m.project(c), r = m.getCanvas().getBoundingClientRect(); return [q.x + r.left, q.y + r.top]; }, at(x, y)); await page.mouse.click(p[0], p[1]); };
+    if (width < 900) await page.evaluate((c: number[]) => (window as any).tkm.map.jumpTo({ center: c }), at(0.25, 0.32));
+    await tap(0.2, 0.2);
+    expect(await page.locator('.pa-at').textContent()).toBe('Veekogu: läbimatu');
+    // üks liik korraga maha
+    await press('[data-pakind="forest"]');
+    expect(await page.evaluate(() => (window as any).tkm.settings.pass.kinds)).toEqual(['road', 'water', 'wet']);
+    await press('[data-pakind="forest"]');
+    // valitud üksuse järgi: MT-LB pääseb soost läbi ja ujub, CV90 mitte
+    await page.evaluate(() => (window as any).tkm.map.fire('movestart'));
+    if (width > 900) {
+      await page.keyboard.press('Escape'); await tap(0.6, 0.5); await press('[data-pasel]');
+      expect([await level(3), await level(2)]).toEqual(['aeglane, 4,9 km/h', 'aeglane, 8,6 km/h']);
+    }
+    await press('[data-pawho="inf"]');
+    await press('[data-paclose]');
+    expect(await page.evaluate(() => [!!document.querySelector('#passbox'), !!(window as any).tkm.map.getLayer('pass')])).toEqual([false, false]);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
   it.each([[1400, 900], [390, 844]])('lahing: lähestikku üksuste märgid ei kattu ja on klõpsatavad, laskemoon ja DOS on menüüs, ekraan %i x %i', async (width, height) => {
     const ctx = await fresh(`vahed${width}`, width, height), errors: string[] = [];
     const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];

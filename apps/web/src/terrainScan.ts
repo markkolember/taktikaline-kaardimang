@@ -1,6 +1,7 @@
 import maplibregl from 'maplibre-gl';
 import { Terrain, bboxSize, encodeTerrain, flatTerrain, type BBox, type TerrainGrid } from '@tkm/engine';
 import { loadElevation } from './elevation';
+import { splitBogs } from './bogs';
 
 /** OpenStreetMapi vektorkaart (OpenFreeMap, tasuta ja ilma võtmeta), millest loetakse maastikuklassid. */
 const VECTOR_URL = 'https://tiles.openfreemap.org/planet';
@@ -69,6 +70,7 @@ export async function scanTerrain(bbox: BBox): Promise<{ grid: TerrainGrid; ok: 
     render(bbox, flat).catch((e) => { console.warn('Maastiku lugemine ebaõnnestus', e); return null; }),
     loadElevation(bbox, flat),
   ]);
+  if (classes) await splitBogs(bbox, classes);
   const grid = { ...(classes ?? flat), ...(elev ? { elev } : {}) };
   return { grid, ok: !!classes, elevOk: !!elev, encoded: encodeTerrain(grid) };
 }
@@ -129,7 +131,7 @@ export function terrainCanvas(g: TerrainGrid): HTMLCanvasElement {
   const ctx = c.getContext('2d')!;
   const img = ctx.createImageData(g.w, g.h);
   const show: Record<number, [number, number, number, number]> = {
-    0: [0, 0, 0, 0], 1: [0, 140, 0, 110], 2: [160, 60, 160, 110], 3: [0, 60, 255, 110], 4: [230, 40, 40, 110], 5: [30, 30, 30, 200], 6: [110, 90, 20, 190], 7: [230, 130, 20, 190], 8: [0, 110, 200, 180],
+    0: [0, 0, 0, 0], 1: [0, 140, 0, 110], 2: [160, 60, 160, 110], 3: [0, 60, 255, 110], 4: [230, 40, 40, 110], 5: [30, 30, 30, 200], 6: [110, 90, 20, 190], 7: [230, 130, 20, 190], 8: [0, 110, 200, 180], 9: [150, 100, 20, 120],
   };
   for (let i = 0; i < g.data.length; i++) img.data.set(show[g.data[i]] ?? [0, 0, 0, 0], i * 4);
   ctx.putImageData(img, 0, 0);

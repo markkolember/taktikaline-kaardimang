@@ -140,7 +140,7 @@ export function exposure(g: TerrainGrid): Float32Array {
 const USE_COST = [5, 1.6, 1] as const;
 /** Lahtrite lisakulu teeotsingule. Vanemas plaanis, kus kõik teed on üht liiki, kehtib neile kõige parem lubatud valik. */
 export function routeCost(g: TerrainGrid, p: RoutePref): Float32Array {
-  const known = g.data.some((c) => c > Terrain.road), any = Math.max(...ROAD_KINDS.map((k) => p.roads[k])) as RoadUse, ex = exposure(g);
+  const known = g.data.some((c) => c > Terrain.road && isRoad(c)), any = Math.max(...ROAD_KINDS.map((k) => p.roads[k])) as RoadUse, ex = exposure(g);
   const road = ROAD_KINDS.map((k) => USE_COST[known ? p.roads[k] : any]), hide = p.hide / 25;
   return Float32Array.from(g.data, (c, i) => (isRoad(c) ? road[c - Terrain.road] : 2) * (1 + hide * ex[i]));
 }

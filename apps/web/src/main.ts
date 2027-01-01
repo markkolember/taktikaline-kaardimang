@@ -98,6 +98,7 @@ import { morph } from './morph';
 import { damageHtml, reportLevel, reportText } from './reports';
 import { COLORS, EST_COLORS, bboxRing, graphicToGeoJSON, isArrow } from './geometry';
 import { hardCanvas } from './hardground';
+import { moverOf, passCanvas, passProbe, renderPassBox, type PassArea, type PassState } from './passability';
 import { isObstacle } from './plan';
 import { applyBasemap, circle, createMap, ensureImage, miniMap, setData, setLight } from './mapview';
 import type { MiniData } from './mapview';
@@ -128,7 +129,7 @@ const map = createMap($('map'), settings);
 /** Uuendab MGRS-võrku pärast sisse/välja lülitamist (määratakse kaardi laadimisel). */
 let refreshGrid = () => {};
 const layerPicker = new LayerPicker(() => settings, (v) => {
-  settings.bases = v.bases; settings.overlays = v.overlays; settings.opacity = v.opacity; settings.mgrs = v.mgrs; const more = v.analysis.some((k) => k.startsWith('foe') && !settings.analysis.includes(k)); settings.analysis = v.analysis; settings.showTerrain = v.showTerrain; refreshGrid();
+  settings.bases = v.bases; settings.overlays = v.overlays; settings.opacity = v.opacity; settings.mgrs = v.mgrs; const more = v.analysis.some((k) => k.startsWith('foe') && !settings.analysis.includes(k)); settings.analysis = v.analysis; settings.showTerrain = v.showTerrain; settings.pass = v.pass; refreshGrid();
   saveSettings(settings); applyBasemap(map, settings); renderPlanMap(); renderGame(); renderTerrainOverlay();
   layerPicker.render();
   if (more && !situation()?.foes.length) toast(t('an_noFoe'));
@@ -572,7 +573,7 @@ function planSections(col?: Side): Section[] {
   const foeArrows = (lab: Key) => ENEMY_ARROWS.map(([g, k]) => `<button data-foe="${g}" data-lab="${esc(t(lab))}" class="${tool === `g:${g}` && drawFoe && drawLabel === t(lab) ? 'on' : ''}">${arrowIcon(g, own, true)}<span>${esc(t(k))}</span></button>`).join('');
   const ownArrows = OWN_ARROWS.map((g) => btn('g_' + g, t(('g_' + g) as Key), tool === `g:${g}` && !drawFoe, arrowIcon(g, own, false))).join('');
   const layer = (k: 'foeLikely' | 'foeDanger') => `<label class="chk"><input type="checkbox" data-an="${k}" ${settings.analysis.includes(k) ? 'checked' : ''}> ${esc(t('an_title'))}: ${esc(t(`an_${k}`))}</label>`;
-  const passable = `<label class="chk"><input type="checkbox" data-ter ${settings.showTerrain ? 'checked' : ''}> ${esc(t('trafic'))}</label>`;
+  const passable = `<label class="chk"><input type="checkbox" data-pass ${settings.pass.on ? 'checked' : ''}> ${esc(t('trafic'))}${info('pass')}</label>`;
   const add = (side: Side, label: Key) => { const aff = side === 'b' ? 'F' : 'H'; return `<button data-add="${aff}" class="${tool === 'symbol' && gal.aff === aff ? 'on' : ''}">${symbolSvg(sidcFor('inf', aff, '-'), 12)}<span>${esc(t(label))}</span></button>`; };
   const kid = (id: string, title: Key, body: string, tools = '', layer = ''): Section => ({ id, title: t(title), body, drop: drop(tools, layer) });
   const sign = (g: GraphicType, label: Key, lab: Key, extra = '') => `<button data-draw="${g}" data-lab="${esc(t(lab) + extra)}" class="${tool === `g:${g}` && !drawFoe && drawLabel === t(lab) + extra ? 'on' : ''}"><span>${esc(t(label))}${label === 'g_firepos' ? esc(extra) : ''}</span></button>`;
@@ -700,7 +701,7 @@ $('left').addEventListener('change', (e) => {
   if (k) settings.analysis = x.checked ? [...settings.analysis, k] : settings.analysis.filter((y) => y !== k);
   else if (x.dataset.upfoe !== undefined) { settings.estMap = x.checked; saveSettings(settings); renderPlanMap(); return renderLeft(); }
   else if (x.dataset.hard !== undefined) { settings.showHard = x.checked; saveSettings(settings); renderPlanMap(); renderTerrainOverlay(); if (session) renderGame(); return renderLeft(); }
-  else if (x.dataset.ter !== undefined) settings.showTerrain = x.checked; else return;
+  else if (x.dataset.pass !== undefined) return setPass({ ...settings.pass, on: x.checked }); else return;
   saveSettings(settings); drawAnalysis(); renderTerrainOverlay(); layerPicker.render();
 });
 
@@ -2003,7 +2004,7 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
         <select id="pDig">${([1, 2, 3] as DigLevel[]).map((k) => `<option value="${k}" ${k === (f.dig ?? 1) ? 'selected' : ''}>${esc(t(`dig_${k}`))}</option>`).join('')}</select>
         <label class="chk"><input type="checkbox" id="pDug" ${f.dugIn ? 'checked' : ''}> ${esc(t('digReady'))}</label>
         <p class="small">${esc(digPlanText(f))}</p>` : ''}
-        ${canBag(game) ? `<label class="chk"><input type="checkbox" id="pBags" ${f.bags ? 'checked' : ''}> ${esc(t('bags'))} ${info('bags')}</label>` : ''}
+        ${canBag(game) ? `<label class="chk"><input type="checkbox" id="pBags" ${f.bags ? 'checked' : ''}> ${esc(t('bags'))}</label>` : ''}
         <h3>${esc(t('drones'))}</h3>
         <div class="row"><div><label>${esc(t('nFpv'))}</label><input type="number" id="pFpv" min="0" max="${MAX_DRONES}" value="${f.drones?.fpv ?? 0}"></div>
         <div><label>${esc(t('nIsr'))}</label><input type="number" id="pIsr" min="0" max="${MAX_DRONES}" value="${f.drones?.isr ?? 0}"></div></div>` : ''}
@@ -2619,6 +2620,7 @@ function renderPlanMap() {
   renderLook();
   drawCompass();
   drawAnalysis();
+  renderPass();
 }
 
 /** Tuletoetuse sihtkohad kaardil. */
@@ -2646,6 +2648,41 @@ function renderDraft() {
 
 let terrainShown: string | null = null;
 let hardShown: string | null = null;
+// --- Läbitavus (passability.ts): kiht kaardil ja selle aken ---
+let passShown = '';
+/** Mänguala ja maastik koos selles plaanis või mängus muudetud läbivusega. */
+function passArea(): PassArea | null {
+  if (mode === 'play' && session) { const s = session.scenario; return { bbox: s.bbox, grid: s.terrain, key: s.id + JSON.stringify(s.go ?? '') }; }
+  const a = store.plan.area;
+  return a ? { bbox: a.bbox, ...planTerrain(a) } : null;
+}
+/** Kaardil valitud üksuse liik: selle järgi saab läbitavust vaadata. */
+function pickedType(): UnitType | null {
+  if (mode === 'play') return state?.view.units.find((u) => u.id === gameSel)?.type ?? null;
+  const f = store.find(selected);
+  return f?.kind === 'symbol' ? gameTypeOf(f) : null;
+}
+function setPass(s: PassState) {
+  settings.pass = s; saveSettings(settings);
+  renderPass(); renderLeft(); layerPicker.render();
+}
+/** Kutsutakse ka iga kaardi joonistamisega (valitud üksus võis muutuda): kui midagi ei muutunud, ei tehta midagi. */
+function renderPass() {
+  const s = settings.pass;
+  if (!s.on && !passShown) return renderPassBox($('map'), { state: s, area: null, picked: null, esc, change: setPass });
+  const area = passArea(), picked = pickedType(), type = moverOf(s, picked), want = s.on && area ? [area.key, type, s.kinds.join()].join('|') : '';
+  renderPassBox($('map'), { state: s, area, picked, esc, change: setPass });
+  if (want === passShown || !map.getLayer('area-line')) return;
+  if (map.getLayer('pass')) map.removeLayer('pass');
+  if (map.getSource('pass')) map.removeSource('pass');
+  passShown = want;
+  if (!want || !area) return;
+  const b = area.bbox;
+  map.addSource('pass', { type: 'canvas', canvas: passCanvas(area.grid, type, s.kinds), coordinates: [[b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]], animate: false });
+  map.addLayer({ id: 'pass', type: 'raster', source: 'pass', paint: { 'raster-resampling': ['step', ['zoom'], 'linear', 13, 'nearest'], 'raster-fade-duration': 0 } }, 'area-line');
+}
+for (const ev of ['mousemove', 'click'] as const) map.on(ev, (e) => { if (settings.pass.on) passProbe([e.lngLat.lng, e.lngLat.lat]); });
+
 function renderHardOverlay() {
   const area = mode === 'play' && session ? { bbox: session.scenario.bbox, key: session.scenario.id } : store.plan.area ? { bbox: store.plan.area.bbox, key: store.plan.area.terrain.rle.slice(0, 40) + store.plan.area.bbox.join() + (store.plan.area.ring?.join() ?? '') } : null;
   const want = settings.showHard && area ? area.key : null;
@@ -2662,6 +2699,7 @@ function renderHardOverlay() {
 function renderTerrainOverlay() {
   if (!map.getLayer('area-line')) return;
   renderHardOverlay();
+  renderPass();
   const area = mode === 'play' && session ? { bbox: session.scenario.bbox, key: session.scenario.id } : store.plan.area ? { bbox: store.plan.area.bbox, key: store.plan.area.terrain.rle.slice(0, 40) + store.plan.area.bbox.join() + (store.plan.area.ring?.join() ?? '') } : null;
   const want = settings.showTerrain && area ? area.key : null;
   if (want === terrainShown) return;
@@ -4740,6 +4778,7 @@ function renderGame() {
   renderLook();
   drawCompass();
   drawAnalysis();
+  renderPass();
   renderHud(light);
   renderRadio();
   renderTimeline();

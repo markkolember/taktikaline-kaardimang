@@ -2,6 +2,7 @@ export * from './types.js';
 export * from './terrain.js';
 export * from './elevation.js';
 export * from './units.js';
+export * from './passage.js';
 export * from './arms.js';
 export * from './path.js';
 export * from './spacing.js';

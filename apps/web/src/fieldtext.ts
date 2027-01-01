@@ -143,6 +143,7 @@ export const FIELDS: Record<string, FieldHelp> = {
   '#pRoe': ['Kas üksus avab mängus tule ise, ainult vastuseks või üldse mitte.', 'Whether the unit opens fire by itself, only in reply or not at all.'],
   '#pDig': ['Mida üksus kaevab, kui saab käsu kaevuda. Tugevam varje võtab kauem aega.', 'What the unit digs when ordered to. Better cover takes longer.'],
   '#pDug': ['Linnukesega on varje mängu alguses juba valmis.', 'When ticked, the cover is ready at the start.'],
+  '#pBags': 'bags',
   '#pFpv': ['Mitu FPV-drooni üksusel mängu alguses on.', 'How many FPV drones the unit has at the start.'],
   '#pIsr': ['Mitu luuredrooni üksusel mängu alguses on.', 'How many reconnaissance drones the unit has at the start.'],
   'data-ri+': ['Iga rida on üks mees ja tema roll. Ridade arv on üksuse isikkoosseis.', 'Each row is one soldier and the role. The number of rows is the strength.'],
