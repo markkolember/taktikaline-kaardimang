@@ -8,7 +8,7 @@ export interface UnitSpec {
   /** Põhikiirus m/s lagedal maal (paadil vees). */
   speed: number;
   /**
-   * Kiiruse kordaja iga maastikuklassi kohta: lage, mets, soo, vesi, asula, suur tee, väike tee, kruusatee, metsarada, raba (sama mis soo). 0 = ei pääse.
+   * Kiiruse kordaja iga maastikuklassi kohta: lage, mets, soo, vesi, asula, suur tee, väike tee, kruusatee, metsarada, raba (BOG_KMH). 0 = ei pääse.
    * Sõidukid metsa ega sohu ei pääse, ainult teed mööda sealt läbi.
    */
   terrainSpeed: readonly number[];
@@ -152,8 +152,10 @@ const SPECS: Record<UnitType, UnitSpec> = {
 
 /** Väiksemate teede kiirus suure tee suhtes: väike asfalt, kruus ja metsarada. Jalavägi käib igal teel sama kiiresti. */
 const LESSER_ROADS = [0.9, 0.75, 0.5];
+/** Jalgsi liikumine rabas: Markko järgi 500–1000 m tunnis, mängus keskmine. Masinal kehtib rabas sama mis soos. */
+const BOG_KMH = 0.75;
 export const UNITS = Object.fromEntries(Object.entries(SPECS).map(([k, s]) =>
-  [k, { ...s, terrainSpeed: [...s.terrainSpeed, ...LESSER_ROADS.map((f) => s.terrainSpeed[5] * (s.dismounted ? 1 : f)), s.terrainSpeed[2]] }])) as unknown as Record<UnitType, UnitSpec>;
+  [k, { ...s, terrainSpeed: [...s.terrainSpeed, ...LESSER_ROADS.map((f) => s.terrainSpeed[5] * (s.dismounted ? 1 : f)), s.dismounted ? BOG_KMH / 3.6 / s.speed : s.terrainSpeed[2]] }])) as unknown as Record<UnitType, UnitSpec>;
 
 /** Kiiruse kordajad antud maastikul: plaanis muudetud läbivus (enemy.ts withGo), muidu üksuse enda omad. */
 export const speedsOn = (g: Pick<TerrainGrid, 'go'>, type: UnitType): readonly number[] => g.go?.[type] ?? UNITS[type].terrainSpeed;
