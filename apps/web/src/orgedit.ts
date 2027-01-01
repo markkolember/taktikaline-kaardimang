@@ -3,11 +3,11 @@
  * salvestub korraga ning server kontrollib õigust ja puu õigsust (validateOrg). `openOrgEditor` on sama puu aknana uue mängu aknas, kus
  * mängija teeb enda struktuure. Olemasolevate sõlmede id-d ei muutu, nii jäävad plaanide üksused oma ülema alla.
  */
-import { CHILD_KINDS, addBrigade, dealKit, forceOf, giveKit, takeKit, setPair, emptyKit, kitDef, kitEmpty, kitFromDef, sumKits, type KitKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
-import { kindName } from './rood';
+import { BLOCKS, CHILD_KINDS, addBrigade, alike, chain, dropNode, growText, parseOrgText, spread, type OrgText, dealKit, forceOf, giveKit, takeKit, setPair, emptyKit, kitDef, kitEmpty, kitFromDef, sumKits, type KitKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { kindName, roodNames } from './rood';
 import { info } from './help';
 import { kitEditHtml, kitTableHtml, readKitField } from './kitview';
-import { dealable, pictureHtml } from './orgpic';
+import { dealable, pictureHtml, postsFor } from './orgpic';
 import { api, errText } from './account';
 import { morph } from './morph';
 import { t, type Key } from './i18n';
@@ -26,6 +26,8 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
   const past: OrgNode[][] = [], open = new Set<string>(nodes.filter((n) => n.kind === 'bde' || n.kind === 'bn' || n.kind === 'coy').map((n) => n.id));
   /** Lahti tehtud varustuse read (et joonistamine neid kinni ei paneks). */
   const kitOpen = new Set<string>();
+  /** Pildil ehitamine: kelle „+ lisa“ on lahti, mitu koopiat tehakse, kas samasugused muutuvad kaasa ja mitu neid viimati oli. */
+  let plus = '', times = 1, same = false, spreadN = 0, text: string | null = null;
   /** Kataloogist valitud, veel lisamata rida. */
   const kitPick: Record<KitKind, string> = { veh: '', wpn: '' };
 
@@ -33,8 +35,10 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
   const kids = (id: string | null) => nodes.filter((n) => n.parent === id && n.side === side).sort((a, b) => Number(a.kind !== 'pos') - Number(b.kind !== 'pos') || a.sort - b.sort || a.name.localeCompare(b.name, 'et', { numeric: true }));
   const node = (id: string) => nodes.find((n) => n.id === id);
   const below = (id: string): string[] => [id, ...nodes.filter((n) => n.parent === id).flatMap((n) => below(n.id))];
-  const change = (fn: () => void) => { past.push(structuredClone(nodes)); if (past.length > 50) past.shift(); fn(); dirty = true; };
-  const newId = () => { let id = ''; do id = `${side}.${Math.random().toString(36).slice(2, 8)}`; while (node(id)); return id; };
+  const change = (fn: () => void) => { past.push(structuredClone(nodes)); if (past.length > 50) past.shift(); fn(); spreadN = 0; if (same) ({ nodes, n: spreadN } = spread(past.at(-1)!, nodes, newId)); dirty = true; };
+  /** Ühe muudatusega antud id-d ei ole veel puus, seepärast peetakse neid eraldi meeles. */
+  const given = new Set<string>();
+  const newId = () => { let id = ''; do id = `${side}.${Math.random().toString(36).slice(2, 8)}`; while (given.has(id) || node(id)); given.add(id); return id; };
   const lastSort = (parent: string) => Math.max(0, ...nodes.filter((n) => n.parent === parent).map((n) => n.sort));
   /** Järgmine vaba nimi: "3. rühm" järel "4. rühm". */
   const nextName = (parent: string, kind: OrgKind, like = '') => {
@@ -50,7 +54,7 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
     }
     open.add(pick);
   });
-  const copy = (n: OrgNode) => change(() => {
+  const copy = (n: OrgNode, count: number) => change(() => {
     const clone = (from: OrgNode, parent: string, name: string, sort: number) => {
       const id = newId(), under = nodes.filter((x) => x.parent === from.id);
       nodes.push({ ...from, id, parent, name, sort, lead: from.lead && from.id !== n.id });
@@ -71,7 +75,7 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
     const list = kids(parent);
     return list.length ? `<ul>${list.map((n) => {
       const has = nodes.some((x) => x.parent === n.id), isOpen = open.has(n.id);
-      return `<li><div class="orow k-${n.kind}${n.id === pick ? ' on' : ''}">${has ? `<button data-fold="${esc(n.id)}" aria-expanded="${isOpen}" aria-label="${esc(n.name)}">${isOpen ? '▾' : '▸'}</button>` : '<span class="nofold"></span>'}
+      return `<li><div class="orow k-${n.kind}${n.id === pick ? ' on' : ''}" data-drop="${esc(n.id)}">${has ? `<button data-fold="${esc(n.id)}" aria-expanded="${isOpen}" aria-label="${esc(n.name)}">${isOpen ? '▾' : '▸'}</button>` : '<span class="nofold"></span>'}
         <button data-n="${esc(n.id)}" class="nm">${esc(n.name)}${n.lead ? ' ★' : ''}${n.pair ? ` <small>⇄ ${esc(node(n.pair)?.name ?? '')}</small>` : ''}</button>${n.kind === 'pos' ? '' : `<small>${esc(kindName(n.kind, nameSide()))} · ${men(n.id)}</small>`}</div>${has && isOpen ? tree(n.id) : ''}</li>`;
     }).join('')}</ul>` : '';
   };
@@ -97,10 +101,82 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
     fn(k);
     if (kitEmpty(k)) delete m.kit; else m.kit = k;
   });
+  // --- Ehitamine pildil ---
+  /** Üksus, kus valitud koht on: mehe puhul tema üksus. */
+  const unit = () => { const n = node(pick); return n?.kind === 'pos' ? node(n.parent!) : n; };
+  const putKit = (id: string, kind: KitKind, key: string) => change(() => {
+    const d = kitDef(key), m = node(id)!, k = structuredClone(m.kit ?? emptyKit()), old = d && k[kind].find((x) => x.name === d.name);
+    if (!d) return;
+    if (old) old.n++; else k[kind].push(kitFromDef(d));
+    m.kit = k;
+  });
+  /** Tekst läheb valitud üksuse alla; kui see tase sinna ei sobi, siis lähima sobiva ülema alla. Terve pataljoni tekst asendab kogu struktuuri. */
+  const reading = (): { x: OrgText; to: OrgNode } | null => {
+    if (!text?.trim()) return null;
+    const line = chain(nodes, unit()?.id).map((id) => node(id)!), tries = line.map((to) => ({ to, x: parseOrgText(text!, side, to.kind) })), whole = tries.find((r) => r.x.whole);
+    return whole ? { x: whole.x, to: node(side)! } : tries.find((r) => !r.x.notes.some((n) => n.code === 'place')) ?? tries[0] ?? null;
+  };
+  /** Mis tekstist sünnib: uued sõlmed ja üksuse enda varustus. */
+  const grown = (r: { x: OrgText; to: OrgNode }): OrgNode[] | null => {
+    const base = r.x.whole ? nodes.filter((n) => n.side !== side) : nodes, add = growText(r.x.top, base, r.to.id, side, newId);
+    return add && roodNames(add);
+  };
+  const applyText = () => {
+    const r = reading(), add = r && grown(r);
+    if (!r || !add) return;
+    change(() => {
+      const { kit: _, ...root } = r.to, had = r.x.whole ? emptyKit() : structuredClone(r.to.kit ?? emptyKit());
+      for (const kind of ['veh', 'wpn'] as const) for (const i of r.x.top.kit[kind]) { const old = had[kind].find((x) => x.name === i.name); if (old) old.n += i.n; else had[kind].push(i); }
+      const name = r.x.whole && !/^(pataljon|brigaad|battalion|brigade)$/i.test(r.x.top.name) ? r.x.top.name.charAt(0).toUpperCase() + r.x.top.name.slice(1) : r.to.name;
+      const to: OrgNode = { ...root, name: name.slice(0, 60), kind: r.x.whole ? r.x.top.kind : root.kind, ...(kitEmpty(had) ? {} : { kit: had }) };
+      nodes = [...(r.x.whole ? [...nodes.filter((n) => n.side !== side), to] : nodes.map((n) => (n.id === to.id ? to : n))), ...add];
+    });
+    for (const n of add) if (n.kind === 'coy') open.add(n.id);
+    open.add(r.to.id); pick = r.to.id; text = null;
+  };
+  /** Eelvaade: üksused, ühesugused mehed kokku loetud, masinad ja relvad. */
+  const textHtml = (): string => {
+    if (text === null) return '';
+    const r = reading(), add = r && grown(r), all = add ?? [], kids = (id: string) => all.filter((n) => n.parent === id).sort((a, b) => a.sort - b.sort);
+    const crew = (id: string) => { const m = new Map<string, number>(); for (const n of kids(id)) if (n.kind === 'pos') { const k = n.name + (n.kit ? ` (${[...n.kit.veh, ...n.kit.wpn].map((i) => shortKit(i)).join(', ')})` : ''); m.set(k, (m.get(k) ?? 0) + 1); } return [...m].map(([k, c]) => (c > 1 ? `${c}× ${k}` : k)).join(', '); };
+    const kit = (k?: { veh: { name: string; n: number }[]; wpn: { name: string; n: number }[] }) => [...(k?.veh ?? []), ...(k?.wpn ?? [])].map(shortKit).join(', '), line = (id: string, k?: OrgNode['kit']) => [crew(id), kit(k)].filter(Boolean).join(' · ');
+    const list = (id: string): string => { const u = kids(id).filter((n) => n.kind !== 'pos'); if (!u.length) return '';
+      // järjestikused ühesugused üksused ühel real: "1.–3. jagu"
+      const rows: { a: string; z: string; tail: string; body: string }[] = [];
+      for (const n of u) {
+        const [, no = '', tail] = n.name.match(/^(\d+)\.\s+(.*)$/) ?? [, '', n.name], l = line(n.id, n.kit), body = `</b>${l ? `: ${esc(l)}` : ''}${list(n.id)}`, last = rows.at(-1);
+        if (no && last?.a && last.tail === tail && last.body === body) last.z = no; else rows.push({ a: no, z: no, tail: tail!, body });
+      }
+      return `<ul>${rows.map((r) => `<li><b>${r.a ? `${r.a}.${r.z !== r.a ? `–${r.z}.` : ''} ` : ''}${esc(r.tail)}${r.body}</li>`).join('')}</ul>`;
+    };
+    const menN = all.filter((n) => n.kind === 'pos').length, cars = [...all.map((n) => n.kit), r?.x.top.kit].reduce((s, k) => s + (k?.veh ?? []).reduce((a, i) => a + i.n, 0), 0), some = all.length || cars || r?.x.top.kit.wpn.length;
+    return `<div class="otext"><p class="small">${esc(t('bldTextHelp'))}</p><textarea data-orgtext rows="9" maxlength="20000" spellcheck="false" aria-label="${esc(t('bldText'))}" placeholder="${esc(t('bldTextEx'))}">${esc(text)}</textarea>
+      ${r && !add ? `<p class="note">${esc(t('bldMany'))}</p>` : ''}${r?.x.notes.map((n) => `<p class="note">${esc(t(n.code === 'place' ? 'bldNoPlace' : 'bldGuess').replace('{n}', n.name))}</p>`).join('') ?? ''}
+      ${some ? `<div class="oprev" id="orgPrev"><b>${esc(t('bldPrev').replace('{u}', String(all.filter((n) => n.kind !== 'pos').length)).replace('{m}', String(menN)).replace('{c}', String(cars)))}</b>${line(r!.to.id, r!.x.top.kit) ? `<p>${esc(r!.to.name)}: ${esc(line(r!.to.id, r!.x.top.kit))}</p>` : ''}${list(r!.to.id)}</div>` : ''}
+      <div class="acts"><button data-do="textGo" class="on" ${some ? '' : 'disabled'}>${esc(t(r?.x.whole ? 'bldWhole' : 'bldGo').replace('{n}', r?.to.name ?? ''))}</button><button data-do="text">${esc(t('cancel'))}</button></div></div>`;
+  };
+  const shortKit = (i: { name: string; n: number }) => `${i.n > 1 ? `${i.n}× ` : ''}${i.name.replace(/\s*\(.*$/, '') || i.name}`;
+  /** Ehitamise nupp pildil. Tagastab false, kui nupp ei ole selle osa oma. */
+  const build = (b: HTMLElement): boolean => {
+    const d = b.dataset, n = node(pick), to = node(plus);
+    if (d.plus !== undefined) plus = d.plus;
+    else if (d.do === 'text') text = text === null ? '' : null;
+    else if (d.do === 'textGo') applyText();
+    else if (d.do === 'clone' && n?.parent) { const was = pick, k = times; copy(n, k); pick = was; times = 1; }
+    else if (d.do === 'again' && n?.kind === 'pos') { const was = pick; copy(n, 1); pick = was; }
+    else if (d.do === 'off' && n?.kind === 'pos') { change(() => { nodes = nodes.filter((x) => x.id !== n.id).map((x) => { if (x.pair !== n.id) return x; const { pair: _, ...r } = x; return r; }); }); pick = n.parent!; }
+    else if (d.post && to) change(() => { const lead = d.post === t(`lead_${to.kind}` as Key) && !nodes.some((x) => x.parent === to.id && x.lead); nodes.push({ id: newId(), side, parent: to.id, kind: 'pos', name: d.post!, lead, sort: lead ? 0 : lastSort(to.id) + 1 }); });
+    else if (d.block && to) change(() => { nodes = [...nodes, ...roodNames(growText(parseOrgText(BLOCKS.find((x) => x.key === d.block)!.text, side, to.kind).top, nodes, to.id, side, newId)!)]; open.add(to.id); });
+    else if (d.putveh && to) putKit(to.id, 'veh', d.putveh);
+    else if (d.less && to?.kit) change(() => { const m = node(to.id)!, k = structuredClone(m.kit!), l = k[d.less as KitKind], i = +d.i!; if (--l[i].n < 1) l.splice(i, 1); if (kitEmpty(k)) delete m.kit; else m.kit = k; });
+    else return false;
+    return true;
+  };
   /** Nupp puus või üksuse väljade juures. Tagastab false, kui nupp ei ole selle osa oma. */
   const click = (b: HTMLElement): boolean => {
     const n = node(pick), act = b.dataset.do, was = sure;
     sure = '';
+    if (build(b)) return true;
     if (b.dataset.fold) { if (!open.delete(b.dataset.fold)) open.add(b.dataset.fold); }
     else if (b.dataset.n) { if (pick !== b.dataset.n) kitOpen.clear(); pick = b.dataset.n; }
     else if (b.dataset.s) { side = b.dataset.s as Side; pick = side; }
@@ -108,7 +184,7 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
     else if (act === 'all') for (const x of nodes) open.add(x.id);
     else if (act === 'none') { open.clear(); open.add('b'); open.add('r'); }
     else if (act === 'undo') { nodes = past.pop() ?? nodes; dirty = true; if (!node(pick)) pick = side; }
-    else if (act === 'copy' && n?.parent) copy(n);
+    else if (act === 'copy' && n?.parent) copy(n, count);
     else if ((act === 'up' || act === 'down') && n) step(n, act === 'up' ? -1 : 1);
     else if (act === 'del' && n?.parent) {
       if (was !== 'del') sure = 'del';
@@ -127,6 +203,11 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
   };
   /** Muudetud väli. Tagastab true, kui pilt tuleb uuesti joonistada. */
   const input = (x: HTMLInputElement): boolean => {
+    if (x.dataset.same !== undefined) { same = x.checked; return true; }
+    if (x.dataset.times !== undefined) { times = Math.max(1, Math.min(12, Math.round(+x.value) || 1)); return true; }
+    if (x.dataset.orgtext !== undefined) { text = x.value; return true; }
+    if (x.dataset.putkit) { if (x.value && node(plus)) putKit(plus, x.dataset.putkit as KitKind, x.value); x.value = ''; return true; }
+    if (x.dataset.nm) { const m = node(x.dataset.nm), v = x.value.trim(); if (m && v && v !== m.name) change(() => { node(m.id)!.name = v.slice(0, 60); }); else if (m) x.value = m.name; return true; }
     const n = node(pick);
     if (!n) return false;
     if (x.id === 'oeName' && x.value.trim() && x.value.trim() !== n.name) change(() => { node(pick)!.name = x.value.trim(); });
@@ -149,9 +230,13 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
   return {
     treeHtml: () => tree(null), toolsHtml: tools, click, input,
     /** Sama puu pildina (orgpic.ts). */
-    picHtml: (can: boolean) => pictureHtml(nodes, pick, side, can, esc, nameSide()),
+    picHtml: (can: boolean) => pictureHtml(nodes, pick, side, can, esc, nameSide(), { plus, sure: sure === 'del', same, peers: unit() ? alike(nodes, unit()!.id).length : 0, times, text: can ? textHtml() : '' }),
+    /** Lohistamine: sõlm teise üksuse alla või samasuguse ette. Tagastab false, kui sinna ei sobi. */
+    drop: (id: string, onto: string): boolean => { const next = dropNode(nodes, id, onto); if (next === nodes) return false; change(() => { nodes = next; }); open.add(node(id)?.parent ?? side); return true; },
+    /** Mitut samasugust üksust viimane muudatus lisaks puudutas; loetakse üks kord. */
+    get also() { const n = spreadN; spreadN = 0; return n; },
     /** Ametikohtade pakkumised nimeväljale. */
-    postsHtml: () => `<datalist id="oePosts">${node(pick)?.kind === 'pos' ? POSTS.map((x) => `<option value="${esc(x)}">`).join('') : ''}</datalist>`,
+    postsHtml: () => `<datalist id="oePosts">${node(pick)?.kind === 'pos' ? [...new Set([...POSTS, ...postsFor('sqd'), ...postsFor('bn'), ...postsFor('coy'), ...postsFor('plt')])].map((x) => `<option value="${esc(x)}">`).join('') : ''}</datalist>`,
     toggle: (d: HTMLDetailsElement) => { const k = d.dataset?.open; if (k) { if (d.open) kitOpen.add(k); else kitOpen.delete(k); } },
     /** Sõlmed salvestamiseks: server loeb puud järjest, ülemad enne alluvaid. */
     list: () => [...nodes].sort((a, b) => LEVELS.indexOf(a.kind) - LEVELS.indexOf(b.kind)),

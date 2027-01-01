@@ -25,7 +25,7 @@ const fireOf = (i: KitItem) => FIRE[i.key ?? ''] ?? 1, antiOf = (i: KitItem) => 
 /** Mis ametikohal nime järgi tavaliselt on: [tuleosa, kas tankitõrje]. */
 function usual(name: string): [number, boolean] {
   const s = name.toLowerCase();
-  if (s.includes('abi')) return [1, false];
+  if (/(?<!sta)abi/.test(s)) return [1, false];
   return s.includes('kuulipild') ? [4, false] : s.includes('täpsus') || s.includes('snaiper') ? [1.5, false] : [1, s.includes('granaadi') || s.includes('tankitõrj')];
 }
 /** Võitleja kirje: kui tal on mitu relva, laseb ta korraga ühest, elavjõu vastu kõige tugevamast. Relvata mees loetakse tavalise relvaga. */

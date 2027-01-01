@@ -87,7 +87,7 @@ function draw() {
       <div class="hside">${(['b', 'r'] as Side[]).map((s) => `<button data-hs="${s}" class="p-${s}${side === s ? ' on' : ''}" aria-pressed="${side === s}" ${busy ? 'disabled' : ''}>${esc(sure === `s:${s}` ? t('oeDrop') : t(s === 'b' ? 'sideB' : 'sideR'))}</button>`).join('')}</div>
       <div class="hlist">${item('live', t('halLive'), t('halLiveN'))}
         <b>${esc(t('halTypes'))}</b>${keysOf(side).map((x) => item(`key:${x}`, nameOf(forceOf(x)!), sheetChanged(x) ? t('halChanged') : '')).join('')}
-        <b>${esc(t('halCopies'))}</b>${list.map((x) => item(`tpl:${x.id}`, x.name, x.base ? (x.mine ? '' : x.by ?? '') : t('halNoSide'))).join('') || `<p class="small">${esc(t('halNone'))}</p>`}</div>
+        <b>${esc(t('halCopies'))}</b>${list.map((x) => item(`tpl:${x.id}`, x.name, x.base ? (x.mine ? '' : x.by ?? '') : t('halNoSide'))).join('') || `<p class="small">${esc(t('halNone'))}</p>`}${btn('fresh', t('halNew'), { off: isDirty() })}</div>
       <div class="acts"><button data-do="all">${esc(t('oeOpen'))}</button><button data-do="none">${esc(t('oeFold'))}</button></div>
       <div class="tree">${p.treeHtml()}</div></nav>
     <section class="hright"><div class="acts tabs">${(['str', 'arms', 'tac'] as const).map((x) => `<button data-t="${x}" class="${tab === x ? 'on' : ''}" aria-pressed="${tab === x}">${esc(t(({ str: 'enStrT', arms: 'enArmsT', tac: 'enTacT' } as const)[x]))}</button>`).join('')}<b class="hname">${esc(cur.name)}</b></div>
@@ -136,10 +136,23 @@ async function copyAll() {
     saved = r.templates; link.send({ act: 'saved' }); await go(`tpl:${r.id}`); toast(t('halCopied'));
   } catch (e) { toast(errText(e)); } finally { busy = false; draw(); }
 }
+/** Uus tühi pataljon: salvestub kohe ja avaneb ehitamiseks. */
+async function fresh() {
+  const used = new Set(saved.map((x) => x.name)), base = firstBase(side);
+  let name = t('halNewName'), i = 1;
+  while (used.has(name)) name = `${t('halNewName')} ${++i}`;
+  const nodes: OrgNode[] = [{ id: 'b', side: 'b', parent: null, kind: 'bn', name: `1. ${t('k_bn').toLowerCase()}`, lead: false, sort: 0 }, { id: 'b.u', side: 'b', parent: 'b', kind: 'pos', name: t('lead_bn'), lead: true, sort: 0 }];
+  busy = true; draw();
+  try {
+    const r = await api<{ id: number; templates: SavedTemplate[] }>('/api/org/templates/put', { id: null, name, nodes, base, sheet: structuredClone(enemySheet(base)) });
+    saved = r.templates; link.send({ act: 'saved' }); tab = 'str'; await go(`tpl:${r.id}`);
+  } catch (e) { toast(errText(e)); } finally { busy = false; draw(); }
+}
 async function run(act: string, was: string) {
   const c = cur!, key = keyOf(c.pick);
   if (act === 'save') await save();
   else if (act === 'copyAll') await copyAll();
+  else if (act === 'fresh') await fresh();
   else if (act === 'sheets') {
     try {
       const { nodes } = await api<{ nodes: OrgNode[] }>('/api/org');
@@ -184,7 +197,7 @@ el.addEventListener('click', (e) => {
   if (b.dataset.use) { setUse(cur.sheet!, b); dirty = true; return draw(); }
   // puus üksuse valimine viib selle struktuuri juurde
   if (b.dataset.n) tab = 'str';
-  if (cur.panel.click(b)) return draw();
+  if (cur.panel.click(b)) { also(); return draw(); }
   if (b.dataset.do) void run(b.dataset.do, was);
 });
 el.addEventListener('change', (e) => {
@@ -200,8 +213,19 @@ el.addEventListener('change', (e) => {
     const again = el.querySelector<HTMLInputElement>(`[data-k="${x.dataset.k}"]`);
     if (again) again.value = again.getAttribute('value') ?? again.value;
   } else if (x.id === 'halName') { c.name = x.value.trim(); dirty = true; draw(); }
-  else if (c.panel.input(x)) draw();
+  else if (c.panel.input(x)) { also(); draw(); }
 });
+/** Kui muudatus läks ka samasugustesse üksustesse, öeldakse, mitmesse. */
+function also() { const n = cur?.panel.also ?? 0; if (n) toast(t('bldAlso').replace('{n}', String(n))); }
+// tekst struktuuriks: eelvaade muutub kirjutamise ajal
+el.addEventListener('input', (e) => { const x = e.target as HTMLInputElement; if (x.dataset.orgtext !== undefined && cur?.panel.input(x)) draw(); });
+// lohistamine pildil ja puus: teise üksuse alla või samasuguse ette
+let drag = '';
+const over = (e: DragEvent) => (drag ? (e.target as HTMLElement).closest?.<HTMLElement>('[data-drop]') ?? null : null), unmark = () => el.querySelectorAll('.over').forEach((x) => x.classList.remove('over'));
+el.addEventListener('dragstart', (e) => { const g = (e.target as HTMLElement).closest?.<HTMLElement>('[data-drag]'); drag = g?.dataset.drag ?? ''; if (drag) { e.dataTransfer!.setData('text/plain', drag); e.dataTransfer!.effectAllowed = 'move'; } });
+el.addEventListener('dragover', (e) => { const o = over(e); if (!o) return; e.preventDefault(); if (!o.classList.contains('over')) { unmark(); o.classList.add('over'); } });
+el.addEventListener('drop', (e) => { const o = over(e); if (!o || !cur) return; e.preventDefault(); unmark(); if (drag !== o.dataset.drop && !cur.panel.drop(drag, o.dataset.drop!)) toast(t('bldNoDrop')); drag = ''; also(); draw(); });
+el.addEventListener('dragend', () => { drag = ''; unmark(); });
 el.addEventListener('toggle', (e) => cur?.panel.toggle(e.target as HTMLDetailsElement), true);
 addEventListener('focus', look);
 addEventListener('beforeunload', (e) => { if (isDirty()) e.preventDefault(); });

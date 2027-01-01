@@ -64,6 +64,16 @@ Parema serva nupp **Haldus** avab eraldi vahekaardi (`/haldus.html`). Vasakul va
 
 Maastikusõiduk ja KamAZ on mängus Sisu veoki, BTR-82A ja juhtimismasin MT-LB omadustega, sest neid mängus eraldi ei ole. Kaardil juba olevaid jagusid struktuuri muudatus ei puuduta.
 
+**Struktuuri ehitamine.** „+ Uus tühi struktuur“ alustab pataljonist, kus on ainult ülem. Edasi saab ehitada kahel viisil, ka segamini:
+
+| Viis | Kuidas |
+| --- | --- |
+| Tee tekstist | loend, näiteks `3 rühma: ülem, sidemees` ja selle all taandega `3 jagu: jaoülem, kuulipildur, 4 laskurit`. Eelvaade on kohe näha. Reeglid on failis `packages/engine/src/orgtext.ts`, teksti kuhugi ei saadeta |
+| Pildil | iga üksuse all „+ lisa“ (mees, masin, relv, valmis üksus); valitud üksuse nimi, kopeerimine ja kustutamine tema kaardil; lohistamine teise üksuse alla |
+| Samasugused korraga | muudatus läheb ka üksustesse, mis olid enne täpselt samasugused (`orgalike.ts`); nende nimed ja id-d jäävad |
+
+Rühm ja jagu (meeskond) võivad olla ka otse pataljoni või kompanii all.
+
 **Jao tuli võitlejate relvade järgi.** Tavaliselt relvastatud jagu on 100% ehk sama mis varem. Arvud on mängu tasakaalu jaoks valitud, mitte tehnilised andmed.
 
 | Osa | Kuidas arvestatakse |

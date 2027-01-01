@@ -37,6 +37,7 @@ describe('võitleja relv ja sõiduk', () => {
     const got = dealKit(org, 'b.1.1.1');
     expect(got.find((n) => n.id === 'b.1.1.1.1')!.kit!.veh[0].n).toBe(1);
     expect(got.find((n) => n.id === 'b.1.1.1')!.kit!.veh[0].n).toBe(1);
+    expect(['Staabiülem', 'Jaoülema abi'].map((name) => roleOf({ ...org.find((n) => n.id === 'b.1.1.1.5')!, name }))).toEqual(['rifle', 'asl']);
     expect(roleOf(giveKit(org, 'b.1.1.1.5', kitDef('at4')!).find((n) => n.id === 'b.1.1.1.5')!)).toBe('rifle');
   });
 });
