@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { WebSocket } from 'ws';
 import { flatTerrain, serializeScenario } from '@tkm/engine';
 import { createApp } from '../src/app.js';
@@ -109,5 +110,26 @@ describe('mängu salvestus', () => {
     expect(room(n.code).game.scenario.name).toBe('Uus ring'); expect(room(n.code).names).toEqual(['looja']);
     expect((await call('/api/aar', own, { code: a.code })).data.head.scenario.name).toBe('Algseis');
     n.ws.close();
-  });
+
+    // eelvaade: osaleja näeb algkohti, võõras mitte; peidetud pool jääb mängija eest välja
+    const view = (who: string) => call('/api/preview', who, { code: a.code }), alien = await login('tulnukas');
+    expect((await view(pal)).data).toMatchObject({ bbox: [24, 59, 24.09, 59.027], sides: ['b', 'r'], units: [['b', expect.any(Number), expect.any(Number)], ['r', expect.any(Number), expect.any(Number)]] });
+    expect((await view(alien)).status).toBe(403);
+    const head = JSON.parse(inflateRawSync(app.db.replayHead(a.code)!).toString()); app.db.putReplay(a.code, 0, deflateRawSync(JSON.stringify({ ...head, hide: ['r'] })));
+    expect((await view(own)).data.units.map((u: any) => u[0])).toEqual(['b']); expect((await view(chief)).data.units).toHaveLength(2);
+
+    // kustutamine: ainult looja või admin, kõik või mitte midagi, plaanid jäävad alles
+    const { plan } = (await call('/api/plans/save', own, { name: 'Jääb', data: { version: 1, layers: [], features: [] } })).data, del = (who: string, codes: string[]) => call('/api/results/delete', who, { codes });
+    expect((await del(pal, [a.code])).status).toBe(403); expect((await del(own, [a.code, 'PUUDUB'])).status).toBe(404); expect(await find(own)).toBeTruthy();
+    expect((await del(own, [a.code])).status).toBe(200);
+    expect(await find(chief)).toBeUndefined(); expect([app.db.resultOf(a.code), app.db.game(a.code), app.db.replay(a.code).length]).toEqual([null, null, 0]);
+    expect((await call('/api/plans', own)).data.plans.map((p: any) => p.id)).toEqual([plan.id]);
+
+    // läbi saanud mäng, mida keegi veel vaatab: pärast kustutamist hoidlasse ega kettale tagasi ei lähe
+    const w = await enter(own, { t: 'create', scenario, role: blue }), w2 = await enter(pal, { t: 'join', code: w.code, role: red });
+    w.send({ t: 'control', paused: false, speed: 30 }); await until(() => room(w.code).game.t > 30);
+    w.send({ t: 'control', end: true }); await until(() => room(w.code).game.over);
+    expect((await del(own, [w.code])).status).toBe(200);
+    w.ws.close(); w2.ws.close(); await until(() => !room(w.code)); expect([app.db.game(w.code), app.db.resultOf(w.code)]).toEqual([null, null]);
+  }, 20_000);
 });

@@ -215,6 +215,19 @@ export class Ops {
     return { ...this.db.saveOpSide(id, side, JSON.stringify(now), JSON.stringify(clean), user.username, at), ...(fresh ? { fresh } : {}) };
   }
 
+  /**
+   * Eelvaade nimekirja kõrval. Poolt see ei lukusta, seega näeb mängija oma poole üksusi alles siis, kui ta on selle poolega mängu juba
+   * avanud: muidu saaks enne poole valimist mõlemat vaadata. TOM-i olukorrast näeb mängija ainult ala.
+   */
+  preview(id: number, user: { id: number; admin: boolean }, rawRole: unknown): { scenario: Scenario; sides: Side[] } {
+    const op = this.find(id, user.admin), role = parseRole(rawRole), tom = JSON.parse(op.data).tom?.on === true;
+    const mine = user.admin ? (role?.kind === 'side' ? role.side : null) : this.db.opPlayer(id, user.id);
+    const sides: Side[] = user.admin && role?.kind === 'admin' ? ['b', 'r'] : mine && (!tom || user.admin) ? [mine] : [];
+    let scenario = parseScenario(JSON.parse(op.scenario));
+    if (!tom) for (const s of sides) { const p = this.db.opSide(id, s); if (p) scenario = mergeSide(scenario, s, parseSidePart(JSON.parse(p.part))); }
+    return { scenario, sides };
+  }
+
   /** Mängu stsenaarium: admini plaan ja selle peal mõlema poole oma plaan. Käiv mäng on koopia: algseadistust see ei muuda. */
   game(id: number, admin: boolean): OpGame {
     const op = this.find(id, admin), plan = JSON.parse(op.data), set = parseTom(plan.tom);
