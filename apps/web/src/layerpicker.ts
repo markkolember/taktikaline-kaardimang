@@ -18,6 +18,8 @@ export class LayerPicker implements IControl {
   private box = document.createElement('div');
   private pop = document.createElement('div');
   private open = false;
+  /** Kasutaja oma kiled (kiled.ts) akna ülaosas. */
+  extra: { html(): string; bind(root: HTMLElement): void } | null = null;
   /** get = praegused seaded, set = kutsutakse pärast muutmist (salvestab ja joonistab kaardi uuesti), live = liuguri lohistamise ajal. */
   constructor(private get: () => LayerState, private set: (s: LayerState) => void, private live: (s: LayerState) => void) {}
 
@@ -38,6 +40,8 @@ export class LayerPicker implements IControl {
   }
   onRemove() { this.box.remove(); }
 
+  close() { this.open = false; this.render(); }
+
   /** Joonistab akna uuesti (ka siis, kui seaded muutusid mujal). */
   render() {
     this.pop.hidden = !this.open;
@@ -50,7 +54,7 @@ export class LayerPicker implements IControl {
       return `<label><input type="checkbox" ${attr}="${esc(l.id)}" ${on ? 'checked' : ''}> ${esc(nameOf(l))}</label>${on ? `<div class="lpop"><input type="range" data-lpo="${esc(l.id)}" min="0" max="95" step="5" value="${pct}" aria-label="${esc(t('opacity'))}: ${esc(nameOf(l))}"><output>${pct}%</output></div>` : ''}`;
     };
     const top = this.pop.scrollTop;
-    this.pop.innerHTML = `<b>${esc(t('basemap'))}${info('basemap')}</b><small>${esc(t('basesHelp'))}</small>
+    this.pop.innerHTML = `${this.extra?.html() ?? ''}<b>${esc(t('basemap'))}${info('basemap')}</b><small>${esc(t('basesHelp'))}</small>
       ${BASEMAPS.slice().reverse().map((b) => row(b, s.bases.includes(b.id), 'data-lpb')).join('')}
       <b>${esc(t('overlays'))}${info('overlays')}</b>
       ${OVERLAYS.slice().reverse().map((o) => row(o, s.overlays.includes(o.id), 'data-lp')).join('')}
@@ -59,6 +63,7 @@ export class LayerPicker implements IControl {
       <b>${esc(t('gridGroup'))}${info('mgrs')}</b><label><input type="checkbox" id="lpMgrs" ${s.mgrs ? 'checked' : ''}> ${esc(t('mgrsGrid'))}</label>
       <label><input type="checkbox" id="lpTer" ${s.showTerrain ? 'checked' : ''}> ${esc(t('showTerrain'))}${info('showTerrain')}</label>`;
     this.pop.scrollTop = top;
+    this.extra?.bind(this.pop);
     const g = this.pop.querySelector<HTMLInputElement>('#lpMgrs')!, ter = this.pop.querySelector<HTMLInputElement>('#lpTer')!;
     g.onchange = () => this.set({ ...this.get(), mgrs: g.checked });
     ter.onchange = () => this.set({ ...this.get(), showTerrain: ter.checked });
