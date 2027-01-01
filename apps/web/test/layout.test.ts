@@ -403,7 +403,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const shot = async (n: string) => { if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/kile-${n}-${width}.png` }); };
     // telefonis katavad lahti menüüd kaardi nupud
     const layers = async () => { if (width < 900) await page.evaluate(() => document.body.classList.add('hide-left', 'hide-right')); if (await page.locator('.layerpop [data-kadd]').count() && await page.locator('.layerpop [data-kadd]').isVisible()) return; await page.click('.layerpick > button[aria-label="Kaardikihid"]'); await page.waitForSelector('[data-kadd]'); };
-    const choose = async (file: object) => { await layers(); const [c] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-kadd]')]); await c.setFiles(file); await page.waitForSelector('#kile .kview canvas', { timeout: 30_000 }); };
+    const choose = async (file: object) => { await layers(); const [c] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-kadd]')]); await c.setFiles(file); await page.waitForSelector('#kile .kview canvas', { timeout: 30_000 }); expect(await page.evaluate(() => (window as any).tkmNoInfo())).toEqual([]); };
     const names = () => page.locator('.krow label span').allTextContents();
     /** Kilede kihid kaardil alt üles. */
     const onMap = () => page.evaluate(() => (window as any).tkm.map.getLayersOrder().filter((x: string) => x.startsWith('kile:')) as string[]);
@@ -463,7 +463,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await choose({ name: 'SALAKILE-7732.jpg', mimeType: 'image/jpeg', buffer: jpg });
     await place([[0.2, 0.2, 0.3, 0.4], [0.8, 0.8, 0.6, 0.6]]); await page.click('#kile .kok'); await expect.poll(onMap).toHaveLength(2);
     expect((await onMap())[0]).toBe(first);
-    await layers(); expect(await names()).toEqual(['SALAKILE-7732.jpg', 'SALAKILE-7731.pdf']);
+    await layers(); expect(await names()).toEqual(['SALAKILE-7732.jpg', 'SALAKILE-7731.pdf']); expect(await page.evaluate(() => (window as any).tkmNoInfo())).toEqual([]);
     await page.locator('.krow').nth(1).locator('[data-kup]').click();
     expect(await names()).toEqual(['SALAKILE-7731.pdf', 'SALAKILE-7732.jpg']); await expect.poll(async () => (await onMap())[1]).toBe(first);
     expect(await page.evaluate((id: string) => { const l = (window as any).tkm.map.getLayersOrder(); return l.indexOf(id) < l.indexOf('mgrs-l') && l.indexOf(id) < l.indexOf('sym') && l.indexOf(id) > l.indexOf('foto'); }, first)).toBe(true);
@@ -1837,7 +1837,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const other = await fresh(`vaatleja${width}`, width, height); await other.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })));
     const p = await open(other); await p.waitForSelector('#left [data-watchgo]', { state: 'attached' });
     if (width > 800) expect(await p.evaluate(() => { const h = (q: string) => document.querySelector(`#left .rs ${q}`)!.getBoundingClientRect(); const w = h('.p-watch'), b = h('.p-b'); return w.height < b.height && w.width <= b.width + 30 && w.width > 0; })).toBe(true);
-    await press(p, '#left [data-watchgo]'); await p.fill('#wtIn', code); await p.click('#wtGo'); await expect.poll(() => p.locator('.joinas .err').textContent()).toContain('8 märki'); await shot(p, 'vaatleja-kusib');
+    await press(p, '#left [data-watchgo]'); await p.fill('#wtIn', code); await p.click('#wtGo'); await expect.poll(() => p.locator('.joinas .err').textContent()).toContain('8 märki'); await shot(p, 'vaatleja-kusib'); expect(await p.evaluate(() => (window as any).tkmNoInfo())).toEqual([]);
     await p.fill('#wtIn', watch.toLowerCase()); await p.click('#wtGo'); await p.waitForSelector('#gQuit', { state: 'attached' });
     await expect.poll(() => p.locator('#whoami .sm').textContent()).toContain('VAATLEJA'); expect(await p.locator('#roleBtn b').textContent()).toBe('Vaatleja');
     expect(await p.locator('#left .lcol').count()).toBe(2);
