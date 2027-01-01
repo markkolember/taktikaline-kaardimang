@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { blankTerrain } from './blank';
@@ -306,6 +306,134 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);
+
+  // Markko 2027-01-01: kile on ainult kohalikus arvutis ja võrku ei liigu. Test paneb kaks näidiskilet kaardile, salvestab, alustab mängu
+  // ja loeb läbi kõik, mis brauserist välja läks, ning serveri andmekausta.
+  it.each([[1400, 900], [390, 844]])('oma kaardikile: kaks punktipaari, järjekord, peitmine, kustutamine ja midagi ei lähe võrku, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`kile${width}`, width, height, false, { acceptDownloads: true }), errors: string[] = [], sent: string[] = [];
+    ctx.on('request', (r: any) => sent.push(`${r.method()} ${r.url()} ${JSON.stringify(r.headers())} ${r.postDataBuffer()?.toString('latin1') ?? ''}`));
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })); localStorage.setItem('tkm-plan', p); localStorage.setItem('tkm-view', JSON.stringify([25.04, 58.52, 13]));
+    }, JSON.stringify(presetPlan('defend', blankTerrain())));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    page.on('websocket', (w: any) => w.on('framesent', (f: any) => sent.push(`WS ${f.payload.toString('latin1')}`)));
+    await page.goto(base); await page.waitForSelector('#left section', { state: 'attached' }); await page.waitForFunction(() => (window as any).tkm.map.getLayer('mgrs-l'));
+    const go = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    const shot = async (n: string) => { if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/kile-${n}-${width}.png` }); };
+    // telefonis katavad lahti menüüd kaardi nupud
+    const layers = async () => { if (width < 900) await page.evaluate(() => document.body.classList.add('hide-left', 'hide-right')); if (await page.locator('.layerpop [data-kadd]').count() && await page.locator('.layerpop [data-kadd]').isVisible()) return; await page.click('.layerpick > button[aria-label="Kaardikihid"]'); await page.waitForSelector('[data-kadd]'); };
+    const choose = async (file: object) => { await layers(); const [c] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-kadd]')]); await c.setFiles(file); await page.waitForSelector('#kile .kview canvas', { timeout: 30_000 }); };
+    const names = () => page.locator('.krow label span').allTextContents();
+    /** Kilede kihid kaardil alt üles. */
+    const onMap = () => page.evaluate(() => (window as any).tkm.map.getLayersOrder().filter((x: string) => x.startsWith('kile:')) as string[]);
+
+    // näidiskaart: 10 x 10 ruudu võrk ja väljamõeldud tekst. PDF-is on kiri kaasa panemata, seega läheb vaja ka kaasas olevaid kirju
+    const draw = Array.from({ length: 11 }, (_, i) => `${20 + i * 20} 20 m ${20 + i * 20} 220 l S 20 ${20 + i * 20} m 220 ${20 + i * 20} l S`).join('\n');
+    const body = `0 0 1 RG ${draw}\nBT /F1 14 Tf 60 230 Td (SALASISU-7731) Tj ET`, objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R 6 0 R]/Count 2>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 240 240]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>', `<</Length ${body.length}>>stream\n${body}\nendstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 240 240]/Resources<<>>>>'];
+    const pdf = Buffer.from(`%PDF-1.4\n${objs.map((o, i) => `${i + 1} 0 obj${o}endobj\n`).join('')}trailer<</Root 1 0 R/Size 7>>`);
+    const jpg = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 600; const x = c.getContext('2d')!; x.fillStyle = '#fff'; x.fillRect(0, 0, 800, 600); x.fillStyle = '#d00'; x.fillRect(100, 100, 600, 400); return c.toDataURL('image/jpeg').split(',')[1]; }), 'base64');
+
+    // selgitus algab keeluga
+    await layers(); await page.click('.layerpop [data-info="kiled"]');
+    expect(await page.locator('.infopop').textContent()).toContain('AK-märkega (asutusesiseseks kasutamiseks) dokumente siia sisestada ei tohi.');
+    await shot('selgitus'); await page.keyboard.press('Escape');
+
+    /** Koht kilel osades (0–1) ekraani punktina ja vaba koht kaardil. */
+    const spot = (fx: number, fy: number) => page.evaluate(([a, b]: number[]) => { const r = document.querySelector('#kile canvas')!.getBoundingClientRect(); return [r.left + r.width * a, r.top + r.height * b]; }, [fx, fy]);
+    const ground = (fx: number, fy: number) => page.evaluate(([a, b]: number[]) => { const r = document.querySelector('.kcover')!.getBoundingClientRect(); return [r.left + r.width * a, r.top + r.height * b]; }, [fx, fy]);
+    const clicked: string[] = [];
+    const place = async (pairs: [number, number, number, number][]) => {
+      for (const [a, b, c, d] of pairs) {
+        const [x, y] = await spot(a, b); await page.mouse.click(x, y);
+        const [u, v] = await ground(c, d);
+        clicked.push(await page.evaluate(([p, q]: number[]) => { const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(); return m.unproject([p - r.left, q - r.top]).lng.toFixed(6) as string; }, [u, v]));
+        await page.mouse.click(u, v);
+      }
+    };
+
+    // PDF: kaks lehte, kaks punktipaari; kile punkt langeb täpselt klõpsatud kohale
+    const before = await page.evaluate(() => JSON.stringify((window as any).tkm.store.plan));
+    await choose({ name: 'SALAKILE-7731.pdf', mimeType: 'application/pdf', buffer: pdf });
+    await shot('avatud');
+    expect(await page.locator('.kpage').textContent()).toContain('/ 2');
+    // kiri on päriselt joonistatud, mitte ainult jooned
+    expect(await page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('#kile canvas')!, k = c.width / 240, d = c.getContext('2d')!.getImageData(55 * k, 0, 130 * k, 11 * k).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) n++; return n; })).toBeGreaterThan(200);
+    expect(await page.locator('.kstep').textContent()).toContain('1/4');
+    const [m0, m1] = [await ground(0.3, 0.3), await ground(0.7, 0.7)];
+    await page.mouse.click(m0[0], m0[1]); expect(await page.locator('.kstep').textContent()).toContain('1/4'); // kaardi klõps enne kilet ei loe
+    await place([[1 / 12, 1 / 12, 0.3, 0.3]]);
+    // märk on täpselt seal, kuhu klõpsati: äär ega raam ei tohi kohta nihutada
+    await expect.poll(() => page.evaluate(() => { const m = document.querySelector('.kview .kpt')?.getBoundingClientRect(), c = document.querySelector('#kile canvas')!.getBoundingClientRect(); return m ? Math.hypot(m.x - c.x - c.width / 12, m.y - c.y - c.height / 12) : 99; })).toBeLessThan(0.6);
+    expect(await page.locator('.kstep').textContent()).toContain('3/4');
+    await shot('paigutamine');
+    await page.mouse.wheel(0, -120); await page.mouse.wheel(0, 120); await page.waitForTimeout(200); // kaardi suum paigutamise ajal töötab ja tuleb tagasi
+    await place([[11 / 12, 11 / 12, 0.7, 0.7]]);
+    await page.waitForFunction(() => (window as any).tkm.map.getLayer('kile:proov')); await page.waitForTimeout(600); await shot('kontroll');
+    const miss = await page.evaluate(([x0, y0, x1, y1]: number[]) => {
+      const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(), c = m.getSource('kile:proov').coordinates.map((p: number[]) => m.project(p));
+      const at = (f: number) => ({ x: r.left + c[0].x + (c[1].x - c[0].x) * f + (c[3].x - c[0].x) * f, y: r.top + c[0].y + (c[1].y - c[0].y) * f + (c[3].y - c[0].y) * f }), a = at(1 / 12), b = at(11 / 12);
+      return Math.max(Math.hypot(a.x - x0, a.y - y0), Math.hypot(b.x - x1, b.y - y1));
+    }, [...m0, ...m1]);
+    expect(miss).toBeLessThan(1.5);
+    await page.click('#kile .kok'); await page.waitForSelector('#kile', { state: 'detached' }); await expect.poll(onMap).toHaveLength(1);
+    const first = (await onMap())[0];
+
+    // JPG läheb selle peale; järjekorda saab muuta ja kiled jäävad võrgu ning üksuste alla
+    await choose({ name: 'SALAKILE-7732.jpg', mimeType: 'image/jpeg', buffer: jpg });
+    await place([[0.2, 0.2, 0.3, 0.4], [0.8, 0.8, 0.6, 0.6]]); await page.click('#kile .kok'); await expect.poll(onMap).toHaveLength(2);
+    expect((await onMap())[0]).toBe(first);
+    await layers(); expect(await names()).toEqual(['SALAKILE-7732.jpg', 'SALAKILE-7731.pdf']);
+    await page.locator('.krow').nth(1).locator('[data-kup]').click();
+    expect(await names()).toEqual(['SALAKILE-7731.pdf', 'SALAKILE-7732.jpg']); await expect.poll(async () => (await onMap())[1]).toBe(first);
+    expect(await page.evaluate((id: string) => { const l = (window as any).tkm.map.getLayersOrder(); return l.indexOf(id) < l.indexOf('mgrs-l') && l.indexOf(id) < l.indexOf('sym') && l.indexOf(id) > l.indexOf('foto'); }, first)).toBe(true);
+    await page.locator('.krow').first().locator('[data-kop]').evaluate((e: HTMLInputElement) => { e.value = '70'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); });
+    await expect.poll(() => page.evaluate((id: string) => (window as any).tkm.map.getPaintProperty(id, 'raster-opacity'), first)).toBeCloseTo(0.3);
+    expect(await page.evaluate(() => { const p = document.querySelector('.layerpick .layerpop')!; return [p.scrollWidth - p.clientWidth, ...[...p.querySelectorAll('.krow button, .kadd')].map((b) => b.scrollWidth - b.clientWidth)].filter((x) => x > 1); })).toEqual([]);
+    await page.waitForTimeout(500); await shot('nimekiri');
+    await page.locator('.krow').first().locator('[data-kshow]').uncheck(); await expect.poll(onMap).toHaveLength(1);
+    await page.locator('.krow').first().locator('[data-kshow]').check(); await expect.poll(onMap).toHaveLength(2);
+    await page.locator('.krow').first().locator('[data-kkeep]').check();
+    const kept = () => page.evaluate(() => new Promise<number[]>((ok) => { const o = indexedDB.open('tkm-kiled', 1); o.onupgradeneeded = () => { o.result.createObjectStore('info'); o.result.createObjectStore('pilt'); }; o.onsuccess = () => { const tx = o.result.transaction(['info', 'pilt']), a = tx.objectStore('info').count(), b = tx.objectStore('pilt').count(); tx.oncomplete = () => { o.result.close(); ok([a.result, b.result]); }; }; }));
+    await expect.poll(kept).toEqual([1, 1]);
+
+    // alla laaditud kaardipilt on ilma kiledeta: kile keskkoht on pildil aluskaardi värvi, pärast on kiled kaardil tagasi
+    if (!(await page.locator('#fPng').count())) for (const id of ['setup', 'file']) if (await page.locator(`#right [data-sec="${id}"]`).count() && !(await page.locator('#fPng').count())) await go(`#right [data-sec="${id}"]`);
+    const look = (png: string | null) => page.evaluate(async (src: string | null) => { // sama koht pildil ja ekraanil: punase kile sisu kaardi koordinaatides
+      const m = (window as any).tkm.map, cv = m.getCanvas(), id = m.getLayersOrder().find((x: string) => x.startsWith('kile:')), q = m.getSource(id).coordinates.map((p: number[]) => m.project(p)), k = cv.width / cv.clientWidth, c = document.createElement('canvas'), x = c.getContext('2d')!;
+      let im: CanvasImageSource = cv; if (src) { const i = new Image(); i.src = `data:image/png;base64,${src}`; await i.decode(); im = i; }
+      c.width = cv.width; c.height = cv.height; x.drawImage(im, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let f = 0.2; f < 0.8; f += 0.03) for (let g = 0.25; g < 0.75; g += 0.03) { const px = Math.round((q[0].x + (q[1].x - q[0].x) * f + (q[3].x - q[0].x) * g) * k), py = Math.round((q[0].y + (q[1].y - q[0].y) * f + (q[3].y - q[0].y) * g) * k), o = (py * c.width + px) * 4; if (d[o] > d[o + 1] + 40 && d[o] > d[o + 2] + 20) n++; }
+      return n;
+    }, png);
+    await expect.poll(() => look(null)).toBeGreaterThan(50);
+    const [png] = await Promise.all([page.waitForEvent('download'), go('#fPng')]);
+    expect(await look(readFileSync(await png.path()).toString('base64'))).toBeLessThan(10);
+    await expect.poll(() => look(null)).toBeGreaterThan(50);
+
+    // plaan ei muutunud; muudetud plaan salvestub ja mäng algab ilma kiledeta
+    expect(await page.evaluate(() => JSON.stringify((window as any).tkm.store.plan))).toBe(before);
+    await page.keyboard.press('Escape'); await page.mouse.click(width / 2, height - 5);
+    await page.evaluate(() => (window as any).tkm.store.change((p: any) => { p.name = 'Kiledeta plaan'; }));
+    await expect.poll(() => sent.some((x) => x.includes('Kiledeta plaan')), { timeout: 15_000 }).toBe(true);
+    await go('#mPlay'); await go('#gStart'); await page.waitForSelector('#ngGo'); await go('#ngGo'); await page.waitForSelector('.hud', { state: 'attached' });
+    expect(await onMap()).toHaveLength(2);
+    await page.waitForTimeout(1500); await shot('mang');
+    const secret = /SALA|7731|7732|%PDF|kile:|"px":|data:image/, leaks = () => sent.filter((x) => secret.test(x) || clicked.some((c) => x.includes(c))).map((x) => x.slice(0, 200));
+    expect(clicked).toHaveLength(4); expect(leaks()).toEqual([]);
+    expect(await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))).not.toMatch(secret);
+    expect(spawnSync('grep', ['-rlaE', 'SALAKILE|SALASISU', join(data, 'andmed')], { encoding: 'utf8' }).stdout).toBe('');
+
+    // pärast lehe uuesti avamist on alles ainult see, mille juures on „Jäta alles“; kustutatud kile kaob ka brauseri andmebaasist
+    await page.reload(); await page.waitForSelector('#left section', { state: 'attached' });
+    await expect.poll(onMap, { timeout: 15_000 }).toEqual([first]);
+    await layers(); expect(await names()).toEqual(['SALAKILE-7731.pdf']);
+    await page.click('[data-kdel]'); await page.click('[data-kyes]');
+    await expect.poll(onMap).toEqual([]); expect(await names()).toEqual([]); await expect.poll(kept).toEqual([0, 0]);
+    expect(leaks()).toEqual([]); expect(errors).toEqual([]);
+    await ctx.close();
+  }, 120_000);
 
   // Markko 2026-12-27: kui algne seadistus on paika pandud, ei tohi seda miski ise üle salvestada.
   it('algseisu kirjutab üle ainult kinnitus: mängu alustamine ja poole vahetus küsivad, uus plaan hoiatab', async () => {
@@ -1616,6 +1744,79 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect(errors).toEqual([]);
     for (const c of [ctx, other]) await c.close();
   }, 120_000);
+
+  // Markko 2027-01-01: vaatleja on väiksem nupp Sinise, Punase ja mängu juhi kõrval; näeb mõlemat poolt reaalajas, sekkuda ei saa, koodi annab admin.
+  it.each([[1400, 900], [390, 844]])('vaatleja: kood mängu juhilt, mõlema poole menüüd ja käsud reaalajas, muuta ei saa, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`vjuht${width}`, width, height, true), errors: string[] = [], ours = `Vaadatav ${width}`, { scenarioFromPlan } = await import('../src/session'), { serializeScenario } = await import('@tkm/engine');
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })));
+    const data = { ...presetPlan('defend', blankTerrain()), name: ours };
+    expect((await ctx.request.post(`${base}/api/ops/publish`, { data: { name: ours, data, scenario: serializeScenario(scenarioFromPlan(data, true)) } })).ok()).toBe(true);
+    const open = async (c: typeof ctx, hash = '') => { const p = await c.newPage(); p.on('pageerror', (e: Error) => errors.push(e.message)); await p.goto(base + hash); return p; };
+    const press = (p: any, sel: string) => p.locator(sel).first().evaluate((e: HTMLElement) => e.click()), shot = async (p: any, n: string) => { if (process.env.PILDID) { await p.waitForTimeout(800); await p.screenshot({ path: `${process.env.PILDID}/${n}-${width}.png` }); } };
+    const boss = await open(ctx); await boss.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    if (!(await boss.locator('#fOps').count())) await press(boss, '#saveNow');
+    await boss.locator('#fOps').waitFor({ state: 'attached' }); await press(boss, '#fOps'); await boss.locator('.gl-pick', { hasText: ours }).evaluate((e: HTMLElement) => e.click());
+    await boss.locator('[data-ocode]').click(); const code = (await boss.locator('.opcode .code').first().textContent())!;
+    await boss.locator('.opcode [data-wcode]').click(); await boss.locator('.watchbox .code').waitFor();
+    const watch = (await boss.locator('.watchbox .code').textContent())!; expect(watch).toMatch(/^[A-Z2-9]{8}$/); await shot(boss, 'vaatleja-kood');
+
+    // kontoga: nupp on väljal A teistest väiksem, vale kood jääb aknasse, õige viib mängu
+    const other = await fresh(`vaatleja${width}`, width, height); await other.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })));
+    const p = await open(other); await p.waitForSelector('#left [data-watchgo]', { state: 'attached' });
+    if (width > 800) expect(await p.evaluate(() => { const h = (q: string) => document.querySelector(`#left .rs ${q}`)!.getBoundingClientRect(); const w = h('.p-watch'), b = h('.p-b'); return w.height < b.height && w.width <= b.width + 30 && w.width > 0; })).toBe(true);
+    await press(p, '#left [data-watchgo]'); await p.fill('#wtIn', code); await p.click('#wtGo'); await expect.poll(() => p.locator('.joinas .err').textContent()).toContain('8 märki'); await shot(p, 'vaatleja-kusib');
+    await p.fill('#wtIn', watch.toLowerCase()); await p.click('#wtGo'); await p.waitForSelector('#gQuit', { state: 'attached' });
+    await expect.poll(() => p.locator('#whoami .sm').textContent()).toContain('VAATLEJA'); expect(await p.locator('#roleBtn b').textContent()).toBe('Vaatleja');
+    expect(await p.locator('#left .lcol').count()).toBe(2);
+
+    // mängu juht paneb mängu käima ja punane mängija annab käsu: vaatleja näeb mõlemat kohe
+    await boss.evaluate(([c]: string[]) => new Promise<void>((ok) => {
+      const ws = (window as any).juht = new WebSocket(location.origin.replace('http', 'ws') + '/ws');
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: c, role: { kind: 'admin' } }));
+      ws.onmessage = (e: MessageEvent) => { const m = JSON.parse(e.data); if (m.t !== 'joined') return; const u = m.scenario.units.find((x: any) => x.side === 'r' && m.cmd.includes(x.id)); ws.send(JSON.stringify({ t: 'control', paused: false })); ws.send(JSON.stringify({ t: 'order', order: { kind: 'move', unitId: u.id, to: [1500, 1500] } })); ok(); };
+    }), [code]);
+    const sec = async (id: string) => { const h = p.locator(`#left [data-sec="${id}"]`).first(); if (await h.getAttribute('aria-expanded') === 'false') await h.evaluate((e: HTMLElement) => e.click()); };
+    await sec('log'); await sec('acts'); await expect.poll(() => p.locator('#left [data-s="acts"]').first().textContent()).toContain(`vjuht${width}`);
+    await sec('run'); await sec('adm'); await expect.poll(() => p.locator('#gPause').first().evaluate((b: HTMLButtonElement) => b.disabled && b.classList.contains('on'))).toBe(true);
+    expect(await p.locator('#left [data-sp]:not([disabled]), #left [data-jp]:not([disabled]), #gEnd, #left [data-ad], #gVision').count()).toBe(0); await shot(p, 'vaatleja-mangus');
+    await p.keyboard.press('Space'); await p.waitForTimeout(200); expect(await p.locator('#gPause').first().evaluate((b: HTMLElement) => b.classList.contains('on'))).toBe(true);
+    // oma vaade: ainult punase silmadega
+    await p.locator('#gEye').first().evaluate((e: HTMLSelectElement) => { e.value = 'memory'; e.dispatchEvent(new Event('change', { bubbles: true })); }); await p.locator('#left [data-eyes="r"]').first().waitFor({ state: 'attached' });
+
+    // ilma kontota avab link kohe vaate: poolt ja üksust ei küsita. Uus konto leiab nupu rolli valikust
+    const guest = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }), g = await open(guest, `/#join=${watch}`);
+    await g.fill('#cName', 'Külaline'); await g.locator('#codeForm [type=submit]').click(); await g.waitForSelector('#gQuit', { state: 'attached' }); await expect.poll(() => g.locator('#whoami .sm').textContent()).toContain('VAATLEJA');
+    const newbie = await fresh(`uusvaatleja${width}`, width, height), q = await open(newbie); await q.locator('#gate .sides .sw').click(); await shot(q, 'vaatleja-rollivalik'); await q.fill('#lWatch', watch); await q.click('#lGo'); await q.waitForSelector('#gQuit', { state: 'attached' });
+
+    // tühistatud kood viib vaatlejad mängust välja
+    expect((await ctx.request.post(`${base}/api/games/watch`, { data: { code, on: false } })).ok()).toBe(true);
+    await p.waitForSelector('#gStart', { state: 'attached' });
+    expect(errors).toEqual([]);
+    for (const c of [ctx, other, guest, newbie]) await c.close();
+  }, 150_000);
+
+  it('vaatleja TOM-i planeerimisel: mõlema poole käsud täituvad tema ees, kirjutada ega etappi vahetada ei saa ka admini kontoga', async () => {
+    const ctx = await fresh('tomvaatleja', 1400, 900, true), errors: string[] = [];
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })));
+    const { scenarioFromPlan } = await import('../src/session'), { serializeScenario } = await import('@tkm/engine');
+    const data = { ...presetPlan('defend', blankTerrain()), name: 'Vaadatav TOM', tom: { on: true, thinkMin: 15, planMin: 30, moveM: 300, clock: 'plan', weather: 'plan' } } as ReturnType<typeof presetPlan>, post = async (path: string, d: object) => (await ctx.request.post(base + path, { data: d })).json();
+    const { op } = await post('/api/ops/publish', { name: data.name, data, scenario: serializeScenario(scenarioFromPlan(data, true)) }), { code } = await post('/api/ops/code', { id: op.id }), { watch } = await post('/api/games/watch', { code, on: true });
+    const host = await ctx.newPage(); await host.goto(base);
+    const say = (k: string, m: object) => host.evaluate(([n, x]: any[]) => (window as any)[n].send(JSON.stringify(x)), [k, m]);
+    for (const [k, role] of [['juht', { kind: 'admin' }], ['mees', { kind: 'side', side: 'r', node: 'r' }]] as const) await host.evaluate(([n, c, r]: any[]) => new Promise<void>((ok) => {
+      const ws = (window as any)[n] = new WebSocket(location.origin.replace('http', 'ws') + '/ws'); ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: c, role: r })); ws.onmessage = (e: MessageEvent) => { if (JSON.parse(e.data).t === 'joined') ok(); };
+    }), [k, code, role]);
+    const p = await ctx.newPage(); p.on('pageerror', (e: Error) => errors.push(e.message)); await p.goto(`${base}/#join=${watch}`);
+    await p.waitForSelector('#tomwait'); expect(await p.locator('#tomStart').count()).toBe(0); expect(await p.locator('#tomwait').textContent()).not.toContain(watch);
+    await say('juht', { t: 'control', next: true }); await p.waitForSelector('#left .lcol.c-r [data-s="own"]', { state: 'attached' });
+    const brief = { ...emptyBrief(), text: { order: 'PUNASE UUS KÄSK' } };
+    await say('mees', { t: 'plan', data: { layers: [], features: [], brief }, part: { units: [], graphics: [], brief } });
+    await expect.poll(() => p.locator('#left').evaluate((l: HTMLElement) => l.textContent! + [...l.querySelectorAll('textarea')].map((x) => x.value).join())).toContain('PUNASE UUS KÄSK');
+    for (let i = 0; i < 80 && await p.evaluate(() => { const b = document.querySelector<HTMLElement>('#left [data-sec][aria-expanded="false"]'); b?.click(); return !!b; }); i++) await p.waitForTimeout(20);
+    expect(await p.locator('#left :is(textarea, input[type=text]):not([disabled]):not([readonly]), #tomNext, #tomPause, #tomReady, #left [data-draw]:not([disabled])').count()).toBe(0);
+    if (process.env.PILDID) await p.screenshot({ path: `${process.env.PILDID}/vaatleja-tom.png` });
+    expect(errors).toEqual([]); await ctx.close();
+  }, 90_000);
 
   // Markko 2027-01-01: plaani ja mängu saab ümber nimetada ja uue nimega kopeerida, mängust saab plaani, millega uute mängijatega mängida.
   it.each([[1400, 900], [390, 844]])('plaani ja mängu uus nimi, koopia ja plaan mängust, ekraan %i x %i', async (width, height) => {

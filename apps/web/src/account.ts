@@ -7,10 +7,11 @@ import { CHILD_KINDS, commandNode, squadOf, type OrgKind, type OrgNode, type Rol
 import { kindName, roodNames } from './rood';
 import { info } from './help';
 import { bindLearned, learnedHtml, type LearnedInfo } from './learned';
+import { isWatchCode } from './newgame';
 import { t, type Key } from './i18n';
 
 export interface Me { id: number; username: string; email: string | null; admin: boolean; pwDefault?: boolean; verified?: boolean; /** Admini loendis: teise konto aadressi asemel ainult see, kas aadress on olemas. */ hasEmail?: boolean; /** Koodiga liitunud külaline: ainult üks mäng. */ guest?: GuestGame }
-interface GuestGame { code: string; name: string; ai?: Side | 'both' }
+interface GuestGame { code: string; name: string; ai?: Side | 'both'; /** Kood on vaatleja oma: poolt ei valita. */ watch?: boolean }
 interface GuestAnswer { guest: { id: number; username: string } | null; game: GuestGame; nodes: OrgNode[] }
 interface Config { registration: boolean; mail: boolean; emailVerify: boolean }
 
@@ -187,6 +188,7 @@ function enterGuest(g: GuestAnswer, auto: boolean) {
   me = { id: g.guest!.id, username: g.guest!.username, email: null, admin: false, guest: g.game };
   org = roodNames(g.nodes);
   sessionStorage.removeItem('tkm-join');
+  if (g.game.watch) { role = anyRole(); closeGate(); onReady(); return; }
   const saved = auto ? savedRole() : null;
   if (saved && validRole(saved)) { role = saved; closeGate(); onReady(); return; }
   role = null; pick = null; sideChosen = true; lobbySide = g.game.ai === 'b' ? 'r' : 'b';
@@ -214,7 +216,7 @@ function showCodeLogin(err = '') {
       <h2>${esc(t('appTitle'))}</h2>
       ${loginTabs('code')}
       <label for="cCode">${esc(t('joinCode'))}${info('guest', t('ngJoinCode'))}</label>
-      <input id="cCode" class="codein" required minlength="4" maxlength="6" autocapitalize="characters" spellcheck="false" value="${esc(sessionStorage.getItem('tkm-join') ?? '')}">
+      <input id="cCode" class="codein" required minlength="4" maxlength="8" autocapitalize="characters" spellcheck="false" value="${esc(sessionStorage.getItem('tkm-join') ?? '')}">
       <label for="cName">${esc(t('gsName'))}</label>
       <input id="cName" required minlength="2" maxlength="30" autocomplete="nickname">
       <p class="err" role="alert">${esc(err)}</p>
@@ -373,7 +375,11 @@ export async function logout() {
 }
 
 // ------------------------------------------------------------ rolli valik (ja admini haldus)
-let lobbySide: Side | 'admin' = 'b';
+let lobbySide: Side | 'admin' | 'watch' = 'b';
+/** Vaatlejal oma ametikohta ei ole. Väljaspool mängu vajab rakendus siiski mingit rolli: seda ei salvestata. */
+const anyRole = (): Role => ({ kind: 'side', side: 'b', node: org.find((n) => n.side === 'b' && !n.parent)?.id ?? 'b' });
+/** Vaatleja kood ei sobinud: küsitakse uuesti samas kohas. */
+export function showWatchLobby(err: string) { lobbySide = 'watch'; pick = null; sideChosen = true; showLobby(err); }
 let pick: string | null = null;
 /** Kasutaja valis poole ise: siis ei panda praegust rolli enam valiku peale tagasi. */
 let sideChosen = false;
@@ -386,7 +392,7 @@ export function showLobby(err = '') {
   const cur = role ?? savedRole();
   if (!pick && !sideChosen && cur?.kind === 'side') { lobbySide = cur.side; pick = cur.node; }
   if (lobbySide === 'admin' && !me.admin) lobbySide = 'b';
-  const sideBtn = (s: Side | 'admin', label: string, cls: string) =>
+  const sideBtn = (s: Side | 'admin' | 'watch', label: string, cls: string) =>
     `<button type="button" data-side="${s}" class="${cls} ${lobbySide === s ? 'on' : ''}">${esc(label)}</button>`;
   const sel = pick ? org.find((n) => n.id === pick && n.side === lobbySide) : undefined;
   el.innerHTML = `
@@ -398,16 +404,16 @@ export function showLobby(err = '') {
       </div>
       <p class="small">${esc(t(me.guest ? 'gsPickH' : 'chooseRoleHelp'))}</p>
       <div class="sides">
-        ${me.guest?.ai === 'b' ? '' : sideBtn('b', t('sideB'), 'sb')}${me.guest?.ai === 'r' ? '' : sideBtn('r', t('sideR'), 'sr')}${me.admin ? sideBtn('admin', t('roleAdmin'), 'sa') : ''}
+        ${me.guest?.ai === 'b' ? '' : sideBtn('b', t('sideB'), 'sb')}${me.guest?.ai === 'r' ? '' : sideBtn('r', t('sideR'), 'sr')}${me.admin ? sideBtn('admin', t('roleAdmin'), 'sa') : ''}${me.guest ? '' : sideBtn('watch', t('roleWatch'), 'sw')}
       </div>
-      ${lobbySide === 'admin' ? adminHtml() : `
+      ${lobbySide === 'admin' ? adminHtml() : lobbySide === 'watch' ? `<p class="small">${esc(t('wtHelp'))}</p><label for="lWatch">${esc(t('wtCode'))}${info('watch', t('roleWatch'))}</label><input id="lWatch" class="codein" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false">` : `
         <div class="tree">${treeHtml(lobbySide, null)}</div>
         ${sel ? `<p class="pickinfo">${esc(describe(sel))}</p>` : `<p class="small">${esc(t('pickNode'))}</p>`}
         ${me.admin && sel ? editHtml(sel) : ''}`}
       <p class="err" role="alert">${esc(err)}</p>
       <div class="row">
         ${role ? `<button type="button" id="lCancel">${esc(t('cancel'))}</button>` : ''}
-        <button type="button" id="lGo" class="on" ${lobbySide === 'admin' || sel ? '' : 'disabled'}>${esc(t(me.guest ? 'gsGo' : 'startAsRole'))}</button>
+        <button type="button" id="lGo" class="on" ${lobbySide === 'admin' || lobbySide === 'watch' || sel ? '' : 'disabled'}>${esc(t(lobbySide === 'watch' ? 'wtGo' : me.guest ? 'gsGo' : 'startAsRole'))}</button>
       </div>
       ${me.guest ? '' : `<details class="mine"><summary>${esc(t('myAccount'))}</summary>
         <label for="mName">${esc(t('username'))}</label><input id="mName" value="${esc(me.username)}" maxlength="64" autocapitalize="off" spellcheck="false">
@@ -496,7 +502,7 @@ async function loadAdmin() {
 function bindLobby(el: HTMLElement) {
   const $ = (id: string) => document.getElementById(id);
   el.querySelectorAll<HTMLElement>('[data-side]').forEach((b) => (b.onclick = () => {
-    lobbySide = b.dataset.side as Side | 'admin'; pick = null; sideChosen = true; showLobby();
+    lobbySide = b.dataset.side as typeof lobbySide; pick = null; sideChosen = true; showLobby();
   }));
   el.querySelectorAll<HTMLElement>('[data-node]').forEach((b) => (b.onclick = (e) => {
     e.preventDefault(); // ära ava/sulge puud, kui klõpsatakse sõlme nimel
@@ -505,7 +511,18 @@ function bindLobby(el: HTMLElement) {
   $('lLogout')!.onclick = () => void (me?.guest ? leaveGuest() : logout());
   const cancel = $('lCancel');
   if (cancel) cancel.onclick = () => { sideChosen = false; pick = null; closeGate(); };
+  $('lWatch')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lGo')!.click(); });
   $('lGo')!.onclick = () => {
+    if (lobbySide === 'watch') {
+      const code = ($('lWatch') as HTMLInputElement).value.trim().toUpperCase();
+      if (!isWatchCode(code)) { el.querySelector('.err')!.textContent = t('wtBad'); return; }
+      // edasi käib see nagu mängu link: main.ts võtab koodi ja läheb mängu
+      sessionStorage.setItem('tkm-join', code);
+      role ??= anyRole(); sideChosen = false;
+      closeGate();
+      onReady();
+      return;
+    }
     const r: Role = lobbySide === 'admin' ? { kind: 'admin' } : { kind: 'side', side: lobbySide, node: pick! };
     if (!validRole(r)) return;
     role = r; sideChosen = false;

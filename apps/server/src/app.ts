@@ -14,7 +14,7 @@ import type { Mailer } from './mail.js';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm',
 };
 
 const SECURITY_HEADERS = {
@@ -61,7 +61,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     onEnd: (code) => lessons.learnSoon(code), learned: (...a) => lessons.command(...a),
     freshNames: (x) => db.freshNames(x),
     usedCode: (code) => !!db.resultOf(code),
-    store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
+    store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c), watched: (w) => db.watchedGame(w) },
     orders: {
       fromPlan: (...a) => db.gameOrders(...a), record: (code, parts, by) => db.orders.record(`g:${code}`, parts, by), answer: (code, ...a) => db.orders.answer(`g:${code}`, ...a),
       // TOM-is teevad pooled plaani mängutoas otsast peale, kaasa läheb ainult kõrgema ülema käsk
@@ -72,6 +72,7 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
   api.openGames = (user, admin) => rooms.open(user, admin);
   api.prepareGame = (op, user) => rooms.prepare(op, user);
+  api.watchCode = (code, on) => rooms.watchCode(code, on);
   api.joinGames = (user) => rooms.list(user);
   api.guestGame = (code, guest) => rooms.guestGame(code, guest);
   api.onOrgChange = () => rooms.refreshCommands();

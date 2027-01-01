@@ -530,6 +530,16 @@ ul.how { margin: 2px 0 8px; padding-left: 18px; font-size: 12px; } ul.how li { m
 #unitMenu .tools button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; } #unitMenu .tools span { min-width: 0; overflow-wrap: anywhere; } #unitMenu .tools svg { flex: none; width: 34px; height: auto; }
 #unitMenu .danger { color: var(--red); }
 /* kihtide läbipaistvus */
+/* oma kaardikiled (kiled.ts, kileplace.ts): nimekiri kaardikihtide aknas ja paigutamise vaade kaardi kõrval */
+.krow { border-bottom: 1px solid var(--line); padding: 2px 0 5px; } .krow label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .layerpop .krow .kkeep { font-size: 12px; color: var(--dim); }
+.kacts { display: flex; gap: 4px; align-items: center; padding: 2px 0; } .kacts span { flex: 1; } .layerpop .kacts button, .layerpop .kadd { width: auto; height: auto; min-height: 30px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); color: var(--ink); } .layerpop .kacts button:disabled { opacity: .4; } .layerpop .kadd { flex: none; margin: 4px 0; min-height: 34px; }
+#kile { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--panel); border-right: 1px solid var(--line); } #kile header, #kile footer { display: flex; gap: 6px; align-items: center; } #kile header b { flex: 1; } #kile .kok { margin-left: auto; }
+#kile .kstep { margin: 0; min-height: 44px; font-size: 15px; } #kile .kstep b { color: var(--acc); } #kile em { font-style: normal; color: #ff8b80; } #kile .kpage { display: flex; gap: 6px; align-items: center; margin: 0; } #kile .kpage input { width: 70px; }
+.kview { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #4a555a; touch-action: none; cursor: grab; } .kview canvas { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; }
+.kcover { position: absolute; inset: 0; z-index: 8; touch-action: none; cursor: grab; } /* äär on outline, mitte border: border nihutaks klõpsu kohta kile suhtes */ #kile.now .kview, .kcover.now { outline: 3px solid var(--acc); outline-offset: -3px; cursor: crosshair; }
+.kpt { width: 0; height: 0; pointer-events: none; } .kview .kpt { position: absolute; } .kpt::before { content: ''; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; box-sizing: border-box; border: 2px solid #e0201b; border-radius: 50%; box-shadow: 0 0 0 1px #fff; background: linear-gradient(#e0201b, #e0201b) 50% / 1px 100% no-repeat, linear-gradient(#e0201b, #e0201b) 50% / 100% 1px no-repeat; } .kpt::after { content: attr(data-n); position: absolute; left: 12px; top: -24px; padding: 0 5px; border-radius: 4px; background: #e0201b; color: #fff; font: 700 13px/18px system-ui, sans-serif; }
+body.kile-on :is(#left, #right, #flyout, #quick, #battle, #timeline, #mapBtns, #mapshow, #maphint, .handle) { display: none !important; } body.kile-on .maplibregl-ctrl-top-right { z-index: 9; } .layerpick:has(.layerpop:not([hidden])) { z-index: 3; }
+@media (max-width: 900px) and (orientation: portrait) { body.kile-on #app { flex-direction: column; } #kile { border-right: 0; border-bottom: 1px solid var(--line); } }
 .layerpop small { color: var(--dim); font-size: 11px; line-height: 1.3; } .lpop { display: flex; align-items: center; gap: 6px; padding: 0 0 4px 22px; } .layerpop .lpop input { flex: 1; min-width: 0; } .lpop output { width: 34px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
 .umname { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; } .umname input { flex: 1; min-width: 0; font-size: 16px; }
 .tools svg.arw, #unitMenu .tools svg.arw, .qg svg.arw { flex: none; width: 26px; height: 14px; }
@@ -652,7 +662,7 @@ dialog.newgame .ng-h { display: flex; align-items: center; gap: 8px; margin: 16p
 .opcode { border: 1px solid var(--acc); border-radius: 8px; padding: 8px 10px; margin: 8px 0; } .opcode h4 { margin: 0 0 4px; } .opcode p { margin: 4px 0; } .opcode > .code + .codeacts { justify-content: center; }
 dialog.codebox { text-align: center; } dialog.codebox .code { font-size: 44px; margin: 14px 0; }
 button.mini { font-size: 11px; padding: 2px 8px; }
-#gate .codein { text-transform: uppercase; font: 700 24px/1.2 ui-monospace, monospace; letter-spacing: 6px; text-align: center; } #gate .how { margin: 14px 0 0; padding-left: 20px; } #gate .how li { margin: 3px 0; }
+#gate .codein, .joinas .codein { text-transform: uppercase; font: 700 24px/1.2 ui-monospace, monospace; letter-spacing: 6px; text-align: center; } #gate .how { margin: 14px 0 0; padding-left: 20px; } #gate .how li { margin: 3px 0; }
 /* üksuse menüü: kas üksus on päris või oletatav ja minu hinnang; ülariba silt „Oled“ */
 .estline { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; font-weight: 600; } .estline span:first-of-type { min-width: 0; }
 .estline.est > i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--acc); color: #201600; font: bold 14px/20px Arial, sans-serif; text-align: center; }
@@ -705,3 +715,7 @@ body.hide-right.pins-right #right .halbtn { display: none; }
 @media (max-width: 1150px) { .strcols { grid-template-columns: minmax(0, 1fr); } }
 .hal .note { border-left: 3px solid var(--acc); background: #161f24; padding: 8px 10px; margin: 8px 0; max-width: 760px; } .hstop { margin: auto; padding: 20px; text-align: center; }
 @media (max-width: 800px) { body.haldus { overflow: auto; } .hal, .hcols, .hleft, .hright, .hbody { display: block; } .hal > header { flex-wrap: wrap; } .hleft { border-right: 0; } .hlist { max-height: none; } .hal .tree { height: 36vh; } .hright > .acts.end { position: sticky; bottom: 0; background: var(--panel); } .hal button { min-height: 38px; } }
+/* Vaatleja: väiksem nupp poolte ja mängu juhi kõrval; admini kast koodiga */
+#left .rolebar .rs .p-watch, .rolepick .p-watch { flex: 0 1 auto; align-self: center; min-height: 28px; padding: 3px 8px; font-size: 12px; font-weight: 400; }
+#gate .sides .sw { flex: 0 1 auto; align-self: center; min-height: 30px; padding: 3px 10px; font-size: 12px; }
+.watchbox { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; } .watchbox h4 { margin: 0 0 4px; } .watchbox p { margin: 4px 0; } .watchbox .code { font-size: 22px; letter-spacing: 3px; }

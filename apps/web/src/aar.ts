@@ -198,8 +198,9 @@ export function planStepsHtml(s: ReplaySession): string {
     <b class="s-${p.side}">${esc(p.by || t(p.side === 'b' ? 'sideB' : 'sideR'))}</b> <span class="small">${esc(t(`tom_${p.phase}` as Key))}</span>${p.acts.map((a) => `<p>${esc(actText(a)).replace(/\n/g, '<br>')}</p>`).join('')}</div>` : '')).join('')}`;
 }
 
-function orderText(x: OrderEntry, s: ReplaySession): string {
-  const o = x.o, f = s.replay.frames[frameAt(s.replay, x.t)]?.u.find((u) => u[0] === o.unitId);
+/** Käsk sõnadega. `f` on üksuse kaader käsu andmise hetkel: sellest tuleb kaugus. */
+export function orderText(x: OrderEntry, sc: Scenario, f?: Replay['frames'][number]['u'][number]): string {
+  const o = x.o;
   const far = 'to' in o && f ? `, ${Math.round(Math.hypot(o.to[0] - f[1], o.to[1] - f[2]))} m` : '';
   switch (o.kind) {
     case 'move': return t(o.drop ? 'dropoff' : o.append ? 'waypoint' : 'move') + far;
@@ -209,7 +210,7 @@ function orderText(x: OrderEntry, s: ReplaySession): string {
     case 'mode': return `${t('og_mode')}: ${t(`mode_${o.mode}`).toLowerCase()}`;
     case 'dig': return `${t('og_dig')}: ${t(`dig_${o.level}`).toLowerCase()}`;
     case 'fire': return `${t('oFire')} (${t(SHELL_NAME[o.shell]).toLowerCase()})${far}`;
-    case 'fireTask': return `${t('oFireTask')}: ${(['ab', 'ar', 'b', 'r'] as const).flatMap((k) => s.scenario.briefs?.[k]?.fires ?? []).find((z) => z.id === o.task)?.name ?? ''}`;
+    case 'fireTask': return `${t('oFireTask')}: ${(['ab', 'ar', 'b', 'r'] as const).flatMap((k) => sc.briefs?.[k]?.fires ?? []).find((z) => z.id === o.task)?.name ?? ''}`;
     case 'fpv': return t('droneFpv') + far;
     case 'isr': return t('droneIsr') + far;
     default: return t(({ drop: 'droneDrop', mount: 'mount', dismount: 'dismount', stop: 'stop', smoke: 'smoke', post: 'oPost', look: 'lookDir', split: 'oSplit', merge: 'oMerge' } as const)[o.kind]);
@@ -217,7 +218,7 @@ function orderText(x: OrderEntry, s: ReplaySession): string {
 }
 export function ordersLogHtml(s: ReplaySession, clock: (sec: number) => string): string {
   const list = replayOrders(s.replay, s.who);
-  return list.length ? list.map((x) => `<div class="card"><button class="lnk" data-at="${x.t}">${clock(x.t)}</button> <b class="s-${x.side}">${esc(x.name)}</b> <span class="small">${esc(x.by)}</span><p>${esc(orderText(x, s))}</p></div>`).join('') : `<p class="small">${esc(t('aarOrdersNone'))}</p>`;
+  return list.length ? list.map((x) => `<div class="card"><button class="lnk" data-at="${x.t}">${clock(x.t)}</button> <b class="s-${x.side}">${esc(x.name)}</b> <span class="small">${esc(x.by)}</span><p>${esc(orderText(x, s.scenario, s.replay.frames[frameAt(s.replay, x.t)]?.u.find((u) => u[0] === x.o.unitId)))}</p></div>`).join('') : `<p class="small">${esc(t('aarOrdersNone'))}</p>`;
 }
 
 /** Riba kaardi all: esita, eelmine ja järgmine pöördepunkt, kerimine. */

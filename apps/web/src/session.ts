@@ -1,7 +1,7 @@
 import {
   canBag,
   TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, encodeTerrain, withGo, endGame, fixUnit, jump, otherSide, parseScenario, presentStarts, serializeScenario, step, toLngLat, toLocal, viewAll, viewFor,
-  type Advice, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Pt, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
+  type Advice, type OrderEntry, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Pt, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import { ruleCommand, sheetCommand, withAiMode, type AiLevel, type Odds, type TomPhase, type TomSettings } from '@tkm/engine';
 import type { OrderQuery } from './orderlog';
@@ -17,7 +17,7 @@ export interface StateMsg { view: SideView; paused: boolean; speed: number; jump
 export type AiSide = Side | 'both';
 /** Uue mängu nimi ja kas see on kõigi liitumise loendis. */
 export interface NewGame { name?: string; pub?: boolean; /** Mäng tehakse redaktoris olevast oma plaanist: käskude arhiiv tuleb kaasa. */ archive?: boolean }
-export interface Peers { b: number; r: number; a: number; ai?: AiSide }
+export interface Peers { b: number; r: number; a: number; /** Vaatlejaid. */ v?: number; ai?: AiSide }
 
 /** TOM-i seis serverist; `at` on kohaliku kella hetk, millal see tuli (kell käib vahepeal brauseris edasi). */
 export interface TomStatus {
@@ -38,6 +38,8 @@ export interface Session {
   /** Üksused, mida mängija võib käsutada (struktuuri järgi). */
   cmd: Set<string>;
   isHost: boolean;
+  /** Vaatleja: näeb mõlemat poolt (roll on vaate jaoks admini oma), aga midagi muuta ei saa. */
+  observer?: boolean;
   scenario: Scenario;
   onState: (m: StateMsg) => void;
   onInfo: (kind: 'peers' | 'error' | 'reconnecting' | 'reconnected' | 'saved', text?: string, peers?: Peers) => void;
@@ -264,6 +266,11 @@ export class NetSession implements Session {
   isHost = false;
   scenario!: Scenario;
   code = '';
+  observer = false;
+  /** Vaatleja kood, kui admin on selle teinud (saab ainult admini konto). */
+  watchCode?: string;
+  /** Vaatlejale: mängijate käsud alates tema tulekust. */
+  acts: OrderEntry[] = [];
   tom?: TomStatus;
   onTom?: Session['onTom'];
   private ws: WebSocket;
@@ -313,6 +320,13 @@ export class NetSession implements Session {
     return s.open({ t: 'join', code, role }, 'joined');
   }
 
+  /** Vaatlejaks eraldi koodiga. */
+  static watch(code: string): Promise<NetSession> {
+    const s = new NetSession(NetSession.url());
+    s.setRole({ kind: 'admin' }); s.observer = true;
+    return s.open({ t: 'watch', code }, 'joined');
+  }
+
   private setRole(role: Role) { this.role = role; this.side = role.kind === 'side' ? role.side : 'b'; }
 
   private open(first: object, expect: 'created' | 'joined'): Promise<NetSession> {
@@ -355,7 +369,7 @@ export class NetSession implements Session {
       if (this.ws.readyState === WebSocket.CONNECTING) return;
       const ws = new WebSocket(NetSession.url());
       this.ws = ws;
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, role: this.role, ...(this.lead ? { lead: true } : {}) }));
+      ws.onopen = () => ws.send(JSON.stringify(this.observer ? { t: 'watch', code: this.code } : { t: 'join', code: this.code, role: this.role, ...(this.lead ? { lead: true } : {}) }));
       ws.onmessage = (ev) => {
         let m: any;
         try { m = JSON.parse(ev.data); } catch { return; }
@@ -386,7 +400,8 @@ export class NetSession implements Session {
     else if (m.t === 'saved') this.onInfo('saved', String(m.name));
     else if (m.t === 'orders') this.logAsked.shift()?.(m);
     else if (m.t === 'foeStart') this.asked.splice(0).forEach((f) => f(m.points));
-    else if (m.t === 'peers') this.onInfo('peers', undefined, m.peers);
+    else if (m.t === 'peers') { this.watchCode = m.watch; this.onInfo('peers', undefined, m.peers); }
+    else if (m.t === 'act') this.acts = [...this.acts.slice(-199), m.act];
     else if (m.t === 'cmd') this.cmd = new Set(m.cmd);
     else if (m.t === 'tom' && this.tom) { const before = this.tom; this.tom = { ...m.tom, at: performance.now() }; this.onTom?.({ kind: 'tom', before }); }
     else if (m.t === 'scenario') { this.scenario = parseJoined(m.scenario); this.cmd = new Set(m.cmd); this.onTom?.({ kind: 'scenario' }); }
@@ -426,7 +441,11 @@ export class NetSession implements Session {
     if (this.retry !== null) clearInterval(this.retry);
     this.ws.close();
   }
-  private send(m: object) { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
+  private send(m: { t: string; eye?: Eye; [k: string]: unknown }) {
+    // sama keeld on serveris; siin ainult selleks, et vaatleja saaks kohe selgituse
+    if (this.observer && !['foeStart', 'orders'].includes(m.t) && !(m.t === 'control' && m.eye)) return this.onInfo('error', 'watchOnly');
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
+  }
 }
 
 function parseJoined(f: ScenarioFile): Scenario {
