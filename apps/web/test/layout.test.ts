@@ -564,7 +564,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const own = (list: { id: string; at: P; ll: P }[]) => list.filter((x) => blue.includes(x.id)).sort((a, b) => (a.id < b.id ? -1 : 1));
     const show = async () => {
       await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols') && (window as any).tkm.map.loaded());
-      await page.evaluate(() => { document.body.classList.add('hide-left', 'hide-right'); const m = (window as any).tkm.map; document.querySelector('#maphint')?.remove(); m.resize(); m.jumpTo({ center: [25.043, 58.519], zoom: 12.8 }); });
+      await page.evaluate(() => { document.body.classList.add('hide-left', 'hide-right'); (window as any).tkm.settings.from = { sqd: 11, plt: 11 }; const m = (window as any).tkm.map; document.querySelector('#maphint')?.remove(); m.resize(); m.jumpTo({ center: [25.043, 58.519], zoom: 12.8 }); }); // selles testis peab iga jagu ka kaugelt eraldi märk olema
       await page.waitForTimeout(800);
     };
     await show();
@@ -1178,7 +1178,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
     await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
     await page.waitForSelector('#gQuit', { state: 'attached' });
-    await page.evaluate((c: number[]) => { document.body.classList.add('hide-left', 'hide-right'); const m = (window as any).tkm.map; m.resize(); m.jumpTo({ center: [c[0] + 0.0015, c[1] - 0.0005], zoom: 14 }); }, mid);
+    await page.evaluate((c: number[]) => { document.body.classList.add('hide-left', 'hide-right'); (window as any).tkm.settings.from = { sqd: 11, plt: 11 }; const m = (window as any).tkm.map; m.resize(); m.jumpTo({ center: [c[0] + 0.0015, c[1] - 0.0005], zoom: 14 }); }, mid); // selles testis peab iga jagu ka kaugelt eraldi märk olema
     const marks = () => page.evaluate(async () => {
       const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(), d = await m.getSource('symbols').getData();
       return d.features.filter((f: any) => f.properties.icon && /^j/.test(f.properties.fid)).map((f: any) => { const q = m.project(f.geometry.coordinates); return { id: f.properties.fid, size: f.properties.whole, x: q.x + r.left, y: q.y + r.top }; });
@@ -1333,6 +1333,73 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     const marks = () => page.evaluate(() => (window as any).tkm.map.queryRenderedFeatures({ layers: ['act-ring', 'act-text'] }).map((f: any) => f.properties.text));
     await expect.poll(marks, { timeout: 20_000 }).toContainEqual(expect.stringMatching(/laskmine|tule all/i));
     expect(await page.evaluate(() => { const l = (window as any).tkm.map.getStyle().layers.map((x: any) => x.id); return l.indexOf('act-text') < l.indexOf('sym'); })).toBe(true);
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 90_000);
+
+  // Markko 2027-01-01: terve Eesti vaates olid näha jaod; suumi märgistus, tasemed suumi järgi, kes on näha ja ikooni suurus peavad olema luubi kõrval.
+  it.each([['plaan', 1400, 900], ['mäng', 1400, 900], ['plaan', 390, 844]])('suumi näit ja tasemed: %s, ekraan %i x %i', async (where, width, height) => {
+    const play = where === 'mäng', ctx = await fresh(`suum${play ? 'm' : 'p'}${width}`, width, height, true), errors: string[] = [];
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })); localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Suum' }));
+    const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base); await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    if (play) {
+      const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+      await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo'); await page.waitForSelector('#clockCtl .spd');
+    }
+    await page.evaluate(() => { document.body.classList.add('hide-left', 'hide-right'); (window as any).tkm.map.resize(); });
+    const mid = await page.evaluate(() => (window as any).tkm.store.plan.features.find((f: any) => f.kind === 'symbol' && f.aff === 'F' && f.key === 'inf').pos);
+    /** Mitu märki on igal tasemel (sinised ja punased koos) , väikseima koondatud märgi ja suurima üksikvõitleja raadius. */
+    const marks = async (zoom: number) => {
+      await page.evaluate(([c, z]: any) => (window as any).tkm.map.jumpTo({ center: c, zoom: z }), [mid, zoom]);
+      await page.waitForTimeout(150);
+      return page.evaluate(async () => {
+        const fs = (await (window as any).tkm.map.getSource('symbols').getData()).features.filter((f: any) => f.properties.icon);
+        const grp = fs.filter((f: any) => String(f.properties.fid).startsWith('grp:')), r = (l: any[]) => Math.max(0, ...l.map((f: any) => f.properties.r)), men = fs.filter((f: any) => String(f.properties.icon).startsWith('man|'));
+        return { grp: grp.length, single: fs.filter((f: any) => f.properties.whole).length - grp.length, parts: fs.filter((f: any) => f.properties.slots && !String(f.properties.icon).startsWith('man|')).length, men: men.length, rGrp: Math.min(...grp.map((f: any) => f.properties.r)), rMen: r(men) };
+      });
+    };
+    const label = () => page.locator('.zoomlevel > button').innerText().then((x: string) => x.replace(/\s+/g, ' '));
+    // 1. näit luubi kõrval; 2. igal suumil oma tase
+    const far = await marks(7); expect(await label()).toBe('0,004x Kompanii');
+    expect(far.single, 'terve Eesti vaates ei ole jagusid').toBe(0); expect(far.grp).toBeGreaterThanOrEqual(2);
+    expect((await marks(13)).single).toBe(0); expect(await label()).toBe('0,25x Kompanii');
+    const plt = await marks(14); expect(await label()).toBe('0,5x Rühm'); expect(plt.grp).toBeGreaterThan(far.grp);
+    const sqd = await marks(15); expect(await label()).toBe('1x Jagu'); expect(sqd.grp).toBe(0); expect(sqd.single).toBeGreaterThan(plt.grp);
+    expect((await marks(16)).parts).toBeGreaterThan(0); expect(await label()).toBe('2x Pooljagu');
+    await marks(16.585); expect(await label()).toBe('3x Meeskond');
+    const men = await marks(17); expect(await label()).toBe('4x Üksikvõitleja'); expect(men.men).toBeGreaterThan(0);
+
+    // näit ja lahti aken on tervenisti näha ega jää teiste nuppude alla
+    const seen = () => page.evaluate(() => ['.zoomlevel > button', '.maplibregl-ctrl-zoom-in', '.layerpick > button', '.placefind > button'].filter((x) => { const e = document.querySelector(x)!, r = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }));
+    expect(await seen()).toEqual([]);
+    await page.click('.zoomlevel > button');
+    expect(await page.evaluate(() => { const p = document.querySelector('.zoompop')!, r = p.getBoundingClientRect(); return { in: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, wide: p.scrollWidth <= p.clientWidth, top: p.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 20)) }; })).toEqual({ in: true, wide: true, top: true });
+    if (process.env.SHOT) { await marks(14); await page.screenshot({ path: `${process.env.SHOT}/suum-${where}-${width}.png` }); await marks(17); }
+    // kiirnupp viib suumile
+    await page.click('[data-zx="0.5"]'); await expect.poll(label).toBe('0,5x Rühm');
+    // 3. millisest suumist: jaod juba 0,5x juures
+    await page.selectOption('[data-zfrom="sqd"]', '14'); expect((await marks(14)).grp).toBe(0); expect(await label()).toBe('0,5x Jagu');
+    await page.selectOption('[data-zfrom="sqd"]', '15');
+    // 4. keda: vastase rühmad välja, siis on 0,5x juures kolme rühma asemel üks kompanii
+    await page.click('[data-ze="plt"]'); expect((await marks(14)).grp).toBeLessThan(plt.grp); await page.click('[data-ze="plt"]');
+    await page.click('[data-zl="0"]'); expect((await marks(17)).men).toBe(0); await page.click('[data-zl="0"]');
+    // 5. ikooni suurus: rühm eraldi ja kõik korraga, ka üksikvõitleja
+    await page.click('[data-zs="plt"][data-d="1"]'); expect((await marks(14)).rGrp).toBeGreaterThan(plt.rGrp);
+    await page.click('[data-zs="ind"][data-d="1"]'); await page.click('[data-zs="ind"][data-d="1"]'); const bigger = (await marks(17)).rMen; expect(bigger).toBeGreaterThan(men.rMen);
+    await page.locator('[data-zall]').evaluate((e: HTMLInputElement) => { e.value = '40'; e.dispatchEvent(new Event('input')); }); expect((await marks(17)).rMen).toBeGreaterThan(bigger);
+    // koondatud märgi klõps valib kõik selle all olevad üksused
+    if (!play && width > 900) {
+      await page.keyboard.press('Escape'); await page.mouse.click(700, 760); await marks(14);
+      const at = await page.evaluate(async () => { const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(), f = (await m.getSource('symbols').getData()).features.find((x: any) => /^grp:b/.test(x.properties.fid)), q = m.project(f.geometry.coordinates); return [q.x + r.left, q.y + r.top]; });
+      await page.waitForTimeout(400); await page.mouse.click(at[0], at[1]);
+      await expect.poll(() => page.evaluate(async () => (await (window as any).tkm.map.getSource('symbols').getData()).features.some((x: any) => /^grp:b/.test(x.properties.fid) && x.properties.sel))).toBe(true);
+    }
+    // valikud jäävad alles
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('tkm-settings')!)); expect([kept.symbolSize, kept.rel.plt, kept.levels[0].rel]).toEqual([40, 1.25, 1.2]);
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);
