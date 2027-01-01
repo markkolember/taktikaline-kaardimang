@@ -35,21 +35,22 @@ export const tomSettingsHtml = (p: Plan) => `<h3>${esc(t('tomTitle'))}</h3>
 
 export const tomWaitHtml = (s: TomStatus, code: string, host: boolean) => `<div><p class="small">${esc(t('tomTitle'))}</p><h2>${esc(s.name)}</h2>
   <ol class="tomsteps"><li><b>${s.set.thinkMin} min</b> ${esc(t('tom_think'))}</li><li><b>${s.set.planMin} min</b> ${esc(t('tom_plan'))}</li><li>${esc(t('tomLocks'))}</li></ol>${drawNote(s) ? `<p class="small">${esc(drawNote(s))}</p>` : ''}
-  <p class="small">${esc(t('joinCode'))}: <b>${esc(code)}</b></p><p>${esc(t(host ? 'tomWaitHost' : 'tomWaitOther'))}</p>
+  ${code ? `<p class="small">${esc(t('joinCode'))}: <b>${esc(code)}</b></p>` : ''}<p>${esc(t(host ? 'tomWaitHost' : 'tomWaitOther'))}</p>
   <div class="row">${host ? `<button id="tomStart" class="on">${esc(t('tomStart'))}</button>` : ''}<button id="tomLeave">${esc(t('quit'))}</button></div></div>`;
 
 // --- Esimese etapi selgitus: mida selle ajaga valmis teha (väljad on lahenduskäigu all) ---
 
-const thinkHtml = (watch: boolean) => `<p class="small">${esc(t(watch ? 'tomDoWatch' : 'tomDoThink'))}</p>
+const thinkHtml = (k: Key) => `<p class="small">${esc(t(k))}</p>
   ${([['solveMake', 'tomMake'], ['solveTell', 'tomTell']] as [Key, Key][]).map(([h, k]) => `<b class="small">${esc(t(h))}</b><ul class="how">${t(k).split('|').map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`).join('')}`;
 
 // --- Vasaku menüü jaotis: mida selles etapis teha ja valmisolek ---
 
-export function tomSectionHtml(s: TomStatus, side: Side | null, host: boolean, admin: boolean): string {
+export function tomSectionHtml(s: TomStatus, side: Side | null, host: boolean, admin: boolean, observer = false): string {
+  const look: Key = observer ? 'rolesWatch' : 'tomDoWatch';
   const step = (k: 'think' | 'plan', min: number) => `<li class="${s.phase === k ? 'now' : ''}"><b>${min} min</b> ${esc(t(`tom_${k}`))}</li>`;
   const mine = side && s.ready[side];
   return `<ol class="tomsteps">${step('think', s.set.thinkMin)}${step('plan', s.set.planMin)}<li>${esc(t('tom_play'))}</li></ol>
-    ${s.phase === 'think' ? thinkHtml(!side) : `<p class="small">${esc(fill(!side ? 'tomDoWatch' : 'tomDoPlan', { m: s.set.moveM }))}</p>`}
+    ${s.phase === 'think' ? thinkHtml(side ? 'tomDoThink' : look) : `<p class="small">${esc(fill(!side ? look : 'tomDoPlan', { m: s.set.moveM }))}</p>`}
     ${side && !s.write ? `<p class="warnp">${esc(s.writer ? fill(s.text ? 'tomTextOnly' : 'tomWriterIs', { n: s.writer }) : t('tomNoWriter'))}</p>` : ''}
     ${s.write ? `<button id="tomReady" class="${mine ? 'on' : ''}">${esc(t(mine ? 'tomReadyOn' : s.phase === 'think' ? 'tomReadyThink' : 'tomReadyPlan'))}</button>
       ${mine ? `<p class="small">${esc(t('tomWaitFoe'))}</p>` : ''}` : ''}

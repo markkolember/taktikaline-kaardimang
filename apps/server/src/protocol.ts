@@ -1,6 +1,6 @@
 import type { Advice } from '@tkm/engine';
 import type { OrderVersion } from './orderlog.js';
-import type { AiLevel, AiMode, Attach, Eye, Fix, Odds, Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
+import type { OrderEntry, AiLevel, AiMode, Attach, Eye, Fix, Odds, Order, Vision, Role, Side, SideView, TomPhase, TomSettings } from '@tkm/engine';
 import type { ScenarioFile } from '@tkm/engine';
 
 /** Brauser -> server. Roll valitakse pärast sisselogimist (pool + struktuuri sõlm või admin). */
@@ -18,6 +18,8 @@ export type ClientMsg =
   /** Uuesti mängimine lõppenud mängu salvestise hetkest `at` (sekundites). Vastus on 'joined'. */
   | { t: 'create'; replay: string; at: number; role: Role; ai?: AiSide; keepH?: number; /** Uue mängu nimi; puudumisel sama mis enne. */ name?: string }
   | { t: 'join'; code: string; role: Role; lead?: boolean }
+  /** Vaatlejaks eraldi koodiga. Vastus on 'joined' (`watch`), edasi võib ta ainult küsida ja oma vaadet vahetada. */
+  | { t: 'watch'; code: string }
   | { t: 'order'; order: Order }
   /** TOM: poole plaani mustand (`data` kaardi jaoks, `part` mängu jaoks). Saadetakse iga muudatuse järel, seega on serveris alati viimane seis. */
   | { t: 'plan'; data: any; part: unknown }
@@ -37,7 +39,7 @@ export type ClientMsg =
   | { t: 'control'; paused?: boolean; speed?: number; vision?: Vision; end?: boolean; /** Jõudude suhe, ainult admin. */ odds?: Odds; /** Ajahüpe minutites. */ jump?: number; /** Kas hüpe peatub olulise sündmuse peale. */ jumpStop?: boolean; /** Admini enda vaade. */ eye?: Eye; /** TOM: admin alustab järgmist etappi enne aja lõppu. */ next?: boolean };
 
 /** Mitu mängijat on kummalgi poolel ja mitu admini jälgib. */
-export interface Peers { b: number; r: number; a: number; ai?: AiSide }
+export interface Peers { b: number; r: number; a: number; /** Vaatlejaid. */ v?: number; ai?: AiSide }
 
 /** TOM-i hetkeseis ühele mängijale. `left` on sekundites, `write` ütleb, kas see mängija kirjutab oma poole plaani. */
 export interface TomStatus {
@@ -50,8 +52,10 @@ export interface TomStatus {
  */
 export type ServerMsg =
   | { t: 'created'; code: string; role: Role; cmd: string[] }
-  | { t: 'joined'; code: string; role: Role; host: boolean; scenario: ScenarioFile; cmd: string[]; tom?: TomStatus }
-  | { t: 'peers'; peers: Peers }
+  | { t: 'joined'; code: string; role: Role; host: boolean; /** Vaatleja: `code` on vaatleja kood. */ watch?: boolean; scenario: ScenarioFile; cmd: string[]; tom?: TomStatus }
+  | { t: 'peers'; peers: Peers; /** Vaatleja kood, ainult admini kontole. */ watch?: string }
+  /** Vaatlejale: mängija andis käsu. */
+  | { t: 'act'; act: OrderEntry }
   | { t: 'tom'; tom: TomStatus }
   /** TOM: olukord avanes või plaan läks lukku ja algas lahing. */
   | { t: 'scenario'; scenario: ScenarioFile; cmd: string[] }
