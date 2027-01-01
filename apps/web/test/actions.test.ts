@@ -49,7 +49,7 @@ describe('mehed ikoonidega', () => {
     const old = structuredClone(DEFAULT_SETTINGS) as any; delete old.levelsNews;
     old.levels.forEach((l: any) => { l.minZoom = ({ ind: 18, pair: 17.3, team: 15.1, half: 16.2, group: 15.8 } as any)[l.key]; });
     const s = parseSettings(old);
-    expect(s.levels.map((l) => l.minZoom)).toEqual([17, 16.7, 15.1, 16, 15.8]);
+    expect(s.levels.map((l) => l.minZoom)).toEqual([17, 16.807, 15.1, 16, 15.807]);
     s.levels[0].minZoom = 18;
     expect(parseSettings(JSON.parse(JSON.stringify(s))).levels[0].minZoom).toBe(18);
   });
