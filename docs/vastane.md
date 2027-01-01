@@ -64,6 +64,20 @@ Parema serva nupp **Haldus** avab eraldi vahekaardi (`/haldus.html`). Vasakul va
 
 Maastikusõiduk ja KamAZ on mängus Sisu veoki, BTR-82A ja juhtimismasin MT-LB omadustega, sest neid mängus eraldi ei ole. Kaardil juba olevaid jagusid struktuuri muudatus ei puuduta.
 
+**Autoga liikumine: mis on Markko antud ja mis on mängu valik.**
+
+| Asi | Arv | Allikas |
+|---|---|---|
+| Kolmemeheline varitsus, jagu autos ilma liivakottideta | keskmiselt 75% kaotusi | Markko |
+| Sama liivakottidega | keskmiselt 25% | Markko |
+| MAN: kruusatee hea, metsatee ainult kuivaga, pehme maa halb | metsatee 60% kiirusest, vihmaga sellest veel 15%; lage maa 15% | põhimõte Markkolt, arvud mängu valik |
+| MAN-i kohti | 12 (lisaks juht) | mängu valik: terve jagu mahub |
+| Varitsus avab tule | kuni 250 m pealt, mõju kaob 450 m juures | mängu valik |
+| Suurem varitsus | iga kolm meest lisavad sama osa allesjäänutest | mängu valik |
+| Liivakotid | ainult veoautodel (Sisu, MAN) | mängu valik |
+| Juht pääseb hävinud masinast | 50% | mängu valik |
+| Mängija käsk peatab kontakti ajal ise tegutsemise | 3 minutit | mängu valik |
+
 **Jao tuli võitlejate relvade järgi.** Tavaliselt relvastatud jagu on 100% ehk sama mis varem. Arvud on mängu tasakaalu jaoks valitud, mitte tehnilised andmed.
 
 | Osa | Kuidas arvestatakse |

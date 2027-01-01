@@ -79,6 +79,15 @@ export function footCost(g: TerrainGrid, fast: boolean, base?: Float32Array): Fl
   return (by[k] ??= Float32Array.from(g.data, (c, i) => (FOOT[k][c] ?? FOOT[k][Terrain.open]) * (base ? base[i] : 1)));
 }
 
+const wetCache = new WeakMap<object, Float32Array>();
+/** Teevalik, kui metsarada on masinale peaaegu läbimatu: muu tee on parem ka siis, kui see on mitu korda pikem. */
+export function wetTrackCost(g: TerrainGrid, base?: Float32Array): Float32Array {
+  const key = base ?? g.data;
+  let out = wetCache.get(key);
+  if (!out) wetCache.set(key, (out = Float32Array.from(g.data, (c, i) => (c === Terrain.track ? 1 / 0.15 : 1) * (base ? base[i] : 1))));
+  return out;
+}
+
 /** Jätab vahele punktid, kuhu saab otse minna sama maastikku mööda, et teekond poleks saehammas. */
 function simplify(g: TerrainGrid, type: UnitType, from: Pt, pts: Pt[]): Pt[] {
   if (pts.length < 3) return pts;

@@ -41,7 +41,7 @@ export function unitKey(nodes: OrgNode[], n: OrgNode): string {
     return [...count].sort((a, b) => b[1] - a[1])[0][0];
   }
   const all = sumKits([n.kit, ...crewOf(nodes, n.id).map((x) => x.kit)]), ride = all.veh.map((i) => RIDE_UNIT[i.key ?? '']).find(Boolean), gun = all.wpn.map((i) => GUN_UNIT[i.key ?? '']).find(Boolean);
-  if (n.kind === 'sqd' || n.kind === 'half') return !ride ? 'inf' : ride === 'sisu' ? 'motinf' : 'mechinf';
+  if (n.kind === 'sqd' || n.kind === 'half') return !ride ? 'inf' : ride === 'sisu' || ride === 'man' ? 'motinf' : 'mechinf';
   return gun ? GAME_KEY[gun] : ride ? GAME_KEY[ride] : 'inf';
 }
 

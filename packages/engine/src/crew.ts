@@ -17,7 +17,7 @@ const WEAPON_ROLE: Record<string, CrewRole> = {
 const RIFLES = ['rahe', 'ak74'];
 /** Masinad, mida võitleja saab kaardile tuua. Maastikuautot, KamAZ-i ja BTR-i mängus eraldi ei ole: need on lähim olemasolev masin. */
 export const RIDE_UNIT: Record<string, UnitType> = {
-  cv90: 'cv90', pasi: 'pasi', sisu: 'sisu', car: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', btr82: 'mtlb', brdm2: 'brdm', tankr: 'tank', cpr: 'mtlb', nona: 'nona', spgr: 'spg', mlrsr: 'mlrs', kamaz: 'sisu',
+  cv90: 'cv90', pasi: 'pasi', sisu: 'sisu', man: 'man', car: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', btr82: 'mtlb', brdm2: 'brdm', tankr: 'tank', cpr: 'mtlb', nona: 'nona', spgr: 'spg', mlrsr: 'mlrs', kamaz: 'sisu',
 };
 
 const byName = (name: string): CrewRole | null => {

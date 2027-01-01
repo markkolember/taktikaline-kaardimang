@@ -38,6 +38,8 @@ export interface SymbolFeature {
   /** Kaevumise tase (puudub = ainult kerge vari), kas positsioon on alguses valmis, ja droonid. */
   dig?: DigLevel;
   dugIn?: boolean;
+  /** Veoauto kindlustus: liivakotid. */
+  bags?: true;
   drones?: DroneKit;
   /** Struktuurisõlm, mille alla üksus mängus kuulub (määrab, kes seda käsutab). */
   org?: string;
@@ -348,7 +350,7 @@ export function validatePlan(raw: any): Plan {
         ...(parseGuns(f.guns, f.roster?.length) ? { guns: parseGuns(f.guns, f.roster.length) } : {}),
         route: Array.isArray(f.route) ? f.route.filter(isLL).slice(0, 50) : [],
         roe: ['free', 'return', 'hold'].includes(f.roe) ? f.roe : 'free',
-        ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}),
+        ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}), ...(f.bags === true ? { bags: true as const } : {}),
         ...(parseDrones(f.drones) ? { drones: parseDrones(f.drones) } : {}),
         ...(parseMission(f.task) ? { task: parseMission(f.task) } : {}),
         ...(parseMils(f.watch) !== undefined ? { watch: parseMils(f.watch) } : {}), ...(parseMils(f.front) !== undefined ? { front: parseMils(f.front) } : {}),

@@ -48,7 +48,7 @@ export const structureShown = (p: Plan, org: OrgNode[], side: Side): string => {
 };
 
 /** Varustuse kirjest mänguüksus: jao masin, miinipildujad ja luuremasinad. Muu varustus eraldi märki ei saa. */
-const KIT_UNIT: Record<string, UnitType> = { cv90: 'cv90', pasi: 'pasi', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm2: 'brdm', car: 'rec', mor81: 'mor81', mor82r: 'mor81', mor120: 'mor', ags17: 'ags', tankr: 'tank', nona: 'nona', spgr: 'spg', mlrsr: 'mlrs', cpr: 'mtlb' };
+const KIT_UNIT: Record<string, UnitType> = { cv90: 'cv90', pasi: 'pasi', sisu: 'sisu', man: 'man', mtlb: 'mtlb', bmd2: 'bmd2', brdm2: 'brdm', car: 'rec', mor81: 'mor81', mor82r: 'mor81', mor120: 'mor', ags17: 'ags', tankr: 'tank', nona: 'nona', spgr: 'spg', mlrsr: 'mlrs', cpr: 'mtlb' };
 /** Masinad, millest iga üks on kaardil eraldi märk (teistel rühmadel on üks märk rühma kohta). */
 const EACH: UnitType[] = ['tank', 'nona', 'spg', 'mlrs'];
 const symbol = (type: UnitType, side: Side, layer: string, designation: string, org: string): SymbolFeature => {

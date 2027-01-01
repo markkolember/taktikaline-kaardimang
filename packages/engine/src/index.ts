@@ -20,6 +20,7 @@ export * from './teams.js';
 export * from './formation.js';
 export * from './mission.js';
 export * from './transport.js';
+export * from './drill.js';
 export * from './doctrine.js';
 export * from './commander.js';
 export * from './forces.js';

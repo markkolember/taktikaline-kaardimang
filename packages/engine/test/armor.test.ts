@@ -86,7 +86,8 @@ describe('soomuk otsetule all', () => {
   it('CV90 on MT-LB-st lahingus tugevam', () => {
     const g = createGame(scenario([unit('cv', 'b', 'cv90', 1000, 1000), unit('mt', 'r', 'mtlb', 1700, 1000)]));
     run(g, 900);
-    expect(g.units.map((u) => u.id)).toEqual(['cv']);
+    // hävinud masina juht võib jalgsi ellu jääda
+    expect(g.units.filter((u) => !u.part?.crew).map((u) => u.id)).toEqual(['cv']);
   });
 });
 

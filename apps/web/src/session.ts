@@ -1,4 +1,5 @@
 import {
+  canBag,
   TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, encodeTerrain, withGo, endGame, fixUnit, jump, otherSide, parseScenario, presentStarts, serializeScenario, step, toLngLat, toLocal, viewAll, viewFor,
   type Advice, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Pt, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
@@ -69,7 +70,7 @@ const APP6_GAME: [RegExp, UnitType][] = [
 export const app6GameType = (code: string) => APP6_GAME.find(([re]) => re.test(code))?.[1];
 /** Koosseis märgile, millel seda plaanis pole: vaikimisi koosseis mänguüksuse järgi. */
 export const GAME_KEY: Record<UnitType, string> = { inf: 'inf', mech: 'mechinf', rec: 'recon', mor: 'mortar', boat: 'patrol',
-  pasi: 'pasi', cv90: 'cv90', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm: 'brdm', nona: 'nona', spg: 'spg', mlrs: 'mlrs', tank: 'armor', eng: 'engineer', mor81: 'mortar81', ags: 'ags' };
+  pasi: 'pasi', cv90: 'cv90', sisu: 'sisu', man: 'man', mtlb: 'mtlb', bmd2: 'bmd2', brdm: 'brdm', nona: 'nona', spg: 'spg', mlrs: 'mlrs', tank: 'armor', eng: 'engineer', mor81: 'mortar81', ags: 'ags' };
 
 /** Mängus osalevad plaani tingmärgid: oma ja vastase lahinguüksused mängualal. `reserve` annab nende asemel reservi pandud. */
 export function gameUnits(plan: Plan, reserve = false): { f: SymbolFeature; type: UnitType }[] {
@@ -108,7 +109,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     return {
       id: f.id, side: (f.aff === 'F' ? 'b' : 'r') as Side, type, name: label.slice(0, 60), x, y, ...(f.el ? { el: f.el } : {}),
       route: f.route.map((p) => toLocal(bbox, p[0], p[1])), roe: f.roe,
-      ...(f.dig ? { dig: f.dig } : {}), ...(f.task ? { task: f.task } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.drones ? { drones: f.drones } : {}),
+      ...(f.dig ? { dig: f.dig } : {}), ...(f.task ? { task: f.task } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.bags && canBag(type) ? { bags: true as const } : {}), ...(f.drones ? { drones: f.drones } : {}),
       strength: roster.length || undefined, org: f.org, ...(f.att ? { att: f.att } : {}), roster, ...(f.guns && f.guns.men.length === roster.length ? { guns: f.guns } : {}), ...(f.watch !== undefined ? { watch: f.watch } : {}), ...(f.front !== undefined ? { front: f.front } : {}),
       look: { key: f.key, app6: f.app6, echelon: f.echelon, designation: f.designation },
     };
@@ -146,7 +147,7 @@ export function planFromScenario(sc: Scenario, me: Side | null): Plan {
   const unit = (u: Scenario['units'][number], reserve: boolean): SymbolFeature => ({
     id: u.id, kind: 'symbol', layer: layer(u.side), key: u.look?.key || GAME_KEY[u.type], ...(u.look?.app6 ? { app6: u.look.app6 } : {}), aff: u.side === 'b' ? 'F' : 'H', echelon: u.look?.echelon ?? '-', hq: false,
     pos: ll([u.x, u.y]), designation: u.look?.designation ?? '', higher: '', info: '', roster: [...(u.roster ?? [])] as SymbolFeature['roster'], ...(u.guns ? { guns: structuredClone(u.guns) } : {}), route: u.route.map(ll), roe: u.roe ?? 'free', game: u.type,
-    ...(u.task ? { task: u.task } : {}), ...(u.dig ? { dig: u.dig } : {}), ...(u.dugIn ? { dugIn: true } : {}), ...(u.drones ? { drones: u.drones } : {}), ...(u.org ? { org: u.org } : {}), ...(u.att ? { att: u.att } : {}),
+    ...(u.task ? { task: u.task } : {}), ...(u.dig ? { dig: u.dig } : {}), ...(u.dugIn ? { dugIn: true } : {}), ...(u.bags ? { bags: true as const } : {}), ...(u.drones ? { drones: u.drones } : {}), ...(u.org ? { org: u.org } : {}), ...(u.att ? { att: u.att } : {}),
     ...(u.watch !== undefined ? { watch: u.watch } : {}), ...(u.front !== undefined ? { front: u.front } : {}), ...(u.el ? { el: u.el } : {}), ...(reserve ? { reserve: true } : {}),
   });
   // stsenaarium teab eesmärgi keskpunkti, kaardil on see ala
@@ -202,6 +203,7 @@ export class LocalSession implements Session {
     const now = performance.now();
     const dt = Math.min(0.5, (now - this.last) / 1000);
     this.last = now;
+    const crew = () => this.g.units.filter((u) => u.part?.crew).length, had = crew();
     if (this.jumpTo !== null) {
       if (jump(this.g, this.jumpTo, [this.side], undefined, undefined, this.jumpStop)) { this.jumpTo = null; this.paused = true; }
     } else if (!this.paused && !this.g.over) {
@@ -209,6 +211,8 @@ export class LocalSession implements Session {
       let k = 0;
       while (this.acc >= TICK && k++ < 200) { step(this.g, TICK); this.acc -= TICK; }
     }
+    // hävinud masinast pääsenud juht on uus üksus
+    if (crew() !== had) this.cmd = this.rights();
     if (this.n++ % 2 === 0) this.emit();
   }
 

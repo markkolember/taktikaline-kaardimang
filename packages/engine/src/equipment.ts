@@ -29,6 +29,7 @@ export const KIT_CATALOG: KitDef[] = [
   { key: 'cv90', kind: 'veh', side: 'b', name: 'CV90 (jalaväe lahingumasin)', cap: 'Roomik, 30 mm kahur kuni ~2000 m (kerge soomus, elavjõud), 7,62 mm kuulipilduja. Veab 6–8 jalaväelast.', rng: [0, 1500, 2500], eff: [3, 2, 0, 0] },
   { key: 'pasi', kind: 'veh', side: 'b', name: 'Pasi XA-180/188 (soomustransportöör)', cap: 'Ratastel, 12,7 mm raskekuulipilduja kuni ~1500 m. Kaitse kildude ja kergrelvade eest. Veab jao.', rng: [0, 800, 1500], eff: [0, 0, 0, 0] },
   { key: 'sisu', kind: 'veh', side: 'b', name: 'Sisu (maastikuveok)', cap: 'Soomustamata veok inimeste ja varustuse veoks. Ei sobi otse lahingusse.' },
+  { key: 'man', kind: 'veh', side: 'b', name: 'MAN (veoauto)', cap: 'Soomustamata veok, peale mahub terve jagu. Teedel kiire, metsateel ainult kuival ajal, pehmel maastikul väga aeglane.' },
   { key: 'car', kind: 'veh', side: 'b', name: 'Maastikusõiduk', cap: 'Kerge soomustamata sõiduk luureks, sideks ja juhtimiseks.' },
   // --- vastase masinad
   { key: 'mtlb', kind: 'veh', side: 'r', name: 'MT-LB (soomustransportöör)', cap: 'Roomik, 12,7 mm raskekuulipilduja: efektiivne kuni ~1800 m, häiriv kuni ~2000 m. Õhuke soomus, ujuv. Veab jao.', rng: [0, 1800, 2000], eff: [0, 0, null, null] },

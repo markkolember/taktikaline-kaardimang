@@ -52,10 +52,10 @@ export function parseGuns(raw: unknown, count: number): SquadGuns | undefined {
 
 // --- Mängu ajal ---
 
-type Armed = Pick<UnitPlan, 'guns' | 'strength' | 'type'> & { hp: number; part?: TeamPart };
+type Armed = Pick<UnitPlan, 'guns' | 'strength' | 'type'> & { hp: number; part?: TeamPart; drivers?: number[] };
 /** Võitluses olevate meeste relvad. Kaotused võetakse koosseisu lõpust, samad mehed kaovad ka kaardilt (settings.ts splitUnit). */
 function alive(u: Armed): Gun[] {
-  const all = u.guns!.men, slots = u.part?.slots ?? all.map((_, i) => i);
+  const all = u.guns!.men, slots = u.part?.slots ?? all.map((_, i) => i).filter((i) => !u.drivers?.includes(i));
   return slots.slice(0, Math.max(0, Math.ceil((slots.length * u.hp) / 100))).flatMap((i) => all[i] ?? []);
 }
 const has = (u: Armed): boolean => !!u.guns && usesGuns(u.type);

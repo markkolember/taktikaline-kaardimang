@@ -119,7 +119,7 @@ export const defaultEnemy = (key: SheetKey): EnemySheet => structuredClone(DEFAU
 /** Üksuse liigid, mida selle lehe järgi kaardile tuleb: neid näidatakse relvastuse juures. */
 export function enemyTypes(key: SheetKey, s: EnemyStructure): UnitType[] {
   // omade näidispataljoni üksused (forces.ts)
-  if (key === 'own') return ['inf', 'cv90', 'pasi', 'sisu', 'rec', 'mor', 'spg'];
+  if (key === 'own') return ['inf', 'cv90', 'pasi', 'sisu', 'man', 'rec', 'mor', 'spg'];
   const cal = (c: 81 | 120): UnitType => (c === 81 ? 'mor81' : 'mor');
   return [...new Set<UnitType>(['inf', key === 'motor' ? 'mtlb' : 'bmd2', ...(s.ags ? ['ags' as const] : []), ...(s.tanks || s.tankCoy ? ['tank' as const] : []), ...(s.coyTubes ? [cal(s.coyCal)] : []),
     ...(s.bnMor ? [cal(s.bnCal)] : []), ...(s.guns ? (key === 'motor' ? ['spg', 'mlrs'] as const : ['nona'] as const) : []), ...(s.recon ? ['brdm' as const] : [])])];

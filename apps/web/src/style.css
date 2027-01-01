@@ -245,6 +245,8 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 #map:has(#radio) #maphint { bottom: auto; top: 56px; } @container map (max-width: 620px) { #map:has(#radio) #maphint { top: auto; bottom: 186px; } } @media (min-width: 901px) { @container map (max-width: 620px) { #map:has(#radio) #maphint { bottom: 250px; } } }
 #unitMenu .stage { display: block; color: var(--acc); font-size: 12px; margin-top: 2px; }
 #unitMenu .mates { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 6px 0; } #unitMenu .mates small { color: var(--dim); }
+/* masina koht ja kes peale läheb: üksused üksteise all, et nimi ja meeste arv ära mahuksid */
+.board .tools, #unitMenu .board .tools { grid-template-columns: 1fr; } .board .tools button { white-space: normal; overflow-wrap: anywhere; }
 #unitMenu .grp { font-size: 11px; color: var(--dim); margin-top: 4px; }
 #unitMenu button { font-size: 12px; padding: 4px 6px; min-height: 32px; }
 #unitMenu kbd { display: none; }

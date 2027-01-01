@@ -11,6 +11,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
+  canBag,
   AI_LEVELS, AI_MODES, type AiMode, isSideMark, antiTank, gunFactor, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, isSheetKey, parseEnemy, parseTactic, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BBox, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, orderFor, postOf, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsRad, milsTo, crewOf, type Formation, partSlots, rootOf, type MissionKind, type Order, type Stance, lineTime,
@@ -73,6 +74,7 @@ import { baseOf, getBases, freeName, markSaved, planNameOf, renamed, retitle, ne
 import { estimateHtml, estimated, foeAff, foeReal, ownAff, realHtml } from './estimate';
 import { givenNow, canChange, canEdit, canPlace, canSetUp, concealed, sideNow, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import type { OpLink } from './plan';
+import { boardHtml } from './board';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
@@ -1194,7 +1196,7 @@ function fillUnitMenu() {
   if (!el) return;
   if (mode === 'play') {
     const units = selectedUnits();
-    const over = !!state?.view.over, top = stageRow(t(stage()), esc) + (over ? '' : matesHtml() + battleRow(orderContext(), esc));
+    const over = !!state?.view.over, top = stageRow(t(stage()), esc) + (over ? '' : matesHtml() + battleRow(orderContext(), esc) + (units.length === 1 && UNITS[units[0].type].seats ? boardOf(units[0]) : ''));
     if (!units.length) el.innerHTML = emptyMenu(t(stage()), over ? [] : [['all', 'selectAll'], ['pick', 'pickArea'], ['look', 'look'], ...(canPause() ? [['pause', state?.paused ? 'resume' : 'pause'] as [string, Key]] : [])], esc);
     else el.innerHTML = unitMenuFrame(units.length > 1 ? t('selectedN').replace('{n}', String(units.length)) : units[0].name, over ? 'admin' : menuTab, playUnitMenu(over ? 'admin' : menuTab, orderContext(), esc, !!menuTo), esc, top);
   } else {
@@ -1261,6 +1263,7 @@ function unitMenuClick(b: HTMLButtonElement) {
     return fillUnitMenu();
   }
   closeUnitMenu();
+  if (d.board) return boardClick(b);
   if (d.o) return runOrder(d.o);
   if (d.ms !== undefined) return menuTo ? missionHere(d.ms, menuTo) : pickMission(d.ms);
   if (d.g) return groupAct(d.g);
@@ -1305,7 +1308,7 @@ function orderContext(): OrderContext {
 /** Lühike seisund üksuste nimekirjas ja omadustes. */
 function unitStatus(u: UnitView): string {
   const moving = (u.path?.length ?? 0) > 0;
-  const what = (u.supp ?? 0) >= PINNED ? 'st_pinned' : u.fire ? 'st_mission' : u.firing ? 'st_fire' : moving ? 'st_moving' : u.shelter ? 'st_shelter' : (u.dug ?? 0) >= 100 ? (UNITS[u.type].dismounted ? 'st_dug' : 'st_hull') : 'st_idle';
+  const what = (u.supp ?? 0) >= PINNED ? 'st_pinned' : u.fire ? 'st_mission' : u.firing ? 'st_fire' : moving ? 'st_moving' : u.shelter ? 'st_shelter' : u.ring ? 'st_ring' : (u.dug ?? 0) >= 100 ? (UNITS[u.type].dismounted ? 'st_dug' : 'st_hull') : 'st_idle';
   return t(what) + (u.auto ? ` · ${t('st_auto')}` : '');
 }
 
@@ -1506,6 +1509,7 @@ function playMenuClick(e: Event) {
   if (b.dataset.sp) return session.control({ speed: +b.dataset.sp });
   if (b.dataset.jx) return session.control(b.dataset.jx === 'stop' ? { paused: true } : { jumpStop: !!state?.jumpThrough });
   if (b.dataset.jp) return session.control({ jump: +b.dataset.jp });
+  if (b.dataset.board) return boardClick(b);
   if (b.dataset.fire) return session.order({ kind: 'fireTask', unitId: b.dataset.unit!, task: b.dataset.fire });
   if (b.id === 'uAll') return selectUnits(commandedUnits().map((u) => u.id), false);
   if (b.id === 'uMulti') { multiSelect = !multiSelect; return renderLeft(); }
@@ -1993,6 +1997,7 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
         <select id="pDig">${([1, 2, 3] as DigLevel[]).map((k) => `<option value="${k}" ${k === (f.dig ?? 1) ? 'selected' : ''}>${esc(t(`dig_${k}`))}</option>`).join('')}</select>
         <label class="chk"><input type="checkbox" id="pDug" ${f.dugIn ? 'checked' : ''}> ${esc(t('digReady'))}</label>
         <p class="small">${esc(digPlanText(f))}</p>` : ''}
+        ${canBag(game) ? `<label class="chk"><input type="checkbox" id="pBags" ${f.bags ? 'checked' : ''}> ${esc(t('bags'))} ${info('bags')}</label>` : ''}
         <h3>${esc(t('drones'))}</h3>
         <div class="row"><div><label>${esc(t('nFpv'))}</label><input type="number" id="pFpv" min="0" max="${MAX_DRONES}" value="${f.drones?.fpv ?? 0}"></div>
         <div><label>${esc(t('nIsr'))}</label><input type="number" id="pIsr" min="0" max="${MAX_DRONES}" value="${f.drones?.isr ?? 0}"></div></div>` : ''}
@@ -2024,6 +2029,7 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
       $<HTMLSelectElement>('pRoe').onchange = (ev) => upd((x: SymbolFeature) => (x.roe = (ev.target as HTMLSelectElement).value as Roe));
       document.getElementById('pDig')?.addEventListener('change', (ev) => upd((x: SymbolFeature) => { x.dig = +(ev.target as HTMLSelectElement).value as DigLevel; }));
       document.getElementById('pDug')?.addEventListener('change', (ev) => upd((x: SymbolFeature) => { if ((ev.target as HTMLInputElement).checked) x.dugIn = true; else delete x.dugIn; }));
+      document.getElementById('pBags')?.addEventListener('change', (ev) => upd((x: SymbolFeature) => { if ((ev.target as HTMLInputElement).checked) x.bags = true; else delete x.bags; }));
       for (const id of ['pFpv', 'pIsr']) $(id).onchange = () => upd((x: SymbolFeature) => {
         const d = parseDrones({ fpv: $<HTMLInputElement>('pFpv').value, isr: $<HTMLInputElement>('pIsr').value });
         if (d) x.drones = d; else delete x.drones;
@@ -2391,6 +2397,12 @@ function digPlanText(f: SymbolFeature): string {
   return t('digAfter').replace('{h}', hoursText(min)).replace('{t}', clock);
 }
 
+/** Masina kohad ja pealeminek: käske saab anda ainult see, kes masinat ja jagu juhib. */
+const boardOf = (u: UnitView) => (session!.cmd.has(u.id) && !state!.view.over && !(session instanceof ReplaySession) ? boardHtml(u, commandedUnits(), (x) => lookOf(x).slots, esc) : `<p class="small">${esc(seatsText(u))}</p>`);
+function boardClick(b: HTMLButtonElement) {
+  const d = b.dataset;
+  session!.order({ kind: 'mount', unitId: d.board!, on: d.car!, ...(d.slots ? { slots: d.slots.split(',').map(Number) } : {}) });
+}
 function renderUnitInfo(body: HTMLElement) {
   const v = state?.view;
   const u = v?.units.find((x) => x.id === gameSel);
@@ -2400,7 +2412,7 @@ function renderUnitInfo(body: HTMLElement) {
   // valitud võitleja relv ja sõiduk struktuuri järgi (jao masinal on oma meeskond)
   const who = own && man?.id === u.id && spec.dismounted ? crewOf(orgNodes(), lookOf(u).org)[man.slot] : undefined;
   // jao tuli võitlejate relvade järgi, praeguste kaotustega
-  const plan0 = own ? session.scenario.units.find((x) => x.id === (u.part?.of ?? u.id)) : undefined, armed = plan0?.guns ? { guns: plan0.guns, type: u.type, hp: u.hp, part: u.part } : undefined;
+  const plan0 = own ? session.scenario.units.find((x) => x.id === (u.part?.of ?? u.id)) : undefined, armed = plan0?.guns ? { guns: plan0.guns, type: u.type, hp: u.hp, part: u.part, drivers: u.drivers } : undefined;
   const meter = (label: string, val: number, cls: string) => `<div class="meter"><span>${esc(label)}</span><b>${Math.round(val)}%</b><i class="${cls}" style="width:${Math.max(0, Math.min(100, val))}%"></i></div>`;
   morph(body, `
     <div style="text-align:center">${symbolSvg(lookSidc(u), 40)}</div>
@@ -2413,7 +2425,7 @@ function renderUnitInfo(body: HTMLElement) {
       ${meter(t('ammo'), u.ammo ?? 0, 'am')}${u.dos10 === undefined ? '' : `<p class="small">${supplyLines(supplyOf(session.scenario, u)).map(esc).join('<br>')}</p>`}${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
       <p class="small">${esc(t('task'))}: ${esc(unitStatus(u))}</p>
       ${spec.dismounted ? `<p class="small">${esc(digText(u))}</p>` : spec.armored && u.type !== 'boat' && (u.dug ?? 0) < 100 ? `<p class="small">${esc(t('hullHelp'))}</p>` : ''}
-      ${spec.seats ? `<p class="small">${esc(seatsText(u))}</p>` : ''}${u.drones ? `<p class="small">${esc(droneText(u))}</p>` : ''}
+      ${u.drivers ? `<p class="small">${esc(t('driverIn').replace('{n}', String(u.drivers.length)))}</p>` : ''}${spec.seats ? boardOf(u) : ''}${u.drones ? `<p class="small">${esc(droneText(u))}</p>` : ''}
       <p class="small">${esc(t(`roe_${u.roe!}`))} · ${esc(t(`pace_${u.pace!}`))} · ${esc(t(`mode_${u.mode!}`))} · ${esc(t('smoke'))}: ${u.smoke}</p>` : ''}
     <p class="small">${esc(t('range'))}: ${spec.minRange ? `${spec.minRange}–` : ''}${spec.range} m${own ? ` · ${esc(t('vision'))}: ${Math.round(seeRange(spec.vision, lightAt(session.scenario, v.t), v.weather) / 10) * 10} m` : ''}</p>`);
 }
@@ -2685,7 +2697,7 @@ let drag: null | { kind: 'sym' | 'vertex' | 'route' | 'fire'; fid: string; idx: 
 let suppressClick = false;
 
 /** Kas kaardil vedamine ja klõpsud tühjal kohal valivad praegu üksusi. Joonistamise ja muude tööriistade ajal ei vali. */
-const canPick = () => !lookPicking && !missionAim && (mode === 'play' ? !!session && !!state && !state.view.over && !(session instanceof ReplaySession) && !canFix() && (aim === 'move' || aim === 'waypoint')
+const canPick = () => !lookPicking && !missionAim && (mode === 'play' ? !!session && !!state && !state.view.over && !(session instanceof ReplaySession) && !canFix() && (aim === 'move' || aim === 'waypoint' || aim === 'dropoff')
   : tool === 'select' && !store.locked && !sitPut && !dirAim && !placing);
 /** Valimine alaga (picker.ts): aktiivseks saavad ainult üksused, keda kasutaja juhib, Ctrl või „Vali mitu“ jätab varem aktiivsed alles. */
 const picker = new Picker(map, {
@@ -2744,7 +2756,7 @@ function ringState(): RingState | null {
 function ringOrder(kind: RingKind, ll: LngLat, add: boolean) {
   const sel = selectedUnits(), to = toLocal(session!.scenario.bbox, ll[0], ll[1]);
   if (!sel.length) return;
-  if (kind === 'move') { for (const [u, p] of keepShape(sel, to, session!.scenario)) give({ kind: 'move', unitId: u.id, to: p, append: add || aim === 'waypoint' }); return; }
+  if (kind === 'move') return moveAll(sel, to, add);
   for (const [u, p] of keepShape(sel, to)) session!.order({ kind: 'look', unitId: u.id, to: p });
 }
 /** Planeerimisel: marsruut sama paigutusega või vaatlussuund. */
@@ -4504,7 +4516,13 @@ function playClick(e: MapMouseEvent, ll: LngLat) {
   if (!sel.length) return canPick() && commandedUnits().length ? picker.click(ll, e.point, add) : undefined;
   if (man) return postMan(to);
   // mitu üksust liigub sama paigutust hoides
-  for (const [u, p] of keepShape(sel, to, session.scenario)) give({ kind: 'move', unitId: u.id, to: p, append: aim === 'waypoint' || oe.shiftKey });
+  moveAll(sel, to, oe.shiftKey);
+}
+/** Liikumiskäsk valitud üksustele. „Sõida siia ja jalastu“ kehtib ühe klõpsu ja nende masinate kohta, kelle peal on mehi. */
+function moveAll(sel: UnitView[], to: Pt, add: boolean) {
+  const drop = aim === 'dropoff';
+  for (const [u, p] of keepShape(sel, to, session!.scenario)) give({ kind: 'move', unitId: u.id, to: p, append: aim === 'waypoint' || add, ...(drop && u.cargo?.length ? { drop: true } : {}) });
+  if (drop) { aim = 'move'; renderLeft(); renderGame(); }
 }
 
 /** Saadab droonid valitud kohta. Mitme üksuse korral läheb teele üks: lähim, kes ulatub. */
@@ -4542,10 +4560,12 @@ function lookOf(u: UnitView) {
   // meeskond kasutab oma jao märki ja koosseisu vastavat osa
   const plan = session!.scenario.units.find((x) => x.id === (u.part?.of ?? u.id));
   const full = u.side === state!.view.side || !!state!.view.all;
+  // hävinud masinast pääsenud juht on üksikvõitleja
+  if (u.part?.crew) return { key: 'inf', app6: undefined, echelon: '-', hq: false, designation: full ? u.name : '', org: session!.scenario.units.find((x) => x.id === u.id.replace(/~juht$/, ''))?.org, roster: ['driver' as RoleKey], slots: [0] };
   const look = full ? plan?.look : undefined;
   const key = look?.key ?? GAME_KEY[u.type];
   const crew = ((full && plan?.roster?.length ? plan.roster : entry(GAME_KEY[u.type]).roster ?? []) as RoleKey[]);
-  const seats = (u.part?.slots ?? crew.map((_, i) => i)).filter((i) => crew[i] in ROLES);
+  const seats = (u.part?.slots ?? crew.map((_, i) => i).filter((i) => !u.drivers?.includes(i))).filter((i) => crew[i] in ROLES);
   const known = look?.app6 || CATALOG.some((c) => c.key === key);
   return {
     key: known ? key : GAME_KEY[u.type], app6: look?.app6, echelon: u.part ? 'A' : look?.echelon ?? entry(GAME_KEY[u.type]).echelon ?? 'B', hq: false,

@@ -92,6 +92,12 @@ const SPECS: Record<UnitType, UnitSpec> = {
     vision: 500, range: 200, minRange: 0, firepower: 0.05, armored: false, sidc: 'SFGPEVUT-------', strength: 2, dismounted: false, indirect: false, ammoTime: 600,
     role: 'truck', anti: 0.1, tough: 1, seats: 16,
   },
+  // MAN: teedel kiire, pehmel maal väga aeglane; metsarada on vihmaga peaaegu läbimatu (weather.ts trackMove)
+  man: {
+    name: 'MAN veoauto', speed: 8, terrainSpeed: [0.15, 0, 0, 0, 0.6, 2],
+    vision: 500, range: 200, minRange: 0, firepower: 0.05, armored: false, sidc: 'SFGPEVUT-------', strength: 1, dismounted: false, indirect: false, ammoTime: 600,
+    role: 'truck', anti: 0.1, tough: 1, seats: 12,
+  },
   mtlb: {
     name: 'MT-LB', speed: 8, terrainSpeed: [0.8, 0, 0.3, 0.17, 0.6, 1.6],
     vision: 800, range: 1800, far: 2000, minRange: 0, firepower: 0.3, armored: true, sidc: 'SFGPEVAA-------', strength: 2, dismounted: false, indirect: false, ammoTime: 900,
@@ -157,6 +163,9 @@ export const UNITS = Object.fromEntries(Object.entries(SPECS).map(([k, s]) =>
 
 /** Kiiruse kordajad antud maastikul: plaanis muudetud läbivus (enemy.ts withGo), muidu üksuse enda omad. */
 export const speedsOn = (g: Pick<TerrainGrid, 'go'>, type: UnitType): readonly number[] => g.go?.[type] ?? UNITS[type].terrainSpeed;
+
+/** Liivakotte saab panna soomustamata veoautole, mis mehi veab. */
+export const canBag = (type: UnitType) => UNITS[type].role === 'truck' && UNITS[type].seats > 0;
 
 export const UNIT_TYPES = Object.keys(UNITS) as UnitType[];
 

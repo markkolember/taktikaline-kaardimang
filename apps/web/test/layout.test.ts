@@ -1293,6 +1293,74 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 90_000);
 
+  // Markko 2027-01-01: autojuht on autos, peale läheb nii palju mehi, kui mahub, sihtkohas tullakse maha; auto kindlustuseks liivakotid.
+  it.each([[1400, 900], [390, 844]])('autoga liikumine: liivakotid, kes peale läheb, vabad kohad ning sõida siia ja jalastu, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`auto${width}`, width, height), errors: string[] = [];
+    const base0 = presetPlan('defend', blankTerrain()), bb = base0.area!.bbox, mid = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+    const unit = (id: string, key: string, aff: string, dx: number, roster: string[] = [], org?: string) => ({ id, kind: 'symbol', layer: 'l', key, aff, echelon: key === 'man' ? '-' : 'B', hq: false, pos: [mid[0] + dx, mid[1]], designation: id, higher: '', info: '', roster, route: [], roe: 'hold', ...(org ? { org } : {}) });
+    const nine = ['sl', 'asl', 'driver', 'mg', 'at', 'rifle', 'rifle', 'medic', 'rifle'];
+    await ctx.addInitScript((p: string) => {
+      if (localStorage.getItem('tkm-plan')) return;
+      localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' }));
+      localStorage.setItem('tkm-plan', p);
+    }, JSON.stringify({ ...base0, name: 'Auto', layers: [{ id: 'l', name: 'l', visible: true }], activeLayer: 'l', features: [
+      unit('auto', 'man', 'F', 0, ['driver'], 'b.1.1.1'), unit('esimene', 'inf', 'F', -0.002, nine, 'b.1.1.1'), unit('teine', 'inf', 'F', 0.002, nine, 'b.1.1.2'), unit('punane', 'inf', 'H', 0.035, nine)] }));
+    const page = await ctx.newPage();
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(base);
+    await page.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 });
+    const press = (sel: string) => page.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    const look = () => page.evaluate((c: number[]) => { if (innerWidth < 800) document.body.classList.add('hide-left', 'hide-right'); const m = (window as any).tkm.map; m.resize(); m.jumpTo({ center: c, zoom: 15 }); }, mid);
+    const mark = (id: string) => page.evaluate(async (x: string) => {
+      const m = (window as any).tkm.map, r = m.getCanvas().getBoundingClientRect(), d = await m.getSource('symbols').getData(), f = d.features.find((k: any) => k.properties.icon && k.properties.fid === x);
+      if (!f) return null;
+      const q = m.project(f.geometry.coordinates);
+      return [q.x + r.left, q.y + r.top] as [number, number];
+    }, id);
+    const pick = async (id: string, o = {}) => { await expect.poll(() => mark(id)).toBeTruthy(); await page.waitForTimeout(300); await page.mouse.click(...(await mark(id))!, o); await page.waitForTimeout(300); };
+
+    // planeerimisel: liivakotid auto andmetes, selgitusega; jalaväel seda valikut ei ole
+    await look(); await pick('auto');
+    await page.waitForSelector('#pBags', { state: 'attached' });
+    expect(await page.locator('label:has(#pBags) .info').count()).toBe(1);
+    await press('#pBags');
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).features.find((f: any) => f.id === 'auto').bags)).toBe(true);
+    await pick('esimene'); expect(await page.locator('#pBags').count()).toBe(0);
+
+    await press('#mPlay'); await press('#gStart'); await page.waitForSelector('#ngGo'); await press('#ngGo');
+    await page.waitForSelector('#gQuit', { state: 'attached' });
+    await look();
+    // paremklõps autol: vabad kohad ja kes peale läheb. Juht on autos, seega on esimeses jaos 8 meest
+    await pick('auto', { button: 'right' });
+    await page.waitForSelector('#unitMenu .board');
+    const text = () => page.locator('#unitMenu .board').innerText();
+    expect(await text()).toContain('0/12'); expect(await text()).toContain('vabu kohti 12'); expect(await text()).toContain('Kindlustus: liivakotid');
+    expect(await page.locator('#unitMenu [data-board="esimene"]').innerText()).toContain('(8)');
+    expect(await page.locator('#unitMenu [data-o="dropoff"]').count()).toBe(0);
+    await page.screenshot({ path: join(process.env.SHOTS ?? data, `peale-${width}.png`) });
+    await press('#unitMenu [data-board="esimene"]');
+    // mäng käima: jagu läheb jalgsi auto juurde ja peale
+    await page.keyboard.press('Space'); await press('[data-sp="10"]');
+    await expect.poll(() => page.locator('#right .board').first().textContent(), { timeout: 40_000 }).toContain('8/12');
+    await page.keyboard.press('Space');
+    // teine jagu on 9-meheline ja kõik ei mahu: pakutakse nelja meest
+    await pick('auto', { button: 'right' });
+    expect(await page.locator('#unitMenu [data-board="teine"]').innerText()).toContain('4 meest 9-st');
+    // nupud ei ulatu menüüst ega menüü kaardilt välja
+    expect(await page.evaluate(() => { const m = document.querySelector('#unitMenu')!.getBoundingClientRect(); return [...document.querySelectorAll('#unitMenu button')].filter((b) => { const r = b.getBoundingClientRect(); return b.scrollWidth > b.clientWidth + 1 || r.right > m.right + 1 || r.left < m.left - 1; }).map((b) => b.textContent); })).toEqual([]);
+    await page.screenshot({ path: join(process.env.SHOTS ?? data, `soida-${width}.png`) });
+    await press('#unitMenu [data-o="dropoff"]');
+    const at = (await mark('auto'))!;
+    await page.mouse.click(at[0], at[1] - 150);
+    await expect.poll(() => page.locator('#right .board').first().textContent()).toContain('Sihtkohas tullakse maha');
+    await page.keyboard.press('Space');
+    await expect.poll(() => page.locator('#right .board').first().textContent(), { timeout: 40_000 }).toContain('0/12');
+    await page.keyboard.press('Space');
+    expect(await mark('esimene')).toBeTruthy();
+    expect(errors).toEqual([]);
+    await ctx.close();
+  }, 120_000);
+
   // Markko 2026-12-29: kiiruse nuppu ei leidnud üles, sisse suumides ei olnud mehi näha ja toimuva kohal ei olnud punast ringi.
   it.each([[1400, 900], [950, 700], [620, 800], [390, 844], [320, 640]])('lahing: kiirus ülaribal, mehed ikoonidega ja punane ring märkega, ekraan %i x %i', async (width, height) => {
     const ctx = await fresh(`kiirus${width}`, width, height), errors: string[] = [];

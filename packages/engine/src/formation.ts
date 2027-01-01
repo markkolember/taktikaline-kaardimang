@@ -1,6 +1,7 @@
 import type { GameState, Pt, Unit } from './types.js';
 import { UNITS, canEnter } from './units.js';
 import { terrainAt } from './terrain.js';
+import { slotsOf } from './teams.js';
 
 /**
  * Jao rivi ja vaatlussuunad. Jagu on mängus üks üksus, mille ümber võitlejad paiknevad: vaikimisi rivis, aga mängija
@@ -53,7 +54,15 @@ export function soldiers(u: Stance, slots: number[]): Soldier[] {
 
 // --- Käsud ja samm ---
 
-const slotsOf = (u: Unit) => u.part?.slots ?? Array.from({ length: u.strength ?? UNITS[u.type].strength }, (_, i) => i);
+/** Ringkaitse: võitlejad ringis, igaüks vaatab keskelt välja. */
+function takeRing(u: Unit) {
+  const slots = slotsOf(u), n = slots.length, r = Math.max(GAP, (n * GAP) / (2 * Math.PI));
+  if (n < 2) return;
+  const at = slots.map((s, i) => { const a = (i / n) * 2 * Math.PI; return { s, x: Math.sin(a) * r, y: -Math.cos(a) * r, look: wrap((i / n) * MILS) }; });
+  u.posts = Object.fromEntries(at.map((p) => [p.s, { x: p.x, y: p.y }]));
+  u.looks = Object.fromEntries(at.map((p) => [p.s, p.look]));
+}
+
 const canPost = (u: Unit) => UNITS[u.type].dismounted && !u.path.length && !u.route.length;
 
 /** Saadab ühe võitleja uuele kohale seisva jao ümbruses. */
@@ -95,6 +104,7 @@ export function stepFormation(u: Unit, dt: number) {
     u.watch = wrap(now + turn * Math.min(1, dt / 2));
     return;
   }
+  if (u.ring && !u.posts) takeRing(u);
   for (const p of Object.values(u.posts ?? {})) {
     if (!p.to) continue;
     const dx = p.to[0] - p.x, dy = p.to[1] - p.y, d = Math.hypot(dx, dy), can = UNITS[u.type].speed * dt;

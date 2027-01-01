@@ -169,7 +169,7 @@ export const manSize = (s: Settings, lat: number, zoom: number) => {
 /** Tingmärgi suurus pikslites antud liigi jaoks. */
 export const sizeFor = (s: Settings, k: RelKey | UnitTier) => Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX * 2, s.symbolSize * s.rel[k])));
 
-const VEHICLES: UnitType[] = ['pasi', 'cv90', 'sisu', 'mtlb', 'bmd2', 'brdm', 'nona', 'spg', 'mlrs', 'tank'];
+const VEHICLES: UnitType[] = ['pasi', 'cv90', 'sisu', 'man', 'mtlb', 'bmd2', 'brdm', 'nona', 'spg', 'mlrs', 'tank'];
 
 export interface DisplaySymbol {
   pos: LngLat;

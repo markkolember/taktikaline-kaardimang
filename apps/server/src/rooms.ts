@@ -927,7 +927,7 @@ export class Rooms {
         if (this.sendTick === 0) this.sendTom(room);
         continue;
       }
-      const keep = () => this.capture(room);
+      const keep = () => this.capture(room), crew = () => room.game.units.filter((u) => u.part?.crew).length, had = crew();
       // esimene kaader on lahingu algseis
       if (room.rec?.next === 0 && (room.jumpTo !== null || !room.paused)) keep();
       if (room.jumpTo !== null) {
@@ -941,6 +941,8 @@ export class Rooms {
         while (room.acc >= TICK && n++ < 200) { step(room.game, TICK); keep(); room.acc -= TICK; room.dirty = true; }
         this.record(room);
       }
+      // hävinud masinast pääsenud juht on uus üksus: ka tema on masina ülema käsutada
+      if (crew() !== had) for (const p of this.assign(room)) this.send(p.ws, { t: 'cmd', cmd: [...p.cmd] });
       if (this.sendTick === 0) this.broadcast(room);
     }
   }
@@ -1012,7 +1014,8 @@ function sanitizeBody(o: Order): Order {
   if ((o?.kind === 'fpv' || o?.kind === 'isr') && Array.isArray(o.to) && Number.isFinite(o.to[0]) && Number.isFinite(o.to[1])) {
     return { kind: o.kind, unitId: id, to: [o.to[0], o.to[1]] };
   }
-  if (o?.kind === 'mount' || o?.kind === 'dismount') return { kind: o.kind, unitId: id };
+  if (o?.kind === 'mount') return { kind: 'mount', unitId: id, ...(typeof o.on === 'string' && o.on ? { on: o.on.slice(0, 64) } : {}) };
+  if (o?.kind === 'dismount') return { kind: 'dismount', unitId: id };
   if (o?.kind === 'split' || o?.kind === 'merge') return { kind: o.kind, unitId: id };
   if (o?.kind === 'smoke') return { kind: 'smoke', unitId: id };
   if (o?.kind === 'roe') {
@@ -1032,7 +1035,7 @@ function sanitizeBody(o: Order): Order {
   }
   if (o?.kind === 'fireTask') return { kind: 'fireTask', unitId: id, task: String(o.task ?? '').slice(0, 64) };
   if (o?.kind === 'move' && Array.isArray(o.to) && Number.isFinite(o.to[0]) && Number.isFinite(o.to[1])) {
-    return { kind: 'move', unitId: id, to: [o.to[0], o.to[1]], append: !!o.append };
+    return { kind: 'move', unitId: id, to: [o.to[0], o.to[1]], append: !!o.append, ...(o.drop === true ? { drop: true } : {}) };
   }
   throw new Error('badOrder');
 }

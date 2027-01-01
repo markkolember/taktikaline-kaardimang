@@ -3,7 +3,7 @@ import { parseGuns } from './guns.js';
 import type { GameState, Graphic, Scenario, Side, TerrainFile, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
 import { AI_MODES, DOCTRINES, MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
-import { UNITS } from './units.js';
+import { UNITS, canBag } from './units.js';
 import { parseOdds } from './odds.js';
 import { parseArms } from './arms.js';
 import { DEFAULT_MONTH, parseDate, DEFAULT_START_MIN } from './light.js';
@@ -63,6 +63,7 @@ function parseUnit(u: UnitPlan): UnitPlan {
     ...(parseMils(u.watch) !== undefined ? { watch: parseMils(u.watch) } : {}), ...(parseMils(u.front) !== undefined ? { front: parseMils(u.front) } : {}),
     ...(parseMission(u.task) ? { task: parseMission(u.task) } : {}),
     ...(u.dugIn === true ? { dugIn: true } : {}),
+    ...(u.bags === true && canBag(u.type as UnitType) ? { bags: true as const } : {}),
     ...(parseDrones(u.drones) ? { drones: parseDrones(u.drones) } : {}),
     ...(parseGuns(u.guns, Array.isArray(u.roster) ? u.roster.length : 0) && u.roster!.length === u.strength ? { guns: parseGuns(u.guns, u.roster!.length) } : {}),
     ...(Array.isArray(u.roster) ? { roster: u.roster.slice(0, 60).map((r) => str(r, 16)) } : {}),

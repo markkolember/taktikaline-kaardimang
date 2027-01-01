@@ -202,7 +202,7 @@ function orderText(x: OrderEntry, s: ReplaySession): string {
   const o = x.o, f = s.replay.frames[frameAt(s.replay, x.t)]?.u.find((u) => u[0] === o.unitId);
   const far = 'to' in o && f ? `, ${Math.round(Math.hypot(o.to[0] - f[1], o.to[1] - f[2]))} m` : '';
   switch (o.kind) {
-    case 'move': return t(o.append ? 'waypoint' : 'move') + far;
+    case 'move': return t(o.drop ? 'dropoff' : o.append ? 'waypoint' : 'move') + far;
     case 'mission': return `${t('mission')}: ${t(`ms_${o.mission}`).toLowerCase()}${far}`;
     case 'roe': return t(`roe_${o.roe}`);
     case 'pace': return `${t('og_pace')}: ${t(`pace_${o.pace}`).toLowerCase()}`;
