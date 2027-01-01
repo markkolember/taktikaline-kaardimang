@@ -32,6 +32,8 @@ const ROADS: FieldHelp = ['Kas üksus väldib seda teed või maad, kasutab seda 
 const OLD_NAME: FieldHelp = ['Üksuse või ametikoha nimi. Sama nimi on puus, rolli valikus ja kaardil.', 'Name of the unit or post. The same name is used in the tree, the role choice and on the map.'];
 const HIDE: FieldHelp = ['0 tähendab kiireimat teed, 100 teed metsa varjus ka siis, kui see on pikem.', '0 takes the fastest way, 100 keeps to forest cover even if it is longer.'];
 
+const WATCH: FieldHelp = ['Vaatleja kood, mille annab admin. See on eraldi mängu liitumiskoodist. Vaatleja näeb mõlemat poolt, aga muuta ei saa midagi.', 'The observer code given by the admin, separate from the join code. An observer sees both sides but cannot change anything.'];
+
 export const FIELDS: Record<string, FieldHelp> = {
   // --- ülariba
   '#planName': ['Plaani nimi. Selle nimega salvestub plaan sinu plaanide hulka. Mängu ajal nime muuta ei saa.', 'Plan name. The plan is saved under this name. It cannot be changed during a game.'],
@@ -204,6 +206,12 @@ export const FIELDS: Record<string, FieldHelp> = {
   'data-glsort': ['Mis järjekorras mängud on. Klõps mängu nimel näitab kõrval kaarti ja andmeid, ilma et mängu avataks.', 'The order of the games. Click a name to see its map and details without opening it.'],
   'data-glall': ['Märgib korraga kõik mängud, mida sul on õigus kustutada. Midagi ei kustutata enne, kui vajutad „Kustuta“.', 'Marks all games you may delete. Nothing is deleted until you press Delete.'],
   'data-glk+': 'f.data-glall',
+  // --- vaatleja ja oma kaardikiled (watch.ts, kiled.ts)
+  '#lWatch': WATCH, '#wtIn': WATCH,
+  'data-kshow+': ['Linnuke näitab kilet kaardil. Peitmine kilet ei kustuta.', 'The tick shows the overlay on the map. Hiding does not delete it.'],
+  'data-kop+': ['Kile läbipaistvus: 0% katab kaardi, suurema arvuga paistab kaart läbi.', 'Transparency: 0% covers the map, a larger number lets it show through.'],
+  'data-kkeep+': ['Linnukesega jääb kile alles ainult sinu enda arvutisse. Serverisse ega teistele mängijatele seda ei saadeta.', 'When ticked, the overlay is kept on your own computer only. It is not sent to the server or other players.'],
+  'data-kpage': ['Milline PDF-i lehekülg kaardile pannakse.', 'Which page of the PDF is put on the map.'],
   // --- järelarutelu
   'data-aar=plan': ['Katkendjoon näitab, kust üksused plaani järgi liikuma pidid.', 'Dashed lines show where the units were meant to go.'],
   'data-aar=trail': ['Näitab, kust üksused mängus tegelikult liikusid.', 'Shows where the units really went.'],
