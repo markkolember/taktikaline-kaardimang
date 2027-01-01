@@ -2239,7 +2239,7 @@ function renderPlayers(body: HTMLElement) {
     body.querySelectorAll<HTMLElement>('[data-stredge]').forEach((x) => (x.onclick = () => pickStructure(x.dataset.stredge as Side, structureShown(store.plan, orgNodes(), x.dataset.stredge as Side))));
     body.querySelectorAll<HTMLElement>('[data-stract]').forEach((x) => (x.onclick = () => groupAct(`all-${x.dataset.stract}`)));
     $('gStart').onclick = () => void openNewGame();
-    $('gJoin').onclick = () => void joinGame($<HTMLInputElement>('gCode').value.trim().toUpperCase());
+    $('gJoin').onclick = () => void joinAs($<HTMLInputElement>('gCode').value.trim().toUpperCase());
     $('gCode').onkeydown = (e) => { if (e.key === 'Enter') $('gJoin').click(); };
     if (Date.now() - joinAt > 15_000) void loadJoin();
     return;
@@ -3341,8 +3341,15 @@ async function showOps() {
   try { ({ ops, open } = await listOps()); } catch (e) { return toast(errText(e)); }
   const adm = currentRole()?.kind === 'admin', p = store.plan;
   const orgText = (o: OpMeta) => esc(t(o.org === 'same' ? 'gmOrgSame' : o.org === 'other' ? 'gmOrgOther' : 'gmOrgNone'));
+  /** Mängu juht: kood, millega mängijad liituvad, on näha kohe valmis mängu juures, ka enne mängu käivitamist. */
+  const codesHtml = (o: OpMeta) => {
+    const wait = open.filter((g) => g.op === o.id && !g.started);
+    return `<div class="opcode"><h4>${esc(t('joinCode'))}</h4>${wait.map((g) => `${joinCodeHtml(g.code, esc)}<p class="small">${esc(t('opWaits'))}: ${esc(t('sideB'))} ${g.b}, ${esc(t('sideR'))} ${g.r} · ${esc(t('ocUntil').replace('{d}', dateText(g.expires)))}</p><div class="acts"><button data-oj="${esc(g.code)}" class="on" ${session ? 'disabled' : ''}>${esc(t('ocEnter'))}</button></div>`).join('')}
+      <p class="small">${esc(t(wait.length ? 'ocHave' : 'ocNone'))}</p><div class="acts"><button data-ocode="${o.id}" class="${wait.length ? '' : 'on'}">${esc(t(wait.length ? 'ocNew' : 'ocMake'))}</button></div></div>`;
+  };
   const card = (o: OpMeta) => `<h3>${esc(o.name)}</h3><p>${o.tom ? '<span class="tag">TOM</span> ' : ''}${adm ? `<span class="tag${o.shared ? '' : ' off'}">${esc(t(o.shared ? 'gmShared' : 'gmDraft'))}</span> ` : ''}<span class="small">${esc(dateText(o.updated))}</span></p>
-    ${open.filter((g) => g.op === o.id).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' || g.ai === 'both' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' || g.ai === 'both' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>`).join('')}
+    ${adm ? codesHtml(o) : ''}
+    ${open.filter((g) => g.op === o.id && !(adm && !g.started)).map((g) => `<p class="small openg">${esc(t(g.started ? 'opRuns' : 'opWaits'))}: ${esc(t('sideB'))} ${g.ai === 'b' || g.ai === 'both' ? esc(t('resAi')) : g.b}, ${esc(t('sideR'))} ${g.ai === 'r' || g.ai === 'both' ? esc(t('resAi')) : g.r} <button data-oj="${esc(g.code)}" ${session ? 'disabled' : ''}>${esc(t('join'))} (${esc(g.code)})</button></p>`).join('')}
     ${o.about ? `<p class="about">${esc(o.about)}</p>` : ''}
     <div class="acts">${o.tom && !adm ? '' : `<button data-po="${o.id}" class="on">${esc(t('openBtn'))}</button>`}<button data-ng="${o.id}" ${session ? 'disabled' : ''}>${esc(t('startGame'))}</button>
       ${o.tom && !adm ? '' : `<button data-gp="${o.id}" ${session ? 'disabled' : ''}>${esc(t('nmPlan'))}</button>`}${adm ? `<button data-gr="${o.id}">${esc(t('nmRename'))}</button><button data-gc="${o.id}">${esc(t('nmCopy'))}</button>` : ''}
@@ -3350,7 +3357,7 @@ async function showOps() {
     ${adm ? `<details><summary class="small">${esc(t('gmEdit'))}</summary><label>${esc(t('gmName'))}</label><input data-gn maxlength="80" value="${esc(o.name)}"><label>${esc(t('gmAbout'))}</label><textarea data-gb rows="3" maxlength="1000">${esc(o.about)}</textarea>
       <div class="acts"><button data-gm="${o.id}">${esc(t('saveBtn'))}</button><button data-gf="${o.id}">${esc(t('gmFree'))}</button></div>
       <p class="small">${orgText(o)}</p><div class="acts">${o.org === 'other' ? `<button data-go="${o.id}">${esc(t('gmOrgUse'))}</button>` : ''}${o.org === 'same' ? '' : `<button data-gk="${o.id}">${esc(t('gmOrgKeep'))}</button>`}</div></details>` : ''}`;
-  const live = (o: OpMeta) => open.filter((g) => g.op === o.id).map((g) => `<span class="tag">${esc(t(g.started ? 'opRuns' : 'opWaits'))}</span>`).join(' ');
+  const live = (o: OpMeta) => open.filter((g) => g.op === o.id && (g.started || g.b + g.r + g.a)).map((g) => `<span class="tag">${esc(t(g.started ? 'opRuns' : 'opWaits'))}</span>`).join(' ');
   const dlg = dialog(`<h2>${esc(t('opsT'))}</h2><p class="small">${esc(t(adm ? 'gmHelpAdmin' : 'opsHelp'))}</p>
     ${adm ? `<details class="card" ${ops.length ? '' : 'open'}><summary><b>${esc(t('gmNew'))}</b></summary><label for="gmN">${esc(t('gmName'))}</label><input id="gmN" maxlength="80" value="${esc(p.name)}"><label for="gmA">${esc(t('gmAbout'))}</label><textarea id="gmA" rows="3" maxlength="1000"></textarea><div class="acts"><button id="gmAdd" class="on">${esc(t('gmCreate'))}</button></div></details>` : ''}
     ${ops.length ? '<div id="opList"></div>' : `<p>${esc(t('opsEmpty'))}</p>`}${presetsHtml(adm, !!session, esc)}${closeRow()}`);
@@ -3358,6 +3365,7 @@ async function showOps() {
   let root: HTMLElement = dlg;
   const all = (sel: string, fn: (b: HTMLElement) => void) => root.querySelectorAll<HTMLElement>(sel).forEach((b) => (b.onclick = () => fn(b)));
   const again = () => { dlg.close(); void showOps(); };
+  const makeCode = async (id: number) => { try { await api('/api/ops/code', { id }); } catch (e) { toast(errText(e)); } };
   const post = async (path: string, body: object) => { try { const r = await api(path, body); if (r.nodes) setOrg(r.nodes); again(); } catch (e) { toast(errText(e)); } };
   // tagasivõtmatu tegevus küsib teist vajutust
   const sure = (b: HTMLElement) => { if (b.dataset.sure) return true; b.dataset.sure = '1'; b.textContent = t('deleteSure'); return false; };
@@ -3365,7 +3373,12 @@ async function showOps() {
     const name = $<HTMLInputElement>('gmN').value.trim();
     if (!name) return toast(t('err_noName'));
     store.change((x) => (x.name = name));
-    if (await saveOp(true, $<HTMLTextAreaElement>('gmA').value)) { renderAll(); again(); }
+    if (!(await saveOp(true, $<HTMLTextAreaElement>('gmA').value))) return;
+    renderAll();
+    // uus valmis mäng saab liitumiskoodi kohe ja on loendis ees
+    const id = store.plan.op?.id;
+    if (id) { pickedOp = String(id); await makeCode(id); }
+    again();
   });
   all('[data-pr]', async (b) => { if (store.plan.features.length && !sure(b)) return; dlg.close(); const p = await presetOn(b.dataset.pr!); store.reset(p); selected = null; setServerPlan(null); map.fitBounds([[p.area!.bbox[0], p.area!.bbox[1]], [p.area!.bbox[2], p.area!.bbox[3]]], { padding: 40 }); });
   all('[data-pradd]', async (b) => {
@@ -3391,7 +3404,8 @@ async function showOps() {
   const bind = (pane: HTMLElement) => {
     root = pane;
     all('[data-ng]', (b) => { const o = ops.find((x) => x.id === +b.dataset.ng!)!; dlg.close(); void openNewGame({ id: o.id, name: o.name, tom: !!o.tom }); });
-    all('[data-oj]', (b) => { dlg.close(); void joinGame(b.dataset.oj!); });
+    all('[data-ocode]', async (b) => { await makeCode(+b.dataset.ocode!); again(); });
+    all('[data-oj]', (b) => { dlg.close(); void joinAs(b.dataset.oj!); });
     all('[data-po]', async (b) => { try { if (!(await settle('open'))) return; await loadOp(+b.dataset.po!); dlg.close(); } catch (e) { toast(errText(e)); } });
     all('[data-gs]', (b) => void post('/api/ops/meta', { id: +b.dataset.gs!, shared: !!b.dataset.on }));
     all('[data-gk]', (b) => { if (sure(b)) void post('/api/ops/meta', { id: +b.dataset.gk!, org: true }); });
@@ -3989,7 +4003,7 @@ async function loadJoin() {
 setInterval(() => { if (!session && !document.hidden && document.getElementById('gOpen')?.offsetParent) void loadJoin(); }, 15_000);
 document.addEventListener('click', (e) => {
   const x = e.target as HTMLElement, j = x.closest?.<HTMLElement>('[data-joing]');
-  if (j) void joinGame(j.dataset.joing!); else if (x.id === 'gFresh') void loadJoin();
+  if (j) void joinAs(j.dataset.joing!); else if (x.id === 'gFresh') void loadJoin();
 });
 
 /** Mängu link (#join=KOOD): kood jääb meelde, kuni kasutaja on sisse loginud ja poole valinud. */
@@ -4013,10 +4027,40 @@ async function enterAsGuest() {
 async function offerJoin() {
   const code = sessionStorage.getItem('tkm-join');
   if (!code || !currentRole() || session) return;
-  const a = await choose(t('ngLinkT').replace('{c}', code), t('ngLinkH'), [['go', t('ngLinkGo').replace('{r}', roleLabel())], ['role', t('ngLinkRole')]]);
-  if (a === 'role') return showLobby();
   sessionStorage.removeItem('tkm-join');
-  if (a) void joinGame(code);
+  await joinAs(code);
+}
+/** Liitumisel valitakse kõigepealt pool, ametikoht ja üksus: mängu ajal poolt vahetada ei saa. Pakutakse praegust rolli. */
+async function joinAs(code: string) {
+  const own = currentRole();
+  if (!own) return showLobby();
+  if (!/^[A-Z0-9]{4,6}$/.test(code)) return toast(t('joinCode'));
+  if (document.querySelector('dialog.joinas')) return;
+  let role: Role = own;
+  const dlg = dialog('');
+  dlg.classList.add('joinas');
+  const draw = () => {
+    dlg.innerHTML = `<h2>${esc(t('ngLinkT').replace('{c}', code))}</h2><p>${esc(t('ngLinkH'))}</p>${roleBarHtml(orgNodes(), role, { admin: !!currentUser()?.admin, locked: false, about: describe, esc })}
+      <p class="err" role="alert"></p><div class="ask"><button data-ask="go" class="on">${esc(t('ngLinkGo').replace('{r}', roleLabel(role)))}</button><button data-x>${esc(t('svBack'))}</button></div>`;
+    const set = (what: 'side' | 'post' | 'unit', v: string) => { role = pickRole(orgNodes(), role, what, v) ?? role; draw(); };
+    dlg.querySelectorAll<HTMLElement>('button[data-rp]').forEach((b) => (b.onclick = () => set('side', b.dataset.v!)));
+    dlg.querySelectorAll<HTMLSelectElement>('select[data-rp]').forEach((x) => (x.onchange = () => set(x.dataset.rp as 'post' | 'unit', x.value)));
+    dlg.querySelector<HTMLElement>('[data-x]')!.onclick = () => dlg.close();
+    const go = dlg.querySelector<HTMLButtonElement>('[data-ask]')!;
+    go.onclick = async () => {
+      go.disabled = true;
+      let s: NetSession;
+      // viga jääb aknasse: vale koodi või lukus poole korral saab kohe teisiti valida
+      try { s = await NetSession.join(code, role); } catch (e) { go.disabled = false; dlg.querySelector('.err')!.textContent = netError(e); return; }
+      if (!dlg.isConnected || session) return s.close();
+      dlg.close();
+      // mängija valik jääb meelde. Admin jääb väljaspool mängu adminiks ja lahti oleva valmis mängu plaan oma poolele
+      if (own.kind !== 'admin' && !store.plan.op && JSON.stringify(role) !== JSON.stringify(own)) setRole(role);
+      session = s;
+      enterGame();
+    };
+  };
+  draw();
 }
 
 // ---------------------------------------------------------------- mäng

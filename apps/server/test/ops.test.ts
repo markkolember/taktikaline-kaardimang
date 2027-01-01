@@ -209,7 +209,7 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect(j.scenario.graphics.map((g: any) => g.id)).toEqual(['k']);
     expect(Object.keys(j.scenario.briefs).sort()).toEqual(['ab', 'b']);
     // käimasolev mäng on valmis mängude loendis koodiga näha, aga mustandi mängu näeb ainult admin
-    expect((await call('/api/ops', undefined, rob)).data.open).toEqual([{ op: op.id, code: j.code, b: 1, r: 0, a: 0, ai: 'r', started: false }]);
+    expect((await call('/api/ops', undefined, rob)).data.open).toEqual([{ op: op.id, code: j.code, b: 1, r: 0, a: 0, ai: 'r', started: false, closed: false, expires: expect.any(Number) }]);
     await call('/api/ops/meta', { id: op.id, shared: false }, boss);
     expect((await call('/api/ops', undefined, rob)).data.open).toEqual([]);
     await call('/api/ops/meta', { id: op.id, shared: true }, boss);
@@ -364,6 +364,28 @@ describe('operatsioonid, tulemused ja seaded', () => {
     await call('/api/ops/delete', { id: op.id }, boss);
   });
 
+  it('valmis mängu liitumiskood: teeb admin, liituja saab mängu viimase seisu ja valib poole', async () => {
+    const boss = await login('bosskood', true), ann = await login('annkood'), scn = (name: string) => ({ name, data, scenario: serializeScenario({ ...scenario, name }) });
+    const op = (await call('/api/ops/publish', scn('Enne'), boss)).data.op, opens = async (who: string) => (await call('/api/ops', undefined, who)).data.open.filter((g: any) => g.op === op.id);
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
+    expect((await call('/api/ops/code', { id: op.id }, ann)).status).toBe(403);
+    expect((await call('/api/ops/code', { id: 99999 }, boss)).data.error).toBe('noOp');
+    const { code } = (await call('/api/ops/code', { id: op.id }, boss)).data;
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    // kood on näha adminile ka siis, kui kedagi veel mängus ei ole; mängijale seda loendis ei näidata
+    expect(await opens(boss)).toMatchObject([{ code, b: 0, r: 0, started: false, closed: true }]);
+    expect(await opens(ann)).toEqual([]);
+    expect((await call('/api/games', undefined, ann)).data.games.some((g: any) => g.code === code)).toBe(false);
+    // pärast koodi tegemist muudetud mäng: liituja saab uue seisu
+    await call('/api/ops/meta', { id: op.id, name: 'Pärast' }, boss);
+    const join = async (who: string, role: object) => { const ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: who } }); const m = await new Promise<any>((ok) => { ws.on('open', () => ws.send(JSON.stringify({ t: 'join', code, role }))); ws.on('message', (d) => { const x = JSON.parse(d.toString()); if (x.t === 'joined' || x.t === 'error') ok(x); }); }); return { ws, m }; };
+    const a = await join(ann, red);
+    expect(a.m).toMatchObject({ t: 'joined', code, role: red, host: false }); expect(a.m.scenario.name).toBe('Pärast');
+    expect(await opens(boss)).toMatchObject([{ code, r: 1, started: false }]);
+    a.ws.close(); await new Promise((r) => setTimeout(r, 50));
+    expect(await opens(boss)).toMatchObject([{ code, r: 0 }]);
+    const again = await join(ann, blue); expect(again.m).toMatchObject({ t: 'error', message: 'sideLocked' }); again.ws.close();
+  });
   it('vaate seaded on kasutaja kaupa', async () => {
     const a = await login('seade1'), b = await login('seade2');
     expect((await call('/api/prefs', { prefs: { symbolSize: 40 } }, a)).status).toBe(200);

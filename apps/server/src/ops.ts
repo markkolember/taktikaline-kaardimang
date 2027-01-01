@@ -239,7 +239,7 @@ export class Ops {
     }
     if (!sc.units.some((u) => u.side === 'b') || !sc.units.some((u) => u.side === 'r')) fail('needUnits');
     // iga mäng saab uue juhusliku alguse
-    const scenario = { ...sc, seed: Math.floor(Math.random() * 2 ** 31) };
+    const scenario = { ...sc, name: op.name, seed: Math.floor(Math.random() * 2 ** 31) };
     return set.on ? { scenario, tom: { set, plan } } : { scenario, planned };
   }
 }

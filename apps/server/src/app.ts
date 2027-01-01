@@ -70,7 +70,8 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     snaps: { put: (...a) => db.addSnap(...a), get: (...a) => db.snap(...a) },
     loadReplay: (account, code) => api.replayFor(account, code),
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
-  api.openGames = () => rooms.open();
+  api.openGames = (user, admin) => rooms.open(user, admin);
+  api.prepareGame = (op, user) => rooms.prepare(op, user);
   api.joinGames = (user) => rooms.list(user);
   api.guestGame = (code, guest) => rooms.guestGame(code, guest);
   api.onOrgChange = () => rooms.refreshCommands();

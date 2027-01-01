@@ -1431,6 +1431,42 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await ctx.close();
   }, 120_000);
 
+  // Markko 2027-01-01: ettevalmistatud mängul peab olema kood, millega mängijad liituvad ning poole ja rolli valivad.
+  it.each([[1400, 900], [390, 844]])('valmis mängul on liitumiskood ja liituja valib poole ning rolli, ekraan %i x %i', async (width, height) => {
+    const ctx = await fresh(`kood${width}`, width, height, true), errors: string[] = [], ours = `Koodiga ${width}`, { scenarioFromPlan } = await import('../src/session'), { serializeScenario } = await import('@tkm/engine');
+    await ctx.addInitScript(() => localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' })));
+    const data = { ...presetPlan('defend', blankTerrain()), name: ours };
+    expect((await ctx.request.post(`${base}/api/ops/publish`, { data: { name: ours, data, scenario: serializeScenario(scenarioFromPlan(data, true)) } })).ok()).toBe(true);
+    const start = async (c: typeof ctx, hash = '') => { const p = await c.newPage(); p.on('pageerror', (e: Error) => errors.push(e.message)); await p.goto(base + hash); await p.waitForFunction(() => (window as any).tkm?.map.getSource('symbols'), null, { timeout: 30_000 }); return p; };
+    const shot = async (p: any, n: string) => { if (process.env.PILDID) { await p.waitForTimeout(600); await p.screenshot({ path: `${process.env.PILDID}/${n}-${width}.png` }); } };
+    const inside = (p: any, sel: string) => p.locator(sel).evaluate((d: HTMLElement) => d.scrollWidth <= d.clientWidth + 1 && [...d.querySelectorAll('button')].filter((b) => b.checkVisibility()).every((b) => b.getBoundingClientRect().right <= innerWidth + 1));
+    const boss = await start(ctx), press = (p: any, sel: string) => p.locator(sel).first().evaluate((e: HTMLElement) => e.click());
+    const list = async () => { if (!(await boss.locator('#fOps').count())) await press(boss, '#saveNow'); await boss.locator('#fOps').waitFor({ state: 'attached' }); await press(boss, '#fOps'); await boss.locator('.gl-pick', { hasText: ours }).evaluate((e: HTMLElement) => e.click()); };
+    await list(); await boss.locator('[data-ocode]').click();
+    const code = (await boss.locator('.opcode .code').textContent())!;
+    expect(code).toMatch(/^[A-Z2-9]{6}$/); expect(await inside(boss, 'dialog.games')).toBe(true);
+    expect(await boss.locator('.opcode [data-copy]').evaluateAll((l) => l.map((b) => (b as HTMLElement).dataset.copy))).toEqual([code, `${base}/#join=${code}`]);
+    await shot(boss, 'kood');
+
+    // mängija, kelle roll on sinine, liitub koodiga ja valib punase poole ning teise ametikoha
+    const other = await fresh(`liituja${width}`, width, height);
+    await other.addInitScript(() => { if (!localStorage.getItem('tkm-role')) localStorage.setItem('tkm-role', JSON.stringify({ kind: 'side', side: 'b', node: 'b' })); });
+    const p = await start(other); await press(p, '#mPlay'); await p.locator('#gCode').fill(code.toLowerCase()); await press(p, '#gJoin');
+    await p.locator('.joinas [data-v="r"]').click();
+    const post = await p.locator('.joinas [data-rp="post"] option').nth(2).getAttribute('value'); await p.locator('.joinas [data-rp="post"]').selectOption(post!);
+    const node = await p.locator('.joinas [data-rp="unit"]').inputValue(); expect(node).toMatch(/^r\./); expect(await inside(p, 'dialog.joinas')).toBe(true); await shot(p, 'liitun');
+    await p.locator('.joinas [data-ask="go"]').click(); await p.waitForSelector('#gQuit', { state: 'attached' });
+    expect(await p.evaluate(() => JSON.parse(localStorage.getItem('tkm-role')!))).toEqual({ kind: 'side', side: 'r', node });
+    await expect.poll(() => p.locator('#roleBtn b').getAttribute('class')).toBe('t-r');
+
+    // mängu juht näeb sama koodi edasi ja läheb ise sama mängu
+    await press(boss, 'dialog.games [data-x]'); await list(); expect(await boss.locator('.opcode .code').textContent()).toBe(code); expect(await boss.locator('.opcode').innerText()).toContain('Punane 1');
+    await press(boss, '.opcode [data-oj]'); await boss.locator('.joinas [data-ask="go"]').click(); await boss.waitForSelector('#gQuit', { state: 'attached' });
+    expect(await boss.locator('#rb_players .code').textContent()).toBe(code);
+    expect(errors).toEqual([]);
+    for (const c of [ctx, other]) await c.close();
+  }, 120_000);
+
   // Markko 2027-01-01: plaani ja mängu saab ümber nimetada ja uue nimega kopeerida, mängust saab plaani, millega uute mängijatega mängida.
   it.each([[1400, 900], [390, 844]])('plaani ja mängu uus nimi, koopia ja plaan mängust, ekraan %i x %i', async (width, height) => {
     const ctx = await fresh(`nimed${width}`, width, height, true), errors: string[] = [], ours = `Valmis ${width}`;
@@ -1509,8 +1545,10 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     expect((await plans()).map((p) => p.name)).toContain('Plaan mängust');
     await page.evaluate(() => { for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close(); });
     await sec('#fRes'); await first(); await expect.poll(() => page.locator('.gl-pane h3').count()).toBe(1);
-    const game = (await page.locator('.gl-pane h3').textContent())!; await press('[data-ad]'); await press('[data-ask="yes"]');
-    await expect.poll(async () => (await (await ctx.request.get(`${base}/api/results`)).json()).results.map((r: any) => r.name)).not.toContain(game);
+    // samal minutil kaks korda mängitud mäng kannab sama nime: kaob üks neist
+    const game = (await page.locator('.gl-pane h3').textContent())!, same = async () => (await (await ctx.request.get(`${base}/api/results`)).json()).results.filter((r: any) => r.name === game).length, had = await same();
+    await press('[data-ad]'); await press('[data-ask="yes"]');
+    await expect.poll(same).toBe(had - 1);
     expect(errors).toEqual([]);
     await ctx.close();
   }, 120_000);
