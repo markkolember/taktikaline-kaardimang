@@ -37,11 +37,18 @@ export const MODES: Mode[] = ['manual', 'defend', 'attack', 'recon'];
 export type AiLevel = 'easy' | 'normal' | 'hard';
 export const AI_LEVELS: AiLevel[] = ['easy', 'normal', 'hard'];
 
+/**
+ * Mille järgi arvuti juhitav pool tegutseb: `sheet` = ainult tüüptaktika ja kaardile pandud tüüpskeem, `ai` = variandi valib arvuti ülem
+ * (koos õpituga) ja tüüptaktikat ei järgita, `both` = ülem valib variandi ja üksused teevad seda tüüptaktika järgi (vaikimisi).
+ */
+export type AiMode = 'both' | 'sheet' | 'ai';
+export const AI_MODES: AiMode[] = ['both', 'sheet', 'ai'];
+
 /** Tegevusvariant, mille arvuti juhitav pool lahinguks valib (vt commander.ts). */
 export type CourseId = 'attack' | 'flank_left' | 'flank_right' | 'delay' | 'defend';
 export const COURSES: CourseId[] = ['attack', 'flank_left', 'flank_right', 'delay', 'defend'];
 /** Arvuti juhitava poole valitud variant ja põhjendus. Vastaspool näeb seda alles järelarutelus. */
-export interface Command { coa: CourseId; why: string; by: 'rules' | 'ollama'; model?: string; level: AiLevel }
+export interface Command { coa: CourseId; why: string; /** 'learned' = reeglite valikut muutis varasematest mängudest õpitu (learn.ts). */ by: 'rules' | 'learned' | 'ollama'; model?: string; level: AiLevel; /** Üksused jäävad kaitses oma algkohtadele (tüüpskeemi järgi), mitte ei kogune eesmärgile. */ stay?: true }
 /** Kaudtule laskemoon: kildmürsk või suits. */
 export type Shell = 'he' | 'air' | 'smoke';
 export const parseShell = (x: unknown): Shell => (x === 'smoke' || x === 'air' ? x : 'he');
@@ -291,6 +298,8 @@ export interface Scenario {
   /** Mängu kuupäev (AAAA-KK-PP), kui see on määratud; `month` on siis sama kuu. */
   date?: string;
   aiLevel?: AiLevel;
+  /** Mille järgi arvuti juhitav pool tegutseb; puudub = `both`. Pooltele ei saadeta. */
+  aiMode?: AiMode;
   /** Kumma poole arvuti millise taktika järgi tegutseb. Vastaspoolele seda ei saadeta. */
   doctrine?: Partial<Record<Side, Doctrine>>;
   /** Admini taktikalehe koopia poole kohta: hilisem muutmine andmebaasis juba tehtud mängu ei muuda. Pooltele ei saadeta. */
@@ -343,6 +352,8 @@ export interface Unit extends UnitPlan {
   /** Kes viimati tema pihta tulistas (enesekaitse jaoks). */
   attackedBy: string[];
   home: Pt;
+  /** Arvuti juhitava poole viivituse skeem: tee järgmisele joonele, kuhu minnakse alles vastase survel (commander.ts holdRoutes). */
+  fallTo?: Pt[];
   /** On alguspunktist ära liikunud (startpoints.ts). */
   gone?: true;
   /** Allesjäänud suitsugranaadid. */

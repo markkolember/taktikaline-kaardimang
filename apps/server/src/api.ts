@@ -13,6 +13,7 @@ import type { GuestGame, JoinGame, OpenGame } from './rooms.js';
 import { WeatherSource } from './weather.js';
 import { MapFiles } from './maps.js';
 import { Ollama } from './ollama.js';
+import { Lessons } from './lessons.js';
 import { createMailer, publicUrl, type Mailer } from './mail.js';
 
 /** Mida brauser kontost näeb (parooli räsi ei lähe kunagi välja). */
@@ -79,7 +80,7 @@ export class Api {
   /** Kutsutakse, kui kasutaja vahetas nime (pooleli mängud ja avatud ühendused saavad uue nime). */
   onRename: (id: number, old: string, name: string) => void = () => {};
 
-  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly maps = new MapFiles(null), readonly ollama = new Ollama()) {
+  constructor(private db: Db, private sessions: Sessions, private mailer: Mailer = createMailer(), private weather = new WeatherSource(), readonly maps = new MapFiles(null), readonly ollama = new Ollama(), readonly lessons = new Lessons(db)) {
     this.ops = new Ops(db, () => db.org());
     // ühendus ei tohi vahendaja (Cloudflare) jaoks liiga kauaks vaikseks jääda
     setInterval(() => { for (const s of this.streams) s.res.write(': ok\n\n'); }, 45_000).unref();
@@ -715,6 +716,17 @@ export class Api {
         this.db.setSetting('redOllama', b.on === true ? 'on' : 'off');
         return send(200, { ...this.redCommander(), models });
       }
+      // varasematest mängudest õpitu: ülevaade, sees või väljas, fail teise paigalduse jaoks ja kustutamine
+      if (route === 'GET /api/admin/learned') { needAdmin(); return send(200, this.lessons.overview()); }
+      if (route === 'GET /api/admin/learned/file') { needAdmin(); return send(200, this.lessons.file()); }
+      if (route === 'POST /api/admin/learned') { needAdmin(); this.lessons.setOn((await body(req)).on === true); return send(200, this.lessons.overview()); }
+      if (route === 'POST /api/admin/learned/file') {
+        needAdmin();
+        const added = this.lessons.read(await body(req, 4 * 1024 * 1024));
+        if (added === null) throw new HttpError(400, 'badLearned');
+        return send(200, { ...this.lessons.overview(), added });
+      }
+      if (route === 'POST /api/admin/learned/forget') { needAdmin(); this.lessons.forget(); return send(200, this.lessons.overview()); }
       if (route === 'POST /api/admin/email-verify') {
         needAdmin();
         if (!this.mailReady()) throw new HttpError(400, 'noMail');

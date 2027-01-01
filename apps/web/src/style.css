@@ -329,6 +329,9 @@ body.hide-left.pins-left #mapBtns { left: calc(var(--left) + 8px); }
 #gate .mine summary { cursor: pointer; color: var(--dim); }
 #gate .users { width: 100%; font-size: 13px; border-collapse: collapse; }
 #gate .users td { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+#gate .users th { padding: 3px 4px; text-align: left; font-weight: 600; color: var(--muted, inherit); }
+#gate .lrn :is(th, td):not(:first-child) { text-align: right; width: 5em; }
+#gate h4 { margin: 10px 0 2px; font-size: 13px; }
 #gate .note { color: #9fe3b0; min-height: 0; margin: 6px 0 0; font-size: 13px; }
 #gate .note:empty { display: none; }
 #gate a { color: var(--acc); }

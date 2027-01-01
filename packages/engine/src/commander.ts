@@ -20,7 +20,7 @@ export const COURSE_TEXT: Record<CourseId, { name: string; text: string }> = {
 };
 
 /** Kui lähedalt eesmärki alustavad üksused loetakse selle kaitsjaks. */
-const HOLDING_M = 500;
+export const HOLDING_M = 500;
 /** Tiivalt mineku laius ja lühim maa, millelt veel tiivale minnakse. */
 const FLANK_M = 800, FLANK_MIN = 900;
 
@@ -65,7 +65,7 @@ export function situation(sc: Scenario, side: Side) {
     const mid = dir ? flankPoint(sc, from, goal, dir) : null;
     return coverAlong(sc, [[from.x, from.y], ...(mid ? [mid] : []), [goal.x, goal.y]], goal);
   };
-  return { ground: ground.length, goal, dist, holding: !!goal && dist <= HOLDING_M, cover: { attack: cover(0), flank_left: cover(-1), flank_right: cover(1) } };
+  return { ground: ground.length, from, goal, dist, holding: !!goal && dist <= HOLDING_M, cover: { attack: cover(0), flank_left: cover(-1), flank_right: cover(1) } };
 }
 
 // --- Reeglite valik: kasutatakse alati, kui keelemudel pole sisse lülitatud või ei vasta ---
@@ -79,6 +79,43 @@ export function ruleCommand(sc: Scenario, side: Side): Command {
   if (level === 'normal') return pick((['attack', 'flank_left', 'flank_right'] as CourseId[])[sc.seed % 3], 'Variant on valitud juhuslikult.');
   const coa = s.cover.flank_left >= s.cover.flank_right ? 'flank_left' : 'flank_right';
   return s.cover[coa] > s.cover.attack + 0.25 ? pick(coa, 'Sellelt tiivalt on lähenemistee kõige varjatum.') : pick('attack', 'Otsetee on sama varjatud kui tiivad ja lühem.');
+}
+
+// --- Mille järgi arvuti tegutseb: tüüptaktika, oma valik või mõlemad ---
+
+/** Arvuti juhitavate poolte taktika valitud viisi järgi. Teise poole seadeid see ei muuda. */
+export function withAiMode(sc: Scenario, sides: Side[]): Scenario {
+  if (!sides.length || (sc.aiMode !== 'ai' && sc.aiMode !== 'sheet')) return sc;
+  if (sc.aiMode === 'ai') return { ...sc, doctrine: Object.fromEntries(Object.entries(sc.doctrine ?? {}).filter(([s]) => !sides.includes(s as Side))) };
+  // ainult tüüptaktika: ka taktikalehest ei kalduta kõrvale
+  return { ...sc, tactics: sc.tactics && Object.fromEntries(Object.entries(sc.tactics).map(([s, t]) => [s, sides.includes(s as Side) ? { ...t, style: 'book' as const } : t])) };
+}
+
+/** Tüüpskeemid, mille järgi jäädakse kohale (schemes.ts): varitsus, varjestus ja kaitse kaevikutes. */
+const STAY_MARKS = ['t_ambush', 't_screen', 't_guard', 't_block', 'trench'];
+/** Viivituse skeemi nool, mille suunas üksus oma marsruudil taganeb. */
+const delayMarks = (sc: Scenario, side: Side) => (sc.graphics ?? []).filter((g) => g.gtype === 't_delay' && !g.est && g.color === side && g.pts.length > 1);
+/** Viivituse skeemiga üksused ei lähe taha kohe mängu algul: nende marsruut jääb ootele, kuni vastane peale surub (ai.ts). */
+export function holdRoutes(g: Pick<GameState, 'scenario' | 'ai' | 'units'>) {
+  for (const side of g.ai) {
+    const marks = delayMarks(g.scenario, side);
+    if (marks.length) for (const u of g.units) {
+      const end = u.route.at(-1);
+      if (u.side !== side || !end) continue;
+      const x = end[0] - u.x, y = end[1] - u.y;
+      // ainult tagasitee: edasi või kõrvale viiv marsruut täidetakse nagu ikka
+      if (!marks.some(({ pts: [a, b] }) => { const ax = b[0] - a[0], ay = b[1] - a[1]; return x * ax + y * ay > 0.7 * Math.hypot(x, y) * Math.hypot(ax, ay); })) continue;
+      u.fallTo = u.route; u.route = [];
+    }
+  }
+}
+/** Ainult tüüptaktika: ülem ei vali midagi, tegevus tuleb kaardile pandud skeemist või sellest, kas eesmärk on juba käes. */
+export function sheetCommand(sc: Scenario, side: Side): Command {
+  const level = sc.aiLevel ?? 'normal', inf = sc.units.filter((u) => u.side === side && UNITS[u.type].role === 'inf');
+  if (delayMarks(sc, side).length) return { coa: 'delay', why: 'Ainult tüüptaktika: viivituse skeem, järgmisele joonele minnakse vastase survel.', by: 'rules', level, stay: true };
+  const dug = inf.filter((u) => u.dugIn || (u.dig ?? 0) >= 2).length * 2 > inf.length;
+  if (dug || sc.graphics?.some((g) => !g.est && g.color === side && STAY_MARKS.includes(g.gtype))) return { coa: 'defend', why: 'Ainult tüüptaktika: üksused jäävad kaardile pandud skeemi järgi kohale.', by: 'rules', level, stay: true };
+  return situation(sc, side).holding ? { coa: 'defend', why: 'Ainult tüüptaktika: eesmärk on käes, seda hoitakse.', by: 'rules', level } : { coa: 'attack', why: 'Ainult tüüptaktika: rünnak eesmärgile tüüptaktika järgi.', by: 'rules', level };
 }
 
 /** Mängu käimasolev variant, ainult arvuti juhitaval poolel. */
