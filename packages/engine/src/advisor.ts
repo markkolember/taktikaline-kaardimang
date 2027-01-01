@@ -7,7 +7,7 @@
 import type { Contact, GameState, Side, Unit } from './types.js';
 import { UNITS } from './units.js';
 import { specOf } from './arms.js';
-import { Terrain, terrainAt } from './terrain.js';
+import { Terrain, landAt } from './terrain.js';
 import { dist } from './sim.js';
 import { DRONE_RANGE, canFly } from './drones.js';
 
@@ -60,7 +60,7 @@ export function advise(g: GameState, side: Side, mine: Set<string>): Advice[] {
       if (gun) add('gunsKnown', true, u, { min: mins, type: gun.c.type, dist: round(gun.d), dir: compass(u, gun.c), ago: Math.round((g.t - gun.c.t) / 60) });
       else add('gunsMaybe', true, u, { min: mins });
     }
-    const cls = terrainAt(ter, u.x, u.y);
+    const cls = landAt(ter, u.x, u.y);
     if (spec.armored && !spec.indirect && !u.cargo?.length && foe && foe.d < 800 && (cls === Terrain.forest || cls === Terrain.track || cls === Terrain.town)
       && !all.some((x) => UNITS[x.type].role === 'inf' && dist(x, u) < 200)) add('armorAlone', true, u, { type: foe.c.type, dist: round(foe.d) });
     if (spec.dismounted && still && u.dug < 1 && foe && foe.d < 1500 && cls === Terrain.open) add('openGround', false, u, { dist: round(foe.d) });

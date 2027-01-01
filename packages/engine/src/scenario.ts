@@ -1,3 +1,4 @@
+import { parseRing, withRing } from './area.js';
 import { parseSched } from './types.js';
 import { parseGuns } from './guns.js';
 import type { GameState, Graphic, Scenario, Side, TerrainFile, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
@@ -98,7 +99,8 @@ export function parseScenario(raw: unknown): Scenario {
   if (!f || typeof f !== 'object' || f.version !== 1) throw new Error('Tundmatu stsenaariumi fail');
   if (!Array.isArray(f.bbox) || f.bbox.length !== 4 || !f.bbox.every(isNum)) throw new Error('Vigane mänguala');
   if (!isNum(f.width) || !isNum(f.height) || f.width > 50_000 || f.height > 50_000) throw new Error('Vigane ala suurus');
-  const t = f.terrain;
+  const t = f.terrain, ring = f.ring == null ? null : parseRing(f.ring, [0, 0, f.width, f.height]);
+  if (f.ring != null && !ring) throw new Error('Vigane mänguala');
   if (!t || !isNum(t.w) || !isNum(t.h) || !isNum(t.cell) || t.w * t.h > 1_000_000 || typeof t.rle !== 'string') throw new Error('Vigane maastik');
   if (!Array.isArray(f.units) || f.units.length > 200) throw new Error('Vigased üksused');
   if (!Array.isArray(f.objectives) || f.objectives.length > 50) throw new Error('Vigased eesmärgid');
@@ -109,7 +111,8 @@ export function parseScenario(raw: unknown): Scenario {
     bbox: [f.bbox[0], f.bbox[1], f.bbox[2], f.bbox[3]],
     width: f.width,
     height: f.height,
-    terrain: withGo(decodeTerrain(t), go),
+    ...(ring ? { ring } : {}),
+    terrain: withRing(withGo(decodeTerrain(t), go), ring),
     ...(go ? { go } : {}), ...(enemy ? { enemy } : {}),
     durationMin: isNum(f.durationMin) ? Math.max(1, Math.min(1440, f.durationMin)) : 30,
     digMin: parseDigMin(f.digMin), odds: parseOdds(f.odds),

@@ -169,6 +169,9 @@ export interface TerrainGrid {
   cell: number;
   /** Maastikuklass iga raku kohta (vt Terrain). */
   data: Uint8Array;
+  /** Mänguala kuju meetrites ja päris maastik selle all (area.ts withRing). Puudub, kui ala on terve ristkülik. Maastiku faili ei salvestata. */
+  ring?: Pt[];
+  land?: Uint8Array;
   /** Maapinna kõrgus meetrites hõredamal ruudustikul (vt elevation.ts). Puudub vanemates plaanides: siis on maa tasane. */
   elev?: Float32Array;
   /** Selles mängus muudetud kiiruse kordajad maastikuklassi järgi (enemy.ts withGo). Faili ei salvestata. */
@@ -282,6 +285,8 @@ export interface Scenario {
   /** Ala laius ja kõrgus meetrites. */
   width: number;
   height: number;
+  /** Mänguala kuju meetrites, kui see ei ole terve ristkülik. Reeglid loevad seda maastiku küljest (area.ts). */
+  ring?: Pt[];
   terrain: TerrainGrid;
   units: UnitPlan[];
   /** Reserv: need üksused on olemas, aga ei ole kaardil ega osale mängus. */

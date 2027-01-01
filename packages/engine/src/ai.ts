@@ -9,7 +9,7 @@ import { commitSecond, followPoint, holdPosts, linePoint, ride, staffFor, wingPo
 import { sheetOf } from './enemy.js';
 import { SPACING, freeSpot } from './spacing.js';
 import { ahead, courseOf, flankPoint, holdPoint } from './commander.js';
-import { CONCEAL, Terrain, terrainAt } from './terrain.js';
+import { CONCEAL, Terrain, landAt, terrainAt } from './terrain.js';
 
 /**
  * Mängusisene arvuti: juhib vastast ja neid oma poole üksusi, mida ükski mängija ei juhi.
@@ -330,7 +330,7 @@ function coverNear(g: GameState, u: Unit, x: number, y: number, r: number): Pt {
   for (let i = 0; i <= 12; i++) {
     // esimesena proovitakse punkti ennast
     const a = i ? random(g) * Math.PI * 2 : 0, d = i ? random(g) * r : 0;
-    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d, c = CONCEAL[terrainAt(ter, px, py)] ?? 1;
+    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d, c = CONCEAL[landAt(ter, px, py)] ?? 1;
     if (c < bc && passable(g, u, px, py) && gapTo(taken, px, py) >= SPACING) { bc = c; best = [px, py]; }
   }
   return best ?? freeSpot(g, u, [x, y]) ?? [x, y];

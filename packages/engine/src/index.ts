@@ -16,6 +16,7 @@ export * from './emulate.js';
 export * from './orderflow.js';
 export * from './ordertimes.js';
 export * from './works.js';
+export * from './area.js';
 export * from './teams.js';
 export * from './formation.js';
 export * from './mission.js';

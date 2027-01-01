@@ -1,3 +1,4 @@
+import { inArea } from './area.js';
 import type { GameState, Pt, Unit } from './types.js';
 import { UNITS, canEnter } from './units.js';
 import { terrainAt } from './terrain.js';
@@ -67,9 +68,9 @@ const canPost = (u: Unit) => UNITS[u.type].dismounted && !u.path.length && !u.ro
 
 /** Saadab ühe võitleja uuele kohale seisva jao ümbruses. */
 export function postSoldier(g: GameState, u: Unit, slot: number, to: Pt): boolean {
-  const { width, height, terrain } = g.scenario, slots = slotsOf(u);
+  const { terrain } = g.scenario, slots = slotsOf(u);
   if (!canPost(u) || !slots.includes(slot) || Math.hypot(to[0] - u.x, to[1] - u.y) > POST_RADIUS) return false;
-  if (to[0] < 0 || to[1] < 0 || to[0] > width || to[1] > height || !canEnter(u.type, terrainAt(terrain, to[0], to[1]))) return false;
+  if (!inArea(g.scenario, to[0], to[1]) || !canEnter(u.type, terrainAt(terrain, to[0], to[1]))) return false;
   // esimese liigutamisega jäävad kõik teised sinna, kus nad praegu on
   if (!u.posts) u.posts = Object.fromEntries(soldiers(u, slots).map((s) => [s.slot, { x: s.dx, y: s.dy }]));
   const from = u.posts[slot] ?? { x: 0, y: 0 };

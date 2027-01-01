@@ -2,6 +2,7 @@
  * KIHT: MÄNGUMOOTOR (puhas arvutus). Oma üksuste vahed: kaks üksust ei jää samasse punkti seisma ega kõnni teineteise seljas.
  * Reegel kehtib kõigile käskudele ühtemoodi (mängija käsk, missioon, plaani marsruut, arvuti), sest seda kontrollib liikumine ise (sim.ts move).
  */
+import { inArea } from './area.js';
 import type { GameState, Pt, Unit } from './types.js';
 import { cellCenter, terrainAt } from './terrain.js';
 import { UNITS, canEnter } from './units.js';
@@ -26,7 +27,7 @@ const BUNCHED = 0.6;
 const end = (u: Unit): Pt => u.route.at(-1) ?? u.path.at(-1) ?? [u.x, u.y];
 const needed = (a: Unit, b: Unit) => (rootOf(a) === rootOf(b) ? TEAM_GAP : SPACING);
 const passable = (g: GameState, u: Unit, x: number, y: number) =>
-  x >= 0 && y >= 0 && x <= g.scenario.width && y <= g.scenario.height && canEnter(u.type, terrainAt(g.scenario.terrain, x, y), g.scenario.terrain);
+  inArea(g.scenario, x, y) && canEnter(u.type, terrainAt(g.scenario.terrain, x, y), g.scenario.terrain);
 
 /** Lähim vaba koht punktile: üksus pääseb sinna ja ühegi oma üksuse seisukoht ega sihtkoht pole liiga lähedal. Kuni 500 m; muidu null. */
 export function freeSpot(g: GameState, u: Unit, to: Pt): Pt | null {

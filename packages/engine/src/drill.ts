@@ -9,7 +9,7 @@ import { findPath } from './path.js';
 import { lineOfSight } from './sight.js';
 import { CLOSE_AT, PINNED, SMOKE_RADIUS, SMOKE_TIME, dist, men, random, say, setPath } from './sim.js';
 import { SPACING } from './spacing.js';
-import { Terrain, terrainAt } from './terrain.js';
+import { Terrain, landAt, terrainAt } from './terrain.js';
 import { MOUNT_RADIUS, dismount, freeSeats, mount, unload } from './transport.js';
 import { noteDamage, type Hits } from './damage.js';
 import type { GameState, Pt, Side, Unit } from './types.js';
@@ -57,7 +57,7 @@ function takeCover(g: GameState, u: Unit, from: Spot | undefined, fights: boolea
   const ter = g.scenario.terrain, foot = UNITS[u.type].dismounted, r = foot ? COVER_FOOT : COVER_CAR, step = 20, now = from ? dist(u, from) : 0;
   const taken = g.units.filter((x) => x !== u && x.side === u.side).map((x) => x.path.at(-1) ?? ([x.x, x.y] as Pt));
   const covered = (x: number, y: number) => {
-    const cls = terrainAt(ter, x, y);
+    const cls = landAt(ter, x, y);
     const thick = cls === Terrain.forest || cls === Terrain.town || (foot && shelterAt(g, { ...u, x, y }) < 1), open = !!from && lineOfSight(ter, from.x, from.y, x, y);
     return fights ? thick && open && Math.hypot(x - from!.x, y - from!.y) <= specOf(g.scenario, u.type).range : thick || (!!from && !open);
   };
@@ -85,7 +85,7 @@ function takeCover(g: GameState, u: Unit, from: Spot | undefined, fights: boolea
 
 /** Tegutsemine kontakti sattudes. Vee peal maha ei saa: siis sõidetakse edasi. */
 function react(g: GameState, v: Unit, touch: Touch) {
-  if (terrainAt(g.scenario.terrain, v.x, v.y) === Terrain.water) return;
+  if (landAt(g.scenario.terrain, v.x, v.y) === Terrain.water) return;
   const list = unload(g, v);
   g.units.push(...list);
   for (const u of [v, ...list]) {
@@ -136,7 +136,7 @@ function ambush(g: GameState, v: Unit) {
 export function liesInWait(g: GameState, u: Unit, v: Unit, vis: Record<Side, Set<string>>): boolean {
   if (!v.cargo?.length || UNITS[v.type].armored || !v.path.length || !UNITS[u.type].dismounted || u.path.length || dist(u, v) <= AMBUSH.near) return false;
   if (vis[v.side].has(u.id) || g.t - u.hitAt < 30) return false;
-  const cls = terrainAt(g.scenario.terrain, u.x, u.y), [x, y] = v.path[0];
+  const cls = landAt(g.scenario.terrain, u.x, u.y), [x, y] = v.path[0];
   return (cls === Terrain.forest || cls === Terrain.town || shelterAt(g, u) < 1) && (x - v.x) * (u.x - v.x) + (y - v.y) * (u.y - v.y) > 0;
 }
 

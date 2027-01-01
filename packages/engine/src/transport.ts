@@ -1,7 +1,7 @@
 import type { GameState, Unit } from './types.js';
 import { UNITS } from './units.js';
 import { PINNED, UNIT_DEFAULTS, dist, men, random, report, say } from './sim.js';
-import { Terrain, terrainAt } from './terrain.js';
+import { Terrain, landAt } from './terrain.js';
 import { beside, shareOf } from './teams.js';
 import { noteDamage, type Hits } from './damage.js';
 
@@ -61,7 +61,7 @@ export function unload(g: GameState, v: Unit): Unit[] {
 
 /** Kõik tulevad maha ja masin peatub. Vee peal maha ei saa. */
 export function dismount(g: GameState, v: Unit): boolean {
-  if (!v.cargo?.length || terrainAt(g.scenario.terrain, v.x, v.y) === Terrain.water) return false;
+  if (!v.cargo?.length || landAt(g.scenario.terrain, v.x, v.y) === Terrain.water) return false;
   v.path = []; v.route = []; delete v.drop;
   const list = unload(g, v);
   g.units.push(...list);
@@ -80,7 +80,7 @@ export function shareCargoDamage(g: GameState, v: Unit, dmg: number, hits: Hits)
 
 /** Masin hävis, aga juht võib eluga pääseda: ta jätkab jalgsi üksikvõitlejana. Jagu ta ei asenda ning eesmärki ega mängu kinni ei hoia. */
 export function driverOut(g: GameState, v: Unit): Unit | null {
-  if (UNITS[v.type].dismounted || v.type === 'boat' || terrainAt(g.scenario.terrain, v.x, v.y) === Terrain.water || random(g) >= DRIVER_OUT) return null;
+  if (UNITS[v.type].dismounted || v.type === 'boat' || landAt(g.scenario.terrain, v.x, v.y) === Terrain.water || random(g) >= DRIVER_OUT) return null;
   const name = `${v.name} (juht)`.slice(0, 70), id = `${v.id}~juht`;
   const u: Unit = {
     ...UNIT_DEFAULTS, id, side: v.side, type: 'inf', name, x: v.x, y: v.y, route: [], path: [], roe: 'return', hp: 100, strength: 1, smoke: 0, firing: false, attackedBy: [],
@@ -97,7 +97,7 @@ export function driverOut(g: GameState, v: Unit): Unit | null {
 
 /** Masin hävis: ellujäänud tulevad välja, ülejäänud loetakse kaotuseks. Vee peal ei pääse keegi. */
 export function bailOut(g: GameState, v: Unit, hits: Hits = new Map()): Unit[] {
-  const wet = terrainAt(g.scenario.terrain, v.x, v.y) === Terrain.water;
+  const wet = landAt(g.scenario.terrain, v.x, v.y) === Terrain.water;
   const list = unload(g, v), alive: Unit[] = [];
   for (const c of list) {
     const before = men(c);
