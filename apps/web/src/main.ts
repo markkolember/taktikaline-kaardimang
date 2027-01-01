@@ -64,7 +64,8 @@ import { sheetHtml, type SheetKind } from './sheets';
 import { timeLines } from './timelines';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
-import { areaWaitHtml, arrangeGroup, arrangedText, frontMark, keepShape, matesOf, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown, waitsArea } from './group';
+import { areaWaitHtml, arrangeGroup, arrangedText, frontMark, keepShape, matesOf, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown, waitsArea, withCrewRides } from './group';
+import { shortName } from './orgpic';
 import { countUse, frequent, type FreqTab } from './freqsym';
 import { Picker, adding, farEnough, inside } from './picker';
 import { DirRing, type RingKind, type RingState } from './dirring';
@@ -852,7 +853,7 @@ function putSpare(ll: LngLat) {
   const { key, side } = sitPut!, id = key.slice(2);
   sitPut = null;
   if (key.startsWith('s:')) store.change((p) => { const f = p.features.find((x) => x.id === id); if (f?.kind === 'symbol') { delete f.reserve; f.pos = ll; } });
-  else store.change((p) => { p.features.push(...nodeSymbols(orgNodes(), unplaced(side).free, id, side, p.activeLayer, ll).map((f) => ({ ...f, ...estimated(f.aff, sideNow(p)) }))); });
+  else store.change((p) => { p.features.push(...withCrewRides(orgNodes(), nodeSymbols(orgNodes(), unplaced(side).free, id, side, p.activeLayer, ll), side, p.activeLayer).map((f) => ({ ...f, ...estimated(f.aff, sideNow(p)) }))); });
   if (isNarrow()) togglePanel('left', true);
 }
 $('left').addEventListener('change', (e) => {
@@ -1704,7 +1705,10 @@ function renderOrg(body: HTMLElement) {
   const tree = (parent: string | null, s: Side): string => {
     const kids = nodes.filter((n) => n.side === s && n.parent === parent && n.kind !== 'pos').sort((a, b) => a.sort - b.sort);
     // varustus (masinad, relvad, kaugused ja mõju) on kõigile näha oma poole üksuste juures
-    const kit = (n: OrgNode) => (n.kit ? `<details class="kitbox"><summary>${esc(t('kitTitle'))}</summary>${kitTableHtml(n.kit, esc)}</details>` : '');
+    const kit = (n: OrgNode) => {
+      const men = nodes.filter((x) => x.parent === n.id && x.kind === 'pos' && x.kit).sort((a, b) => a.sort - b.sort).map((x) => `<p class="small">${esc(x.name)}: ${esc([...x.kit!.wpn, ...x.kit!.veh].map(shortName).join(', '))}</p>`).join('');
+      return n.kit || men ? `<details class="kitbox"><summary>${esc(t('kitTitle'))}</summary>${n.kit ? kitTableHtml(n.kit, esc) : ''}${men}</details>` : '';
+    };
     return kids.length ? `<ul>${kids.map((n) => { const sub = tree(n.id, s); return `<li>${sub ? `<details ${n.kind === 'sqd' || n.kind === 'half' || n.kind === 'plt' ? '' : 'open'}><summary>${esc(n.name)}</summary>${kit(n)}${sub}</details>` : esc(n.name) + kit(n)}</li>`; }).join('')}</ul>` : '';
   };
   body.innerHTML = `<button id="oEdit" class="wide" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t(currentUser()?.admin ? 'oeTitle' : 'switchRole'))}</button>
@@ -2430,12 +2434,15 @@ function renderUnitInfo(body: HTMLElement) {
   if (!u || !v || !session) { body.innerHTML = `<p class="small">${esc(t('orderHelp'))}</p>`; return; }
   const own = u.side === v.side || !!v.all;
   const spec = specOf(session.scenario, u.type);
+  // valitud võitleja relv ja sõiduk struktuuri järgi (jao masinal on oma meeskond)
+  const who = own && man?.id === u.id && spec.dismounted ? crewOf(orgNodes(), lookOf(u).org)[man.slot] : undefined;
   const meter = (label: string, val: number, cls: string) => `<div class="meter"><span>${esc(label)}</span><b>${Math.round(val)}%</b><i class="${cls}" style="width:${Math.max(0, Math.min(100, val))}%"></i></div>`;
   morph(body, `
     <div style="text-align:center">${symbolSvg(lookSidc(u), 40)}</div>
     <h3>${esc(u.name || t(`ut_${u.type}`))}</h3>
     ${gameSet.size > 1 ? `<p class="small">${esc(t('selectedN').replace('{n}', String(gameSet.size)))}</p>` : ''}
     ${meter(t('hp'), u.hp, 'hp')}
+    ${who?.kit ? `<p class="small" id="manKit"><b>${esc(who.name)}</b>: ${esc([...who.kit.wpn, ...who.kit.veh].map(shortName).join(', '))}</p>` : ''}
     ${own ? `<p>${men(u)}/${u.strength} ${esc(t('men'))}</p>
       ${meter(t('ammo'), u.ammo ?? 0, 'am')}${u.dos10 === undefined ? '' : `<p class="small">${supplyLines(supplyOf(session.scenario, u)).map(esc).join('<br>')}</p>`}${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
       <p class="small">${esc(t('task'))}: ${esc(unitStatus(u))}</p>

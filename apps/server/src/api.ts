@@ -434,7 +434,7 @@ export class Api {
       // struktuuripuu failist (admin): asendab kogu puu
       if (route === 'POST /api/org/import') {
         needAdmin();
-        const b = await body(req, 1024 * 1024);
+        const b = await body(req, 4 * 1024 * 1024);
         let nodes;
         try { nodes = validateOrg(b.nodes); this.db.replaceOrg(nodes); } catch { throw new HttpError(400, 'badOrg'); }
         this.onOrgChange();
@@ -445,7 +445,7 @@ export class Api {
       if (route === 'GET /api/org/templates') return send(200, { templates: this.templatesFor(need()) });
       if (path.startsWith('/api/org/templates/') && method === 'POST') {
         const u = need();
-        const b = await body(req, 512 * 1024), act = path.slice('/api/org/templates/'.length), side = b.side === 'b' || b.side === 'r' ? b.side : null;
+        const b = await body(req, 4 * 1024 * 1024), act = path.slice('/api/org/templates/'.length), side = b.side === 'b' || b.side === 'r' ? b.side : null;
         // muuta tohib ainult enda malli, kasutada ka teiste avalikku
         const all = this.db.orgTemplates(u), seen = (id: number) => (all.some((x) => x.id === id) ? this.db.orgTemplate(id) : null);
         const own = (id: number) => { if (!all.some((x) => x.id === id && x.mine)) throw new HttpError(404, 'noTemplate'); };

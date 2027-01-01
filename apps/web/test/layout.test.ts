@@ -813,6 +813,16 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await act('save').click(); await expect.poll(() => page.locator('#toast').textContent()).toBe('Salvestatud.');
     const tpl = (await (await ctx.request.get(`${base}/api/org/templates`)).json()).templates.find((x: any) => x.mine), got = await (await ctx.request.post(`${base}/api/org/templates/get`, { data: { id: tpl.id } })).json();
     expect([tpl.base, got.sheet.attack.width, got.nodes.some((n: any) => n.name.startsWith('Proovikompanii'))]).toEqual(['motor', 700, true]);
+    // pilt: jagu lahti, ühine varustus võitlejatele, siis jaoülemale kuulipilduja ja laskurile auto samas reas
+    await page.locator('.tree .k-plt .nm').first().evaluate((e: HTMLElement) => e.click());
+    await page.locator('#orgPic .ugrid [data-deal]').first().click();
+    const squad = page.locator('#orgPic .ugrid .ucard').first(), chips = (n: number) => squad.locator('.man').nth(n).locator('button .chip').allTextContents();
+    expect([await chips(0), (await chips(7)).includes('MT-LB')]).toEqual([['AK-74M'], true]);
+    await squad.locator('.man').nth(0).locator('button').first().click(); await squad.locator('[data-man="wpn"]').selectOption('c:pkm');
+    await squad.locator('.man').nth(5).locator('button').first().click(); await squad.locator('[data-man="veh"]').selectOption('c:kamaz');
+    expect(await chips(0)).toEqual(['AK-74M', 'PKM']); expect(await chips(5)).toContain('KamAZ/Ural');
+    expect(await faults()).toEqual([]); await shot('pilt'); await squad.locator('.man').nth(5).evaluate((e: HTMLElement) => e.closest('.hbody')!.scrollTo(0, 0)); await shot('pilt2');
+    await act('save').click(); await expect.poll(async () => JSON.stringify((await (await ctx.request.post(`${base}/api/org/templates/get`, { data: { id: tpl.id } })).json()).nodes.filter((n: any) => n.kind === 'pos' && n.kit?.veh.length).map((n: any) => n.kit.veh[0].key))).toBe('["kamaz","mtlb"]');
     // kasutuselevõtt asendab ainult punaste struktuuri, teine vajutus kinnitab
     await act('live').click(); await act('live').click();
     await expect.poll(async () => (await (await ctx.request.get(`${base}/api/org`)).json()).nodes.some((n: any) => n.side === 'r' && n.name.startsWith('Proovikompanii'))).toBe(true);

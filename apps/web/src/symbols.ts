@@ -237,6 +237,7 @@ export function symbolImage(sidc: string, size: number, text: SymbolText = {}, r
 }
 
 /** SVG eelvaade galerii ja menüüde jaoks. */
-export function symbolSvg(sidc: string, size = 26): string {
-  return new (ms as any).Symbol(drawable(sidc).sidc, { size }).asSVG();
+/** `outline`: hele äär ümber musta joone, et suurusmärk paistaks ka tumedal taustal. */
+export function symbolSvg(sidc: string, size = 26, outline = false): string {
+  return new (ms as any).Symbol(drawable(sidc).sidc, { size, ...(outline ? { outlineWidth: 5, outlineColor: '#e6edf0' } : {}) }).asSVG();
 }

@@ -3,7 +3,7 @@
  * üksuse reservi viia ja ajutiselt teise ülema alla anda; mängu ajal näeb positsioone ja saab allutada. Siin on ainult loendid ja
  * uute märkide koostamine, klõpsud ühendab main.ts. Reserv ja allutus salvestuvad plaani märgi juurde (reserve, att).
  */
-import { ORG_KINDS, chain, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { ORG_KINDS, chain, crewRoster, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
 import { t } from './i18n';
 import { entry } from './symbols';
 import { uid, type LngLat, type SymbolFeature } from './plan';
@@ -32,7 +32,7 @@ export function spareNodes(org: OrgNode[], side: Side, used: (string | undefined
   return { free, list };
 }
 
-/** Märgid valitud üksuse kõigile kasutamata jagudele: rühma jaod kõrvuti, rühmad üksteise taga. */
+/** Märgid valitud üksuse kõigile kasutamata jagudele: rühma jaod kõrvuti, rühmad üksteise taga. Koosseis tuleb struktuurist, kui jao võitlejatele on relvi või sõidukeid antud. */
 export function nodeSymbols(org: OrgNode[], free: Set<string>, node: string, side: Side, layer: string, at: LngLat): SymbolFeature[] {
   const by = new Map(org.map((n) => [n.id, n])), e = entry('inf'), squads = org.filter((n) => free.has(n.id) && chain(org, n.id).includes(node));
   const rows = [...new Set(squads.map((n) => n.parent))], kx = 111320 * Math.cos((at[1] * Math.PI) / 180), S = 160;
@@ -44,7 +44,7 @@ export function nodeSymbols(org: OrgNode[], free: Set<string>, node: string, sid
     return {
       id: uid(), kind: 'symbol', layer, key: 'inf', aff: side === 'b' ? 'F' : 'H', echelon: e.echelon ?? 'B', hq: false,
       pos: [at[0] + (i * S) / kx, at[1] - (row * S) / 110540], designation: [above(n, 'coy'), above(n, 'plt'), n].filter(Boolean).map((x) => no(x!)).join('-').slice(0, 30),
-      higher: '', info: '', roster: [...(e.roster ?? [])], route: [], roe: 'free', org: n.id,
+      higher: '', info: '', roster: crewRoster(org, n.id) ?? [...(e.roster ?? [])], route: [], roe: 'free', org: n.id,
     };
   });
 }

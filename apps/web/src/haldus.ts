@@ -1,6 +1,6 @@
 /**
  * KIHT: FRONTEND. Halduse leht eraldi brauseri vahekaardis (haldus.html), ainult adminile: kummagi poole struktuurid ja taktika.
- * Vasakul pool, tüüp ja üksuste puu, paremal valitud üksuse struktuur või tüübi taktika. Mõlemal poolel on samad lehed ja väljad.
+ * Vasakul pool, tüüp ja üksuste puu, paremal struktuur pildina (orgpic.ts) koos valitud üksuse väljadega või tüübi taktika. Mõlemal poolel on samad lehed ja väljad.
  *  - Mängu struktuur: puu, mis praegu kehtib (tabel org).
  *  - Valmis tüüp: puu tuleb koodist (forces.ts), muuta saab taktikat ja vastasel koosseisu arve (tabel enemy_forces). Puu muutmiseks tehakse koopia.
  *  - Koopia ehk salvestatud struktuur: puu on tabelis org_templates, taktika tabelis force_sheets.
@@ -68,9 +68,10 @@ function draw() {
   const item = (pick: Pick, name: string, note = '') => `<button data-p="${esc(pick)}" class="${pick === cur!.pick ? 'on' : ''}" ${busy ? 'disabled' : ''}>${esc(sure === `p:${pick}` ? t('oeDrop') : name)}${note ? ` <small>${esc(note)}</small>` : ''}</button>`;
   const list = savedOf(side);
   const fixed = k === 'key' ? t('halFixed') : !cur.mine ? t('halNotMine') : '';
-  const structure = () => `${key && isEnemyKey(key) && p.root ? structureHtml(esc, key, cur!.sheet!) : ''}
+  const structure = () => `${fixed ? `<p class="note">${esc(fixed)}</p>` : ''}<div class="strcols">${p.picHtml(!fixed && !busy)}
+    <div>${key && isEnemyKey(key) && p.root ? structureHtml(esc, key, cur!.sheet!) : ''}
     ${k === 'tpl' && p.root ? `<label for="halName">${esc(t('tplName'))}</label><input id="halName" maxlength="60" value="${esc(cur!.name)}" ${cur!.mine ? '' : 'disabled'}>` : ''}
-    ${fixed ? `<p class="note">${esc(fixed)}</p>` : ''}<fieldset class="side" ${fixed ? 'disabled' : ''}>${p.toolsHtml()}</fieldset>${p.postsHtml()}`;
+    <fieldset class="side" ${fixed ? 'disabled' : ''}>${p.toolsHtml()}</fieldset>${p.postsHtml()}</div></div>`;
   const tactics = () => (!cur!.sheet ? `<p class="note">${esc(t('halNoTac'))}</p>` : `<p class="small">${esc(t('halTacFor'))}</p>
     ${cur!.base === 'own' && (k === 'key' ? !sheetChanged('own') : !saved.find((x) => cur!.pick === `tpl:${x.id}`)?.base) ? `<p class="note" id="halOwn">${esc(t('halOwn'))}</p>` : ''}
     ${cur!.mine ? '' : `<p class="note">${esc(t('halNotMine'))}</p>`}<fieldset ${cur!.mine ? '' : 'disabled'}>${tacticsHtml(esc, cur!.base, cur!.sheet, !!key && isEnemyKey(key))}</fieldset>

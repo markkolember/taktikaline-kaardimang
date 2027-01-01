@@ -3,10 +3,11 @@
  * korraga alles nupust "Salvesta" (POST /api/org/import), kus server kontrollib õigust ja puu õigsust (validateOrg).
  * Olemasolevate sõlmede id-d ei muutu, nii jäävad plaanide üksused oma ülema alla.
  */
-import { CHILD_KINDS, addBrigade, forceOf, setPair, emptyKit, kitDef, kitEmpty, kitFromDef, sumKits, type KitKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
+import { CHILD_KINDS, addBrigade, dealKit, forceOf, giveKit, takeKit, setPair, emptyKit, kitDef, kitEmpty, kitFromDef, sumKits, type KitKind, type OrgKind, type OrgNode, type Side } from '@tkm/engine';
 import { kindName, roodNames } from './rood';
 import { info } from './help';
 import { kitEditHtml, kitTableHtml, readKitField } from './kitview';
+import { dealable, pictureHtml } from './orgpic';
 import { api, errText } from './account';
 import { morph } from './morph';
 import { t, type Key } from './i18n';
@@ -88,7 +89,7 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
       <label for="oeParent">${esc(t('oeUnder'))}${info('oeUnder')}</label><select id="oeParent">${parents.map((x) => `<option value="${esc(x.id)}" ${x.id === n.parent ? 'selected' : ''}>${esc(path(x))}</option>`).join('')}</select>
       <div class="acts"><button data-do="del" class="danger">${esc(t(sure === 'del' ? 'deleteSure' : 'deleteNode'))}</button></div>` : ''}
       ${!n.parent && n.kind === 'bn' ? `<div class="acts"><button data-do="bde">${esc(t('addBde'))}</button>${info('addBde')}</div>` : ''}
-      ${n.kind === 'pos' ? '' : `<h4>${esc(t('kitTitle'))}${info('kit')}</h4>${kitEditHtml(n.kit ?? emptyKit(), side, esc, kitOpen, kitPick)}${below(n.id).length > 1 ? `<details class="kitsum"><summary>${esc(t('kitSum'))}${info('kitSum')}</summary>${kitTableHtml(sumKits(below(n.id).slice(1).map((x) => node(x)?.kit)), esc)}</details>` : ''}`}`;
+      <h4>${esc(t(n.kind === 'pos' ? 'kitMan' : 'kitTitle'))}${info(n.kind === 'pos' ? 'kitMan' : 'kit')}</h4>${kitEditHtml(n.kit ?? emptyKit(), side, esc, kitOpen, kitPick)}${below(n.id).length > 1 ? `<details class="kitsum"><summary>${esc(t('kitSum'))}${info('kitSum')}</summary>${kitTableHtml(sumKits(below(n.id).slice(1).map((x) => node(x)?.kit)), esc)}</details>` : ''}`;
   };
   /** Varustuse muutmine mustandis: tühi varustus kustutatakse sõlmelt. */
   const editKit = (fn: (k: NonNullable<OrgNode['kit']>) => void) => change(() => {
@@ -120,7 +121,8 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
       const kind = b.dataset.kitdel as KitKind, i = +b.dataset.i!;
       editKit((k) => { k[kind].splice(i, 1); });
       for (const x of [...kitOpen]) if (x.startsWith(kind)) kitOpen.delete(x);
-    } else return false;
+    } else if (b.dataset.deal) { const list = dealable(nodes, b.dataset.deal); change(() => { for (const id of list) nodes = dealKit(nodes, id); }); }
+    else return false;
     return true;
   };
   /** Muudetud väli. Tagastab true, kui pilt tuleb uuesti joonistada. */
@@ -128,8 +130,15 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
     const n = node(pick);
     if (!n) return false;
     if (x.id === 'oeName' && x.value.trim() && x.value.trim() !== n.name) change(() => { node(pick)!.name = x.value.trim(); });
+    // relv või sõiduk võitleja reas: kataloogist (c:võti) või tema üksuse ühisest varustusest (s:üksus:rida)
+    if (x.dataset.man) {
+      const [from, id, i] = x.value.split(':'), kind = x.dataset.man as KitKind, d = from === 'c' ? kitDef(id) : undefined;
+      if (d) change(() => { nodes = giveKit(nodes, n.id, d); }); else if (from === 's') change(() => { nodes = takeKit(nodes, n.id, id, kind, +i); });
+      x.value = '';
+      return true;
+    }
     if (x.dataset.kitpick) { kitPick[x.dataset.kitpick as KitKind] = x.value; return false; }
-    if (x.dataset.kit && n.kind !== 'pos') { editKit((k) => { readKitField(k, x); }); return true; }
+    if (x.dataset.kit) { editKit((k) => { readKitField(k, x); }); return true; }
     if (x.id === 'oePair') change(() => { nodes = setPair(nodes, n.id, x.value || null); });
     if (x.id === 'oeCount') count = Math.max(1, Math.min(12, Math.round(+x.value) || 1));
     // üksusel on üks ülem
@@ -139,6 +148,8 @@ export function orgPanel(esc: Esc, first: OrgNode[], start: Side, naming?: () =>
   };
   return {
     treeHtml: () => tree(null), toolsHtml: tools, click, input,
+    /** Sama puu pildina (orgpic.ts). */
+    picHtml: (can: boolean) => pictureHtml(nodes, pick, side, can, esc, nameSide()),
     /** Ametikohtade pakkumised nimeväljale. */
     postsHtml: () => `<datalist id="oePosts">${node(pick)?.kind === 'pos' ? POSTS.map((x) => `<option value="${esc(x)}">`).join('') : ''}</datalist>`,
     toggle: (d: HTMLDetailsElement) => { const k = d.dataset?.open; if (k) { if (d.open) kitOpen.add(k); else kitOpen.delete(k); } },
