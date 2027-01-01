@@ -697,7 +697,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
   }, 90_000);
 
   // Markko 2026-12-28: vastase struktuur, relvastus ja taktika on ühes admini aknas „Vastane“ ning mäng kasutab muudetud arve.
-  it.each(SIZES)('aken „Vastane“: väljad mahuvad ära, muudatus salvestub ja läheb plaani, ekraan %i x %i', async (width, height) => {
+  it.each(SIZES)('tüübi koosseis, relvastus ja taktika halduses: väljad mahuvad ära, muudatus salvestub ja läheb plaani, ekraan %i x %i', async (width, height) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }), errors: string[] = [];
     ctx.setDefaultTimeout(8000);
     await ownAdmin(ctx, `vastane${width}`);
@@ -706,17 +706,19 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       localStorage.setItem('tkm-role', JSON.stringify({ kind: 'admin' }));
       if (!localStorage.getItem('tkm-plan')) localStorage.setItem('tkm-plan', p);
     }, JSON.stringify({ ...presetPlan('defend', blankTerrain()), name: 'Vastane', enemy: undefined, doctrine: {} }));
-    const page = await ctx.newPage(), dlg = page.locator('dialog.enemy');
+    const org0 = (await (await ctx.request.get(`${base}/api/org`)).json()).nodes, map = await ctx.newPage();
+    map.on('pageerror', (e: Error) => errors.push(e.message));
+    await map.goto(base); await map.waitForSelector('#rHal', { state: 'attached' });
+    // vanad read on kaardi menüüdest läinud: struktuuri, relvi ja taktikat muudetakse ainult halduses
+    for (const sec of ['templates', 'org', 'kits', 'kitlist']) await map.evaluate((x: string) => { const b = document.querySelector<HTMLElement>(`#right [data-sec="${x}"]`); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); }, sec);
+    await map.waitForSelector('#fcPlace', { state: 'attached' });
+    expect(await map.locator('#oEdit, #oTac, #oEnemy, #kEdit, #fcTplEdit, #fcOrg, #fcSave, [data-tpledit]').count()).toBe(0);
+    const [page] = await Promise.all([ctx.waitForEvent('page'), map.locator('#rHal').evaluate((e: HTMLElement) => e.click())]), dlg = page.locator('#hal');
     page.on('pageerror', (e: Error) => errors.push(e.message));
-    await page.goto(base);
-    // struktuuri väli võib olla juba lahti
-    await page.waitForSelector('#right [data-sec="org"]', { state: 'attached' });
-    if (!(await page.locator('#oEnemy').count())) await page.locator('#right [data-sec="org"]').evaluate((e: HTMLElement) => e.click());
-    await page.locator('#oEnemy').evaluate((e: HTMLElement) => e.click());
-    await dlg.waitFor();
+    await page.click('[data-hs="r"]'); await page.locator('[data-p="key:motor"].on').waitFor();
     const faults = () => dlg.evaluate((d: HTMLElement) => {
-      const out: string[] = [], box = d.getBoundingClientRect();
-      if (d.scrollWidth > d.clientWidth || box.left < 0 || box.right > innerWidth) out.push(`aken ulatub üle ääre: ${box.left}–${box.right}, ekraan ${innerWidth}`);
+      const out: string[] = [];
+      if (document.documentElement.scrollWidth > innerWidth) out.push(`leht on laiem kui ekraan: ${document.documentElement.scrollWidth}`);
       for (const b of d.querySelectorAll<HTMLElement>('button')) if (b.scrollWidth > b.clientWidth + 1) out.push(`kiri „${b.textContent}“ ei mahu nupule`);
       for (const c of d.querySelectorAll('.card')) {
         const r = c.getBoundingClientRect();
@@ -725,36 +727,37 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
       }
       return out;
     });
-    const shot = async (n: string) => { if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/vastane-${n}-${width}.png` }); };
+    const shot = async (n: string) => { if (process.env.PILT) await page.screenshot({ path: `${process.env.PILT}/haldus-${n}-${width}.png` }); };
+    const k = (x: string) => dlg.locator(`[data-k="${x}"]`), set = async (x: string, v: string) => { await k(x).fill(v); await k(x).blur(); }, act = (x: string) => dlg.locator(`.hright [data-do="${x}"]`);
     expect(await faults()).toEqual([]);
     expect(await dlg.locator('#enSum').textContent()).toContain('27 jagu, 27 jao masinat, 0 tanki, 9 miinipildujat, 9 AGS-i');
-    await dlg.locator('[data-k="structure.coys"]').fill('2'); await dlg.locator('[data-k="structure.coys"]').blur();
-    expect(await dlg.locator('#enSum').textContent()).toContain('18 jagu');
-    await shot('struktuur');
+    await set('structure.coys', '2'); expect(await dlg.locator('#enSum').textContent()).toContain('18 jagu');
     await dlg.locator('[data-t="arms"]').click(); expect(await faults()).toEqual([]);
-    const far = dlg.locator('[data-k="arms.mtlb.far"]');
-    expect([await dlg.locator('[data-k="arms.mtlb.range"]').inputValue(), await far.inputValue()]).toEqual(['1800', '2000']);
-    await far.fill('2200'); await dlg.locator('[data-k="go.mtlb.swamp"]').fill('0'); await dlg.locator('[data-k="go.mtlb.swamp"]').blur();
-    await shot('relvastus');
+    expect([await k('arms.mtlb.range').inputValue(), await k('arms.mtlb.far').inputValue()]).toEqual(['1800', '2000']);
+    await set('arms.mtlb.far', '2200'); await set('go.mtlb.swamp', '0'); await shot('relvastus');
     await dlg.locator('[data-t="tac"]').click(); expect(await faults()).toEqual([]);
-    await dlg.locator('[data-k="attack.width"]').fill('99999'); await dlg.locator('[data-k="attack.width"]').blur();
-    const width0 = +(await dlg.locator('[data-k="attack.width"]').inputValue());
-    expect(width0).toBeLessThan(99999);
-    await dlg.locator('[data-k="attack.width"]').fill('700'); await dlg.locator('[data-use="march.roads.large"][data-v="0"]').click();
-    expect(await dlg.locator('[data-k="attack.width"]').inputValue()).toBe('700');
-    await shot('taktika');
-    // teine vastane ja sulgemine küsivad enne üle
-    await dlg.locator('[data-key="airborne"]').click(); expect(await dlg.locator('[data-key="airborne"]').textContent()).toContain('kaotsi'); expect(await faults()).toEqual([]);
-    await dlg.locator('[data-do="save"]').click(); await expect.poll(() => dlg.locator('[data-do="save"]').isDisabled()).toBe(true);
+    await set('attack.width', '99999'); expect(+(await k('attack.width').inputValue())).toBeLessThan(99999);
+    await set('attack.width', '700'); await dlg.locator('[data-use="march.roads.large"][data-v="0"]').click();
+    expect(await k('attack.width').inputValue()).toBe('700');
+    await act('save').click(); await expect.poll(() => act('save').isDisabled()).toBe(true);
     const saved = (await (await ctx.request.get(`${base}/api/enemy`)).json()).enemy.motor.sheet;
     expect([saved.structure.coys, saved.arms.mtlb.far, saved.go.mtlb.swamp, saved.attack.width, saved.march.roads.large]).toEqual([2, 2200, 0, 700, 0]);
-    await dlg.locator('[data-do="use"]').click(); await dlg.waitFor({ state: 'detached' });
-    await expect.poll(() => page.evaluate(() => { const p = JSON.parse(localStorage.getItem('tkm-plan')!); return [p.doctrine?.r, p.enemy?.r?.sheet.attack.width, p.arms?.mtlb?.far, p.go?.mtlb?.swamp]; })).toEqual(['motor', 700, 2200, 0]);
+    await dlg.locator('[data-t="arms"]').click(); await act('use').click();
+    await expect.poll(() => map.evaluate(() => { const p = JSON.parse(localStorage.getItem('tkm-plan')!); return [p.doctrine?.r, p.enemy?.r?.sheet.attack.width, p.arms?.mtlb?.far, p.go?.mtlb?.swamp]; })).toEqual(['motor', 700, 2200, 0]);
+    // sama tüüpi saab kasutada ka siniste poolel
+    await page.selectOption('#halFor', 'b'); await act('use').click();
+    await expect.poll(() => map.evaluate(() => { const p = JSON.parse(localStorage.getItem('tkm-plan')!); return [p.doctrine?.b, p.doctrine?.r]; })).toEqual(['motor', 'motor']);
+    await dlg.locator('[data-t="str"]').click(); await act('live').click(); await act('live').click();
+    await expect.poll(async () => (await (await ctx.request.get(`${base}/api/org`)).json()).nodes.some((n: any) => n.side === 'b' && n.name.includes('motolaskurkompanii'))).toBe(true);
+    await ctx.request.post(`${base}/api/org/import`, { data: { nodes: org0 } });
     // vaikeväärtused tagasi: avatud plaani koopia ei muutu
-    await page.locator('#oEnemy').evaluate((e: HTMLElement) => e.click()); await dlg.waitFor();
-    await dlg.locator('[data-do="reset"]').click(); await dlg.locator('[data-do="reset"]').click();
+    await act('reset').click(); await act('reset').click(); await dlg.locator('[data-t="str"]').click();
     await expect.poll(() => dlg.locator('#enSum').textContent()).toContain('27 jagu');
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).enemy.r.sheet.attack.width)).toBe(700);
+    expect(await map.evaluate(() => JSON.parse(localStorage.getItem('tkm-plan')!).enemy.r.sheet.attack.width)).toBe(700);
+    // siniste relvastus on samasugune leht, mängu struktuuril eraldi relvastust ei ole
+    await page.click('[data-hs="b"]'); await page.locator('[data-p="key:own"].on').waitFor(); await dlg.locator('[data-t="arms"]').click();
+    expect(await dlg.locator('#h_arms .card').evaluateAll((l: HTMLElement[]) => l.map((x) => x.dataset.type))).toEqual(['inf', 'cv90', 'pasi', 'sisu', 'rec', 'mor', 'spg']); expect(await faults()).toEqual([]); await shot('sinine-relvastus');
+    await page.click('[data-p="live"]'); await expect.poll(() => dlg.locator('#h_arms').textContent()).toContain('Vali vasakult');
     expect(errors).toEqual([]);
     await ctx.close();
   }, 90_000);
@@ -813,6 +816,16 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await act('save').click(); await expect.poll(() => page.locator('#toast').textContent()).toBe('Salvestatud.');
     const tpl = (await (await ctx.request.get(`${base}/api/org/templates`)).json()).templates.find((x: any) => x.mine), got = await (await ctx.request.post(`${base}/api/org/templates/get`, { data: { id: tpl.id } })).json();
     expect([tpl.base, got.sheet.attack.width, got.nodes.some((n: any) => n.name.startsWith('Proovikompanii'))]).toEqual(['motor', 700, true]);
+    // pilt: jagu lahti, ühine varustus võitlejatele, siis jaoülemale kuulipilduja ja laskurile auto samas reas
+    await page.locator('.tree .k-plt .nm').first().evaluate((e: HTMLElement) => e.click());
+    await page.locator('#orgPic .ugrid [data-deal]').first().click();
+    const squad = page.locator('#orgPic .ugrid .ucard').first(), chips = (n: number) => squad.locator('.man').nth(n).locator('button .chip').allTextContents();
+    expect([await chips(0), (await chips(7)).includes('MT-LB')]).toEqual([['AK-74M'], true]);
+    await squad.locator('.man').nth(0).locator('button').first().click(); await squad.locator('[data-man="wpn"]').selectOption('c:pkm');
+    await squad.locator('.man').nth(5).locator('button').first().click(); await squad.locator('[data-man="veh"]').selectOption('c:kamaz');
+    expect(await chips(0)).toEqual(['AK-74M', 'PKM']); expect(await chips(5)).toContain('KamAZ/Ural');
+    expect(await faults()).toEqual([]); await shot('pilt');
+    await act('save').click(); await expect.poll(async () => JSON.stringify((await (await ctx.request.post(`${base}/api/org/templates/get`, { data: { id: tpl.id } })).json()).nodes.filter((n: any) => n.kind === 'pos' && n.kit?.veh.length).map((n: any) => n.kit.veh[0].key))).toBe('["kamaz","mtlb"]');
     // kasutuselevõtt asendab ainult punaste struktuuri, teine vajutus kinnitab
     await act('live').click(); await act('live').click();
     await expect.poll(async () => (await (await ctx.request.get(`${base}/api/org`)).json()).nodes.some((n: any) => n.side === 'r' && n.name.startsWith('Proovikompanii'))).toBe(true);
@@ -1575,7 +1588,8 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await press('[data-gldel]'); await press('[data-ask="yes"]'); await expect.poll(names).toEqual(sorted.filter((n) => !n.startsWith(ours)));
     expect((await plans()).map((p) => p.name)).toContain('Plaan mängust');
     await page.evaluate(() => { for (const d of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) d.close(); });
-    await sec('#fRes'); await first(); await expect.poll(() => page.locator('.gl-pane h3').count()).toBe(1);
+    // teiste testide pooleli mängud samas serveris võivad vahepeal lõppeda ja nimekirja esimeseks tõusta: valitakse enda mäng nime järgi
+    await sec('#fRes'); await page.waitForSelector('.gl-pick'); await page.locator('.gl-pick', { hasText: `Õppus ${width}` }).first().evaluate((e: HTMLElement) => e.click()); await expect.poll(() => page.locator('.gl-pane h3').textContent()).toContain(`Õppus ${width}`);
     const game = (await page.locator('.gl-pane h3').textContent())!; await press('[data-ad]'); await press('[data-ask="yes"]');
     await expect.poll(async () => (await (await ctx.request.get(`${base}/api/results`)).json()).results.map((r: any) => r.name)).not.toContain(game);
     expect(errors).toEqual([]);

@@ -43,10 +43,8 @@ import { renderAnalysis, type AnalysisKey, type Situation } from './analysis';
 import { nextQuick, quickFrame, quickPlanHtml, quickPlayHtml, type QuickRows } from './quickbar';
 import { openOrgEditor } from './orgedit';
 import { pickRole, roleBarHtml, roleLine } from './rolepick';
-import { openTacticEditor } from './tacticedit';
-import { enemySheet, loadEnemies, openEnemyEditor, ownTactics } from './enemyedit';
+import { enemySheet, loadEnemies, ownTactics } from './enemyedit';
 import { openLink } from './link';
-import { codeHtml, infoCode } from './labels';
 import { assistUrgent, renderAssist, type AssistState } from './adviser';
 import { battleTodo, planTips, planTodo, tomTodo } from './nextstep';
 import { applyRelief, loadOwnMaps } from './relief';
@@ -64,7 +62,8 @@ import { sheetHtml, type SheetKind } from './sheets';
 import { timeLines } from './timelines';
 import { loadOrder, phaseLines, samePts, storeOrder, type OrderClip } from './orderclip';
 import { timelineHtml } from './timeline';
-import { areaWaitHtml, arrangeGroup, arrangedText, frontMark, keepShape, matesOf, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown, waitsArea } from './group';
+import { areaWaitHtml, arrangeGroup, arrangedText, frontMark, keepShape, matesOf, placeStructure, placeTemplate, structureHtml, structureOptions, structureShown, waitsArea, withCrewRides } from './group';
+import { shortName } from './orgpic';
 import { countUse, frequent, type FreqTab } from './freqsym';
 import { Picker, adding, farEnough, inside } from './picker';
 import { DirRing, type RingKind, type RingState } from './dirring';
@@ -856,7 +855,7 @@ function putSpare(ll: LngLat) {
   const { key, side } = sitPut!, id = key.slice(2);
   sitPut = null;
   if (key.startsWith('s:')) store.change((p) => { const f = p.features.find((x) => x.id === id); if (f?.kind === 'symbol') { delete f.reserve; f.pos = ll; } });
-  else store.change((p) => { p.features.push(...nodeSymbols(orgNodes(), unplaced(side).free, id, side, p.activeLayer, ll).map((f) => ({ ...f, ...estimated(f.aff, sideNow(p)) }))); });
+  else store.change((p) => { p.features.push(...withCrewRides(orgNodes(), nodeSymbols(orgNodes(), unplaced(side).free, id, side, p.activeLayer, ll), side, p.activeLayer).map((f) => ({ ...f, ...estimated(f.aff, sideNow(p)) }))); });
   if (isNarrow()) togglePanel('left', true);
 }
 $('left').addEventListener('change', (e) => {
@@ -1708,23 +1707,23 @@ function renderOrg(body: HTMLElement) {
   const tree = (parent: string | null, s: Side): string => {
     const kids = nodes.filter((n) => n.side === s && n.parent === parent && n.kind !== 'pos').sort((a, b) => a.sort - b.sort);
     // varustus (masinad, relvad, kaugused ja mõju) on kõigile näha oma poole üksuste juures
-    const kit = (n: OrgNode) => (n.kit ? `<details class="kitbox"><summary>${esc(t('kitTitle'))}</summary>${kitTableHtml(n.kit, esc)}</details>` : '');
+    const kit = (n: OrgNode) => {
+      const men = nodes.filter((x) => x.parent === n.id && x.kind === 'pos' && x.kit).sort((a, b) => a.sort - b.sort).map((x) => `<p class="small">${esc(x.name)}: ${esc([...x.kit!.wpn, ...x.kit!.veh].map(shortName).join(', '))}</p>`).join('');
+      return n.kit || men ? `<details class="kitbox"><summary>${esc(t('kitTitle'))}</summary>${n.kit ? kitTableHtml(n.kit, esc) : ''}${men}</details>` : '';
+    };
     return kids.length ? `<ul>${kids.map((n) => { const sub = tree(n.id, s); return `<li>${sub ? `<details ${n.kind === 'sqd' || n.kind === 'half' || n.kind === 'plt' ? '' : 'open'}><summary>${esc(n.name)}</summary>${kit(n)}${sub}</details>` : esc(n.name) + kit(n)}</li>`; }).join('')}</ul>` : '';
   };
-  body.innerHTML = `<button id="oEdit" class="wide" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t(currentUser()?.admin ? 'oeTitle' : 'switchRole'))}</button>
-    ${role?.kind === 'admin' && !session ? `<button id="oTac" class="wide" ${mode === 'play' ? 'disabled' : ''}>${esc(t('tacTitle'))}</button>${tacticPick ? `<p class="small">${esc(t('tacClick').replace('{t}', tacticPick.tactic.name))}</p>` : ''}
-      <button id="oEnemy" class="wide" ${mode === 'play' ? 'disabled' : ''}>${codeHtml(infoCode('enemy'))}${esc(t('enBtn'))}</button>` : ''}
+  // admin muudab struktuuri, relvastust ja taktikat halduse lehel (haldus.ts), nupp on menüü ülaservas
+  body.innerHTML = `${currentUser()?.admin ? '' : `<button id="oEdit" class="wide" ${mode === 'play' || session ? 'disabled' : ''}>${esc(t('switchRole'))}</button>`}
+    ${tacticPick ? `<p class="small">${esc(t('tacClick').replace('{t}', tacticPick.tactic.name))}</p>` : ''}
     ${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => `<h4 class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</h4><div class="orgt">${tree(null, s)}</div>`).join('')}`;
-  $('oEdit').onclick = () => (currentUser()?.admin ? void openOrgEditor(esc, (n) => { setOrg(n); renderAll(); }, toast, side ?? 'b') : showLobby());
-  const tac = document.getElementById('oTac');
-  if (tac) tac.onclick = openTactics;
-  const foe = document.getElementById('oEnemy');
-  if (foe) foe.onclick = openEnemy;
+  const sw = document.getElementById('oEdit');
+  if (sw) sw.onclick = () => showLobby();
 }
 /** Tüüpüksused ja varem salvestatud struktuurid (forces.ts). */
 function renderTemplates(body: HTMLElement) {
   if (session) { body.innerHTML = `<p class="small">${esc(t('lockedInGame'))}</p>`; return; }
-  body.innerHTML = forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force' && !tacticPick, admin: currentRole()?.kind === 'admin', coys: isEnemyKey(forcePick.key) ? enemySheet(forcePick.key).structure.coys : 3, saved: templates });
+  body.innerHTML = forcesHtml(esc, { sides: forceSides(), plan: mode === 'plan', placing: tool === 'force' && !tacticPick, coys: isEnemyKey(forcePick.key) ? enemySheet(forcePick.key).structure.coys : 3 });
   bindForces(body);
 }
 /** R1. Relvastuse tabel üksuse liigi kaupa (armsview.ts). Muuta tohib see, kes määrab mängu reeglid; mängu ajal on see lugemiseks. */
@@ -1755,14 +1754,12 @@ function renderKits(body: HTMLElement) {
   body.innerHTML = `${(['b', 'r'] as Side[]).filter((s) => !side || s === side).map((s) => {
     const kit = sumKits(orgNodes().filter((n) => n.side === s).map((n) => n.kit));
     return `<h4 class="s-${s}">${esc(t(s === 'b' ? 'sideB' : 'sideR'))}</h4>${kit.veh.length + kit.wpn.length ? kitTableHtml(kit, esc) : `<p class="small">${esc(t('kitsNone'))}</p>`}`;
-  }).join('')}${currentUser()?.admin ? `<button id="kEdit" class="wide" ${session ? 'disabled' : ''}>${esc(t('kitsEdit'))}</button>` : ''}`;
-  const b = document.getElementById('kEdit');
-  if (b) b.onclick = () => void openOrgEditor(esc, (n) => { setOrg(n); renderAll(); }, toast, side ?? 'b');
+  }).join('')}`;
 }
 
-// --- Tüüpüksused ja struktuurimallid (forces.ts) ---
+// --- Tüüpüksused (forces.ts) ---
 
-/** Enda salvestatud struktuurimallid serverist (ainult admin). */
+/** Salvestatud struktuurid serverist uue mängu akna jaoks; neid hallatakse halduse lehel. */
 let templates: SavedTemplate[] | null = null;
 /** Ühises operatsioonis paigutab pool ainult oma üksusi. */
 const forceSides = (): Side[] => { const as = store.plan.op?.as ?? 'a'; return as === 'a' ? ['r', 'b'] : [as]; };
@@ -1780,36 +1777,13 @@ function bindForces(body: HTMLElement) {
     if (tool === 'force' && isNarrow()) togglePanel('right', false);
     renderLeft(); renderFlyout(); renderDraft(); renderRight();
   };
-  if (currentRole()?.kind !== 'admin') return;
-  // mallide nimekiri loetakse serverist üks kord
-  if (!templates) { templates = []; void tplCall('', undefined); }
-  $('fcOrg').onclick = () => void tplCall('apply', { key: forcePick.key, side: forcePick.side }, t('forceOrgDone'));
-  $('fcSave').onclick = () => void tplCall('save', { name: $<HTMLInputElement>('fcName').value, side: forcePick.side }, t('templateSaved'));
-  body.querySelectorAll<HTMLElement>('[data-tpl]').forEach((b) => (b.onclick = () => void tplCall('apply', { id: +b.dataset.tpl!, side: forcePick.side }, t('forceOrgDone'))));
-  // tüüpstruktuuri muutmine: salvestamise järel loetakse mallide nimekiri uuesti
-  const reload = () => void tplCall('', undefined);
-  $('fcTplEdit').onclick = () => { const f = FORCES.find((x) => x.key === forcePick.key)!; void openOrgEditor(esc, reload, toast, 'b', { id: null, key: f.key, name: `${nameOf(f)} (${t('tplCopy')})`.slice(0, 60) }); };
-  body.querySelectorAll<HTMLElement>('[data-tpledit]').forEach((b) => (b.onclick = () => void openOrgEditor(esc, reload, toast, 'b', { id: +b.dataset.tpledit!, name: b.dataset.name ?? '' })));
-  body.querySelectorAll<HTMLElement>('[data-tpldel]').forEach((b) => (b.onclick = () => {
-    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('deleteSure'); return; }
-    void tplCall('delete', { id: +b.dataset.tpldel! });
-  }));
-}
-async function tplCall(act: string, data?: object, done = '') {
-  try {
-    const r = await api<{ templates?: SavedTemplate[]; nodes?: OrgNode[] }>(`/api/org/templates${act ? '/' + act : ''}`, data);
-    if (r.templates) templates = r.templates;
-    if (r.nodes) setOrg(r.nodes);
-    if (done) toast(done);
-  } catch (e) { toast(errText(e)); }
-  renderRight(); renderLeft();
 }
 
 /** Paneb valitud tüüpüksused klõpsatud kohta. Arvuti taktika läheb kaasa, kui mängu seadeid tohib muuta. */
 // --- Taktikalehed (tacticedit.ts): kolonn ja lahingurivi ---
 /** Leht, mille kolonn pannakse järgmise klõpsuga kaardile. */
 let tacticPick: { tactic: Tactic; side: Side } | null = null;
-const openTactics = () => void openTacticEditor({ esc, toast, org: orgNodes(), sides: forceSides(), place: pickColumn });
+/** Leht valitakse halduse vahekaardil. */
 function pickColumn(tactic: Tactic, side: Side) {
   if (!canEdit(store.plan, store.plan.activeLayer)) return toast(t('forceLocked'));
   if (!store.plan.area) return toast(t('needArea'));
@@ -1818,17 +1792,6 @@ function pickColumn(tactic: Tactic, side: Side) {
   toast(t('tacClick').replace('{t}', tactic.name));
   renderLeft(); renderFlyout(); renderDraft(); renderRight();
 }
-
-// --- Vastase leht (enemyedit.ts): struktuur, relvastus ja taktika ---
-const openEnemy = () => void openEnemyEditor({
-  esc, toast, sides: forceSides(), plan: !rulesLock(), onSaved: () => renderRight(),
-  use: async (key, side, org) => {
-    store.change((p) => { Object.assign(p, applyEnemy(p, side, key, enemySheet(key))); });
-    if (org) await tplCall('apply', { key, side });
-    toast(t('enUsed').replace('{s}', t(side === 'b' ? 'sideB' : 'sideR')));
-    renderLeft(); renderRight();
-  },
-});
 
 // --- Halduse leht teises vahekaardis (haldus.ts) ---
 const tabId = Math.random().toString(36).slice(2);
@@ -2434,12 +2397,15 @@ function renderUnitInfo(body: HTMLElement) {
   if (!u || !v || !session) { body.innerHTML = `<p class="small">${esc(t('orderHelp'))}</p>`; return; }
   const own = u.side === v.side || !!v.all;
   const spec = specOf(session.scenario, u.type);
+  // valitud võitleja relv ja sõiduk struktuuri järgi (jao masinal on oma meeskond)
+  const who = own && man?.id === u.id && spec.dismounted ? crewOf(orgNodes(), lookOf(u).org)[man.slot] : undefined;
   const meter = (label: string, val: number, cls: string) => `<div class="meter"><span>${esc(label)}</span><b>${Math.round(val)}%</b><i class="${cls}" style="width:${Math.max(0, Math.min(100, val))}%"></i></div>`;
   morph(body, `
     <div style="text-align:center">${symbolSvg(lookSidc(u), 40)}</div>
     <h3>${esc(u.name || t(`ut_${u.type}`))}</h3>
     ${gameSet.size > 1 ? `<p class="small">${esc(t('selectedN').replace('{n}', String(gameSet.size)))}</p>` : ''}
     ${meter(t('hp'), u.hp, 'hp')}
+    ${who?.kit ? `<p class="small" id="manKit"><b>${esc(who.name)}</b>: ${esc([...who.kit.wpn, ...who.kit.veh].map(shortName).join(', '))}</p>` : ''}
     ${own ? `<p>${men(u)}/${u.strength} ${esc(t('men'))}</p>
       ${meter(t('ammo'), u.ammo ?? 0, 'am')}${u.dos10 === undefined ? '' : `<p class="small">${supplyLines(supplyOf(session.scenario, u)).map(esc).join('<br>')}</p>`}${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
       <p class="small">${esc(t('task'))}: ${esc(unitStatus(u))}</p>
@@ -3927,7 +3893,7 @@ async function openNewGame(op?: GameDraft['op']) {
     all('[data-ngstr]', 'onchange', (x) => { pickStructure(x.dataset.ngstr, x.value); savedNow = null; draw(); });
     all('[data-ngput]', 'onclick', async (x) => { await putTemplate(+x.dataset.ngput, x.dataset.side); savedNow = null; draw(); });
     const tpl = async (act: string, body: object) => { try { templates = (await api<{ templates: SavedTemplate[] }>(`/api/org/templates/${act}`, body)).templates; } catch (e) { toast(errText(e)); } draw(); };
-    const edit = (x: { id: number | null; key?: string; name: string }) => void openOrgEditor(esc, async () => { await load(); draw(); }, toast, 'b', x);
+    const edit = (x: { id: number | null; key?: string; name: string }) => void openOrgEditor(esc, async () => { await load(); draw(); }, toast, x);
     all('#ngStrNew', 'onclick', () => edit({ id: null, key: 'own', name: '' }));
     all('[data-ngedit]', 'onclick', (x) => edit({ id: +x.dataset.ngedit, name: templates!.find((k) => k.id === +x.dataset.ngedit)!.name }));
     all('[data-ngshare]', 'onchange', (x) => void tpl('share', { id: +x.dataset.ngshare, shared: x.checked }));

@@ -1,15 +1,15 @@
 /**
- * KIHT: FRONTEND. Halduse leht eraldi brauseri vahekaardis (haldus.html), ainult adminile: kummagi poole struktuurid ja taktika.
- * Vasakul pool, tüüp ja üksuste puu, paremal valitud üksuse struktuur või tüübi taktika. Mõlemal poolel on samad lehed ja väljad.
+ * KIHT: FRONTEND. Halduse leht eraldi brauseri vahekaardis (haldus.html), ainult adminile: kummagi poole struktuurid, relvastus ja taktika.
+ * Vasakul pool, tüüp ja üksuste puu, paremal struktuur pildina (orgpic.ts) koos valitud üksuse väljadega või tüübi taktika. Mõlemal poolel on samad lehed ja väljad.
  *  - Mängu struktuur: puu, mis praegu kehtib (tabel org).
  *  - Valmis tüüp: puu tuleb koodist (forces.ts), muuta saab taktikat ja vastasel koosseisu arve (tabel enemy_forces). Puu muutmiseks tehakse koopia.
  *  - Koopia ehk salvestatud struktuur: puu on tabelis org_templates, taktika tabelis force_sheets.
  * Plaanid ja mängud hoiavad taktikast koopiat, seega siin muutmine neid ei muuda enne, kui vajutatakse „Kasuta avatud plaanis“.
  */
 import './style.css';
-import { FORCES, defaultEnemy, forceOf, forceOrg, isEnemyKey, orgToSide, sheetSide, type EnemySheet, type OrgNode, type SheetKey, type Side } from '@tkm/engine';
+import { FORCES, RIDE_UNIT, defaultEnemy, enemyTypes, forceOf, forceOrg, isEnemyKey, orgToSide, sheetSide, type EnemySheet, type OrgNode, type SheetKey, type Side, type UnitType } from '@tkm/engine';
 import { api, errText, type Me } from './account';
-import { enemySheet, loadEnemies, sendSheet, setField, setUse, sheetChanged, structureHtml, tacticsHtml } from './enemyedit';
+import { armsHtml, enemySheet, loadEnemies, sendSheet, setField, setUse, sheetChanged, structureHtml, tacticsHtml } from './enemyedit';
 import type { SavedTemplate } from './forces';
 import { info, initHelp } from './help';
 import { t, type Key } from './i18n';
@@ -36,7 +36,9 @@ function toast(s: string) {
 type Pick = string;
 interface Open { pick: Pick; name: string; panel: OrgPanel; /** Taktika; mängu struktuuril puudub. */ sheet: EnemySheet | null; base: SheetKey; /** Kas struktuur või taktika on siin lehel muudetav. */ mine: boolean }
 
-let side: Side = 'b', tab: 'str' | 'tac' = 'str', cur: Open | null = null, dirty = false, sure = '', busy = false;
+/** Kummal poolel struktuur või leht kasutusele läheb: tavaliselt tüübi enda pool, aga sama tüüpi saab mängida ka teisel poolel. */
+let target: Side = 'b';
+let side: Side = 'b', tab: 'str' | 'arms' | 'tac' = 'str', cur: Open | null = null, dirty = false, sure = '', busy = false;
 let saved: SavedTemplate[] = [], maps: MapTab[] = [];
 
 const firstBase = (s: Side): SheetKey => (s === 'b' ? 'own' : 'motor');
@@ -56,7 +58,7 @@ async function load(pick: Pick): Promise<Open> {
 }
 async function go(pick: Pick) {
   busy = true; draw();
-  try { cur = await load(pick); dirty = false; } catch (e) { toast(errText(e)); } finally { busy = false; draw(); }
+  try { cur = await load(pick); dirty = false; target = side; } catch (e) { toast(errText(e)); } finally { busy = false; draw(); }
 }
 
 // --- Vaade ---
@@ -68,11 +70,16 @@ function draw() {
   const item = (pick: Pick, name: string, note = '') => `<button data-p="${esc(pick)}" class="${pick === cur!.pick ? 'on' : ''}" ${busy ? 'disabled' : ''}>${esc(sure === `p:${pick}` ? t('oeDrop') : name)}${note ? ` <small>${esc(note)}</small>` : ''}</button>`;
   const list = savedOf(side);
   const fixed = k === 'key' ? t('halFixed') : !cur.mine ? t('halNotMine') : '';
-  const structure = () => `${key && isEnemyKey(key) && p.root ? structureHtml(esc, key, cur!.sheet!) : ''}
+  const structure = () => `${fixed ? `<p class="note">${esc(fixed)}</p>` : ''}<div class="strcols">${p.picHtml(!fixed && !busy)}
+    <div>${key && isEnemyKey(key) && p.root ? structureHtml(esc, key, cur!.sheet!) : ''}
     ${k === 'tpl' && p.root ? `<label for="halName">${esc(t('tplName'))}</label><input id="halName" maxlength="60" value="${esc(cur!.name)}" ${cur!.mine ? '' : 'disabled'}>` : ''}
-    ${fixed ? `<p class="note">${esc(fixed)}</p>` : ''}<fieldset class="side" ${fixed ? 'disabled' : ''}>${p.toolsHtml()}</fieldset>${p.postsHtml()}`;
+    <fieldset class="side" ${fixed ? 'disabled' : ''}>${p.toolsHtml()}</fieldset>${p.postsHtml()}</div></div>`;
+  const ownNote = () => (cur!.base === 'own' && (k === 'key' ? !sheetChanged('own') : !saved.find((x) => cur!.pick === `tpl:${x.id}`)?.base) ? `<p class="note" id="halOwn">${esc(t('halOwn'))}</p>` : '');
+  /** Liigid, mida tüüp kaardile toob, ja masinad, mis struktuuris lisaks on. */
+  const types = (): UnitType[] => [...new Set([...enemyTypes(cur!.base, cur!.sheet!.structure), ...p.list().flatMap((n) => n.kit?.veh ?? []).flatMap((i) => RIDE_UNIT[i.key ?? ''] ?? [])])];
+  const arms = () => (!cur!.sheet ? `<p class="note">${esc(t('halNoArms'))}</p>` : `<p class="small">${esc(t('halArmsFor'))}</p>${ownNote()}${cur!.mine ? '' : `<p class="note">${esc(t('halNotMine'))}</p>`}<fieldset ${cur!.mine ? '' : 'disabled'}>${armsHtml(esc, cur!.sheet, types())}</fieldset>`);
   const tactics = () => (!cur!.sheet ? `<p class="note">${esc(t('halNoTac'))}</p>` : `<p class="small">${esc(t('halTacFor'))}</p>
-    ${cur!.base === 'own' && (k === 'key' ? !sheetChanged('own') : !saved.find((x) => cur!.pick === `tpl:${x.id}`)?.base) ? `<p class="note" id="halOwn">${esc(t('halOwn'))}</p>` : ''}
+    ${ownNote()}
     ${cur!.mine ? '' : `<p class="note">${esc(t('halNotMine'))}</p>`}<fieldset ${cur!.mine ? '' : 'disabled'}>${tacticsHtml(esc, cur!.base, cur!.sheet, !!key && isEnemyKey(key))}</fieldset>
     <div class="acts">${btn('sheets', t('tacTitle'))}<small>${esc(t('halSheets'))}</small></div>`);
   morph(el, `<header><h1>${esc(t('halTitle'))} ${info('haldus', t('halTitle'))}</h1><span id="halMap" class="small">${esc(here ? t(here.sides.length ? 'halMap' : 'halMapBusy').replace('{n}', here.plan || '–') : t('halNoMap'))}</span><a href="/" target="tkm-kaart">${esc(t('halToMap'))}</a></header>
@@ -83,12 +90,13 @@ function draw() {
         <b>${esc(t('halCopies'))}</b>${list.map((x) => item(`tpl:${x.id}`, x.name, x.base ? (x.mine ? '' : x.by ?? '') : t('halNoSide'))).join('') || `<p class="small">${esc(t('halNone'))}</p>`}</div>
       <div class="acts"><button data-do="all">${esc(t('oeOpen'))}</button><button data-do="none">${esc(t('oeFold'))}</button></div>
       <div class="tree">${p.treeHtml()}</div></nav>
-    <section class="hright"><div class="acts tabs">${(['str', 'tac'] as const).map((x) => `<button data-t="${x}" class="${tab === x ? 'on' : ''}" aria-pressed="${tab === x}">${esc(t(x === 'str' ? 'enStrT' : 'enTacT'))}</button>`).join('')}<b class="hname">${esc(cur.name)}</b></div>
-      <div class="hbody" id="h_${tab}">${tab === 'str' ? structure() : tactics()}</div>
+    <section class="hright"><div class="acts tabs">${(['str', 'arms', 'tac'] as const).map((x) => `<button data-t="${x}" class="${tab === x ? 'on' : ''}" aria-pressed="${tab === x}">${esc(t(({ str: 'enStrT', arms: 'enArmsT', tac: 'enTacT' } as const)[x]))}</button>`).join('')}<b class="hname">${esc(cur.name)}</b></div>
+      <div class="hbody" id="h_${tab}">${tab === 'str' ? structure() : tab === 'arms' ? arms() : tactics()}</div>
       <div class="acts end">${btn('copyAll', t('um_copy'), { off: isDirty() })}
         ${k === 'tpl' && cur.mine ? btn('delAll', t(sure === 'delAll' ? 'deleteSure' : 'del'), { danger: true }) : ''}${key ? btn('reset', t(sure === 'reset' ? 'deleteSure' : 'enReset'), { off: !sheetChanged(key) && !isDirty() }) : ''}
         ${p.undo ? btn('undo', t('undo')) : ''}<span class="grow"></span>
-        ${tab === 'str' && k !== 'live' ? btn('live', t(sure === 'live' ? 'halLiveSure' : 'halToLive')) : ''}${tab === 'tac' && cur.sheet ? btn('use', t('enUse'), { off: !here?.sides.includes(side) }) : ''}
+        ${k !== 'live' ? `<select id="halFor" aria-label="${esc(t('halFor'))}" title="${esc(t('halFor'))}">${(['b', 'r'] as Side[]).map((s) => `<option value="${s}" ${s === target ? 'selected' : ''}>${esc(t(s === 'b' ? 'halForB' : 'halForR'))}</option>`).join('')}</select>` : ''}
+        ${tab === 'str' && k !== 'live' ? btn('live', t(sure === 'live' ? 'halLiveSure' : 'halToLive')) : ''}${tab !== 'str' && cur.sheet ? btn('use', t('enUse'), { off: !here?.sides.includes(target) }) : ''}
         ${btn('save', t('enSave'), { off: !isDirty() || !cur.mine, on: isDirty() })}</div></section></div>`);
 }
 
@@ -140,14 +148,14 @@ async function run(act: string, was: string) {
   } else if (act === 'use') {
     if (isDirty() && c.mine && !(await save())) return;
     const to = maps[0];
-    if (to) link.send({ act: 'use', to: to.id, side, key: c.base, sheet: c.sheet! });
+    if (to) link.send({ act: 'use', to: to.id, side: target, key: c.base, sheet: c.sheet! });
   } else if (act === was) {
     // teine vajutus: kustutamine, vaikeväärtused või struktuuri kasutuselevõtt
     busy = true; draw();
     try {
       if (act === 'delAll') { saved = (await api<{ templates: SavedTemplate[] }>('/api/org/templates/delete', { id: +c.pick.slice(4) })).templates; dirty = false; await go(`key:${firstBase(side)}`); }
       else if (act === 'reset') { await sendSheet('reset', key!); await go(c.pick); toast(t('enResetDone')); }
-      else if (act === 'live') { if (isDirty() && c.mine && !(await save())) return; await api('/api/org/templates/apply', { ...(key ? { key } : { id: +c.pick.slice(4) }), side }); toast(t('forceOrgDone')); }
+      else if (act === 'live') { if (isDirty() && c.mine && !(await save())) return; await api('/api/org/templates/apply', { ...(key ? { key } : { id: +c.pick.slice(4) }), side: target }); toast(t('forceOrgDone')); }
       link.send({ act: 'saved' });
     } catch (e) { toast(errText(e)); } finally { busy = false; }
   } else sure = act;
@@ -183,6 +191,7 @@ el.addEventListener('change', (e) => {
   const x = e.target as HTMLInputElement, c = cur;
   if (!c) return;
   sure = ''; c.panel.calm();
+  if (x.id === 'halFor') { target = x.value as Side; return draw(); }
   if (x.dataset.k) {
     c.sheet = setField(c.base, c.sheet!, x.dataset.k, x.value); dirty = true;
     if (x.dataset.k.startsWith('structure.')) c.panel.replace(roodNames(forceOrg(forceOf(c.base)!, side, c.sheet)));
