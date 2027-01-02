@@ -10,7 +10,8 @@ export function morph(el: Element, html: string) {
 }
 
 function sync(cur: Node, next: Node) {
-  const a = [...cur.childNodes], b = [...next.childNodes];
+  // i-tähed lisab väljadele fieldhelp.ts: võrdlusest jäävad need välja
+  const a = [...cur.childNodes].filter((x) => !(x instanceof Element && x.hasAttribute('data-auto'))), b = [...next.childNodes];
   b.forEach((n, i) => {
     const o = a[i];
     if (!o) { cur.appendChild(n); return; }

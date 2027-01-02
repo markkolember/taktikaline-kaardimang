@@ -1,6 +1,6 @@
 /**
- * KIHT: FRONTEND. Raskesti läbitav maastik (B5): veetõkked ja soo samast ruudustikust, mille järgi mäng liikumist arvutab.
- * Ruudustik soodel ja rabadel vahet ei tee, mõlemad on „soo“.
+ * KIHT: FRONTEND. Raskesti läbitav maastik (D0.6): veetõkked ja soo samast ruudustikust, mille järgi mäng liikumist arvutab.
+ * Raba on soost eraldi alal, mille maastik loeti koos ETAK-i märgaladega (bogs.ts); vanemal alal on mõlemad „soo“.
  */
 import { Terrain, type TerrainGrid } from '@tkm/engine';
 import type { ObstacleGraphic } from './plan';
@@ -11,6 +11,7 @@ export const OB_SHORT: Record<ObstacleGraphic, string> = { ob_water: 'Veetõke',
 const FILL: Record<number, [number[], number[]]> = {
   [Terrain.water]: [[21, 101, 216, 120], [8, 52, 130, 230]],
   [Terrain.swamp]: [[154, 63, 160, 90], [100, 30, 110, 230]],
+  [Terrain.bog]: [[138, 100, 20, 90], [96, 66, 8, 230]],
 };
 
 /** Pildi pikslid: `scale` pikslit lahtri kohta, et viirutus oleks näha. Muu maastik on läbipaistev. */

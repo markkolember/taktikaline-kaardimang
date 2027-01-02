@@ -3,7 +3,8 @@ import {
   type FireOutcome, type OrderEntry, type PlanAct, type PlanStep, type Pt, type Replay, type Role, type Scenario, type Side, type UnitOutcome,
 } from '@tkm/engine';
 import { SHELL_NAME } from './orders';
-import { api } from './account';
+import { reportLevel } from './reports';
+import { api, currentRole } from './account';
 import { t, type Key } from './i18n';
 import { esc } from './orderbook';
 import type { Session } from './session';
@@ -90,6 +91,8 @@ export class ReplaySession implements Session {
     const to = dir > 0 ? ts.find((x) => x > this.t + 1) ?? this.end : [...ts].reverse().find((x) => x < this.t - 1) ?? 0;
     this.seek(to);
   }
+  /** Kerib minuti tagasi või edasi. Planeerimise ajal liigub ühe sammu, algusest tagasi viib planeerimisse. */
+  skip(dir: 1 | -1) { if (this.step !== null || (dir < 0 && this.t < 1)) this.jumpKey(dir); else this.seek(this.t + dir * 60); }
   watch(who: Who) { this.who = who; this.side = who === 'r' ? 'r' : 'b'; this.emit(); }
 
   order() { /* salvestises käske ei anta */ }
@@ -128,7 +131,7 @@ export class ReplaySession implements Session {
 
 /** Laeb salvestise serverist. Server annab selle ainult osalejale või adminile ja alles pärast mängu lõppu. */
 export async function loadReplay(code: string): Promise<ReplaySession> {
-  const r = await api<any>('/api/aar', { code });
+  const r = await api<any>('/api/aar', { code, role: currentRole() });
   return new ReplaySession({ scenario: parseScenario(r.head.scenario), ai: r.head.ai ?? [], command: r.head.command, frames: r.frames, plan: r.head.plan ?? [], hide: r.head.hide, over: { winner: r.info.winner ?? null, reason: r.info.reason } }, r.name, code);
 }
 
@@ -148,7 +151,7 @@ export function watchHtml(s: ReplaySession, speed: number): string {
 export function commandHtml(s: ReplaySession): string {
   return Object.entries(s.replay.command ?? {}).map(([side, c]) => `<div class="card"><b class="s-${side}">${esc(t(side === 'b' ? 'sideB' : 'sideR'))}: ${esc(COURSE_TEXT[c.coa]?.name ?? c.coa)}</b>
     <p>${esc(c.why)}</p>
-    <p class="small">${esc(t(c.by === 'ollama' ? 'cmdByModel' : 'cmdByRules'))}${c.model ? ` (${esc(c.model)})` : ''}. ${esc(t('aiLevel'))}: ${esc(t(`ai_${c.level}` as Key).toLowerCase())}.</p></div>`).join('');
+    <p class="small">${esc(t(c.by === 'ollama' ? 'cmdByModel' : c.by === 'learned' ? 'cmdByLearned' : 'cmdByRules'))}${c.model ? ` (${esc(c.model)})` : ''}. ${esc(t('aiLevel'))}: ${esc(t(`ai_${c.level}` as Key).toLowerCase())}.</p></div>`).join('');
 }
 
 /** Iga üksuse kohta: kas jõudis plaanitud kohta, kui kaugele marsruudist kaldus ja mitu meest alles jäi. */
@@ -195,18 +198,19 @@ export function planStepsHtml(s: ReplaySession): string {
     <b class="s-${p.side}">${esc(p.by || t(p.side === 'b' ? 'sideB' : 'sideR'))}</b> <span class="small">${esc(t(`tom_${p.phase}` as Key))}</span>${p.acts.map((a) => `<p>${esc(actText(a)).replace(/\n/g, '<br>')}</p>`).join('')}</div>` : '')).join('')}`;
 }
 
-function orderText(x: OrderEntry, s: ReplaySession): string {
-  const o = x.o, f = s.replay.frames[frameAt(s.replay, x.t)]?.u.find((u) => u[0] === o.unitId);
+/** Käsk sõnadega. `f` on üksuse kaader käsu andmise hetkel: sellest tuleb kaugus. */
+export function orderText(x: OrderEntry, sc: Scenario, f?: Replay['frames'][number]['u'][number]): string {
+  const o = x.o;
   const far = 'to' in o && f ? `, ${Math.round(Math.hypot(o.to[0] - f[1], o.to[1] - f[2]))} m` : '';
   switch (o.kind) {
-    case 'move': return t(o.append ? 'waypoint' : 'move') + far;
+    case 'move': return t(o.drop ? 'dropoff' : o.append ? 'waypoint' : 'move') + far;
     case 'mission': return `${t('mission')}: ${t(`ms_${o.mission}`).toLowerCase()}${far}`;
     case 'roe': return t(`roe_${o.roe}`);
     case 'pace': return `${t('og_pace')}: ${t(`pace_${o.pace}`).toLowerCase()}`;
     case 'mode': return `${t('og_mode')}: ${t(`mode_${o.mode}`).toLowerCase()}`;
     case 'dig': return `${t('og_dig')}: ${t(`dig_${o.level}`).toLowerCase()}`;
     case 'fire': return `${t('oFire')} (${t(SHELL_NAME[o.shell]).toLowerCase()})${far}`;
-    case 'fireTask': return `${t('oFireTask')}: ${(['ab', 'ar', 'b', 'r'] as const).flatMap((k) => s.scenario.briefs?.[k]?.fires ?? []).find((z) => z.id === o.task)?.name ?? ''}`;
+    case 'fireTask': return `${t('oFireTask')}: ${(['ab', 'ar', 'b', 'r'] as const).flatMap((k) => sc.briefs?.[k]?.fires ?? []).find((z) => z.id === o.task)?.name ?? ''}`;
     case 'fpv': return t('droneFpv') + far;
     case 'isr': return t('droneIsr') + far;
     default: return t(({ drop: 'droneDrop', mount: 'mount', dismount: 'dismount', stop: 'stop', smoke: 'smoke', post: 'oPost', look: 'lookDir', split: 'oSplit', merge: 'oMerge' } as const)[o.kind]);
@@ -214,13 +218,13 @@ function orderText(x: OrderEntry, s: ReplaySession): string {
 }
 export function ordersLogHtml(s: ReplaySession, clock: (sec: number) => string): string {
   const list = replayOrders(s.replay, s.who);
-  return list.length ? list.map((x) => `<div class="card"><button class="lnk" data-at="${x.t}">${clock(x.t)}</button> <b class="s-${x.side}">${esc(x.name)}</b> <span class="small">${esc(x.by)}</span><p>${esc(orderText(x, s))}</p></div>`).join('') : `<p class="small">${esc(t('aarOrdersNone'))}</p>`;
+  return list.length ? list.map((x) => `<div class="card"><button class="lnk" data-at="${x.t}">${clock(x.t)}</button> <b class="s-${x.side}">${esc(x.name)}</b> <span class="small">${esc(x.by)}</span><p>${esc(orderText(x, s.scenario, s.replay.frames[frameAt(s.replay, x.t)]?.u.find((u) => u[0] === x.o.unitId)))}</p></div>`).join('') : `<p class="small">${esc(t('aarOrdersNone'))}</p>`;
 }
 
 /** Riba kaardi all: esita, eelmine ja järgmine pöördepunkt, kerimine. */
 export function scrubHtml(s: ReplaySession, paused: boolean, clock: (sec: number) => string): string {
   const pct = (x: number) => `${((x / Math.max(1, s.end)) * 100).toFixed(2)}%`;
   return `<button id="aarPlay" class="on">${esc(t(paused ? 'aarPlay' : 'pause'))}</button><button id="aarPrev" title="${esc(t('aarPrev'))}" aria-label="${esc(t('aarPrev'))}">|◂</button><button id="aarNext" title="${esc(t('aarNext'))}" aria-label="${esc(t('aarNext'))}">▸|</button>
-    <div class="track"><div class="marks">${keyEvents(s.replay, s.who).map((e) => `<i class="${e.code === 'lost' ? 'bad' : e.code === 'captured' ? 'good' : ''}" style="left:${pct(e.t)}"></i>`).join('')}</div>
+    <div class="track"><div class="marks">${keyEvents(s.replay, s.who).map((e) => `<i class="${e.code === 'lost' ? 'bad' : e.code === 'captured' && s.who !== 'all' ? reportLevel(e, s.who) : ''}" style="left:${pct(e.t)}"></i>`).join('')}</div>
     <input type="range" id="aarSeek" min="0" max="${s.end}" step="1" value="${Math.round(s.t)}" aria-label="${esc(t('aarSeek'))}"></div><b>${s.step !== null ? `${esc(t('aarPlanNow'))} ${mmss(s.plan[s.step].t)}` : clock(s.t)}</b>`;
 }

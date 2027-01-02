@@ -86,7 +86,8 @@ describe('soomuk otsetule all', () => {
   it('CV90 on MT-LB-st lahingus tugevam', () => {
     const g = createGame(scenario([unit('cv', 'b', 'cv90', 1000, 1000), unit('mt', 'r', 'mtlb', 1700, 1000)]));
     run(g, 900);
-    expect(g.units.map((u) => u.id)).toEqual(['cv']);
+    // hävinud masina juht võib jalgsi ellu jääda
+    expect(g.units.filter((u) => !u.part?.crew).map((u) => u.id)).toEqual(['cv']);
   });
 });
 
@@ -142,7 +143,8 @@ describe('arvutivastase taktika', () => {
     const main = g.units.filter((u) => u.type === 'mtlb' && !g.staff!.r!.second.includes(u.id));
     expect(Math.min(...main.map((u) => u.x))).toBeGreaterThan(4500);
     expect(g.units.some((u) => u.cargo?.length)).toBe(true);
-    expect(g.staff!.r!.second.length).toBe(6);
+    // kolmanda rühma 3 jagu, 3 masinat ja AGS
+    expect(g.staff!.r!.second.length).toBe(7);
     expect(g.staff!.r!.committed).toBe(false);
   });
 

@@ -16,7 +16,7 @@ export function armsHtml(arms: ArmsSet | undefined, used: UnitType[], can: boole
   const types = [...new Set(used)].filter((x) => x !== 'boat');
   if (!types.length) return '';
   // otsetulel mõõdetakse päevanormi minutites ja lõhkemise kõrgust ei ole
-  const label = (type: UnitType, k: keyof Arms) => t(`arm_${k}${(k === 'dug' || k === 'norm') && !UNITS[type].indirect ? 'D' : ''}` as Key);
+  const label = (type: UnitType, k: keyof Arms) => t(`arm_${k}${(k === 'dug' || k === 'norm' || k === 'range') && !UNITS[type].indirect ? 'D' : ''}` as Key);
   const cell = (type: UnitType, k: keyof Arms) => `<label class="f">${codeHtml(infoCode(`arm.${k}`))}${esc(label(type, k))}${info(`arm.${k}`, label(type, k))}<input type="number" min="0" data-arm="${type}" data-k="${k}" value="${armsOf({ arms }, type)[k]}" placeholder="${defaultArms(type)[k]}" ${can ? '' : 'disabled'}></label>`;
   return `<p class="small">${esc(t('armsHelp'))}</p>
     ${types.map((type) => `<details class="card" data-armt="${type}" ${open.has(type) ? 'open' : ''}><summary><b>${esc(t(`ut_${type}`))}</b>${arms?.[type] ? ' •' : ''}</summary><div class="two">${armsKeys(type).map((k) => cell(type, k)).join('')}</div></details>`).join('')}`;

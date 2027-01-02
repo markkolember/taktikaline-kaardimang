@@ -345,6 +345,24 @@ describe('masina peale ja maha', () => {
     await a.wait((m) => a.inbox.indexOf(m) >= n && m.t === 'state' && m.view.units.some((u) => u.id === 'b1'));
     a.ws.close(); b.ws.close();
   });
+  it('kindla masina peale minek ja „sõida siia ja jalastu“ jõuavad mängu', async () => {
+    const a = client('alice');
+    await a.open;
+    const units: Scenario['units'] = [
+      { id: 'b1', side: 'b', type: 'inf', name: 'Jagu', x: 300, y: 300, route: [], org: 'b.1.1.1' },
+      { id: 'lahim', side: 'b', type: 'man', name: 'Lähim', x: 310, y: 300, route: [], org: 'b.1.1.2' },
+      { id: 'v1', side: 'b', type: 'man', name: 'MAN', x: 350, y: 300, route: [], org: 'b.1.1.1', bags: true },
+      { id: 'r1', side: 'r', type: 'rec', name: 'Luure', x: 4900, y: 2900, route: [], roe: 'hold' },
+    ];
+    a.send({ t: 'create', scenario: serializeScenario({ ...scenario, id: 's3', units }), role: { kind: 'side', side: 'b', node: 'b' } });
+    await a.wait((m) => m.t === 'created');
+    const car = (m: ServerMsg) => (m.t === 'state' ? m.view.units.find((u) => u.id === 'v1') : undefined);
+    a.send({ t: 'order', order: { kind: 'mount', unitId: 'b1', on: 'v1' } });
+    await a.wait((m) => !!car(m)?.cargo?.length && !!car(m)?.bags);
+    a.send({ t: 'order', order: { kind: 'move', unitId: 'v1', to: [800, 300], drop: true } });
+    await a.wait((m) => car(m)?.drop === true);
+    a.ws.close();
+  });
 });
 
 describe('mängu salvestamine', () => {

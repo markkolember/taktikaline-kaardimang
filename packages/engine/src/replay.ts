@@ -4,6 +4,7 @@ import { CONTACT_TTL, createGame, heardBy, ownDamage, totalScore, visibleTo, typ
 import { UNITS } from './units.js';
 import { firesOf, scenarioForSide } from './brief.js';
 import { distToLine, isWork, shelterAt } from './works.js';
+import { holdRoutes } from './commander.js';
 import { rootOf } from './teams.js';
 import { allUnits } from './transport.js';
 import { DRONE_HEARD } from './drones.js';
@@ -17,8 +18,10 @@ import type { PlanStep } from './planlog.js';
 // --- Salvestise kuju: lühikesed massiivid, sest kaadreid on sadu ---
 
 /** Üksuse püsiandmed. Lisatakse kaadrisse siis, kui üksus ilmub või tema nimi muutub (jao jagunemine). */
-export interface UnitMeta { id: string; side: Side; type: UnitType; name: string; strength: number; part?: TeamPart }
+export interface UnitMeta { id: string; side: Side; type: UnitType; name: string; strength: number; part?: TeamPart; drivers?: number[] }
 const FIRING = 1, SHELTER = 2, AUTO = 4, RIDING = 8;
+/** Kas üksust juhtis kaadri ajal arvuti. */
+export const isAuto = (flags: number) => !!(flags & AUTO);
 /** Mängija antud käsk: millal, kes, millisele üksusele ja mida. Arvuti käske siin ei ole. */
 export interface OrderEntry { t: number; side: Side; by: string; name: string; o: Order }
 export interface Frame {
@@ -92,7 +95,7 @@ export function record(rec: Recorder, g: GameState): boolean {
     const key = `${u.name}|${u.strength}|${u.part?.letter ?? ''}`;
     if (rec.names[u.id] === key) continue;
     rec.names[u.id] = key;
-    m.push({ id: u.id, side: u.side, type: u.type, name: u.name, strength: u.strength!, ...(u.part ? { part: u.part } : {}) });
+    m.push({ id: u.id, side: u.side, type: u.type, name: u.name, strength: u.strength!, ...(u.part ? { part: u.part } : {}), ...(u.drivers ? { drivers: u.drivers } : {}) });
   }
   // masina peal olija on kaadris masina asukohas, aga kaardil teda eraldi ei näidata
   const rides = new Map(g.units.flatMap((v) => (v.cargo ?? []).map((c) => [c.id, v] as const)));
@@ -209,10 +212,12 @@ export function gameAt(r: Replay, t: number, ai: Side[]): GameState {
     const m = meta.get(id), root = m && plan.get(rootOf({ id, part: m.part }));
     if (!m || !root) return [];
     gone.delete(root.id);
+    const { fallTo: _fallTo, drivers, ...base } = root;
     const passed = r.frames.slice(0, i + 1).flatMap((k) => k.u.filter((u) => u[0] === id)), p = r.scenario.units.find((u) => u.id === root.id)!;
     const next = p.route.reduce((n, q, k) => (k === n && passed.some((u) => Math.hypot(u[1] - q[0], u[2] - q[1]) <= REACHED_M) ? n + 1 : n), 0);
-    return [{ ...structuredClone(root), id, name: m.name, strength: m.strength, ...(m.part ? { part: m.part } : {}), x, y, hp, supp, ammo, dug: dug / 100, route: structuredClone(p.route.slice(next)) }];
+    return [{ ...structuredClone(base), id, name: m.name, strength: m.strength, ...(m.part ? { part: m.part } : {}), ...(drivers && m.drivers ? { drivers } : {}), x, y, hp, supp, ammo, dug: dug / 100, route: structuredClone(p.route.slice(next)) }];
   });
+  holdRoutes(g);
   g.dead = [...gone].map((id) => plan.get(id)!).map((u) => ({ id: u.id, side: u.side, type: u.type, name: u.name, t: f.t, strength: u.strength! }));
   g.control = { ...g.control, ...f.c };
   g.score = { b: f.p[0], r: f.p[1] };
@@ -299,7 +304,7 @@ export function planOutcome(r: Replay, side: Side): UnitOutcome[] {
     const men = last.u.filter((x) => mine(x[0])).reduce((n, x) => n + Math.ceil(((meta.get(x[0])?.strength ?? 0) * x[3]) / 100), 0);
     return {
       id: u.id, name: u.name, side, type: u.type, planned: u.route.length > 0, off: Math.round(off), offAt, arrived, closest: Math.round(closest),
-      men, of: u.strength ?? UNITS[u.type].strength, lostAt,
+      men, of: (u.strength ?? UNITS[u.type].strength) - (meta.get(u.id)?.drivers?.length ?? 0), lostAt,
     };
   });
 }

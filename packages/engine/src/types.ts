@@ -2,14 +2,15 @@ import type { Post } from './formation.js';
 import type { BriefText } from './brief.js';
 import type { ColumnState } from './column.js';
 import type { Tactic } from './tactics.js';
+import type { SheetKey, EnemySheet, Land } from './enemy.js';
 
 /** Pool: sinine (b) või punane (r). */
 export type Side = 'b' | 'r';
 export const otherSide = (s: Side): Side => (s === 'b' ? 'r' : 'b');
 
 export type UnitType = 'inf' | 'mech' | 'rec' | 'mor' | 'boat'
-  // soomustehnika ja veokid: meie poole Pasi, CV90 ja Sisu, vastase MT-LB, BMD-2 ja BRDM-2
-  | 'pasi' | 'cv90' | 'sisu' | 'mtlb' | 'bmd2' | 'brdm'
+  // soomustehnika ja veokid: meie poole Pasi, CV90, Sisu ja MAN, vastase MT-LB, BMD-2 ja BRDM-2
+  | 'pasi' | 'cv90' | 'sisu' | 'man' | 'mtlb' | 'bmd2' | 'brdm'
   // iseliikuv kaudtuli: 120 mm 2S9 Nona, 152/155 mm haubits ja reaktiivsuurtükk
   | 'nona' | 'spg' | 'mlrs'
   // tank, pioneerid ja kerge (81 mm) miinipilduja
@@ -18,8 +19,8 @@ export type UnitType = 'inf' | 'mech' | 'rec' | 'mor' | 'boat'
   | 'ags';
 
 /** Mille järgi arvutivastane tegutseb: üldine, motolaskurid (tuli ja kaks ešeloni) või õhudessant (tiivalt ja kiiresti) või admini taktikaleht (tactics.ts). */
-export type Doctrine = 'general' | 'motor' | 'airborne' | 'custom';
-export const DOCTRINES: Doctrine[] = ['general', 'motor', 'airborne', 'custom'];
+export type Doctrine = 'general' | 'motor' | 'airborne' | 'own' | 'custom';
+export const DOCTRINES: Doctrine[] = ['general', 'motor', 'airborne', 'own', 'custom'];
 
 /** Tulereeglid. */
 export type Roe = 'free' | 'return' | 'hold';
@@ -36,11 +37,18 @@ export const MODES: Mode[] = ['manual', 'defend', 'attack', 'recon'];
 export type AiLevel = 'easy' | 'normal' | 'hard';
 export const AI_LEVELS: AiLevel[] = ['easy', 'normal', 'hard'];
 
+/**
+ * Mille järgi arvuti juhitav pool tegutseb: `sheet` = ainult tüüptaktika ja kaardile pandud tüüpskeem, `ai` = variandi valib arvuti ülem
+ * (koos õpituga) ja tüüptaktikat ei järgita, `both` = ülem valib variandi ja üksused teevad seda tüüptaktika järgi (vaikimisi).
+ */
+export type AiMode = 'both' | 'sheet' | 'ai';
+export const AI_MODES: AiMode[] = ['both', 'sheet', 'ai'];
+
 /** Tegevusvariant, mille arvuti juhitav pool lahinguks valib (vt commander.ts). */
 export type CourseId = 'attack' | 'flank_left' | 'flank_right' | 'delay' | 'defend';
 export const COURSES: CourseId[] = ['attack', 'flank_left', 'flank_right', 'delay', 'defend'];
 /** Arvuti juhitava poole valitud variant ja põhjendus. Vastaspool näeb seda alles järelarutelus. */
-export interface Command { coa: CourseId; why: string; by: 'rules' | 'ollama'; model?: string; level: AiLevel }
+export interface Command { coa: CourseId; why: string; /** 'learned' = reeglite valikut muutis varasematest mängudest õpitu (learn.ts). */ by: 'rules' | 'learned' | 'ollama'; model?: string; level: AiLevel; /** Üksused jäävad kaitses oma algkohtadele (tüüpskeemi järgi), mitte ei kogune eesmärgile. */ stay?: true }
 /** Kaudtule laskemoon: kildmürsk või suits. */
 export type Shell = 'he' | 'air' | 'smoke';
 export const parseShell = (x: unknown): Shell => (x === 'smoke' || x === 'air' ? x : 'he');
@@ -109,7 +117,17 @@ export interface UnitPlan {
   drones?: DroneKit;
   /** Koosseis ametikohtade kaupa (kaardil võitlejateks jagamiseks). */
   roster?: string[];
+  /** Võitlejate relvad koosseisu järjekorras (guns.ts). Puudub = jagu laseb nagu oma liigi tavaline üksus. */
+  guns?: SquadGuns;
+  /** Veoauto kindlustus: liivakotid vähendavad peal olijate kaotusi varitsuses (drill.ts). */
+  bags?: true;
 }
+
+/** Ühe võitleja relv: tuleosa (automaat = 1), tema ametikoha tavaline osa, relva optimaalne kaugus ja tankitõrje kaugus (0 = ei ole), meetrites.
+ *  `max`: kaugemal see relv ei loe (püstol); puudub, kui relv laseb jao tavalise kauguseni. */
+export interface Gun { fire: number; norm: number; reach: number; anti: number; max?: number }
+/** `shared`: jao ühises varustuses on tankitõrjerelv. */
+export interface SquadGuns { men: Gun[]; shared?: true }
 
 export interface Objective {
   id: string;
@@ -130,6 +148,8 @@ export interface Graphic {
   est?: Side;
   /** Kõrgema ülema käsuga ülevalt määratud märk. */
   up?: true;
+  /** Kelle käsuga see määrati: 1 aste kõrgem ülem (nt „1k kü“). */
+  by?: string;
   /** Kes vastutusala sees vastutab. */
   resp?: string;
   /** Kes vastutab teisel pool piiri. */
@@ -150,8 +170,13 @@ export interface TerrainGrid {
   cell: number;
   /** Maastikuklass iga raku kohta (vt Terrain). */
   data: Uint8Array;
+  /** Mänguala kuju meetrites ja päris maastik selle all (area.ts withRing). Puudub, kui ala on terve ristkülik. Maastiku faili ei salvestata. */
+  ring?: Pt[];
+  land?: Uint8Array;
   /** Maapinna kõrgus meetrites hõredamal ruudustikul (vt elevation.ts). Puudub vanemates plaanides: siis on maa tasane. */
   elev?: Float32Array;
+  /** Selles mängus muudetud kiiruse kordajad maastikuklassi järgi (enemy.ts withGo). Faili ei salvestata. */
+  go?: Partial<Record<UnitType, readonly number[]>>;
 }
 
 /** Maastik failis ja andmebaasis: klassid ja kõrgused kokku pakitud. */
@@ -216,6 +241,12 @@ export interface Brief {
   timeline: TimelineItem[];
   /** FPV ja ISR droonide plaan: kõik väljad on vaba tekst. */
   drones?: DroneTask[];
+  /** Kõrgema ülema käsu kihis: selle kirjutas mängija ise ja see on tema ülema märge (nt „1k kü“); tühi, kui ülemat struktuuris ei ole. */
+  by?: string;
+  /** Poole enda kihis: kõrgema ülema käsk, mille mängija ise kirjutas, sest ülem ei ole seda andnud (ühises mängus on ülema kiht mängu juhi oma). */
+  up?: { by: string; text: Partial<Record<BriefText, string>> };
+  /** Mis on nupuga „Emuleeri“ juba minu käsku kopeeritud: allika koht ja selle sisu lühend (emulate.ts). */
+  emu?: Record<string, string>;
 }
 /** Käsu kiht: admini antud siniste (ab) ja punaste (ar) käsk ning poolte enda plaan (b, r). */
 export type BriefTier = 'ab' | 'ar' | 'b' | 'r';
@@ -235,6 +266,8 @@ export interface Odds { need: number; effect: number }
 export interface Arms {
   /** Suurim ja vähim laskekaugus (m); `lob` on kaartult laskmise kaugus relval, mis laseb muidu otse (0 = ei lase). */
   range: number; minRange: number; lob: number;
+  /** Häiriv laskekaugus (m): efektiivsest kaugemal surub otsetuli maha, aga kaotusi peaaegu ei tekita. */
+  far: number;
   /** Efektiivne mõju (kahju, %), häiriv mõju (mahasurumine, %) ja plahvatuse mõjuala raadius (m). */
   effect: number; harass: number; area: number;
   /** Kui suur osa mõjust (%) jõuab metsa ja kaevikusse; `air` on sama kaeviku kohta õhus lõhkedes. */
@@ -243,6 +276,8 @@ export interface Arms {
   norm: number; dos: number; refill: number;
 }
 export type ArmsSet = Partial<Record<UnitType, Partial<Arms>>>;
+/** Muudetud läbivus: kiirus väljaspool teid protsentides põhikiirusest üksuse liigi ja maastiku kaupa, 0 = ei pääse (enemy.ts). */
+export type GoSet = Partial<Record<UnitType, Partial<Record<Land, number>>>>;
 
 export interface Scenario {
   id: string;
@@ -251,6 +286,8 @@ export interface Scenario {
   /** Ala laius ja kõrgus meetrites. */
   width: number;
   height: number;
+  /** Mänguala kuju meetrites, kui see ei ole terve ristkülik. Reeglid loevad seda maastiku küljest (area.ts). */
+  ring?: Pt[];
   terrain: TerrainGrid;
   units: UnitPlan[];
   /** Reserv: need üksused on olemas, aga ei ole kaardil ega osale mängus. */
@@ -264,6 +301,10 @@ export interface Scenario {
   odds?: Odds;
   /** Plaanis muudetud relvastuse seaded. */
   arms?: ArmsSet;
+  /** Plaanis muudetud masinate läbivus. */
+  go?: GoSet;
+  /** Vastase lehe koopia poole kohta (enemy.ts): struktuur ja taktika, mille järgi arvuti seda poolt juhib. Vastaspoolele ei saadeta. */
+  enemy?: Partial<Record<Side, { key: SheetKey; sheet: EnemySheet }>>;
   seed: number;
   graphics?: Graphic[];
   /** Mängu algusaeg minutites keskööst (kohalik aeg) ja kuu 1–12. Neist sõltub valgus. */
@@ -272,6 +313,8 @@ export interface Scenario {
   /** Mängu kuupäev (AAAA-KK-PP), kui see on määratud; `month` on siis sama kuu. */
   date?: string;
   aiLevel?: AiLevel;
+  /** Mille järgi arvuti juhitav pool tegutseb; puudub = `both`. Pooltele ei saadeta. */
+  aiMode?: AiMode;
   /** Kumma poole arvuti millise taktika järgi tegutseb. Vastaspoolele seda ei saadeta. */
   doctrine?: Partial<Record<Side, Doctrine>>;
   /** Admini taktikalehe koopia poole kohta: hilisem muutmine andmebaasis juba tehtud mängu ei muuda. Pooltele ei saadeta. */
@@ -299,6 +342,8 @@ export interface TeamPart {
   slots: number[];
   /** Mitu võitlejat oli terves jaos. */
   whole: number;
+  /** Hävinud masinast pääsenud juht, kes tegutseb jalgsi edasi (transport.ts). Jao osa ta ei ole. */
+  crew?: true;
 }
 
 export interface Unit extends UnitPlan {
@@ -314,6 +359,19 @@ export interface Unit extends UnitPlan {
   fight?: { x: number; y: number; from: number; last: number };
   /** Soomuki või veoki peal olevad üksused. Neid pole mängu üldises nimekirjas enne, kui nad maha tulevad. */
   cargo?: Unit[];
+  /** Jao võitlejad (kohad koosseisus), kes juhivad jao masinat: nad on masina meeskonnas ja jao koosseisus neid ei loeta. */
+  drivers?: number[];
+  /** Masin, mille peale üksus on teel. */
+  boardTo?: string;
+  /** Sihtkohas tulevad peal olijad ise maha. */
+  drop?: true;
+  /** Ringkaitse: paigal olles on võitlejad ringis näoga väljapoole. */
+  ring?: true;
+  /** Millal üksus viimati kontakti peale ise tegutses (drill.ts) ja mis ajani ta mängija käsu tõttu ise ei reageeri. */
+  drillAt?: number;
+  /** Millal masin viimati varitsusse sattus. */
+  ambushAt?: number;
+  calm?: number;
   /** Kuhu soomuki esikülg vaatab (radiaanides): külje ja tagaosa soomus on nõrgem. */
   face?: number;
   roe: Roe;
@@ -324,6 +382,10 @@ export interface Unit extends UnitPlan {
   /** Kes viimati tema pihta tulistas (enesekaitse jaoks). */
   attackedBy: string[];
   home: Pt;
+  /** Arvuti juhitava poole viivituse skeem: tee järgmisele joonele, kuhu minnakse alles vastase survel (commander.ts holdRoutes). */
+  fallTo?: Pt[];
+  /** On alguspunktist ära liikunud (startpoints.ts). */
+  gone?: true;
   /** Allesjäänud suitsugranaadid. */
   smoke: number;
   pace: Pace;
@@ -334,6 +396,8 @@ export interface Unit extends UnitPlan {
   ammo: number;
   /** Järelejäänud päevavarud (DOS), millest laskemoona täiendatakse. */
   dos?: number;
+  /** Mängu algusest kulutatud laskemoon protsentides ühest täis varust (100 = üks varu). */
+  used?: number;
   /** Kaevumine 0–3 (vt DigLevel): kasvab paigal olles ja vähendab kahju. */
   dug: number;
   /** Millise tasemeni kaevutakse. */
@@ -447,11 +511,13 @@ export interface Contact {
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
 export type EventCode =
   | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'vehicleHit' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
-  | 'missionDone' | 'fixed' | 'fixedOut' | 'attached' | 'detached' | 'mount' | 'mountNone' | 'dismount' | 'bailOut'
+  | 'missionDone' | 'fixed' | 'fixedOut' | 'attached' | 'detached' | 'mount' | 'mountNone' | 'dismount' | 'bailOut' | 'drill' | 'ambush'
   | 'firePlan' | 'firePlanFail' | 'split' | 'merge' | 'mergeFar' | 'dugIn'
   | 'droneUp' | 'noFly' | 'droneDown' | 'droneLost' | 'droneBack' | 'fpvMiss' | 'dropMiss' | 'dropNone'
   /** Oma kahju ning hinnang vastase kahjule (bda). */
   | 'damage' | 'bda' | 'bdaNone' | 'bdaUnknown'
+  /** Nõrgaks jäänud üksus läheb ise algkohta; põhjus `why`: hp või ammo. */
+  | 'fallBack'
   | 'smoke' | 'fireMission' | 'fireDone' | 'lost' | 'killed' | 'captured' | 'mines' | 'over';
 
 export interface GameEvent {
@@ -508,6 +574,8 @@ export interface GameState {
   command?: Partial<Record<Side, Command>>;
   /** Arvuti staabi märkmed taktika järgimiseks (vt doctrine.ts). Mängijatele ei saadeta. */
   staff?: Partial<Record<Side, Staff>>;
+  /** Kaitsepositsioonid vastase lehe järgi: üksus ja tema koht. */
+  posts?: Partial<Record<Side, { goal: string; at: Record<string, Pt>; /** Kellele on koht juba kätte antud. */ sent?: string[] }>>;
   /** Taktikalehe järgi liikuvate elementide seis (vt column.ts). Mängijatele ei saadeta. */
   columns?: Partial<Record<Side, ColumnState>>;
   smokes: Smoke[];
@@ -544,6 +612,12 @@ export interface Staff {
   flank: 1 | -1;
   /** Esimese ešeloni koosseis alguses, kaotuste hindamiseks. */
   first: string[];
+  /** Vastase lehe järgi: üksuse koht lahingrivis (−0,5 kuni 0,5 rivi laiusest) ja minut, millal ta kolonnis teele läheb (s). */
+  slot?: Record<string, number>;
+  start?: Record<string, number>;
+  /** Mitu jagu rünnakul on (rivi laius) ja kompaniivälised masinad, mis jäävad taha. */
+  squads?: number;
+  rear?: string[];
   /** Iseliikuvad kaudtulerelvad, mis on lasknud ja peavad positsiooni vahetama. */
   shot: string[];
 }
@@ -555,11 +629,12 @@ export type Order = OrderBody & { slots?: number[] };
 export type OrderBody =
   /** Missioon: üksus läheb kohale ja tegutseb seal ise (mission.ts). */
   | { kind: 'mission'; unitId: string; mission: MissionKind; to: Pt }
-  /** Jalgsi üksus läheb lähima vaba kohaga oma masina peale. */
-  | { kind: 'mount'; unitId: string }
+  /** Jalgsi üksus läheb lähima vaba kohaga oma masina peale; `on` on kindel masin, kaugemalt minnakse selle juurde jalgsi. */
+  | { kind: 'mount'; unitId: string; on?: string }
   /** Masinast tulevad kõik maha. */
   | { kind: 'dismount'; unitId: string }
-  | { kind: 'move'; unitId: string; to: Pt; append?: boolean }
+  /** `drop`: masina peal olijad tulevad sihtkohas ise maha. */
+  | { kind: 'move'; unitId: string; to: Pt; append?: boolean; drop?: boolean }
   | { kind: 'stop'; unitId: string }
   /** Üks võitleja (koht koosseisus) läheb seisva jao ümbruses uuele kohale. */
   | { kind: 'post'; unitId: string; slot: number; to: Pt }

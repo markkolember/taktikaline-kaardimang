@@ -1,5 +1,5 @@
 /**
- * KIHT: FRONTEND. Vastase üksused planeerimisel: millised on päris (mäng algab neist) ja millised ainult mängija oletus (`est`, menüü B2).
+ * KIHT: FRONTEND. Vastase üksused planeerimisel: millised on päris (mäng algab neist) ja millised ainult mängija oletus (`est`, menüü D1.1b).
  * Siin on reegel, keda valitud pool muuta ei tohi, ning üksuse menüü osa, mis ütleb, kumb see on, ja näitab hinnangut struktuuri kohta.
  */
 import { chain, type OrgNode, type Side } from '@tkm/engine';
@@ -10,6 +10,7 @@ import { ECHELONS, type Aff } from './symbols';
 import { echelonName } from './rood';
 
 type Esc = (s: unknown) => string;
+export const ownAff = (side: Side): Aff => (side === 'b' ? 'F' : 'H');
 export const foeAff = (side: Side): Aff => (side === 'b' ? 'H' : 'F');
 
 // --- Reegel: valitud pool ei muuda teise poole päris üksusi ega plaani ---
@@ -27,9 +28,11 @@ export const estimated = (aff: Aff, side: Side | null): { est?: Side } => (side 
 
 /** Rida märgi nime all. Oma üksusel seda ei ole; mängu juht näeb seda kõigil üksustel. */
 export function realHtml(f: SymbolFeature, side: Side | null, esc: Esc): string {
+  const by = f.up ? `<p class="estline"><span>${f.by ? `<b class="bytag">${esc(f.by)}</b> ` : ''}${esc(t('byMark'))}</span></p>` : '';
+  if (f.up && !f.est) return by;
   if (f.est) {
     const text = side ? t('estUnit') : t(f.est === 'b' ? 'estOfBlue' : 'estOfRed');
-    return `<p class="estline est"><i aria-hidden="true">?</i><span>${esc(text)}</span>${info('est.unit', text)}</p>`;
+    return `<p class="estline est"><i aria-hidden="true">?</i><span>${esc(text)}</span>${info('est.unit', text)}</p>${by}`;
   }
   if (side ? f.aff !== foeAff(side) : f.aff !== 'F' && f.aff !== 'H') return '';
   const text = t(side ? 'realFoe' : 'realUnit');

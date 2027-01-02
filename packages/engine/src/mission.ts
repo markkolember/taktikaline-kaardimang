@@ -2,6 +2,7 @@ import type { DigLevel, GameState, MissionKind, Mode, Pace, Pt, Roe, Side, Unit 
 import { UNITS } from './units.js';
 import { specOf } from './arms.js';
 import { PINNED, dist, say, setPath } from './sim.js';
+import { spotTaken } from './spacing.js';
 
 // --- Missioonid: üks valik määrab liikumisviisi, tulereeglid, käitumise teel ja tegevuse kohal ---
 
@@ -64,8 +65,8 @@ export function runMissions(g: GameState, vis: Record<Side, Set<string>>) {
       continue;
     }
     if (busy) continue;
-    // rivis kõrvuti minnes ei pruugi täpselt samasse punkti pääseda, seega piisab lähedusest
-    if (dist(u, { x: m.to[0], y: m.to[1] }) > 60 && !m.tried) { m.tried = true; if (setPath(g, u, m.to)) continue; }
+    // rivis kõrvuti minnes ei pruugi täpselt samasse punkti pääseda, seega piisab lähedusest; oma üksuse hõivatud kohta ei trügita
+    if (dist(u, { x: m.to[0], y: m.to[1] }) > 60 && !m.tried && !spotTaken(g, u, m.to)) { m.tried = true; if (setPath(g, u, m.to)) continue; }
     m.done = true;
     u.mode = spec.after;
     say(g, u, 'missionDone', 0, { mission: m.kind });

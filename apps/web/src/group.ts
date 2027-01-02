@@ -4,11 +4,11 @@
  */
 import type { Feature } from 'geojson';
 import {
-  UNITS, arrange, arrangeRules, bboxSize, chain, decodeTerrain, edgeStart, milsRad, orgToSide, toLngLat, toLocal,
+  RIDE_UNIT, UNITS, arrange, arrangeRules, bboxSize, chain, crewRides, edgeStart, sheetOf, slide, milsRad, orgToSide, toLngLat, toLocal,
   type Arranged, type Formation, type OrgNode, type Pt, type Side, type UnitType,
 } from '@tkm/engine';
 import { t } from './i18n';
-import { uid, type LngLat, type Plan, type SymbolFeature } from './plan';
+import { planTerrain, uid, type LngLat, type Plan, type SymbolFeature } from './plan';
 import { GAME_KEY, gameTypeOf } from './session';
 import { nodeSymbols, spareNodes } from './situation';
 import { entry, type RoleKey } from './symbols';
@@ -17,8 +17,8 @@ type Esc = (s: unknown) => string;
 const AFF = { b: 'F', r: 'H' } as const;
 const sideOf = (f: SymbolFeature): Side => (f.aff === 'F' ? 'b' : 'r');
 /** Mänguala meetrites ja selle maastik; tühi, kui mänguala pole valitud. */
-const field = (p: Plan) => (p.area ? { bbox: p.area.bbox, ...bboxSize(p.area.bbox), terrain: decodeTerrain(p.area.terrain) } : null);
-const rulesFor = (p: Plan, s: Side) => arrangeRules(p.doctrine?.[s], p.tactics?.[s]);
+const field = (p: Plan) => (p.area ? { bbox: p.area.bbox, ...bboxSize(p.area.bbox), terrain: planTerrain(p) } : null);
+const rulesFor = (p: Plan, s: Side) => arrangeRules(p.doctrine?.[s], p.tactics?.[s], sheetOf(p, s));
 const unitsOf = (list: SymbolFeature[]) => list.flatMap((f) => { const type = gameTypeOf(f); return type ? [{ id: f.id, type, ...(f.org ? { org: f.org } : {}) }] : []; });
 
 // --- Struktuuriüksuse valik: üksused struktuurist kaardi serva ---
@@ -48,24 +48,56 @@ export const structureShown = (p: Plan, org: OrgNode[], side: Side): string => {
 };
 
 /** Varustuse kirjest mänguüksus: jao masin, miinipildujad ja luuremasinad. Muu varustus eraldi märki ei saa. */
-const KIT_UNIT: Record<string, UnitType> = { cv90: 'cv90', pasi: 'pasi', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm2: 'brdm', car: 'rec', mor81: 'mor81', mor82r: 'mor81', mor120: 'mor', ags17: 'ags' };
+const KIT_UNIT: Record<string, UnitType> = { cv90: 'cv90', pasi: 'pasi', sisu: 'sisu', man: 'man', mtlb: 'mtlb', bmd2: 'bmd2', brdm2: 'brdm', car: 'rec', mor81: 'mor81', mor82r: 'mor81', mor120: 'mor', ags17: 'ags', tankr: 'tank', nona: 'nona', spgr: 'spg', mlrsr: 'mlrs', cpr: 'mtlb' };
+/** Masinad, millest iga üks on kaardil eraldi märk (teistel rühmadel on üks märk rühma kohta). */
+const EACH: UnitType[] = ['tank', 'nona', 'spg', 'mlrs'];
 const symbol = (type: UnitType, side: Side, layer: string, designation: string, org: string): SymbolFeature => {
   const key = GAME_KEY[type], e = entry(key);
   return { id: uid(), kind: 'symbol', layer, key, aff: AFF[side], echelon: e.echelon ?? 'B', hq: false, pos: [0, 0], designation: designation.slice(0, 30), higher: '', info: '', roster: [...(e.roster ?? [])] as RoleKey[], route: [], roe: 'free', org };
 };
+/** Jagu koos masinatega. Maha jäävad mehed, kes masinatesse ei mahu; kui masinad inimesi ei vea (tank, luuresoomuk), jääb jagu terveks. */
+function withRides(s: SymbolFeature, cars: UnitType[], side: Side, layer: string): SymbolFeature[] {
+  const seats = cars.reduce((n, c) => n + UNITS[c].seats, 0);
+  return [seats ? { ...s, roster: s.roster.slice(0, seats), ...(s.guns ? { guns: { ...s.guns, men: s.guns.men.slice(0, seats) } } : {}) } : s, ...cars.map((c) => symbol(c, side, layer, s.designation, s.org!))];
+}
+/** Üksikult kaardile pandud jagudele lisatakse võitlejate sõidukid nende taha (jao ühine masin tuleb ainult terve struktuuri paigutamisel). */
+export function withCrewRides(org: OrgNode[], list: SymbolFeature[], side: Side, layer: string): SymbolFeature[] {
+  return list.flatMap((s) => withRides(s, crewRides(org, s.org), side, layer).map((x, i) => (i ? { ...x, pos: [s.pos[0] + ((i - 1) * 50) / (111320 * Math.cos((s.pos[1] * Math.PI) / 180)), s.pos[1] - 50 / 110540] as LngLat } : x)));
+}
 /** Puuduvad märgid: jalaväejaod koos oma masinaga ning ilma jagudeta rühmad (tuletoetus, luure) nende varustuse järgi. */
 function missingSymbols(org: OrgNode[], node: string, side: Side, layer: string, used: (string | undefined)[]): SymbolFeature[] {
   const squads = nodeSymbols(org, spareNodes(org, side, used).free, node, side, layer, [0, 0]), by = new Map(org.map((n) => [n.id, n])), taken = new Set(used);
   const out = squads.flatMap((s) => {
     const car = by.get(s.org!)?.kit?.veh.map((v) => KIT_UNIT[v.key ?? '']).find((x) => x && UNITS[x].seats > 0);
-    if (!car) return [s];
-    return [{ ...s, roster: s.roster.slice(0, UNITS[car].seats) }, symbol(car, side, layer, s.designation, s.org!)];
+    return withRides(s, [...(car ? [car] : []), ...crewRides(org, s.org)], side, layer);
   });
   for (const n of org.filter((x) => x.side === side && x.kind === 'plt' && !taken.has(x.id) && chain(org, x.id).includes(node) && !org.some((k) => k.parent === x.id && k.kind === 'sqd'))) {
-    const type = [...(n.kit?.wpn ?? []), ...(n.kit?.veh ?? [])].map((v) => KIT_UNIT[v.key ?? '']).find((x) => x && !UNITS[x].seats);
-    if (type) out.push(symbol(type, side, layer, n.name, n.id));
+    const items = [...(n.kit?.wpn ?? []), ...(n.kit?.veh ?? [])], hq = items.some((v) => v.key === 'cpr');
+    const item = items.find((v) => { const x = KIT_UNIT[v.key ?? '']; return x && (!UNITS[x].seats || hq); }), type = item && KIT_UNIT[item.key!];
+    if (type) for (let i = 0; i < (EACH.includes(type) ? Math.min(item.n, 14) : 1); i++) out.push({ ...symbol(type, side, layer, i ? `${n.name} ${i + 1}` : n.name, n.id), ...(hq ? { hq: true } : {}) });
+  }
+  // jagudega rühma automaatgranaadiheitjad (AGS) sõidavad jao masinal
+  for (const n of org.filter((x) => x.side === side && x.kind === 'plt' && !taken.has(x.id) && chain(org, x.id).includes(node) && org.some((k) => k.parent === x.id && k.kind === 'sqd'))) {
+    const ags = n.kit?.wpn.find((v) => v.key === 'ags17');
+    for (let i = 0; i < Math.min(ags?.n ?? 0, 3); i++) out.push(symbol('ags', side, layer, `AGS ${n.name}`, n.id));
   }
   return out;
+}
+
+/**
+ * Kompanii (ka pataljoni või jagudega rühma) enda autod ja soomukid: eraldi märgid selle üksuse all, jaotuse otsustab veebel või ülem (Markko 2027-01-01).
+ * Kui allüksuste jagudel on sama masin juba küljes, on ülema real nende koguarv ja seda topelt ei panda. `have` on juba kaardil olevad masinad.
+ */
+function companyRides(org: OrgNode[], node: string, side: Side, layer: string, have: SymbolFeature[]): SymbolFeature[] {
+  const rides = (n: OrgNode) => (n.kit?.veh ?? []).flatMap((v) => (RIDE_UNIT[v.key ?? ''] && v.key !== 'cpr' && UNITS[RIDE_UNIT[v.key!]].seats ? Array<UnitType>(Math.min(v.n, 12)).fill(RIDE_UNIT[v.key!]) : []));
+  return org.filter((n) => n.side === side && !['sqd', 'half', 'pos'].includes(n.kind) && chain(org, n.id).includes(node)).flatMap((n) => {
+    const low = org.filter((x) => x.id !== n.id && chain(org, x.id).includes(n.id)), squads = low.filter((x) => x.kind === 'sqd');
+    if (!squads.length) return [];
+    const theirs = new Set(squads.flatMap((x) => [...rides(x), ...crewRides(org, x.id)])), onMap = have.filter((f) => f.org === n.id).map((f) => gameTypeOf(f));
+    // ka mehe külge antud auto (kompanii autojuht) on kompanii oma
+    return [n, ...low.filter((x) => x.parent === n.id && x.kind === 'pos')].flatMap(rides).filter((c) => !theirs.has(c)).filter((c) => { const i = onMap.indexOf(c); if (i >= 0) onMap.splice(i, 1); return i < 0; })
+      .map((c, i) => symbol(c, side, layer, `${n.name} ${i + 1}`, n.id));
+  });
 }
 
 const MAX_UNITS = 95;
@@ -79,7 +111,7 @@ export function placeStructure(p: Plan, org: OrgNode[], side: Side, node: string
   const f = field(p);
   if (!f) return 'needArea';
   const mine = p.features.filter((x): x is SymbolFeature => x.kind === 'symbol' && x.aff === AFF[side] && !!gameTypeOf(x)), under = (x: SymbolFeature) => chain(org, x.org).includes(node);
-  const have = mine.filter((x) => under(x) && may.move(x)), fresh = may.add ? missingSymbols(org, node, side, p.activeLayer, mine.map((x) => x.org)) : [], all = [...have, ...fresh];
+  const have = mine.filter((x) => under(x) && may.move(x)), fresh = may.add ? [...missingSymbols(org, node, side, p.activeLayer, mine.map((x) => x.org)), ...companyRides(org, node, side, p.activeLayer, mine)] : [], all = [...have, ...fresh];
   if (!all.length) return 'empty';
   if (all.length > MAX_UNITS) return 'tooMany';
   const laid = edgeStart(f, unitsOf(all), side, rulesFor(p, side));
@@ -153,10 +185,10 @@ export function matesOf(units: { id: string; org?: string }[], org: OrgNode[], i
  * Liikumise sihtkoht igale üksusele: kogu grupp nihkub ühepalju ja hoiab paigutust, keskpunkt läheb klõpsatud kohta.
  * Mänguala servas peatub terve grupp koos, et äärmised üksused ei jääks teistele otsa.
  */
-export function keepShape<T extends { x: number; y: number }>(list: T[], to: Pt, area?: { width: number; height: number }): [T, Pt][] {
+export function keepShape<T extends { x: number; y: number }>(list: T[], to: Pt, area?: { width: number; height: number; ring?: Pt[] }): [T, Pt][] {
   const mean = (v: number[]) => v.reduce((n, x) => n + x, 0) / v.length;
   const shift = (v: number[], goal: number, size?: number) => (size === undefined ? goal - mean(v) : Math.max(Math.min(0, -Math.min(...v)), Math.min(Math.max(0, size - Math.max(...v)), goal - mean(v))));
-  const dx = shift(list.map((u) => u.x), to[0], area?.width), dy = shift(list.map((u) => u.y), to[1], area?.height);
+  const [dx, dy] = slide(area?.ring, list.map((u) => [u.x, u.y]), shift(list.map((u) => u.x), to[0], area?.width), shift(list.map((u) => u.y), to[1], area?.height));
   return list.map((u) => [u, [u.x + dx, u.y + dy]]);
 }
 

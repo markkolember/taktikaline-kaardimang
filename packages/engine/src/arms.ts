@@ -18,12 +18,12 @@ const TREES: Partial<Record<UnitType, number>> = { mor81: 35, mor: 45, nona: 45,
 const DUG = { direct: 35, ground: 25, air: 50 };
 
 const LIMITS: Record<keyof Arms, [number, number]> = {
-  range: [50, 40_000], minRange: [0, 10_000], lob: [0, 10_000], effect: [0, 500], harass: [0, 500], area: [1, 500],
+  range: [50, 40_000], far: [50, 40_000], minRange: [0, 10_000], lob: [0, 10_000], effect: [0, 500], harass: [0, 500], area: [1, 500],
   trees: [0, 100], dug: [0, 100], air: [0, 100], norm: [1, 5000], dos: [0, 50], refill: [1, 600],
 };
 export const ARMS_KEYS = Object.keys(LIMITS) as (keyof Arms)[];
 /** Väljad, mis sellel üksuse liigil midagi muudavad: otsetulel ei ole mõjuala ega õhus lõhkemist, kaartult laseb ainult AGM. */
-export const armsKeys = (type: UnitType) => ARMS_KEYS.filter((k) => (k === 'lob' ? !!UNITS[type].lob : k === 'area' ? !!UNITS[type].gun : k === 'air' ? UNITS[type].indirect : true));
+export const armsKeys = (type: UnitType) => ARMS_KEYS.filter((k) => (k === 'lob' ? !!UNITS[type].lob : k === 'far' ? !UNITS[type].indirect : k === 'area' ? !!UNITS[type].gun : k === 'air' ? UNITS[type].indirect : true));
 
 /** Üks täis laskemoonavaru (100%): kaudtulel laskude arv, otsetulel minutid. */
 export function loadOf(type: UnitType): number {
@@ -34,11 +34,12 @@ export function loadOf(type: UnitType): number {
 export const defaultArms = (type: UnitType): Arms => ({
   range: UNITS[type].range, minRange: UNITS[type].minRange, lob: UNITS[type].lob ?? 0, effect: 100, harass: 100, area: UNITS[type].gun?.blast ?? 1,
   trees: TREES[type] ?? Math.round(COVER[Terrain.forest] * 100), dug: UNITS[type].indirect ? DUG.ground : DUG.direct, air: DUG.air,
-  norm: loadOf(type), dos: DEFAULT_DOS, refill: REFILL[type] ?? 7,
+  far: Math.max(UNITS[type].range, UNITS[type].far ?? 0), norm: loadOf(type), dos: DEFAULT_DOS, refill: REFILL[type] ?? 7,
 });
 
 type WithArms = { arms?: ArmsSet };
-export const armsOf = (sc: WithArms, type: UnitType): Arms => ({ ...defaultArms(type), ...sc.arms?.[type] });
+/** Häiriv kaugus ei ole kunagi efektiivsest väiksem. */
+export const armsOf = (sc: WithArms, type: UnitType): Arms => { const a = { ...defaultArms(type), ...sc.arms?.[type] }; return { ...a, far: Math.max(a.far, a.range) }; };
 
 const cache = new WeakMap<ArmsSet, Partial<Record<UnitType, UnitSpec>>>();
 /** Kaugused, kuhu üksus tuleülesande korras lasta saab; null, kui ta kaartult ei lase. */
@@ -55,7 +56,7 @@ export function specOf(sc: WithArms, type: UnitType): UnitSpec {
   if (!own) return UNITS[type];
   let c = cache.get(sc.arms!);
   if (!c) cache.set(sc.arms!, (c = {}));
-  return (c[type] ??= { ...UNITS[type], range: own.range ?? UNITS[type].range, minRange: own.minRange ?? UNITS[type].minRange, lob: own.lob ?? UNITS[type].lob });
+  return (c[type] ??= { ...UNITS[type], range: own.range ?? UNITS[type].range, far: armsOf(sc, type).far, minRange: own.minRange ?? UNITS[type].minRange, lob: own.lob ?? UNITS[type].lob });
 }
 
 /** Loeb seaded failist või brauserist: tundmatu liik ja vaikeväärtusega võrdne arv jäetakse välja. */

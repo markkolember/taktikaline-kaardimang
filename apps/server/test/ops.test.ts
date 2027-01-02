@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { flatTerrain, serializeScenario, type Scenario } from '@tkm/engine';
+import { flatTerrain, serializeScenario, toLngLat, type Scenario } from '@tkm/engine';
 import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/auth.js';
 import { planForSide } from '../src/ops.js';
@@ -153,6 +153,26 @@ describe('operatsioonid, tulemused ja seaded', () => {
     app.db.deleteOp(op.id); app.db.deleteOp(copy.id);
     for (const c of [...(app.rooms as any).rooms.keys()]) (app.rooms as any).rooms.delete(c);
   });
+  it('valmis mängu koopia uue nimega: ainult admin, poolte plaanid kaasas, mängijatele peidus', async () => {
+    const boss = await login('kopeerija', true), man = await login('reakas'), { op } = (await call('/api/ops/publish', { name: 'Alus', about: 'Selgitus', data, scenario: serializeScenario(scenario) }, boss)).data;
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
+    app.db.saveOpSide(op.id, 'b', '{"layers":[],"features":[]}', JSON.stringify({ units: [], graphics: [], brief: {} }), 'reakas', 5);
+    expect((await call('/api/ops/copy', { id: op.id, name: 'Koopia' }, man)).status).toBe(403);
+    expect((await call('/api/ops/copy', { id: op.id, name: '' }, boss)).data.error).toBe('noName');
+    const id = (await call('/api/ops/copy', { id: op.id, name: 'Koopia' }, boss)).data.op.id, row = app.db.op(id)!;
+    expect(row).toMatchObject({ name: 'Koopia', about: 'Selgitus', shared: 0, org: app.db.op(op.id)!.org });
+    expect([JSON.parse(row.data).name, JSON.parse(row.scenario).name, app.db.opSide(id, 'b')?.by, app.db.op(op.id)!.name]).toEqual(['Koopia', 'Koopia', 'reakas', 'Alus']);
+    expect((await call('/api/ops', undefined, man)).data.ops.map((o: any) => o.id)).not.toContain(id);
+    // eelvaade ei lukusta poolt ja enne poole valimist mängija üksusi ei näe
+    const view = async (who: string, role: object, x = op.id) => (await call('/api/preview', { op: x, role }, who)).data;
+    expect((await view(boss, { kind: 'admin' }, id)).units.map((u: any) => u[0]).sort()).toEqual(['b', 'r']);
+    for (const r of [blue, red]) expect(await view(man, r)).toMatchObject({ sides: [], units: [] });
+    expect((await call('/api/preview', { op: id, role: blue }, man)).status).toBe(404);
+    const uid = app.db.userByName('reakas')!.id; expect(app.db.opPlayer(op.id, uid)).toBeNull();
+    app.db.setOpPlayer(op.id, uid, 'b'); for (const r of [blue, red]) expect((await view(man, r)).units.map((u: any) => u[0])).toEqual(['b']);
+    for (const x of [id, op.id]) await call('/api/ops/delete', { id: x }, boss);
+  });
+
   it('kaks plaanikihti: õigused, vastase osa peitmine, versioonid ja mäng', async () => {
     const boss = await login('boss', true), ann = await login('ann'), rob = await login('rob');
     expect((await call('/api/ops')).status).toBe(401);
@@ -189,7 +209,7 @@ describe('operatsioonid, tulemused ja seaded', () => {
     expect(j.scenario.graphics.map((g: any) => g.id)).toEqual(['k']);
     expect(Object.keys(j.scenario.briefs).sort()).toEqual(['ab', 'b']);
     // käimasolev mäng on valmis mängude loendis koodiga näha, aga mustandi mängu näeb ainult admin
-    expect((await call('/api/ops', undefined, rob)).data.open).toEqual([{ op: op.id, code: j.code, b: 1, r: 0, a: 0, ai: 'r', started: false }]);
+    expect((await call('/api/ops', undefined, rob)).data.open).toEqual([{ op: op.id, code: j.code, b: 1, r: 0, a: 0, ai: 'r', started: false, closed: false, expires: expect.any(Number) }]);
     await call('/api/ops/meta', { id: op.id, shared: false }, boss);
     expect((await call('/api/ops', undefined, rob)).data.open).toEqual([]);
     await call('/api/ops/meta', { id: op.id, shared: true }, boss);
@@ -344,6 +364,28 @@ describe('operatsioonid, tulemused ja seaded', () => {
     await call('/api/ops/delete', { id: op.id }, boss);
   });
 
+  it('valmis mängu liitumiskood: teeb admin, liituja saab mängu viimase seisu ja valib poole', async () => {
+    const boss = await login('bosskood', true), ann = await login('annkood'), scn = (name: string) => ({ name, data, scenario: serializeScenario({ ...scenario, name }) });
+    const op = (await call('/api/ops/publish', scn('Enne'), boss)).data.op, opens = async (who: string) => (await call('/api/ops', undefined, who)).data.open.filter((g: any) => g.op === op.id);
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
+    expect((await call('/api/ops/code', { id: op.id }, ann)).status).toBe(403);
+    expect((await call('/api/ops/code', { id: 99999 }, boss)).data.error).toBe('noOp');
+    const { code } = (await call('/api/ops/code', { id: op.id }, boss)).data;
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    // kood on näha adminile ka siis, kui kedagi veel mängus ei ole; mängijale seda loendis ei näidata
+    expect(await opens(boss)).toMatchObject([{ code, b: 0, r: 0, started: false, closed: true }]);
+    expect(await opens(ann)).toEqual([]);
+    expect((await call('/api/games', undefined, ann)).data.games.some((g: any) => g.code === code)).toBe(false);
+    // pärast koodi tegemist muudetud mäng: liituja saab uue seisu
+    await call('/api/ops/meta', { id: op.id, name: 'Pärast' }, boss);
+    const join = async (who: string, role: object) => { const ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: who } }); const m = await new Promise<any>((ok) => { ws.on('open', () => ws.send(JSON.stringify({ t: 'join', code, role }))); ws.on('message', (d) => { const x = JSON.parse(d.toString()); if (x.t === 'joined' || x.t === 'error') ok(x); }); }); return { ws, m }; };
+    const a = await join(ann, red);
+    expect(a.m).toMatchObject({ t: 'joined', code, role: red, host: false }); expect(a.m.scenario.name).toBe('Pärast');
+    expect(await opens(boss)).toMatchObject([{ code, r: 1, started: false }]);
+    a.ws.close(); await new Promise((r) => setTimeout(r, 50));
+    expect(await opens(boss)).toMatchObject([{ code, r: 0 }]);
+    const again = await join(ann, blue); expect(again.m).toMatchObject({ t: 'error', message: 'sideLocked' }); again.ws.close();
+  });
   it('vaate seaded on kasutaja kaupa', async () => {
     const a = await login('seade1'), b = await login('seade2');
     expect((await call('/api/prefs', { prefs: { symbolSize: 40 } }, a)).status).toBe(200);
@@ -375,5 +417,25 @@ describe('planForSide: vastase analüüs', () => {
     const d = { layers: [{ id: 'l', name: 'Plaan', owner: 'a' }], features: [{ id: 'e', kind: 'graphic', layer: 'l', color: 'r', est: 'b' }], briefs: {} };
     expect(planForSide(d, 'b').features).toHaveLength(1);
     expect(planForSide(d, 'r').features).toHaveLength(0);
+  });
+
+  it('mängija saab vastase plaanist ainult alguspunktid', async () => {
+    const boss = await login('alguse-juht', true), ann = await login('alguse-ann'), rob = await login('alguse-rob');
+    const op = (await call('/api/ops/publish', { name: 'Algus', data, scenario: serializeScenario(scenario) }, boss)).data.op, ask = (role: unknown, who: string) => call('/api/ops/start', { id: op.id, role }, who);
+    // kätte andmata mäng on nagu olematu
+    expect((await ask(red, rob)).status).toBe(404);
+    await call('/api/ops/meta', { id: op.id, shared: true }, boss);
+    const first = await ask(red, rob);
+    // vastus on ainult asukohtade loend: ei nime, liiki, marsruuti ega joonist
+    expect(first.data).toEqual({ points: [toLngLat(scenario.bbox, 300, 300)] });
+    // sinise salvestatud uus algkoht jõuab punaseni, tema kaevik ja mõte mitte
+    expect((await call('/api/ops/side', { id: op.id, role: blue, rev: null, data: sideData, part: part(2500) }, ann)).status).toBe(200);
+    const next = await ask(red, rob);
+    expect(Object.keys(next.data)).toEqual(['points']);
+    expect(next.data.points).toEqual([toLngLat(scenario.bbox, 2500, 300)]);
+    // poole lukk kehtib ka siin: sinise mängija punase rollis küsida ei saa
+    await ask(blue, ann);
+    expect((await ask(red, ann)).data.error).toBe('sideLocked');
+    expect((await call('/api/ops/start', { id: op.id, role: red })).status).toBe(401);
   });
 });

@@ -19,5 +19,6 @@ export default defineConfig({
     port: 5173,
     proxy: { '/ws': { target: 'ws://localhost:8787', ws: true }, '/api': { target: 'http://localhost:8787' } },
   },
-  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+  // haldus.html on eraldi leht (haldus.ts), mis kaarti ei lae
+  build: { rollupOptions: { input: ['index.html', 'haldus.html'] }, target: 'es2022', chunkSizeWarningLimit: 1500 },
 });

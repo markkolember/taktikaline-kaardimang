@@ -1,0 +1,21 @@
+/* Maastiku läbitavuse aken kaardi paremas alanurgas; ettekanded on vasakul, suuminupud üleval. */
+#passbox { position: absolute; right: 30px; bottom: 78px; z-index: 5; width: 276px; max-height: calc(100% - 205px); display: flex; flex-direction: column; box-sizing: border-box; padding: 6px 8px; background: #12191d; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+#passbox header { display: flex; align-items: center; gap: 6px; }
+#passbox header button { min-height: 32px; padding: 2px 8px; border: 0; background: transparent; color: var(--ink); }
+#passbox header [data-paopen] { flex: 1; min-width: 0; text-align: left; font-weight: 700; padding-left: 0; justify-content: flex-start; white-space: normal; }
+#passbox header [data-paclose] { flex: none; width: 32px; }
+#passbox p { margin: 2px 0 6px; } #passbox p.small { margin: 6px 0 0; font-size: 11px; color: var(--dim); }
+#passbox .pa-at { flex: none; padding: 5px 8px; border-left: 5px solid var(--line); background: var(--panel2); border-radius: 4px; font-weight: 600; }
+#passbox .pa-at[data-level=ok] { border-color: #26a650; } #passbox .pa-at[data-level=slow] { border-color: #fabe14; } #passbox .pa-at[data-level=no] { border-color: #dc281e; }
+#passbox .pa-body { min-height: 0; overflow-y: auto; }
+#passbox .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; } #passbox .chips button { flex: 1 1 auto; min-height: 32px; padding: 3px 6px; font-size: 12px; }
+#passbox select { width: 100%; min-height: 32px; }
+#passbox .pa-levels { display: flex; gap: 12px; margin: 8px 0 4px; } #passbox .pa-levels i { display: inline-block; width: 13px; height: 13px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
+#passbox .pa-kind { border-top: 1px solid var(--line); padding: 3px 0; } #passbox .pa-kind.off .pa-row { opacity: .5; }
+#passbox .chk { display: flex; align-items: center; gap: 6px; margin: 0; padding: 2px 0; min-height: 26px; font-weight: 600; } #passbox .chk input { flex: none; width: auto; height: auto; margin: 0; }
+#passbox .pa-row { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 1px 0; } #passbox .pa-kind > .pa-row { padding-left: 20px; font-weight: 400; }
+#passbox .pa-row img { flex: none; width: 36px; height: 18px; background: #f4f1e6; border-radius: 2px; } #passbox .pa-row span { flex: 1; min-width: 0; } #passbox .pa-row b { flex: none; font-size: 12px; font-weight: 600; }
+#passbox .pa-row.none { opacity: .55; }
+#map:has(#lookbox) #passbox { display: none; }
+@container map (max-width: 620px) { #passbox { left: 32px; right: 32px; bottom: 24px; width: auto; max-height: 42%; } }
+@media print { #passbox { display: none; } }

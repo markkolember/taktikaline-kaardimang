@@ -7,13 +7,14 @@ import { Db } from './db.js';
 import { Sessions, sameOrigin } from './auth.js';
 import { Api } from './api.js';
 import { WeatherSource } from './weather.js';
+import { Lessons } from './lessons.js';
 import { MapFiles } from './maps.js';
 import { Ollama, redPrompt, type OllamaOptions } from './ollama.js';
 import type { Mailer } from './mail.js';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm',
 };
 
 const SECURITY_HEADERS = {
@@ -46,8 +47,8 @@ export interface AppOptions {
 export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Rooms; close: () => void } {
   const db = new Db(opts.dataDir);
   const sessions = new Sessions(opts.dataDir, db);
-  const ollama = new Ollama(opts.ollama);
-  const api = new Api(db, sessions, opts.mailer, opts.weather, new MapFiles(opts.mapsDir ?? null), ollama);
+  const ollama = new Ollama(opts.ollama), lessons = new Lessons(db);
+  const api = new Api(db, sessions, opts.mailer, opts.weather, new MapFiles(opts.mapsDir ?? null), ollama, lessons);
   const rooms = new Rooms({ ...opts.rooms, dataDir: opts.dataDir === ':memory:' ? undefined : opts.dataDir, org: () => db.org(),
     redCommander: async (sc, side) => {
       const { on, model } = api.redCommander();
@@ -57,18 +58,27 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     },
     loadOp: (id, admin) => api.ops.game(id, admin), claimSide: (...a) => api.ops.claim(...a), releaseSides: (...a) => api.ops.release(...a),
     onResult: (name, data, code) => db.putResult(name, data, code),
+    onEnd: (code) => lessons.learnSoon(code), learned: (...a) => lessons.command(...a),
     freshNames: (x) => db.freshNames(x),
     usedCode: (code) => !!db.resultOf(code),
-    store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c) },
+    store: { put: (...a) => db.putGame(...a), get: (c) => db.game(c), take: (c) => db.takeGame(c), watched: (w) => db.watchedGame(w) },
+    orders: {
+      fromPlan: (...a) => db.gameOrders(...a), record: (code, parts, by) => db.orders.record(`g:${code}`, parts, by), answer: (code, ...a) => db.orders.answer(`g:${code}`, ...a),
+      // TOM-is teevad pooled plaani mängutoas otsast peale, kaasa läheb ainult kõrgema ülema käsk
+      fromOp: (op, code, tom) => db.orders.copy(`o:${op}`, `g:${code}`, { visible: true, ...(tom ? { tiers: ['ab', 'ar'] } : {}) }),
+    },
     snaps: { put: (...a) => db.addSnap(...a), get: (...a) => db.snap(...a) },
     loadReplay: (account, code) => api.replayFor(account, code),
     replay: { put: (...a) => db.putReplay(...a), trim: (...a) => db.trimReplay(...a) } });
-  api.openGames = () => rooms.open();
+  api.openGames = (user, admin) => rooms.open(user, admin);
+  api.prepareGame = (op, user) => rooms.prepare(op, user);
+  api.watchCode = (code, on) => rooms.watchCode(code, on);
   api.joinGames = (user) => rooms.list(user);
   api.guestGame = (code, guest) => rooms.guestGame(code, guest);
   api.onOrgChange = () => rooms.refreshCommands();
   // avatud mänguühenduste kontod: uus kasutajanimi jõuab ka juba käivasse mängu
   const online = new Set<Account>();
+  api.onDelete = (code) => rooms.forget(code);
   api.onRename = (id, old, name) => { for (const a of online) if (a.id === id) a.username = name; rooms.rename(old, name); };
   const WEB = opts.webDir;
 
@@ -118,6 +128,6 @@ export function createApp(opts: AppOptions): { http: Server; db: Db; rooms: Room
     });
   });
 
-  const close = () => { rooms.saveNow(); rooms.close(); wss.close(); http.close(); http.closeAllConnections(); api.maps.close(); db.close(); };
+  const close = () => { rooms.saveNow(); rooms.close(); lessons.close(); wss.close(); http.close(); http.closeAllConnections(); api.maps.close(); db.close(); };
   return { http, db, rooms, close };
 }

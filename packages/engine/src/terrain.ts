@@ -14,18 +14,24 @@ export const Terrain = {
   smallRoad: 6,
   gravel: 7,
   track: 8,
+  /** Raba. Jalgsi palju aeglasem kui soo (units.ts BOG_KMH), muus nagu soo; vanemates plaanides on raba soo sees. */
+  bog: 9,
+  /** Väljaspool mänguala kuju (area.ts). Faili seda ei salvestata; number on teistest kaugel, et uued klassid saaksid järge. */
+  outside: 255,
 } as const;
 export type TerrainClass = (typeof Terrain)[keyof typeof Terrain];
 
-export const TERRAIN_NAMES = ['Lage maa', 'Mets', 'Soo', 'Vesi', 'Asula', 'Suur tee', 'Väike tee', 'Kruusatee', 'Metsarada'] as const;
+export const TERRAIN_NAMES = ['Lage maa', 'Mets', 'Soo', 'Vesi', 'Asula', 'Suur tee', 'Väike tee', 'Kruusatee', 'Metsarada', 'Raba'] as const;
 
 export const isRoad = (cls: number) => cls >= Terrain.road && cls <= Terrain.track;
+/** Soo või raba: kaevumisel ja maastiku hindamisel kehtib mõlemale sama. */
+export const isMire = (cls: number) => cls === Terrain.swamp || cls === Terrain.bog;
 
 /** Kui palju maastik vähendab sihtmärgile tekitatud kahju (1 = katteta). */
-export const COVER = [1, 0.55, 0.9, 1, 0.45, 1, 1, 1, 0.9] as const;
+export const COVER = [1, 0.55, 0.9, 1, 0.45, 1, 1, 1, 0.9, 0.9] as const;
 
 /** Kui hästi maastik peidab selles olevat üksust (1 = täiesti nähtav). */
-export const CONCEAL = [1, 0.45, 0.85, 1, 0.5, 1, 1, 0.95, 0.75] as const;
+export const CONCEAL = [1, 0.45, 0.85, 1, 0.5, 1, 1, 0.95, 0.75, 0.85] as const;
 
 export function cellAt(g: TerrainGrid, x: number, y: number): number {
   const cx = Math.floor(x / g.cell), cy = Math.floor(y / g.cell);
@@ -36,6 +42,12 @@ export function cellAt(g: TerrainGrid, x: number, y: number): number {
 export function terrainAt(g: TerrainGrid, x: number, y: number): number {
   const i = cellAt(g, x, y);
   return i < 0 ? Terrain.water : g.data[i];
+}
+
+/** Päris maastik ka seal, kus mänguala enam ei ole: nähtavus ja vari. */
+export function landAt(g: TerrainGrid, x: number, y: number): number {
+  const i = cellAt(g, x, y);
+  return i < 0 ? Terrain.water : (g.land ?? g.data)[i];
 }
 
 export function cellCenter(g: TerrainGrid, i: number): Pt {
@@ -51,12 +63,12 @@ export function flatTerrain(width: number, height: number, cell = 25, cls: numbe
 // --- Salvestamine: run-length kodeering base64-na, et stsenaariumi JSON jääks väikeseks. ---
 
 export function encodeTerrain(g: TerrainGrid): TerrainFile {
-  const out: number[] = [];
+  const out: number[] = [], data = g.land ?? g.data;
   let i = 0;
-  while (i < g.data.length) {
-    const v = g.data[i];
+  while (i < data.length) {
+    const v = data[i];
     let n = 1;
-    while (i + n < g.data.length && g.data[i + n] === v && n < 255) n++;
+    while (i + n < data.length && data[i + n] === v && n < 255) n++;
     out.push(v, n);
     i += n;
   }

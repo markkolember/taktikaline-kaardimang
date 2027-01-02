@@ -6,7 +6,8 @@ import { lineOfSight } from './sight.js';
 import { seeRange } from './weather.js';
 import { men, random, report } from './sim.js';
 import { ISR_SEE } from './drones.js';
-import { Terrain, terrainAt } from './terrain.js';
+import { Terrain, isMire, landAt } from './terrain.js';
+import { allUnits } from './transport.js';
 
 // --- Kaevumine: kui kaua see kestab ja kui palju kaitseb ---
 
@@ -47,10 +48,10 @@ export function protection(dug: number, cause: DamageCause, trench?: number): nu
 export function digIn(g: GameState, u: Unit, dt: number): boolean {
   // soomuk ei kaevu, aga leiab paigal olles 2 minutiga varjatud tulepositsiooni (paistab ainult torn)
   if (!UNITS[u.type].dismounted) {
-    if (UNITS[u.type].armored && u.type !== 'boat' && terrainAt(g.scenario.terrain, u.x, u.y) !== Terrain.water) u.dug = Math.min(1, u.dug + dt / 120);
+    if (UNITS[u.type].armored && u.type !== 'boat' && landAt(g.scenario.terrain, u.x, u.y) !== Terrain.water) u.dug = Math.min(1, u.dug + dt / 120);
     return false;
   }
-  const max = terrainAt(g.scenario.terrain, u.x, u.y) === Terrain.swamp ? 1 : u.digTo;
+  const max = isMire(landAt(g.scenario.terrain, u.x, u.y)) ? 1 : u.digTo;
   if (u.dug >= max) return false;
   if (u.dug >= 1 && (u.firing || g.t - u.hitAt < 20)) return false;
   const at = [0, ...digMinutes(g.scenario.digMin)], before = Math.floor(u.dug), pace = u.dug >= 1 ? Math.max(0.3, u.hp / 100) : 1;
@@ -81,19 +82,19 @@ const LONGEST = 120;
 const SALVO_RADIUS = 250;
 const KEEP = 1000;
 
-/** Lisab üksuse sellel sammul saadud kahju kogunevasse hinnangusse. `before` on meeste arv enne sammu. */
-export function noteDamage(g: GameState, u: Unit, hits: Hits, before: number, seen: boolean) {
-  const h = hits.get(u.id);
+/** Lisab üksuse sellel sammul saadud kahju kogunevasse hinnangusse. `before` on meeste arv enne sammu. Masina peal olija saab kahju masina (`on`) tabamusest. */
+export function noteDamage(g: GameState, u: Unit, hits: Hits, before: number, seen: boolean, on: Unit = u) {
+  const h = hits.get(on.id);
   if (!h) return;
   // kaotatud mehed kantakse selle sammu suurima kahju põhjuse alla
   const cause = (Object.entries(h.by) as [DamageCause, number][]).sort((a, b) => b[1] - a[1])[0][0];
   const lost = before - men(u);
   let p = g.hurting.find((x) => x.unit === u.id && x.cause === cause);
   if (!p) {
-    p = { t: g.t, since: g.t, side: u.side, unit: u.id, name: u.name, cause, lost: 0, hp: u.hp, dug: u.dug, x: u.x, y: u.y, left: before, of: u.strength!, seen: false };
+    p = { t: g.t, since: g.t, side: u.side, unit: u.id, name: u.name, cause, lost: 0, hp: u.hp, dug: u.dug, x: on.x, y: on.y, left: before, of: u.strength!, seen: false };
     g.hurting.push(p);
   }
-  p.t = g.t; p.lost += lost; p.hp = Math.max(0, u.hp); p.left = men(u); p.x = u.x; p.y = u.y; p.seen ||= seen;
+  p.t = g.t; p.lost += lost; p.hp = Math.max(0, u.hp); p.left = men(u); p.x = on.x; p.y = on.y; p.seen ||= seen;
   if (h.src) p.src = h.src;
 }
 
@@ -120,7 +121,7 @@ function grade(g: GameState, lost: number, of: number, left: number): DamageGrad
 
 /** Lõpetab vaibunud tabamused: oma pool saab täpse ettekande, vastane ainult hinnangu selle kohta, mida ta nägi. */
 export function assessDamage(g: GameState) {
-  const alive = new Set(g.units.map((u) => u.id));
+  const alive = new Set(allUnits(g).map((u) => u.id));
   const once = (c: DamageCause) => c === 'fpv' || c === 'drop' || c === 'mine';
   const done = g.hurting.filter((p) => once(p.cause) || !alive.has(p.unit) || g.t - p.t >= SETTLE || g.t - p.since >= LONGEST);
   if (done.length) g.hurting = g.hurting.filter((p) => !done.includes(p));

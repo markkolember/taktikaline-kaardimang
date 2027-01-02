@@ -21,7 +21,7 @@ export interface OrgNode {
   /** Ametikoht on oma üksuse ülem (näiteks jaoülem juhib kogu jagu). */
   lead: boolean;
   sort: number;
-  /** Üksuse masinad, relvad ja nende võimekuse kirjeldus (ametikohal puudub). */
+  /** Üksuse masinad, relvad ja nende võimekuse kirjeldus; ametikohal võitleja enda relv ja sõiduk (crew.ts). */
   kit?: Kit;
   /** Lahingpaar: sama jao teise ametikoha id. Seos on mõlemal pool sama. */
   pair?: string;
@@ -30,9 +30,9 @@ export interface OrgNode {
 /** Kelle rollis mängija mängu tuleb. Admin näeb ja juhib kõiki. */
 export type Role = { kind: 'admin' } | { kind: 'side'; side: Side; node: string };
 
-/** Milline tase võib millise all olla. */
+/** Milline tase võib millise all olla. Rühm ja meeskond võivad olla ka otse pataljoni või kompanii all (droonirühm, tagamismeeskond). */
 export const CHILD_KINDS: Record<OrgKind, OrgKind[]> = {
-  bde: ['bn', 'coy', 'pos'], bn: ['coy', 'pos'], coy: ['plt', 'pos'], plt: ['sqd', 'pos'], sqd: ['half', 'pos'], half: ['pos'], pos: [],
+  bde: ['bn', 'coy', 'plt', 'sqd', 'pos'], bn: ['coy', 'plt', 'sqd', 'pos'], coy: ['plt', 'sqd', 'pos'], plt: ['sqd', 'pos'], sqd: ['half', 'pos'], half: ['pos'], pos: [],
 };
 
 /**
@@ -188,7 +188,7 @@ export function validateOrg(raw: unknown): OrgNode[] {
     const name = String(r.name ?? '').trim().slice(0, 60);
     if (!side || !kind || !name) throw new Error('badOrg');
     const parent = r.parent == null || r.parent === '' ? null : String(r.parent);
-    const kit = kind === 'pos' ? undefined : parseKit(r.kit);
+    const kit = parseKit(r.kit);
     const pair = kind === 'pos' && typeof r.pair === 'string' && r.pair && r.pair !== id ? r.pair : undefined;
     return { id, side, parent, kind, name, lead: kind === 'pos' && !!r.lead, sort: Number.isFinite(+r.sort) ? Math.round(+r.sort) : i, ...(kit ? { kit } : {}), ...(pair ? { pair } : {}) };
   });
@@ -234,4 +234,11 @@ export function addBrigade(nodes: OrgNode[], side: Side, name: string, newId: st
     { id: side, side, parent: null, kind: 'bde', name, lead: false, sort: 0 },
     ...nodes.map((n) => (n.id === root.id ? { ...n, id: newId, parent: side, sort: 1 } : n.parent === root.id ? { ...n, parent: newId } : n)),
   ];
+}
+
+/** Rollist 1 aste kõrgem üksus, kelle ülem annab talle käsu. Ülemal on see tema üksuse ülemus, tavalisel võitlejal tema enda üksus. */
+export function superiorOf(nodes: OrgNode[], role: Role | null): OrgNode | null {
+  if (role?.kind !== 'side') return null;
+  const find = (id: string | null | undefined) => nodes.find((x) => x.id === id && x.side === role.side) ?? null, n = find(role.node);
+  return n && (n.kind === 'pos' && n.lead ? find(find(n.parent)?.parent) : find(n.parent));
 }

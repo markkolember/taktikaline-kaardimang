@@ -102,7 +102,7 @@ describe('kontod', () => {
     expect(add.status).toBe(200);
     const coy = add.data.nodes.find((n: any) => n.name === '3. kompanii');
     expect(coy.side).toBe('b');
-    expect((await call('/api/org', { parent: coy.id, kind: 'sqd', name: 'vale' }, admin)).data.error).toBe('badChild');
+    expect((await call('/api/org', { parent: coy.id, kind: 'half', name: 'vale' }, admin)).data.error).toBe('badChild');
     expect((await call(`/api/org/${coy.id}`, { name: 'C kompanii' }, admin, 'PATCH')).data.nodes.some((n: any) => n.name === 'C kompanii')).toBe(true);
     expect((await call(`/api/org/${coy.id}`, undefined, admin, 'DELETE')).data.nodes.some((n: any) => n.id === coy.id)).toBe(false);
     expect((await call('/api/org/b', undefined, admin, 'DELETE')).data.error).toBe('rootDelete');

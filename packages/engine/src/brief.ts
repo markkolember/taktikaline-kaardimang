@@ -1,3 +1,4 @@
+import { within } from './area.js';
 import { DRONE_FIELDS, parseShell } from './types.js';
 import type { Brief, BriefTier, DroneTask, FireTask, Graphic, Pt, Scenario, Side, TimelineItem, UnitPlan } from './types.js';
 
@@ -8,19 +9,23 @@ export const BRIEF_TIERS: BriefTier[] = ['ab', 'ar', 'b', 'r'];
 export const tiersOf = (s: Side): BriefTier[] => (s === 'b' ? ['ab', 'b'] : ['ar', 'r']);
 export const tierSide = (k: BriefTier): Side => (k === 'ab' || k === 'b' ? 'b' : 'r');
 
-// --- Käsu väljad: kõrgema üksuse lahinguplaan punktide 0–5 järgi ja mängija lahenduskäik ---
+// --- Käsu väljad: kõrgema üksuse lahinguplaan punktide 0–6 järgi ja mängija lahenduskäik ---
 
 /** Kõrgema üksuse lahinguplaani punktid. `tasks`, `timeline` ja `fires` näitavad, millised loendid punkti juurde kuuluvad. */
 export const ORDER_POINTS = [
-  { id: 'env', no: '0', texts: ['terrain', 'choke', 'weather', 'restrict', 'civil'] },
-  { id: 'sit', no: '1', texts: ['enemy', 'enemyCoa', 'enemyDng', 'own', 'attach'] },
-  { id: 'up', no: '2', texts: ['upAim', 'upKey', 'upEnd', 'mission', 'limits'] },
-  { id: 'bat', no: '3', texts: ['intent', 'concept', 'reserve', 'info'], tasks: true },
-  { id: 'time', no: '3.1', texts: ['coord'], timeline: true },
-  { id: 'fire', no: '3.2', texts: [], fires: true },
-  { id: 'sup', no: '4', texts: ['support', 'medic'] },
-  { id: 'sig', no: '5', texts: ['signal', 'command'] },
+  { id: 'env', no: '0', texts: ['pEnv', 'terrain', 'choke', 'weather', 'restrict', 'civil'] },
+  { id: 'sit', no: '1', texts: ['pSit', 'enemy', 'enemyCoa', 'enemyDng', 'own', 'attach'] },
+  { id: 'up', no: '2', texts: ['pUp', 'upAim', 'upKey', 'upEnd', 'mission', 'limits'] },
+  { id: 'bat', no: '3', texts: ['pBat', 'intent', 'concept', 'reserve', 'posPlan', 'info'], tasks: true },
+  { id: 'time', no: '3.1', texts: [], timeline: true },
+  { id: 'fire', no: '3.2', texts: ['firePlan', 'dronePlan'], fires: true },
+  { id: 'sup', no: '4', texts: ['pSup', 'support', 'medic'] },
+  { id: 'sig', no: '5', texts: ['pSig', 'signal', 'command'] },
+  { id: 'coo', no: '6', texts: ['coord'] },
 ] as const;
+/** Punkti tekst ühe väljana: kõrgema ülema käsus (menüüd B0–B5) on igal punktil üks tekstiväli. Täpsemad väljad on samas punktis selle järel. */
+export const POINT_TEXT = { env: 'pEnv', sit: 'pSit', up: 'pUp', bat: 'pBat', sup: 'pSup', sig: 'pSig' } as const;
+export type MainPoint = keyof typeof POINT_TEXT;
 export type PointId = (typeof ORDER_POINTS)[number]['id'];
 
 /** Lahenduskäik: KOOSTA (sina teed plaani) ja KIRJELDA (viis olulisimat järeldust, sihtmärgid HVT ja HPT ning droonide ISR ja FPV kasutus). Ülesanded jagudele on käsu loendis `tasks`. */
@@ -28,13 +33,21 @@ export const SOLVE_MAKE = ['sEnemy', 'sKeyFoe', 'sKeyOwn', 'sPos', 'sHeavy', 'sK
 export const SOLVE_TELL = ['sC1', 'sC2', 'sC3', 'sC4', 'sC5', 'sHvt', 'sHpt', 'sIsr', 'sFpv'] as const;
 
 export type BriefText = 'order' | (typeof ORDER_POINTS)[number]['texts'][number] | (typeof SOLVE_MAKE)[number] | (typeof SOLVE_TELL)[number];
-/** Kõik käsu tekstiväljad: vabatekst, punktid 0–5 ja lahenduskäik. */
+/** Kõik käsu tekstiväljad: vabatekst, punktid 0–6 ja lahenduskäik. */
 export const BRIEF_TEXTS: readonly BriefText[] = ['order', ...ORDER_POINTS.flatMap((x) => [...x.texts]), ...SOLVE_MAKE, ...SOLVE_TELL];
-/** Vaba tekstina kirjutatud terve käsk ('order') võib olla pikem kui üks punkt. */
-export const briefMax = (k: BriefText) => (k === 'order' ? 12_000 : 4000);
+const LONG: readonly string[] = ['order', ...Object.values(POINT_TEXT)];
+/** Vaba tekstina kirjutatud terve käsk ('order') või terve punkt võib olla pikem kui üks täpsem väli. */
+export const briefMax = (k: BriefText) => (LONG.includes(k) ? 12_000 : 4000);
 
 export const emptyBrief = (): Brief => ({ text: {}, tasks: [], fires: [], timeline: [] });
-export const briefEmpty = (b: Brief | undefined) => !b || (!Object.values(b.text).some(Boolean) && !b.tasks.length && !b.fires.length && !b.timeline.length && !b.drones?.length);
+export const briefEmpty = (b: Brief | undefined) => !b || (!Object.values(b.text).some(Boolean) && !b.tasks.length && !b.fires.length && !b.timeline.length && !b.drones?.length && !b.up);
+
+/** Kõrgema ülema käsk, mille järgi pool tegutseb: mängu juhi antud või selle puudumisel mängija enda kirjutatud. `self` on siis ülema märge. */
+export function higherBrief(briefs: Scenario['briefs'], s: Side): { brief?: Brief; self?: string } {
+  const [adm, own] = tiersOf(s).map((k) => briefs?.[k]);
+  if (briefEmpty(adm) && own?.up) return { brief: { ...emptyBrief(), text: own.up.text }, self: own.up.by };
+  return { brief: adm, ...(adm?.by !== undefined ? { self: adm.by } : {}) };
+}
 
 // --- Kontroll: käsk tuleb brauserist või failist, seega piiratakse kõigi väljade pikkust ja arvu ---
 
@@ -44,11 +57,16 @@ const list = (v: unknown, n: number): any[] => (Array.isArray(v) ? v.slice(0, n)
 
 export function parseBrief(raw: unknown): Brief {
   const b = (raw && typeof raw === 'object' ? raw : {}) as any;
-  const text: Brief['text'] = {};
-  for (const k of BRIEF_TEXTS) if (typeof b.text?.[k] === 'string' && b.text[k]) text[k] = b.text[k].slice(0, briefMax(k));
+  const texts = (raw: any) => {
+    const out: Brief['text'] = {};
+    for (const k of BRIEF_TEXTS) if (typeof raw?.[k] === 'string' && raw[k]) out[k] = raw[k].slice(0, briefMax(k));
+    return out;
+  };
+  const text = texts(b.text), up = texts(b.up?.text);
+  const emu = b.emu && typeof b.emu === 'object' ? Object.fromEntries(Object.entries(b.emu).slice(0, 600).map(([k, v]) => [k.slice(0, 80), str(v, 12)])) : {};
   const drones = list(b.drones, 60).map((x) => ({ id: str(x.id, 64), kind: x.kind === 'isr' ? 'isr' : 'fpv', ...Object.fromEntries(DRONE_FIELDS.map((k) => [k, str(x[k], 300)])) }) as DroneTask);
   return {
-    text, ...(drones.length ? { drones } : {}),
+    text, ...(drones.length ? { drones } : {}), ...(typeof b.by === 'string' ? { by: b.by.slice(0, 40) } : {}), ...(Object.keys(up).length ? { up: { by: str(b.up.by, 40), text: up } } : {}), ...(Object.keys(emu).length ? { emu } : {}),
     tasks: list(b.tasks, 200).map((x) => ({ unit: str(x.unit, 64), what: str(x.what, 500), why: str(x.why, 500), end: str(x.end, 500), with: str(x.with, 300) })),
     fires: list(b.fires, 60).filter((x) => Array.isArray(x.to) && Number.isFinite(x.to[0]) && Number.isFinite(x.to[1])).map((x): FireTask => ({
       id: str(x.id, 64), name: str(x.name, 40), unit: str(x.unit, 64), to: [x.to[0], x.to[1]], shell: parseShell(x.shell),
@@ -81,11 +99,20 @@ export function firesOf(sc: Pick<Scenario, 'briefs'>, s: Side): FireTask[] {
 
 // --- Mida pool tohib näha: vastase üksused, joonised ja käsk jäetakse välja ---
 
+/** Joonised, millel on alati oma pool: vastutusala, piirjoon ja kontrollalad. Vastaspool neid ei näe üheski vaates. */
+const SIDE_MARKS = ['area', 'boundary', 'tai', 'nai', 'coord', 'killzone'];
+export const isSideMark = (gtype: string) => SIDE_MARKS.includes(gtype);
+type Mark = { gtype: string; color: string; est?: Side; up?: boolean };
+/** Kas pool tohib joonist näha: enda oma, enda hinnang või ühine must. Must vastutusala on ilma pooleta (vana plaan) ja seda näeb ainult mängu juht. */
+export const seesMark = (g: Mark, side: Side) => (g.est ?? g.color) === side || (g.color === 'k' && !isSideMark(g.gtype));
+/** Teise poole vastutusala või kõrgema ülema antud märk: peidus ka seal, kus muud vastase joonised on näha (jagatud kiht, enda plaan, järelarutelu). */
+export const foreignMark = (g: Mark, side: Side) => !seesMark(g, side) && (isSideMark(g.gtype) || !!g.up);
+
 export function scenarioForSide(sc: Scenario, side: Side): Scenario {
   const mine = tiersOf(side);
   return {
-    ...sc, tactics: undefined, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined,
-    units: sc.units.filter((u) => u.side === side), ...(sc.reserve ? { reserve: sc.reserve.filter((u) => u.side === side) } : {}), graphics: sc.graphics?.filter((w) => (w.est ?? w.color) === side || w.color === 'k'),
+    ...sc, tactics: undefined, aiMode: undefined, doctrine: sc.doctrine?.[side] ? { [side]: sc.doctrine[side] } : undefined, enemy: sc.enemy?.[side] ? { [side]: sc.enemy[side] } : undefined,
+    units: sc.units.filter((u) => u.side === side), ...(sc.reserve ? { reserve: sc.reserve.filter((u) => u.side === side) } : {}), graphics: sc.graphics?.filter((w) => seesMark(w, side)),
     briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).filter(([k]) => mine.includes(k as BriefTier))),
   };
 }
@@ -100,7 +127,7 @@ export interface SidePart { units: UnitPlan[]; graphics: Graphic[]; brief: Brief
 export function mergeSide(sc: Scenario, side: Side, part: SidePart): Scenario {
   const placed = sc.units.filter((u) => u.side === side), spare = (sc.reserve ?? []).filter((u) => u.side === side), given = [...placed, ...spare];
   const by = new Map(part.units.filter((u) => u.side === side).map((u) => [u.id, u]));
-  const inside = (p: Pt): Pt => [Math.max(0, Math.min(sc.width, p[0])), Math.max(0, Math.min(sc.height, p[1]))];
+  const inside = (p: Pt): Pt => within(sc, p);
   // reservi pandud üksus mängus ei osale; reservist tuleb kaardile see, mille pool on paigutanud. Päris tühjaks poolt jätta ei saa
   const kept = new Set(part.reserve ?? []), off = (u: UnitPlan) => kept.has(u.id) || (spare.includes(u) && !by.has(u.id));
   const empty = given.length > 0 && given.every(off);

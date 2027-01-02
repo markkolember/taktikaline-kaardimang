@@ -1,8 +1,10 @@
+import { parseRing, withRing } from './area.js';
 import { parseSched } from './types.js';
+import { parseGuns } from './guns.js';
 import type { GameState, Graphic, Scenario, Side, TerrainFile, Unit, UnitLook, UnitPlan, UnitType } from './types.js';
-import { DOCTRINES, MODES } from './types.js';
+import { AI_MODES, DOCTRINES, MODES } from './types.js';
 import { decodeTerrain, encodeTerrain } from './terrain.js';
-import { UNITS } from './units.js';
+import { UNITS, canBag } from './units.js';
 import { parseOdds } from './odds.js';
 import { parseArms } from './arms.js';
 import { DEFAULT_MONTH, parseDate, DEFAULT_START_MIN } from './light.js';
@@ -13,6 +15,7 @@ import { WEATHER_MODES, parseWeather, startWeather } from './weather.js';
 import { parseDigMin } from './damage.js';
 import { parseDrones } from './drones.js';
 import { parseTactics } from './tactics.js';
+import { parseEnemies, parseGo, withGo } from './enemy.js';
 import { parseBrief, parseBriefs, type SidePart } from './brief.js';
 
 /** Stsenaarium failina (JSON), maastik kokku pakitud. */
@@ -61,7 +64,9 @@ function parseUnit(u: UnitPlan): UnitPlan {
     ...(parseMils(u.watch) !== undefined ? { watch: parseMils(u.watch) } : {}), ...(parseMils(u.front) !== undefined ? { front: parseMils(u.front) } : {}),
     ...(parseMission(u.task) ? { task: parseMission(u.task) } : {}),
     ...(u.dugIn === true ? { dugIn: true } : {}),
+    ...(u.bags === true && canBag(u.type as UnitType) ? { bags: true as const } : {}),
     ...(parseDrones(u.drones) ? { drones: parseDrones(u.drones) } : {}),
+    ...(parseGuns(u.guns, Array.isArray(u.roster) ? u.roster.length : 0) && u.roster!.length === u.strength ? { guns: parseGuns(u.guns, u.roster!.length) } : {}),
     ...(Array.isArray(u.roster) ? { roster: u.roster.slice(0, 60).map((r) => str(r, 16)) } : {}),
   };
 }
@@ -72,7 +77,7 @@ export const parseDoctrine = (v: any): Scenario['doctrine'] =>
 
 const parseGraphics = (raw: unknown): Graphic[] => (Array.isArray(raw) ? raw : []).slice(0, 300).map((w) => ({
   id: str(w?.id, 64), gtype: str(w?.gtype, 24), color: w?.color === 'b' || w?.color === 'r' ? w.color : 'k', label: str(w?.label, 60),
-  ...(w?.up === true ? { up: true as const } : {}), ...(w?.resp ? { resp: str(w.resp, 60) } : {}), ...(w?.outer ? { outer: str(w.outer, 60) } : {}), ...(parseSched(w?.sched) ? { sched: parseSched(w?.sched) } : {}), ...(w?.when ? { when: str(w.when, 20) } : {}),
+  ...(w?.up === true ? { up: true as const } : {}), ...(w?.by ? { by: str(w.by, 40) } : {}), ...(w?.resp ? { resp: str(w.resp, 60) } : {}), ...(w?.outer ? { outer: str(w.outer, 60) } : {}), ...(parseSched(w?.sched) ? { sched: parseSched(w?.sched) } : {}), ...(w?.when ? { when: str(w.when, 20) } : {}),
   ...((w?.est === 'b' && w?.color === 'r') || (w?.est === 'r' && w?.color === 'b') ? { est: w.est as Side } : {}),
   pts: (Array.isArray(w?.pts) ? w.pts : []).slice(0, 500).map(pt),
 }));
@@ -94,18 +99,21 @@ export function parseScenario(raw: unknown): Scenario {
   if (!f || typeof f !== 'object' || f.version !== 1) throw new Error('Tundmatu stsenaariumi fail');
   if (!Array.isArray(f.bbox) || f.bbox.length !== 4 || !f.bbox.every(isNum)) throw new Error('Vigane mänguala');
   if (!isNum(f.width) || !isNum(f.height) || f.width > 50_000 || f.height > 50_000) throw new Error('Vigane ala suurus');
-  const t = f.terrain;
+  const t = f.terrain, ring = f.ring == null ? null : parseRing(f.ring, [0, 0, f.width, f.height]);
+  if (f.ring != null && !ring) throw new Error('Vigane mänguala');
   if (!t || !isNum(t.w) || !isNum(t.h) || !isNum(t.cell) || t.w * t.h > 1_000_000 || typeof t.rle !== 'string') throw new Error('Vigane maastik');
   if (!Array.isArray(f.units) || f.units.length > 200) throw new Error('Vigased üksused');
   if (!Array.isArray(f.objectives) || f.objectives.length > 50) throw new Error('Vigased eesmärgid');
-  const date = parseDate(f.date);
+  const date = parseDate(f.date), go = parseGo(f.go), enemy = parseEnemies(f.enemy);
   return {
     id: str(f.id, 64),
     name: str(f.name, 100),
     bbox: [f.bbox[0], f.bbox[1], f.bbox[2], f.bbox[3]],
     width: f.width,
     height: f.height,
-    terrain: decodeTerrain(t),
+    ...(ring ? { ring } : {}),
+    terrain: withRing(withGo(decodeTerrain(t), go), ring),
+    ...(go ? { go } : {}), ...(enemy ? { enemy } : {}),
     durationMin: isNum(f.durationMin) ? Math.max(1, Math.min(1440, f.durationMin)) : 30,
     digMin: parseDigMin(f.digMin), odds: parseOdds(f.odds),
     ...(parseArms(f.arms) ? { arms: parseArms(f.arms) } : {}),
@@ -114,6 +122,7 @@ export function parseScenario(raw: unknown): Scenario {
     ...(date ? { date } : {}),
     month: date ? +date.slice(5, 7) : isNum(f.month) ? Math.max(1, Math.min(12, Math.round(f.month!))) : DEFAULT_MONTH,
     aiLevel: f.aiLevel === 'easy' || f.aiLevel === 'hard' ? f.aiLevel : 'normal',
+    ...(AI_MODES.includes(f.aiMode!) ? { aiMode: f.aiMode } : {}),
     doctrine: parseDoctrine(f.doctrine),
     tactics: parseTactics(f.tactics),
     friendlyAi: f.friendlyAi === true,

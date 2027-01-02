@@ -1,5 +1,5 @@
 import {
-  ORG_KINDS, commandNode, hiddenScenario, limitPart, mergeSide, parseBrief, parseTom, squadOf, type OrgNode, type PlanStep, type Role, type Scenario, type Side, type SidePart, type TomPhase, type TomSettings,
+  ORG_KINDS, commandNode, jointOrder, openOrders, postOf, putOrder, superiorOf, hiddenScenario, limitPart, mergeSide, parseTom, squadOf, type OrgNode, type PlanStep, type Role, type Scenario, type Side, type SidePart, type TomPhase, type TomSettings,
 } from '@tkm/engine';
 import type { TomStatus } from './protocol.js';
 import { planForSide } from './ops.js';
@@ -56,24 +56,41 @@ export function writerOf<T extends Member>(players: Iterable<T>, side: Side, org
   return best;
 }
 
+/** Alluv ülem kirjutab oma käsu ise ka siis, kui poole kaarti ja üksusi seab temast kõrgem. Sama ametikoha teine mängija ainult vaatab. */
+export function writesOrder<T extends Member>(players: Iterable<T>, p: T, org: OrgNode[]): boolean {
+  const n = commandNode(org, p.role), all = [...players];
+  if (!n || p.role.kind !== 'side' || writerOf(all, p.role.side, org) === p) return false;
+  return all.find((x) => commandNode(org, x.role)?.id === n.id) === p && commandNode(org, writerOf(all, p.role.side, org)!.role)?.id !== n.id;
+}
+
 export function tomStatus<T extends Member>(tom: Tom, room: { players: Iterable<T>; paused: boolean; game: { scenario: Scenario } }, p: T, org: OrgNode[]): TomStatus {
-  const w = p.role.kind === 'side' ? writerOf(room.players, p.role.side, org) : null;
+  const w = p.role.kind === 'side' ? writerOf(room.players, p.role.side, org) : null, up = superiorOf(org, p.role);
+  const boss = up && [...room.players].find((x) => commandNode(org, x.role)?.id === up.id);
   return {
-    phase: tom.phase, left: Math.round(tom.left / 1000), paused: room.paused, write: w === p, writer: w?.account.username ?? '',
+    phase: tom.phase, left: Math.round(tom.left / 1000), paused: room.paused, write: w === p, writer: w?.account.username ?? '', text: writesOrder(room.players, p, org), ...(boss ? { boss: boss.account.username } : {}),
     ready: tom.ready, set: tom.set, name: room.game.scenario.name,
   };
 }
 
 // --- Mustandid ja lukustus ---
 
-/** Salvestab mustandi. Lahtimõtlemise ajal saab kirjutada ainult teksti: üksusi ja jooniseid see etapp ei muuda. */
-export function saveDraft(tom: Tom, base: Scenario, side: Side, data: any, part: SidePart) {
-  const brief = parseBrief(data.brief), think = tom.phase === 'think';
+/** Salvestab mustandi. Lahtimõtlemise ajal saab kirjutada ainult teksti: üksusi ja jooniseid see etapp ei muuda. Iga ülema käsk on eraldi. */
+export function saveDraft(tom: Tom, base: Scenario, side: Side, data: any, part: SidePart, role: Role, org: OrgNode[]) {
+  const think = tom.phase === 'think', orders = putOrder(tom.sides[side], postOf(org, role)!, { brief: data.brief, local: part.brief }, Date.now());
+  const brief = jointOrder(orders, org), local = jointOrder(orders, org, 'local');
   tom.sides[side] = {
-    data: think ? { layers: data.layers, features: [], moves: {}, brief } : { layers: data.layers, features: data.features, moves: data.moves ?? {}, brief },
-    part: think ? { units: [], graphics: [], brief: part.brief } : limitPart(base, side, part, tom.set.moveM),
+    data: think ? { layers: data.layers, features: [], moves: {}, brief, orders } : { layers: data.layers, features: data.features, moves: data.moves ?? {}, brief, orders },
+    part: think ? { units: [], graphics: [], brief: local } : { ...limitPart(base, side, part, tom.set.moveM), brief: local },
   };
   tom.ready[side] = false;
+}
+/** Alluva ülema käsk: poole kaart, üksused ja valmisolek jäävad nii, nagu kirjutaja need tegi. */
+export function saveOrder(tom: Tom, side: Side, data: any, part: SidePart, role: Role, org: OrgNode[]) {
+  const was = tom.sides[side], orders = putOrder(was, postOf(org, role)!, { brief: data.brief, local: part.brief }, Date.now());
+  tom.sides[side] = {
+    data: { ...(was?.data ?? { layers: [], features: [], moves: {} }), brief: jointOrder(orders, org), orders },
+    part: { ...(was?.part ?? { units: [], graphics: [] }), brief: jointOrder(orders, org, 'local') },
+  };
 }
 
 /** Algplaan ja mustandid sellele rollile: pool saab ainult oma osa. */
@@ -81,7 +98,7 @@ export function planFor(tom: Tom, role: Role) {
   const mine: Side[] = role.kind === 'admin' ? ['b', 'r'] : [role.side];
   return {
     data: role.kind === 'admin' ? tom.plan : planForSide(tom.plan, role.side),
-    sides: Object.fromEntries(mine.flatMap((s) => (tom.sides[s] ? [[s, tom.sides[s]!.data]] : []))) as Partial<Record<Side, any>>,
+    sides: Object.fromEntries(mine.flatMap((s) => (tom.sides[s] ? [[s, openOrders(tom.sides[s]!.data)]] : []))) as Partial<Record<Side, any>>,
   };
 }
 

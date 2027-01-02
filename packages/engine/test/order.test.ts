@@ -13,7 +13,7 @@ const opts = (points: CopyOpts['points'], link = true): CopyOpts => ({ points, l
 
 describe('kõrgema üksuse käsu mudel ja kopeerimine', () => {
   it('punktid on järjekorras ja iga väli on ainult ühes kohas', () => {
-    expect(ORDER_POINTS.map((x) => x.no)).toEqual(['0', '1', '2', '3', '3.1', '3.2', '4', '5']);
+    expect(ORDER_POINTS.map((x) => x.no)).toEqual(['0', '1', '2', '3', '3.1', '3.2', '4', '5', '6']);
     expect(new Set(BRIEF_TEXTS).size).toBe(BRIEF_TEXTS.length);
   });
   it('kõik väljad jäävad kontrollimisel alles, tundmatu väli mitte', () => {

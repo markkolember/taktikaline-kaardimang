@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='8' width='26' height='16' fill='%2380c0ff' stroke='black' stroke-width='2'/><path d='M3 8 29 24M29 8 3 24' stroke='black' stroke-width='2'/></svg>" />
 </head>
 <body>
-  <div id="topbar"><header id="top"></header><button id="helpBtn" type="button">?</button></div>
+  <div id="topbar"><header id="top"></header><button id="assistBtn" type="button"></button><button id="helpBtn" type="button">?</button></div>
   <main id="app">
     <nav id="left" aria-label="Tegevused"></nav>
     <section id="flyout" hidden></section>
@@ -15,6 +15,7 @@
     <aside id="right"></aside>
   </main>
   <nav id="quick" aria-label="Lahingutoimingud" hidden></nav>
+  <section id="battle" hidden></section>
   <footer id="timeline" aria-label="Timeline" hidden></footer>
   <div id="toast" role="status" aria-live="polite"></div>
   <input type="file" id="fileInput" accept=".json,application/json" hidden />

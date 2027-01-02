@@ -85,6 +85,8 @@ export function formHtml(d: FormData, esc: Esc, when: (ms: number) => string, in
 
 // --- Kood ja link ---
 
+/** Vaatleja kood on 8 märki, mängu kood kuni 6: sama lahter ja link sobivad mõlemale. */
+export const isWatchCode = (code: string) => /^[A-Z0-9]{8}$/.test(code);
 export const joinLink = (code: string) => `${location.origin}${location.pathname}#join=${code}`;
 export const joinCodeHtml = (code: string, esc: Esc) => `<div class="code">${esc(code)}</div><div class="acts codeacts"><button data-copy="${esc(code)}">${esc(t('cdCopy'))}</button><button data-copy="${esc(joinLink(code))}">${esc(t('cdLink'))}</button></div>`;
 /** Kopeerib teksti. Ilma https-ita brauser lõikelauda ei anna, siis tehakse seda vanal viisil. */
@@ -104,5 +106,5 @@ export async function copyText(text: string): Promise<boolean> {
 export interface JoinGame { code: string; name: string; by: string; b: number; r: number; a: number; ai?: Side | 'both'; started: boolean; expires: number; pub: boolean; mine: boolean }
 export const gamesHtml = (list: JoinGame[], esc: Esc, when: (ms: number) => string) => list.map((g) => {
   const n = (s: Side) => (g.ai === s || g.ai === 'both' ? t('resAi') : g[s]);
-  return `<div class="ng-game"><div><b>${esc(g.name)}</b> <span class="tag${g.pub ? '' : ' off'}">${esc(t(g.pub ? 'ngPublic' : 'ngPrivate'))}</span><br><span class="small">${esc(g.by)} · ${esc(t(g.started ? 'opRuns' : 'opWaits'))} · ${esc(t('sideB'))} ${esc(n('b'))}, ${esc(t('sideR'))} ${esc(n('r'))} · ${esc(t('keep').toLowerCase())} ${esc(when(g.expires))}</span></div><button data-joing="${esc(g.code)}">${esc(t('join'))}</button></div>`;
+  return `<div class="ng-game"><div><b>${esc(g.name)}</b> <span class="tag${g.pub ? '' : ' off'}">${esc(t(g.pub ? 'ngPublic' : 'ngPrivate'))}</span><br><span class="small">${esc(g.by)} · ${esc(t(g.started ? 'opRuns' : 'opWaits'))} · ${esc(t('sideB'))} ${esc(n('b'))}, ${esc(t('sideR'))} ${esc(n('r'))} · ${esc(t('keep').toLowerCase())} ${esc(when(g.expires))}${g.mine ? ` · ${esc(t('joinCode').toLowerCase())} <b>${esc(g.code)}</b>` : ''}</span></div><button data-joing="${esc(g.code)}">${esc(t('join'))}</button></div>`;
 }).join('');

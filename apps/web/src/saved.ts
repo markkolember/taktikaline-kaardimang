@@ -14,7 +14,9 @@ const KEY = 'tkm-base';
 export function signature(p: Plan): string {
   const { area, ...rest } = p;
   const { op: _op, prep: _prep, activeLayer: _active, layers, ...x } = validatePlan(JSON.parse(JSON.stringify({ ...rest, area: null })));
-  const s = JSON.stringify({ ...x, layers: layers.map((l) => [l.id, l.name, l.shared ?? null]), area: area ? [area.bbox, !!area.terrain.elev] : null });
+  // otsese ülema käsk ei ole mängija töö
+  if (p.op?.given) delete x.briefs[p.op.as === 'r' ? 'ar' : 'ab'];
+  const s = JSON.stringify({ ...x, layers: layers.map((l) => [l.id, l.name, l.shared ?? null]), area: area ? [area.bbox, !!area.terrain.elev, ...(area.ring ? [area.ring] : [])] : null });
   // kaks sõltumatut 32-bitist räsi: tervet teksti ei ole vaja teist korda brauserisse kirjutada
   let a = 0x811c9dc5, b = 5381;
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b, 33) ^ c; }
@@ -45,6 +47,16 @@ export function retitle(p: Plan, planId: number | null, change: (p: Plan) => voi
   if (same) { base.sig = signature(p); keep(); }
 }
 
+/** Avatud plaan nimetati serveris ümber (`at` on uus salvestuse aeg). Muud salvestamata muudatused jäävad salvestamata. */
+export function renamed(p: Plan, id: number, name: string, at: number) {
+  const base = bases.plan?.id === id ? bases.plan : null, same = !!base && base.sig === signature(p);
+  p.name = name;
+  if (!base) return;
+  base.at = at;
+  if (same) base.sig = signature(p);
+  keep();
+}
+
 /** Salvestatud seis, mille pealt töötatakse. `planId` on avatud oma plaan; avatud mäng on sellest eespool. */
 export function baseOf(p: Plan, planId: number | null): Base | null {
   if (p.op) return bases.op?.id === p.op.id && bases.op.as === p.op.as ? bases.op : null;
@@ -64,4 +76,18 @@ export function saveState(p: Plan, planId: number | null): SaveState {
 export function nextName(name: string): string {
   const m = /^(.*\S)\s+(\d{1,3})$/.exec(name.trim());
   return (m ? `${m[1].slice(0, 75)} ${+m[2] + 1}` : `${name.trim().slice(0, 75)} 2`).trim();
+}
+/** Esimene järgmine nimi, mida loendis veel ei ole. */
+export function freeName(name: string, taken: string[]): string {
+  let n = nextName(name);
+  while (taken.includes(n)) n = nextName(n);
+  return n;
+}
+/** Plaani nimi mängu salvestuse nimest „Kaitse ann rob 20261227 1734“: osalejad ja aeg jäävad välja. */
+export function planNameOf(game: string, players: string[]): string {
+  const cut = game.replace(/ \d{8} \d{4}$/, '');
+  if (cut === game) return game;
+  const who = players.map((n) => n.split('@')[0].slice(0, 30)), words = cut.split(' ');
+  while (words.length > 1 && (who.includes(words.at(-1)!) || /^\+\d+$/.test(words.at(-1)!))) words.pop();
+  return words.join(' ');
 }

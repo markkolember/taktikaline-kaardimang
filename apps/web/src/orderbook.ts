@@ -1,13 +1,13 @@
 import {
-  parseShell, BRIEF_TEXTS, DRONE_FIELDS, type DroneField, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefMax, pointFilled, Terrain, UNITS, specOf, clockMin, decodeTerrain, emptyBrief, lightAt, parseWeather, sunTimes,
-  type Brief, type BriefText, type BriefTier, type FireTask, type PointId, type Side, type TimelineItem, type Weather, type WeatherMode,
+  parseShell, BRIEF_TEXTS, DRONE_FIELDS, type DroneField, BRIEF_TIERS, ORDER_POINTS, SOLVE_MAKE, SOLVE_TELL, briefEmpty, higherBrief, briefMax, pointFilled, Terrain, UNITS, specOf, clockMin, emptyBrief, lightAt, parseWeather, sunTimes,
+  POINT_TEXT, type MainPoint, type Brief, type BriefText, type BriefTier, type FireTask, type PointId, type Side, type TimelineItem, type Weather, type WeatherMode,
 } from '@tkm/engine';
 import { lang, t, type Key } from './i18n';
 import { info } from './help';
 import { codeHtml, textCode } from './labels';
 import { skyText } from './sky';
 import { gameUnits } from './session';
-import { uid, type LngLat, type Plan } from './plan';
+import { areaTerrain, uid, type LngLat, type Plan } from './plan';
 
 /**
  * Kõrgema üksuse lahinguplaan punktide 0–5 järgi (keskkond, olukord, kõrgema ülema tahe, lahinguplaan, tagamine, side)
@@ -18,7 +18,7 @@ export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
 export const hhmm = (min: number) => { const m = ((min % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`; };
 
 /** Kelle käsku muudetakse (`edit`) ja kelle oma näidatakse selle kohal lugemiseks (`read`). */
-export interface Tiers { edit: BriefTier; read: BriefTier; canEdit: boolean; canWeather: boolean }
+export interface Tiers { edit: BriefTier; read: BriefTier; canEdit: boolean; canWeather: boolean; /** Mängu juhi kaks menüüd: väli, mis on täidetud ühel poolel, on tühjana ka teisel, et read jääksid kohakuti. */ both?: boolean }
 
 // --- Ilm: lühike kirjeldus ja vorm ---
 
@@ -52,13 +52,13 @@ function weatherForm(p: Plan, can: boolean) {
 let terKey = '', terText = '';
 function terrainText(p: Plan): string {
   if (!p.area) return t('needArea');
-  const key = p.area.terrain.rle.length + p.area.terrain.rle.slice(0, 60) + lang();
+  const key = p.area.terrain.rle.length + p.area.terrain.rle.slice(0, 60) + (p.area.ring?.join() ?? '') + lang();
   if (key !== terKey) {
-    const d = decodeTerrain(p.area.terrain).data, n = Array<number>(9).fill(0);
+    const d = areaTerrain(p.area).data.filter((c) => c !== Terrain.outside), n = Array<number>(10).fill(0);
     for (const c of d) n[c]++;
-    const names: [number, Key][] = [[Terrain.open, 'tr_open'], [Terrain.forest, 'tr_forest'], [Terrain.swamp, 'tr_swamp'], [Terrain.water, 'tr_water'], [Terrain.town, 'tr_town']];
+    const names: [number, Key][] = [[Terrain.open, 'tr_open'], [Terrain.forest, 'tr_forest'], [Terrain.swamp, 'tr_swamp'], [Terrain.bog, 'tr_bog'], [Terrain.water, 'tr_water'], [Terrain.town, 'tr_town']];
     // teed loetakse lageda maa hulka
-    n[Terrain.open] += n.slice(Terrain.road).reduce((a, b) => a + b, 0);
+    n[Terrain.open] += n.slice(Terrain.road, Terrain.track + 1).reduce((a, b) => a + b, 0);
     terText = names.filter(([c]) => n[c] / d.length >= 0.005).map(([c, k]) => `${t(k)} ${Math.round((100 * n[c]) / d.length)}%`).join(' · ');
     terKey = key;
   }
@@ -85,25 +85,62 @@ function field(p: Plan, k: BriefText, tr: Tiers, rows = 2) {
 // --- Punktid 0–2: keskkond, olukord ja kõrgema ülema tahe ---
 
 export const textFields = (p: Plan, tr: Tiers, ...keys: BriefText[]) => keys.map((k) => field(p, k, tr)).join('');
-const fields = (p: Plan, id: PointId, tr: Tiers) => ORDER_POINTS.find((x) => x.id === id)!.texts.map((k) => field(p, k, tr)).join('');
+const isMain = (k: BriefText) => (Object.values(POINT_TEXT) as BriefText[]).includes(k);
+/** Punkti ühe väljana kirjutatud tekst on minu käsus näha siis, kui see on kõrgemalt antud või oma käsku kopeeritud. */
+const inUse = (p: Plan, k: BriefText, tr: Tiers) => (tr.both ? BRIEF_TIERS : [tr.edit, tr.read]).some((x) => p.briefs[x]?.text[k]);
+export const mainField = (p: Plan, id: MainPoint, tr: Tiers) => (inUse(p, POINT_TEXT[id], tr) ? field(p, POINT_TEXT[id], tr) : '');
+/** Väljad, kuhu tekst tuleb lahenduskäigust: näha ainult siis, kui seal midagi on. */
+export const filledFields = (p: Plan, tr: Tiers, ...keys: BriefText[]) => keys.filter((k) => inUse(p, k, tr)).map((k) => field(p, k, tr, 4)).join('');
+const fields = (p: Plan, id: PointId, tr: Tiers) => (id in POINT_TEXT ? mainField(p, id as MainPoint, tr) : '') + ORDER_POINTS.find((x) => x.id === id)!.texts.filter((k) => !isMain(k)).map((k) => field(p, k, tr)).join('');
 export const environmentHtml = (p: Plan, tr: Tiers) => `
   <h4>${esc(t('environment'))}</h4><p class="small">${esc(terrainText(p))}</p><p class="small">${esc(t('startTime'))} ${hhmm(p.startMin)} · ${esc(daylightText(planLight(p)))}</p><p class="small">${esc(skyText(planLight(p), 0))}</p>
   ${weatherForm(p, tr.canWeather)}
   ${fields(p, 'env', tr)}`;
-/** Punktid, kus on ainult tekst: kõrgema ülema tahe, tagamine ja side. */
-export const pointHtml = (p: Plan, id: 'up' | 'sup' | 'sig', tr: Tiers) => fields(p, id, tr);
-/** Kõrgema ülema käsk ja minu käsk vaba tekstina, kaks eraldi osa, mille vahel on lahenduskäik. `solo` = enda plaan, kus mõlemad tohib ise kirjutada. */
-export function orderTextHtml(p: Plan, adm: BriefTier, own: BriefTier, tr: Tiers, solo: boolean, name: (id: string) => string): { higher: string; own: string } {
-  const box = (k: BriefTier, title: Key, can: boolean, rows: number) => {
-    const v = p.briefs[k]?.text.order ?? '';
-    return `${can ? `<textarea data-bt="order" data-tier="${k}" rows="${rows}" aria-label="${esc(t(title))}" placeholder="${esc(t(title === 'ordHigher' ? 'ordHigherPh' : 'ordOwnPh'))}">${esc(v)}</textarea>`
-      : v ? `<blockquote>${esc(v).replace(/\n/g, '<br>')}</blockquote>` : `<p class="small">${esc(t('ordNone'))}</p>`}`;
+/** Punktid, kus on ainult tekst: tagamine, side ja koordineerimised. */
+export const pointHtml = (p: Plan, id: 'sup' | 'sig' | 'coo', tr: Tiers) => fields(p, id, tr);
+/** D2: ülema tahe tuleb osast B2 iseenesest ja mängija lisab ainult oma ülesande. Täpsemad väljad on näha siis, kui neis on teksti; kopeeritud või ise kirjutatud tahe asendab B2 oma. */
+export function intentHtml(p: Plan, tr: Tiers, higher: Brief | undefined, by = ''): string {
+  const other = (tr.edit.slice(0, -1) + (tr.edit.endsWith('b') ? 'r' : 'b')) as BriefTier, mine = tr.both ? [tr.edit, other] : [tr.edit];
+  const own = p.briefs[tr.edit]?.text, x = ORDER_POINTS.find((y) => y.id === 'up')!.texts.filter((k) => k !== 'mission');
+  // sama kihi käsk (mängu juht kirjutab ülema käsku ise) on kohe väljana olemas
+  const above = own?.pUp || higher === p.briefs[tr.edit] ? '' : x.filter((k) => higher?.text[k]).map((k) => esc(higher!.text[k]).replace(/\n/g, '<br>')).join('<br>');
+  return `${above ? `<blockquote class="b2"><b>${codeHtml('B2')}${esc(by || t('sec_ordUp'))}</b>${above}</blockquote>` : ''}${x.filter((k) => mine.some((y) => p.briefs[y]?.text[k])).map((k) => field(p, k, tr)).join('')}${textFields(p, tr, 'mission')}`;
+}
+/** Kõrgema ülema käsk menüüs: kust tekst tuleb, kas seda tohib kirjutada ja kuhu kirjutatu läheb. */
+export interface Higher { brief?: Brief; /** Mängija ise kirjutatud käsu märge; puudub, kui käsu andis mängu juht. */ self?: string; can: boolean; tier: BriefTier; /** Kirjutatakse poole enda kihti, sest ülema kiht on ühises mängus mängu juhi oma. */ inOwn: boolean }
+/** Mängija tohib ülema käsu ise kirjutada seni, kuni mängu juht seda andnud ei ole. */
+export function higherOf(p: Plan, own: Side, tr: Tiers, solo: boolean): Higher {
+  const adm: BriefTier = own === 'b' ? 'ab' : 'ar';
+  if (solo || tr.edit === adm) { const brief = p.briefs[adm]; return { brief, ...(brief?.by !== undefined && !briefEmpty(brief) ? { self: brief.by } : {}), can: tr.canEdit, tier: adm, inOwn: false }; }
+  const open = briefEmpty(p.briefs[adm]);
+  // ülem on ise mängus: tema käsk tuleb siia iseenesest ja mängija seda tema eest ei kirjuta
+  return { ...higherBrief(p.briefs, own), can: tr.canEdit && open && !p.op?.boss, tier: open ? own : adm, inOwn: open };
+}
+const quote = (v: string) => `<blockquote>${esc(v).replace(/\n/g, '<br>')}</blockquote>`;
+const higherArea = (h: Higher, k: BriefText, rows: number, label: string, ph = '') =>
+  `<textarea data-bt="${k}" data-tier="${h.tier}"${h.inOwn ? ' data-up="1"' : ''} rows="${rows}" maxlength="${briefMax(k)}" aria-label="${esc(label)}" placeholder="${esc(ph)}">${esc(h.brief?.text[k] ?? '')}</textarea>`;
+/** Käsk vaba tekstina ühes väljas: kõrgema ülema käsk või WARNO ja minu käsk. `solo` = enda plaan, kus mõlemad tohib ise kirjutada. */
+export function orderTextHtml(p: Plan, h: Higher, own: Side, tr: Tiers, solo: boolean, name: (id: string) => string = () => '–'): { higher: string; own: string } {
+  const none = `<p class="small">${esc(t('ordNone'))}</p>`, v = h.brief?.text.order, mine = p.briefs[own]?.text.order ?? '';
+  // mängu juht andis käsu hiljem: mängija enda kirjutatu jääb selle alla lugemiseks alles
+  const was = !solo && tr.edit === own && !h.inOwn ? p.briefs[own]?.up : undefined;
+  const old = was ? `<details class="ut"><summary>${esc(t('byGiven'))} ${esc(was.by)}</summary>${BRIEF_TEXTS.filter((k) => was.text[k]).map((k) => `<label class="f">${esc(t(`bt_${k}`))}</label>${quote(was.text[k]!)}`).join('')}</details>` : '';
+  // otsese ülema käsk on ees, mängu juhi oma jääb selle alla
+  const lead = tr.edit === own && p.op?.given && p.op.lead && !briefEmpty(p.op.lead) ? `<details class="ut"><summary>${esc(t('byLeadWas'))}</summary>${briefReadHtml([[h.tier, p.op.lead]], name)}</details>` : '';
+  const wait = tr.edit === own && h.inOwn && p.op?.boss ? `<p class="byline self"><span>${esc(t('byWait').replace('{n}', p.op.boss))}</span></p>` : '';
+  return {
+    higher: wait + (h.can ? higherArea(h, 'order', 5, t('ordHigher'), t('ordHigherPh')) : v ? quote(v) : briefEmpty(h.brief) && !wait ? none : '') + old + lead,
+    own: tr.canEdit && (solo || tr.edit === own) ? `<textarea data-bt="order" data-tier="${own}" rows="10" aria-label="${esc(t('ordOwn'))}" placeholder="${esc(t('ordOwnPh'))}">${esc(mine)}</textarea>` : mine ? quote(mine) : none,
   };
-  const may = (k: BriefTier) => tr.canEdit && (solo || tr.edit === k);
-  // admini punktide kaupa kirjutatud käsk samas kohas lugemiseks
-  const b = p.briefs[adm], rest = b && !may(adm) ? briefReadHtml([[adm, { ...b, text: { ...b.text, order: undefined } }]], name) : '';
-  const higher = `${box(adm, 'ordHigher', may(adm), 8)}${rest && (b!.tasks.length || b!.timeline.length || BRIEF_TEXTS.some((x) => x !== 'order' && b!.text[x])) ? rest : ''}`;
-  return { higher, own: box(own, 'ordOwn', may(own), 10) };
+}
+/** Kõrgema ülema käsu üks punkt (B0–B5): üks tekstiväli. Varem täpsematele väljadele kirjutatud tekst jääb selle alla näha. */
+export function higherPointHtml(id: MainPoint, h: Higher, name: (id: string) => string): string {
+  const b = h.brief, main = POINT_TEXT[id], x = ORDER_POINTS.find((y) => y.id === id)!, title = t(`bt_${main}`);
+  const more = ([...x.texts, ...(id === 'bat' ? ['firePlan', 'dronePlan', 'coord'] : [])] as BriefText[]).filter((k) => k !== main && b?.text[k]).map((k) => `<label class="f">${esc(t(`bt_${k}`))}</label>${h.can ? higherArea(h, k, 2, t(`bt_${k}`)) : quote(b!.text[k]!)}`).join('');
+  // ülesanded, Timeline ja tuletoetus kuuluvad lahinguplaani juurde; siin on need lugemiseks
+  const lists = id === 'bat' && b && (b.tasks.length || b.fires.length || b.timeline.length || b.drones?.length) ? briefReadHtml([[h.tier, { ...b, text: {} }]], name) : '';
+  const body = (h.can ? higherArea(h, main, 4, title) : b?.text[main] ? quote(b.text[main]!) : '') + (more && `<div class="old">${more}</div>`) + lists;
+  return body || `<p class="small">${esc(t('ordNone'))}</p>`;
 }
 
 // --- Punkt 3: lahinguplaan ja ülesanded üksuste kaupa ---
@@ -129,7 +166,7 @@ const taskLine = (x: { what: string; with: string; why: string; end: string }) =
 
 export function coordinationHtml(p: Plan, tr: Tiers) {
   const dis = tr.canEdit ? '' : 'disabled', items = [...(p.briefs[tr.edit]?.timeline ?? [])].sort((a, b) => a.start - b.start), up = p.briefs[tr.read]?.timeline ?? [];
-  return `${fields(p, 'time', tr)}<h4>${esc(t('timeline'))}</h4>
+  return `<h4>${esc(t('timeline'))}</h4>
     ${up.length ? `<blockquote><b>${esc(t(`tier_${tr.read}`))}</b>${up.map((x) => `<div>${hhmm(x.start)}–${hhmm(x.end)} ${esc(x.text)}</div>`).join('')}</blockquote>` : ''}
     ${items.map((x) => `<div class="card"><div class="row"><input type="time" data-tl="${esc(x.id)}" data-k="start" value="${hhmm(x.start)}" aria-label="${esc(t('tlStart'))}" ${dis}>
       <input type="time" data-tl="${esc(x.id)}" data-k="end" value="${hhmm(x.end)}" aria-label="${esc(t('tlEnd'))}" ${dis}><button data-b="tlDel" data-id="${esc(x.id)}" aria-label="${esc(t('del'))}" ${dis}>✕</button></div>
@@ -177,20 +214,23 @@ export const newFire = (p: Plan, tier: BriefTier, unit: string, to: LngLat): Fir
 // --- Kopeerimise nupud: kogu käsk või üks punkt oma plaani või lõikelauale, kust saab selle kleepida ka teise plaani ---
 
 export interface CopyBar { mine: boolean; copy: boolean; paste: boolean }
-export const copyBarHtml = (id: PointId | 'all', c: CopyBar) => {
-  const b = (act: 'mine' | 'copy' | 'paste', label: Key) => (c[act] ? `<button data-cp="${act}" data-pt="${id}">${esc(t(label))}</button>` : '');
-  const s = b('mine', id === 'all' ? 'cpAllMine' : 'cpMine') + b('copy', id === 'all' ? 'cpAll' : 'cpCopy') + b('paste', id === 'all' ? 'cpPasteAll' : 'cpPaste');
+export const copyBarHtml = (id: PointId | 'all', c: CopyBar, other?: CopyBar) => {
+  // kogu käsu minu plaani viib nupp „Emuleeri“ (Markko 2026-12-31)
+  const b = (act: 'mine' | 'copy' | 'paste', label: Key) => (c[act] || other?.[act] ? `<button data-cp="${act}" data-pt="${id}" ${c[act] ? '' : 'disabled'}>${esc(t(label))}</button>` : '');
+  const s = (id === 'all' ? '' : b('mine', 'cpMine')) + b('copy', id === 'all' ? 'cpAll' : 'cpCopy') + b('paste', id === 'all' ? 'cpPasteAll' : 'cpPaste');
   return s && `<div class="cpbar">${s}</div>`;
 };
+/** Minu käsu (D) ülaosa nupud: B ja C siia kopeerida ja kogu käsk ühel lehel. Nupud on alati oma kohal ja hallid, kui neil midagi teha ei ole. */
+export const ownBarHtml = (emulate: boolean, page: boolean) => `<div class="cpbar"><button data-emu title="${esc(t('emuH'))}" ${emulate ? '' : 'disabled'}>${esc(t('emu'))}</button><button data-page ${page ? '' : 'disabled'}>${esc(t('opBtn'))}</button></div>`;
 export const pts = (id: PointId | 'all') => (id === 'all' ? 'all' as const : [id]);
 export const hasPoint = (b: Brief | undefined, id: PointId | 'all') => pointFilled(b, pts(id));
 
 // --- Lahenduskäik: mängija enda vastus kõrgema üksuse käsule. Seda näeb oma pool ja admin, vastane mitte ---
 
-/** `draw` on kaardile joonistamise nupud selle välja juures (positsioonid, koondtulealad, tõkked). */
-export function solutionHtml(p: Plan, own: BriefTier, tr: Tiers, can: boolean, units: UnitName[], draw: Partial<Record<BriefText, string>>): { make: string; tell: string } {
+/** Ainult tekst: kaarditööriistad on minu käsu (D) ridade all (Markko 2026-12-31). */
+export function solutionHtml(p: Plan, own: BriefTier, tr: Tiers, can: boolean, units: UnitName[]): { make: string; tell: string } {
   const box = (k: BriefText, rows: number, label = t(`bt_${k}`)) => `${named(k, label)}
-    <textarea data-bt="${k}" data-tier="${own}" rows="${rows}" aria-label="${esc(label)}" ${can ? '' : 'disabled'}>${esc(p.briefs[own]?.text[k] ?? '')}</textarea>${draw[k] ? `<div class="tools">${draw[k]}</div>` : ''}`;
+    <textarea data-bt="${k}" data-tier="${own}" rows="${rows}" aria-label="${esc(label)}" ${can ? '' : 'disabled'}>${esc(p.briefs[own]?.text[k] ?? '')}</textarea>`;
   const tasks = `<h4>${codeHtml('C1.4')}${esc(t('solveTasks'))}</h4>${tasksHtml(p, { ...tr, edit: own, read: own === 'b' ? 'ab' : 'ar', canEdit: can }, units)}`;
   return { make: SOLVE_MAKE.map((k) => `${k === 'sPos' ? tasks : ''}${box(k, 2)}`).join(''),
     tell: `<p class="small">${esc(t('solveTellHelp'))}</p>${SOLVE_TELL.map((k, i) => (i < 5 ? box(k, 1, `${t('solveNo')} ${i + 1}`) : box(k, 2))).join('')}` };
@@ -203,11 +243,22 @@ const minutes = (v: string) => { const [h, m] = v.split(':').map(Number); return
 const dayMin = (p: Plan, m: number) => (m < p.startMin ? m + 1440 : m);
 export const briefOf = (p: Plan, k: BriefTier): Brief => (p.briefs[k] ??= emptyBrief());
 
-export function applyField(el: HTMLInputElement, cur: BriefTier, change: (fn: (p: Plan) => void) => void): boolean {
+/** `by`: mängija ülema märge (higher.ts), tühi, kui ülemat ei ole; mängu juhil puudub. */
+export function applyField(el: HTMLInputElement, cur: BriefTier, change: (fn: (p: Plan) => void) => void, by?: string): boolean {
   const d = el.dataset, v = el.value;
   // kõrgema ja enda üksuse käsu väljad on korraga ees, seega ütleb väli ise, kumba ta kuulub
   const tier = BRIEF_TIERS.includes(d.tier as BriefTier) ? d.tier as BriefTier : cur;
-  if (d.bt && (BRIEF_TEXTS as readonly string[]).includes(d.bt)) change((p) => { briefOf(p, tier).text[d.bt as BriefText] = v.slice(0, briefMax(d.bt as BriefText)); });
+  if (d.bt && (BRIEF_TEXTS as readonly string[]).includes(d.bt)) change((p) => {
+    const b = briefOf(p, tier), k = d.bt as BriefText, text = v.slice(0, briefMax(k));
+    // ülema käsk, mille mängija ise kirjutas, saab tema ülema märke; mängu juhi muudetud käsk on jälle mängu juhi oma
+    if (d.up) {
+      const up = { by: by ?? '', text: { ...b.up?.text, [k]: text } };
+      if (Object.values(up.text).some(Boolean)) b.up = up; else delete b.up;
+      return;
+    }
+    b.text[k] = text;
+    if (tier.startsWith('a')) { if (by === undefined) delete b.by; else b.by = by; }
+  });
   else if (d.w === 'mode') change((p) => { p.weatherMode = v as WeatherMode; });
   else if (d.w) change((p) => {
     if (d.w === 'precip') p.weather = { ...p.weather, precip: v as Weather['precip'], intensity: v === 'none' ? 0 : p.weather.intensity || 1 };
@@ -265,14 +316,16 @@ export function applyButton(b: string, id: string, tier: BriefTier, change: (fn:
 
 export function briefReadHtml(briefs: [BriefTier, Brief | undefined][], name: (id: string) => string): string {
   const out = briefs.filter(([, b]) => b).map(([k, b]) => {
-    const texts = (keys: readonly BriefText[]) => keys.filter((x) => b!.text[x]).map((x) => `<p><b>${esc(t(`bt_${x}`))}</b><br>${esc(b!.text[x]).replace(/\n/g, '<br>')}</p>`).join('');
+    const texts = (keys: readonly BriefText[], from = b!.text) => keys.filter((x) => from[x]).map((x) => `<p>${isMain(x) ? '' : `<b>${esc(t(`bt_${x}`))}</b><br>`}${esc(from[x]).replace(/\n/g, '<br>')}</p>`).join('');
     const part = (title: string, body: string) => (body ? `<h5>${esc(title)}</h5>${body}` : '');
     // sama järjekord mis planeerimisel: kõrgema ülema käsk, lahenduskäik, minu käsk
     const body = part(t('sec_sol'), texts([...SOLVE_MAKE, ...SOLVE_TELL])) + texts(['order']) + ORDER_POINTS.map((x) => part(t(`sec_${x.id}`), texts(x.texts)
       + ('tasks' in x ? b!.tasks.map((y) => `<p><b>${esc(name(y.unit))}</b><br>${esc(taskLine(y))}</p>`).join('') : '')
       + ('fires' in x ? (b!.drones ?? []).map((d) => `<p><b>${d.kind.toUpperCase()}</b><br>${DRONE_FIELDS.filter((k) => d[k]).map((k) => `${esc(t(`dr_${k}`))}: ${esc(d[k])}`).join('<br>')}</p>`).join('') : '')
       + ('timeline' in x ? b!.timeline.map((y) => `<p>${hhmm(y.start)}–${hhmm(y.end)} ${esc(y.text)}${y.who ? ` (${esc(y.who)})` : ''}</p>`).join('') : ''))).join('');
-    return body ? `<h4>${esc(t(`tier_${k}`))}</h4>${body}` : '';
+    const mark = (by: string) => `<p class="byline self">${by ? `<b class="bytag">${esc(by)}</b>` : ''}<span>${esc(t('bySelf'))}</span></p>`;
+    const higher = b!.up ? `<h4>${esc(t('ordHigher'))}</h4>${mark(b!.up.by)}${texts(BRIEF_TEXTS.filter((x) => b!.up!.text[x]), b!.up.text)}` : '';
+    return higher + (body ? `<h4>${esc(t(`tier_${k}`))}</h4>${b!.by === undefined ? '' : mark(b!.by)}${body}` : '');
   }).join('');
   return out || `<p class="small">${esc(t('noBrief'))}</p>`;
 }

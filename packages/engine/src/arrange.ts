@@ -4,10 +4,12 @@
  * taktikast (ARRANGE_RULES või poole enda taktikaleht), üksuse suurusest (jagude arv) ja maastikust. Kitsal lagendikul ei saa üksus
  * lõpuni hargneda: siis tulevad jaod üksteisele lähemale ja ülejäänud jäävad järgmisesse ritta. Arvud on mängu jaoks valitud.
  */
+import { within } from './area.js';
 import type { Doctrine, Pt, Side, TerrainGrid, UnitType } from './types.js';
 import { Terrain, cellAt } from './terrain.js';
-import { UNITS } from './units.js';
+import { UNITS, speedsOn } from './units.js';
 import { findPath } from './path.js';
+import { widthFor, type EnemySheet } from './enemy.js';
 import { alongLine, lineLength, lineOf, pathType, routeCost, type Tactic } from './tactics.js';
 
 export type Formation = 'line' | 'march';
@@ -18,10 +20,12 @@ export interface ArrangeRules {
   front: Record<ForceLevel, number>; gap: number; echelons: 1 | 2; depth: number;
   /** Rännak: vahe üksuste vahel, vahe rühmade vahel ja luure kaugus ees (m). */
   spacing: number; pltGap: number; scout: number;
+  /** Mitu kolonni läheb kõrvuti (puudub = üks, rohkem ainult ruumipuudusel). */
+  files?: number;
 }
 export interface Arranged { spots: Map<string, Pt>; level: ForceLevel; /** Tegelik laius ja pikkus meetrites. */ width: number; depth: number; /** Kui lai rivi oleks piisava ruumi korral ja kui palju ruumi maastik annab. */ want: number; room: number; rows: number }
 
-export const ARRANGE_RULES: Record<Exclude<Doctrine, 'custom'>, ArrangeRules> = {
+export const ARRANGE_RULES: Record<Exclude<Doctrine, 'custom' | 'own'>, ArrangeRules> = {
   general: { front: { sqd: 60, plt: 300, coy: 600, bn: 1500 }, gap: 100, echelons: 1, depth: 300, spacing: 50, pltGap: 150, scout: 400 },
   // motolaskurid: kitsam rinne, viimane kolmandik rühmadest teises ešelonis
   motor: { front: { sqd: 60, plt: 250, coy: 500, bn: 1500 }, gap: 100, echelons: 2, depth: 400, spacing: 50, pltGap: 200, scout: 500 },
@@ -30,9 +34,16 @@ export const ARRANGE_RULES: Record<Exclude<Doctrine, 'custom'>, ArrangeRules> = 
 /** Nii lähestikku võivad jaod rivis kõige rohkem olla; kui ruumi on vähem, tuleb järgmine rida. */
 const TIGHT = 50, ROW = 100;
 
-/** Poole reeglid: oma taktikalehel on laius, vahed ja ridade kaugus admini antud. */
-export function arrangeRules(doctrine: Doctrine | undefined, tactic?: Tactic): ArrangeRules {
-  const base = ARRANGE_RULES[doctrine && doctrine !== 'custom' ? doctrine : 'general'];
+/** Lehe sügavus võib olla kilomeetreid; mänguala servas algseisu tehes mahub teine ešelon kõige rohkem nii kaugele taha. */
+const EDGE_DEPTH = 400;
+
+/** Poole reeglid: vastase lehel (enemy.ts) või oma taktikalehel on laius, vahed ja ridade kaugus admini antud. */
+export function arrangeRules(doctrine: Doctrine | undefined, tactic?: Tactic, sheet?: EnemySheet): ArrangeRules {
+  if (sheet) {
+    const { attack: a, march: m } = sheet, at = (squads: number) => widthFor(a.width, squads);
+    return { front: { sqd: 60, plt: at(3), coy: at(9), bn: at(27) }, gap: a.gap, echelons: a.echelons, depth: a.depth, spacing: m.spacing, pltGap: m.pltGap, scout: m.scout, files: m.files };
+  }
+  const base = ARRANGE_RULES[doctrine && doctrine !== 'custom' && doctrine !== 'own' ? doctrine : 'general'];
   if (doctrine !== 'custom' || !tactic) return base;
   const b = tactic.battle, gaps = tactic.march.slice(1).map((e) => e.gap[0]);
   return { ...base, front: { sqd: base.front.sqd, plt: Math.round(b.width / 2), coy: b.width, bn: Math.round(b.width * 2.5) }, gap: b.spacing, depth: Math.max(ROW, b.gap * 2),
@@ -66,7 +77,7 @@ export const levelOf = (squads: number): ForceLevel => (squads <= 1 ? 'sqd' : sq
 /** Lage maa ja mets on eri ruumid: lagendik lõpeb metsaservaga, metsas olev jalavägi hargneb metsas. */
 const spaceOf = (g: TerrainGrid, type: UnitType, x: number, y: number) => {
   const i = cellAt(g, x, y), c = i < 0 ? -1 : g.data[i];
-  return c < 0 || !(UNITS[type].terrainSpeed[Math.min(c, UNITS[type].terrainSpeed.length - 1)] > 0) ? 0 : c === Terrain.forest || c === Terrain.town ? 2 : 1;
+  return c < 0 || c === Terrain.outside || !(speedsOn(g, type)[Math.min(c, UNITS[type].terrainSpeed.length - 1)] > 0) ? 0 : c === Terrain.forest || c === Terrain.town ? 2 : 1;
 };
 /** Ruum punktist vasakule ja paremale (suunaga risti). Kuni 50 m laiune katkestus, näiteks kraav või puuderida, ei loe. */
 export function roomAt(g: TerrainGrid | null, type: UnitType, at: Pt, dir: number, max: number): [left: number, right: number] {
@@ -93,7 +104,7 @@ function dry(g: TerrainGrid | null, type: UnitType, p: Pt): Pt {
 }
 
 interface Field { width: number; height: number; terrain: TerrainGrid | null }
-const clampTo = (f: Field, p: Pt): Pt => [Math.max(30, Math.min(f.width - 30, p[0])), Math.max(30, Math.min(f.height - 30, p[1]))];
+const clampTo = (f: Field, p: Pt): Pt => within(f, p, 30);
 
 /** Paneb üksused punkti `at` ümber lahingrivistusse või rännakule. `dir` on suund (rad, x ida ja y lõuna), kuhu üksus vaatab või liigub. */
 export function arrange(f: Field, units: ArrangeUnit[], kind: Formation, at: Pt, dir: number, r: ArrangeRules): Arranged {
@@ -151,7 +162,7 @@ function marchColumn(f: Field, units: ArrangeUnit[], at: Pt, dir: number, r: Arr
   const line: Pt[] = [head, ...(path?.length ? path : [tail])], have = Math.max(1, lineLength(line));
   // kui maad on vähem kui kolonn vajab, minnakse mitmes kõrvuti kolonnis; laius sõltub sellest, kui palju ruumi on
   const [left, right] = roomAt(f.terrain, type, head, dir, 200), room = left + right, most = Math.max(1, Math.min(3, Math.floor(room / 50) + 1));
-  const files = Math.max(1, Math.min(most, Math.ceil(need / have - 0.05))), k = need ? Math.min(1, (have * files) / need) : 1, each = (need * k) / files;
+  const files = Math.max(1, Math.min(most, Math.max(r.files ?? 1, Math.ceil(need / have - 0.05)))), k = need ? Math.min(1, (have * files) / need) : 1, each = (need * k) / files;
   const spots = new Map<string, Pt>();
   for (const { u, s: at0, m } of order) {
     const d = at0 * k, file = Math.min(files - 1, each ? Math.floor(d / (each + 0.01)) : 0), a = alongLine(line, d - file * each), lat = (file - (files - 1) / 2) * 50 + m * 15;
@@ -161,7 +172,8 @@ function marchColumn(f: Field, units: ArrangeUnit[], at: Pt, dir: number, r: Arr
 }
 
 /** Poole lähtekoht kaardi servas: sinine vasakus, punane paremas. Valitakse serva see koht, kus rivi mahub kõige laiemalt. */
-export function edgeStart(f: Field, units: ArrangeUnit[], side: Side, r: ArrangeRules): Arranged {
+export function edgeStart(f: Field, units: ArrangeUnit[], side: Side, rules: ArrangeRules): Arranged {
+  const r = { ...rules, depth: Math.min(rules.depth, EDGE_DEPTH) };
   const dir = side === 'b' ? 0 : Math.PI, x = (d: number) => (side === 'b' ? d : f.width - d);
   const deep = Math.min(f.width * 0.2, battleLine(f, units, [x(f.width * 0.2), f.height / 2], dir, r).depth + 100);
   let best: Arranged | null = null;

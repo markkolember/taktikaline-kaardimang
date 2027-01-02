@@ -7,8 +7,9 @@
  * Stiil 'book' järgib lehte täpselt. Stiil 'free' kaalub ise: mitu teed, vahed ohu järgi, ründesuund ja reservi aeg.
  * Kõik on reeglid ja sama algseis annab sama tulemuse; ühtegi välist teenust ei kasutata.
  */
+import { inArea, within } from './area.js';
 import type { Contact, GameState, Objective, Order, Pt, Side, Unit, UnitType } from './types.js';
-import { UNITS } from './units.js';
+import { UNITS, speedsOn } from './units.js';
 import { specOf } from './arms.js';
 import { cellAt, Terrain } from './terrain.js';
 import { findPath } from './path.js';
@@ -38,7 +39,7 @@ const nearest = (list: { x: number; y: number }[], to: { x: number; y: number }[
 
 /** Läbitava maa laius risti suunaga punktis ja veidi eespool. Kraavi või tee laiune katkestus ei loe. */
 export function frontWidth(g: GameState, at: Pt, dir: number, type: UnitType, max: number): number {
-  const ter = g.scenario.terrain, spd = UNITS[type].terrainSpeed;
+  const ter = g.scenario.terrain, spd = speedsOn(ter, type);
   const side = (x: number, y: number, k: 1 | -1) => {
     let last = 0;
     for (let d = 0; d <= max; d += 25) {
@@ -52,7 +53,7 @@ export function frontWidth(g: GameState, at: Pt, dir: number, type: UnitType, ma
 
 /** Varjuline koht rivikoha lähedal: jalavägi metsaservas sees, masin metsaserva ääres. */
 export function edgeSpot(g: GameState, type: UnitType, at: Pt, r = 120): Pt {
-  const ter = g.scenario.terrain, spd = UNITS[type].terrainSpeed, foot = UNITS[type].dismounted, n = Math.ceil(r / ter.cell);
+  const ter = g.scenario.terrain, spd = speedsOn(ter, type), foot = UNITS[type].dismounted, n = Math.ceil(r / ter.cell);
   const cx = Math.floor(at[0] / ter.cell), cy = Math.floor(at[1] / ter.cell);
   const cls = (x: number, y: number) => (x < 0 || y < 0 || x >= ter.w || y >= ter.h ? -1 : ter.data[y * ter.w + x]);
   let best = at, score = -Infinity;
@@ -93,7 +94,7 @@ function follow(g: GameState, u: Unit, route: Pt[]) {
 
 /** Elemendi tee eesmärgini. Vabas stiilis võrreldakse lehe valikut kõige kiirema ja kõige varjatuma teega. */
 function planRoute(g: GameState, e: TacticElement, t: Tactic, from: Pt, to: Pt, types: UnitType[], threat: boolean): Pt[] {
-  const ter = g.scenario.terrain, type = pathType(types), ex = exposure(ter), spd = UNITS[type].terrainSpeed;
+  const ter = g.scenario.terrain, type = pathType(types), ex = exposure(ter), spd = speedsOn(ter, type);
   const options: RoutePref[] = [e];
   if (t.style === 'free') options.push({ roads: { large: 2, small: 2, gravel: 2, track: 1 }, hide: 0 }, { roads: { large: 0, small: 1, gravel: 2, track: 2 }, hide: 100 });
   const found = options.flatMap((o) => { const p = findPath(ter, type, from, to, 1_000_000, routeCost(ter, o)); return p ? [[from, ...p] as Pt[]] : []; });
@@ -101,7 +102,7 @@ function planRoute(g: GameState, e: TacticElement, t: Tactic, from: Pt, to: Pt, 
   const rated = found.map((p) => {
     const len = lineLength(p);
     let time = 0, seen = 0, n = 0;
-    for (let s = 0; s < len; s += 50) { const c = cellAt(ter, ...alongLine(p, s).p); if (c < 0) continue; time += 50 / Math.max(0.05, spd[ter.data[c]]); seen += ex[c]; n++; }
+    for (let s = 0; s < len; s += 50) { const c = cellAt(ter, ...alongLine(p, s).p); if (c < 0) continue; time += 50 / Math.max(0.05, spd[ter.data[c]] || 0); seen += ex[c]; n++; }
     return { p, time, seen: seen / Math.max(1, n) };
   });
   const quick = Math.min(...rated.map((r) => r.time)) || 1, w = threat ? 2.5 : 1;
@@ -116,7 +117,7 @@ function axis(g: GameState, t: Tactic, c: Pt, o: Objective, known: Contact[], ty
   let best = at(0), cost = Infinity;
   for (const a of [0, -0.5, 0.5, -1.05, 1.05]) {
     const x = at(a), [px, py] = x.o;
-    if (px < 60 || py < 60 || px > g.scenario.width - 60 || py > g.scenario.height - 60) continue;
+    if (px < 60 || py < 60 || px > g.scenario.width - 60 || py > g.scenario.height - 60 || !inArea(g.scenario, px, py)) continue;
     let seen = 0;
     for (let i = 0; i < 20; i++) { const k = cellAt(ter, px + ((o.x - px) * i) / 20, py + ((o.y - py) * i) / 20); seen += k < 0 ? 1 : ex[k]; }
     const v = seen / 20 + (x.width < t.battle.width ? 0.5 : 0) + 0.2 * known.filter((k) => dist(k, { x: px, y: py }) < d * 0.6).length + Math.abs(a) * 0.25;
@@ -229,7 +230,7 @@ export function runColumns(g: GameState, side: Side, units: Unit[], known: Conta
         if (engaged(u)) { halt(u); busy = true; return; }
         // eesmärgi juures tõmbub rivi kokku, et see päriselt kätte saada
         const last = s.adv! >= total - 1, lat = ((i - (row.length - 1) / 2) * gapIn + s.lat!) * (last ? 0.3 : 1), fwd = Math.min(s.adv!, total) - r * b.gap;
-        const slot: Pt = [Math.max(30, Math.min(g.scenario.width - 30, ox + fx * fwd - fy * lat)), Math.max(30, Math.min(g.scenario.height - 30, oy + fy * fwd + fx * lat))];
+        const slot = within(g.scenario, [ox + fx * fwd - fy * lat, oy + fy * fwd + fx * lat], 30);
         const to = b.edge && !last ? edgeSpot(g, u.type, slot) : slot, d = Math.hypot(to[0] - u.x, to[1] - u.y);
         // tagasi ei minda: kes on oma kohast eespool, ootab
         const ahead = (u.x - ox) * fx + (u.y - oy) * fy - fwd;

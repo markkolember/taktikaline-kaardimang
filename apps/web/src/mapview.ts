@@ -1,8 +1,10 @@
 import maplibregl, { type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Feature } from 'geojson';
+import { RING } from './actionmarks';
 import { COLORS } from './geometry';
 import { pointImage } from './pointmarks';
+import type { Side } from '@tkm/engine';
 import type { Settings } from './settings';
 import type { SymbolImage } from './symbols';
 import { BASEMAPS, OVERLAYS } from './maplayers';
@@ -10,7 +12,7 @@ import { registerLest } from './lest';
 import { addHeads } from './soldierview';
 
 /** Kõik andmeallikad, mida rakendus kaardile joonistab. */
-export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'look', 'watch', 'analysis'] as const;
+export const SOURCES = ['area', 'graphics', 'trails', 'routes', 'symbols', 'handles', 'draft', 'smoke', 'shots', 'rings', 'blasts', 'sounds', 'actions', 'look', 'watch', 'analysis', 'foestart'] as const;
 export type SourceId = (typeof SOURCES)[number];
 
 /** Nihe kahest arvulisest omadusest. Massiivi omaduseks panna ei saa: MapLibre muudab selle paani uuesti lugedes
@@ -68,6 +70,36 @@ export function createMap(container: HTMLElement, s: Settings): MLMap {
     applyBasemap(map, s);
   });
   return map;
+}
+
+/** Väike vaadatav kaart eelvaate jaoks: aluskaart seadetest, mänguala piir ja üksused poole värvi täppidena. */
+export interface MiniData { bbox: [number, number, number, number]; /** Ala nurgad, kui see ei ole ristkülik. */ ring?: [number, number][]; units: [Side, number, number][] }
+export function miniMap(container: HTMLElement, s: Settings) {
+  const on = BASEMAPS.filter((l) => s.bases.includes(l.id)), bases = on.length ? on : [BASEMAPS[0]];
+  const map = new maplibregl.Map({
+    container, interactive: false, fadeDuration: 0, attributionControl: { compact: true }, bounds: ESTONIA,
+    style: { version: 8, sources: Object.fromEntries(bases.map((l) => [l.id, l.source])), layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#dfe6e2' } }, ...bases.map((l) => ({ id: l.id, type: 'raster' as const, source: l.id, paint: { 'raster-opacity': s.opacity[l.id] ?? 1 } }))] },
+  });
+  let data: MiniData | null = null;
+  const draw = () => {
+    if (!data || !map.getSource('pv')) return;
+    const [w, a, e, n] = data.bbox;
+    const features: Feature[] = [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: data.ring ? [...data.ring, data.ring[0]] : [[w, a], [e, a], [e, n], [w, n], [w, a]] } },
+      ...data.units.map(([side, lng, lat]): Feature => ({ type: 'Feature', properties: { side }, geometry: { type: 'Point', coordinates: [lng, lat] } }))];
+    (map.getSource('pv') as GeoJSONSource).setData({ type: 'FeatureCollection', features });
+    container.dataset.units = String(data.units.length);
+  };
+  // mitte „load“: see ootaks aluskaardi ruute ja üksused ilmuksid aeglase kaardiserveri korral hilja
+  map.once('style.load', () => {
+    map.addSource('pv', { type: 'geojson', data: empty });
+    map.addLayer({ id: 'pv-area', type: 'line', source: 'pv', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#f2b631', 'line-width': 2, 'line-dasharray': [4, 3] } });
+    map.addLayer({ id: 'pv-units', type: 'circle', source: 'pv', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': ['match', ['get', 'side'], 'r', '#d63a32', '#2b7fe0'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
+    draw();
+  });
+  return {
+    show(d: MiniData) { data = d; map.resize(); map.fitBounds([[d.bbox[0], d.bbox[1]], [d.bbox[2], d.bbox[3]]], { padding: 14, duration: 0 }); draw(); },
+    remove() { map.remove(); },
+  };
 }
 
 export function applyBasemap(map: MLMap, s: Settings) {
@@ -172,6 +204,20 @@ function addOverlayLayers(map: MLMap) {
     },
   });
 
+  // punased ringid ja märge seal, kus midagi toimub (actionmarks.ts). Tingmärkide all, et ükski üksus kaetud ei oleks
+  const seen: any = ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'heard'], 0]], // lähedalt katab ring terve jao rivi (umbes 20 m), et märge ei jääks meeste alla
+    ringR: any = ['interpolate', ['linear'], ['zoom'], ...RING.flat()];
+  map.addLayer({ id: 'act-halo', type: 'circle', source: 'actions', filter: seen, paint: { 'circle-radius': ringR, 'circle-color': '#e0201b', 'circle-opacity': 0.1, 'circle-stroke-color': '#fff', 'circle-stroke-width': 5, 'circle-stroke-opacity': 0.8 } });
+  map.addLayer({ id: 'act-ring', type: 'circle', source: 'actions', filter: seen, paint: { 'circle-radius': ringR, 'circle-opacity': 0, 'circle-stroke-color': '#e0201b', 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'act-heard', type: 'line', source: 'actions', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#e0201b', 'line-width': 2.5, 'line-dasharray': [3, 2] } });
+  map.addLayer({
+    id: 'act-text', type: 'symbol', source: 'actions', filter: ['has', 'text'],
+    layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': 13, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-justify': 'auto', 'text-max-width': 12, 'text-radial-offset': ['get', 'off'],
+      // märge on alati ringi juures: parem kattuda teise kirjaga kui puududa
+      'text-allow-overlap': true, 'text-ignore-placement': true },
+    paint: { 'text-color': '#c01712', 'text-halo-color': '#fff', 'text-halo-width': 2 },
+  });
+
   // tingmärgid
   map.addLayer({
     id: 'sym-sel', type: 'circle', source: 'symbols', filter: ['==', ['get', 'sel'], 1],
@@ -191,6 +237,15 @@ function addOverlayLayers(map: MLMap) {
     layout: { 'text-field': ['get', 'hp'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': offsetOf('hx', 'hy'), 'text-padding': 1, 'text-allow-overlap': !!sel },
     paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
   });
+
+  // vastase alguspunktid ja rünnakusuund (foestart.ts): kõige peal ja kollase äärega, et need muust eristuksid
+  const fs = (role: string): any => ['==', ['get', 'role'], role];
+  map.addLayer({ id: 'fs-fill', type: 'fill', source: 'foestart', filter: fs('fill'), paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'opacity'] } });
+  map.addLayer({ id: 'fs-case', type: 'line', source: 'foestart', filter: fs('line'), paint: { 'line-color': '#f2b631', 'line-width': ['+', ['get', 'width'], 6], 'line-opacity': 0.7 } });
+  for (const dash of [0, 1]) map.addLayer({ id: `fs-line${dash}`, type: 'line', source: 'foestart', filter: ['all', fs('line'), ['==', ['get', 'dash'], dash]], paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], ...(dash ? { 'line-dasharray': [3, 2] } : {}) } });
+  map.addLayer({ id: 'fs-ring', type: 'circle', source: 'foestart', filter: fs('start'), paint: { 'circle-radius': 13, 'circle-color': '#fff', 'circle-opacity': 0.75, 'circle-stroke-color': '#f2b631', 'circle-stroke-width': 4 } });
+  map.addLayer({ id: 'fs-dot', type: 'circle', source: 'foestart', filter: fs('start'), paint: { 'circle-radius': 7, 'circle-color': ['get', 'color'] } });
+  map.addLayer({ id: 'fs-label', type: 'symbol', source: 'foestart', filter: fs('label'), layout: { 'text-field': ['get', 'text'], 'text-font': FONT, 'text-size': ['get', 'size'], 'text-allow-overlap': true }, paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#fff', 'text-halo-width': 2 } });
 
   // joonistamine ja tippude käepidemed
   map.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': ['coalesce', ['get', 'color'], '#f2b631'], 'line-width': 2, 'line-dasharray': [2, 2] } });

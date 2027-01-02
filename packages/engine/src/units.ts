@@ -1,4 +1,4 @@
-import type { UnitType } from './types.js';
+import type { TerrainGrid, UnitType } from './types.js';
 
 /** Kaudtulerelv: laskude vahe (s), laskude arv ühe ülesandega, plahvatuse raadius ja kahju, hajuvus, lennuaeg ja omade ohutu kaugus (m). */
 export interface GunSpec { interval: number; rounds: number; blast: number; dmg: number; spread: number; flight: number; safe: number }
@@ -8,14 +8,16 @@ export interface UnitSpec {
   /** Põhikiirus m/s lagedal maal (paadil vees). */
   speed: number;
   /**
-   * Kiiruse kordaja iga maastikuklassi kohta: lage, mets, soo, vesi, asula, suur tee, väike tee, kruusatee, metsarada. 0 = ei pääse.
+   * Kiiruse kordaja iga maastikuklassi kohta: lage, mets, soo, vesi, asula, suur tee, väike tee, kruusatee, metsarada, raba (BOG_KMH). 0 = ei pääse.
    * Sõidukid metsa ega sohu ei pääse, ainult teed mööda sealt läbi.
    */
   terrainSpeed: readonly number[];
   /** Vaatlusulatus meetrites. */
   vision: number;
-  /** Tuleulatus meetrites. */
+  /** Tuleulatus (otsetulel efektiivne laskekaugus) meetrites. */
   range: number;
+  /** Häiriv laskekaugus (m), kui see on efektiivsest suurem: seal surub tuli maha, aga kaotusi peaaegu ei tekita. */
+  far?: number;
   /** Väikseim tulekaugus (miinipildujal). */
   minRange: number;
   /** Kahju sekundis täie tugevuse korral. */
@@ -90,9 +92,15 @@ const SPECS: Record<UnitType, UnitSpec> = {
     vision: 500, range: 200, minRange: 0, firepower: 0.05, armored: false, sidc: 'SFGPEVUT-------', strength: 2, dismounted: false, indirect: false, ammoTime: 600,
     role: 'truck', anti: 0.1, tough: 1, seats: 16,
   },
+  // MAN: teedel kiire, pehmel maal väga aeglane; metsarada on vihmaga peaaegu läbimatu (weather.ts trackMove)
+  man: {
+    name: 'MAN veoauto', speed: 8, terrainSpeed: [0.15, 0, 0, 0, 0.6, 2],
+    vision: 500, range: 200, minRange: 0, firepower: 0.05, armored: false, sidc: 'SFGPEVUT-------', strength: 1, dismounted: false, indirect: false, ammoTime: 600,
+    role: 'truck', anti: 0.1, tough: 1, seats: 12,
+  },
   mtlb: {
     name: 'MT-LB', speed: 8, terrainSpeed: [0.8, 0, 0.3, 0.17, 0.6, 1.6],
-    vision: 800, range: 1900, minRange: 0, firepower: 0.3, armored: true, sidc: 'SFGPEVAA-------', strength: 2, dismounted: false, indirect: false, ammoTime: 900,
+    vision: 800, range: 1800, far: 2000, minRange: 0, firepower: 0.3, armored: true, sidc: 'SFGPEVAA-------', strength: 2, dismounted: false, indirect: false, ammoTime: 900,
     role: 'afv', anti: 0.15, tough: 1, seats: 11,
   },
   bmd2: {
@@ -150,13 +158,21 @@ const SPECS: Record<UnitType, UnitSpec> = {
 
 /** Väiksemate teede kiirus suure tee suhtes: väike asfalt, kruus ja metsarada. Jalavägi käib igal teel sama kiiresti. */
 const LESSER_ROADS = [0.9, 0.75, 0.5];
+/** Jalgsi liikumine rabas: Markko järgi 500–1000 m tunnis, mängus keskmine. Masinal kehtib rabas sama mis soos. */
+const BOG_KMH = 0.75;
 export const UNITS = Object.fromEntries(Object.entries(SPECS).map(([k, s]) =>
-  [k, { ...s, terrainSpeed: [...s.terrainSpeed, ...LESSER_ROADS.map((f) => s.terrainSpeed[5] * (s.dismounted ? 1 : f))] }])) as unknown as Record<UnitType, UnitSpec>;
+  [k, { ...s, terrainSpeed: [...s.terrainSpeed, ...LESSER_ROADS.map((f) => s.terrainSpeed[5] * (s.dismounted ? 1 : f)), s.dismounted ? BOG_KMH / 3.6 / s.speed : s.terrainSpeed[2]] }])) as unknown as Record<UnitType, UnitSpec>;
+
+/** Kiiruse kordajad antud maastikul: plaanis muudetud läbivus (enemy.ts withGo), muidu üksuse enda omad. */
+export const speedsOn = (g: Pick<TerrainGrid, 'go'>, type: UnitType): readonly number[] => g.go?.[type] ?? UNITS[type].terrainSpeed;
+
+/** Liivakotte saab panna soomustamata veoautole, mis mehi veab. */
+export const canBag = (type: UnitType) => UNITS[type].role === 'truck' && UNITS[type].seats > 0;
 
 export const UNIT_TYPES = Object.keys(UNITS) as UnitType[];
 
-export function canEnter(type: UnitType, terrain: number): boolean {
-  return terrain >= 0 && (UNITS[type].terrainSpeed[terrain] ?? 0) > 0;
+export function canEnter(type: UnitType, terrain: number, g: Pick<TerrainGrid, 'go'> = {}): boolean {
+  return terrain >= 0 && (speedsOn(g, type)[terrain] ?? 0) > 0;
 }
 
 /** SIDC antud poole jaoks: F = oma (sinine), H = vastane (punane). */
