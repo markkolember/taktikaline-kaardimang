@@ -71,7 +71,7 @@ Mängu sees on lühike juhend: küsimärk ülemise riba paremas servas (planeeri
    **Struktuur:** admin muudab seda eraldi vahekaardil **Haldus** (paremal ülal, X): pilt näitab leppemärkidega, kes kus on ja millega, ning igale võitlejale saab anda relva ja sõiduki; lisa, kopeeri koos alluvatega, nimeta, järjesta ja tõsta teise ülema alla; kõik salvestub korraga ja enne saab tagasi võtta. **Tüüpskeemid** on osas **N**: vali vastane, suurus ja skeem (rünnak, kaitse, varitsus, viivitus, varjestus või rännak, koondumisala, puhkelaager) ning klõpsa kaardil (`packages/engine/src/schemes.ts`).
    **Mängud:** paremal **L → Mängud** loob praegusest plaanist nimega mängu koos selgituse, struktuuri, asukohtade ja paigutusega (tabel `ops`). Osalejad näevad seda alles pärast nuppu **Anna osalejatele kätte**. Käiv mäng on koopia, mis salvestub iga 10 sekundi järel faili `rooms.json` ega muuda algseadistust.
 4. Joonista eesmärgid (**Eesmärk**). Mängus annavad need punkte sellele poolele, kes neid hoiab.
-5. Määra **mänguala** (T1): praegusest kaardivaatest või kahe klõpsuga, üks nurk ja vastasnurk. Hiljem saab ala nurki ja servi kaardil lohistada. Rakendus loeb OpenStreetMapist metsad, veekogud, asulad ja teed (kuni 12 x 12 km).
+5. Määra **mänguala** (T1): praegusest kaardivaatest või kahe klõpsuga, üks nurk ja vastasnurk. Hiljem saab ala nurki ja servi kaardil lohistada. Serva keskel olevast täpist lohistades tekib sinna uus nurk, seega ei pea ala olema ristkülik (uus nurk kaob, kui see tagasi sirgele lohistada). Väljapoole ala kuju ükski üksus ei pääse. Rakendus loeb OpenStreetMapist metsad, veekogud, asulad ja teed (kuni 12 x 12 km).
 6. **Mäng → Mängi arvutivastase vastu** (käib serveris, nii et mäng jätkub ka pärast restarti ja teised saavad koodiga sinu poolele liituda) või **Loo mäng teisele arvutile**.
 
 Klaviatuur: `Ctrl+Z` võta tagasi, `Ctrl+Y` tee uuesti, `Delete` kustuta valitud, `Enter` või topeltklõps lõpetab joonise, `Esc` katkestab, mängus `tühik` paneb pausile (hoides ja vasaku nupuga vedades nihutab kaarti).
@@ -148,10 +148,14 @@ Salvestatakse kõik serveris peetud mängud (esimesel tunnil kaader iga 10 mäng
 
 ### Soomustehnika, tüüpüksused ja vastase struktuur
 
-- **Üksused:** omad CV90, Pasi ja Sisu veok, vastasel MT-LB, BMD-2 ja BRDM-2. Kaudtuli: miinipildujad, 2S9 Nona, iseliikuv haubits ja reaktiivsuurtükk.
+- **Üksused:** omad CV90, Pasi ning Sisu ja MAN veok, vastasel MT-LB, BMD-2 ja BRDM-2. Kaudtuli: miinipildujad, 2S9 Nona, iseliikuv haubits ja reaktiivsuurtükk.
 - **Tüüpüksused** (paremal **N**): vali motolaskurpataljon, õhudessantpataljon või oma pataljoni näidis, vali rühm või kompanii ja klõpsa kaardil. Üksused on kohe õiges alluvuses ja arvuti kasutab selle vastase taktikat (seda saab muuta: **T2 → Arvuti taktika**).
 - **Enda mallid:** admin saab tüüpstruktuuri võtta ühe poole struktuuripuuks või salvestada enda struktuuri mallina. Teine pool jääb samaks.
-- **Peale ja maha:** jalavägi läheb seisva masina peale (G, masin kuni 75 m kaugusel) ja tuleb maha (N). Masina tabamus vigastab ka peal olijaid.
+- **Peale ja maha:** jalavägi läheb seisva masina peale (G, masin kuni 75 m kaugusel) ja tuleb maha (N). Masina andmetes ja paremklõpsu menüüs on vabad kohad ning nimekiri, kes peale läheb: kaugemal olija tuleb enne jalgsi masina juurde, ja kui kõik ei mahu, läheb osa jaost. „Sõida siia ja jalastu“ (A) paneb mehed sihtkohas maha, „Sõida siia ja jää peale“ (C) jätab nad masinasse. Kes masina peal ei ole, liigub jala kiirusega.
+- **Kompanii autod:** auto ei pea kuuluma ühele jaole. Kompanii all olevasse autosse saab panna iga rühma mehi, ja auto saab anda teise rühma alla osas D1.4 nii plaanis kui ka mängus.
+- **Juht on masinas:** kui jao ametikohtade seas on juht ja jaol on kaardil oma masin, kuulub ta masina meeskonda. Jao meeste hulgas teda ei loeta ja eraldi käske ta ei saa. Hävinud masinast pääseb ta pooltel juhtudel ja jätkab jalgsi.
+- **Kontakt sõidu ajal** (`packages/engine/src/drill.ts`): kui peal olijatega masin satub tule alla või näeb vastast tema laskekauguses, sõidab see ise lähimasse varju, mehed tulevad maha, võtavad ringkaitse, otsivad varju ja lasevad vastu. Nii on mõlemal poolel. Mängija uus käsk jääb peale ja peatab ise tegutsemise 3 minutiks.
+- **Varitsus ja liivakotid:** peidus ja märkamata jalavägi laseb meestega auto kuni 250 m kaugusele ja avab siis tule. Kolmemeheline meeskond tekitab autos istuvale jaole keskmiselt umbes 75% kaotusi, liivakottidega autos umbes 25%. Liivakotid valitakse veoki andmetes enne mängu („Kindlustus: liivakotid“).
 - **Soomus** on eest tugevam kui küljelt ja tagant. Jalavägi ohustab soomukit kuni 250 m pealt, kõige rohkem metsas ja asulas. Paigal masin leiab 2 minutiga varjatud tulepositsiooni.
 - Allikad, mängu jaoks valitud arvud ja lüngad on failis [docs/vastane.md](docs/vastane.md).
 

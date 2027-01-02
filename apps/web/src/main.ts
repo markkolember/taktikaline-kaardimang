@@ -12,7 +12,7 @@ import type { Feature } from 'geojson';
 import type { GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import * as mgrs from 'mgrs';
 import {
-  AI_LEVELS, AI_MODES, type AiMode, isSideMark, antiTank, gunFactor, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, isSheetKey, parseEnemy, parseTactic, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
+  canBag, slide, AI_LEVELS, AI_MODES, type AiMode, isSideMark, antiTank, gunFactor, seesMark, sumKits, CONTROL_RADIUS, DOCTRINES, DRONE_RANGE, FORCES, ISR_SEE, JUMP_MINUTES, MAX_DRONES, MODES, PINNED, SPEEDS, UNITS, specOf, fireRange, parseArms, clockMin, applyEnemy, isEnemyKey, isSheetKey, parseEnemy, parseTactic, sheetOf, withGo, decodeTerrain, encodeTerrain, digLeft, digMinutes, firesOf, briefEmpty, copyBrief, canEmulate, emulate, SOLVE_TO, emptyBrief, gameDate, parseDate, parseSched, SCHED_KEYS, tierSide, isWork, CLEAR, lightAt, localMin, men, parseWeather, otherSide, parseDigMin, parseDrones, seeRange, tiersOf, toLngLat, toLocal, tomPlanning,
   type AiLevel, type BBox, type Shell, type BriefTier, type PointId, type DigLevel, type Doctrine, type OrgNode, type SchemeKey, type Tactic, type GameEvent, type Graphic, type Mode, type Pt, type Role, type Roe, type Side, type UnitType, type UnitView, type Vision, type TerrainGrid,
   MISSION_KINDS, orderFor, postOf, commandNode, squadOf, PART_ORDERS, HEAR, type SideView, POST_RADIUS, MILS, milsRad, milsTo, crewOf, type Formation, partSlots, rootOf, type MissionKind, type Order, type Stance, lineTime,
 } from '@tkm/engine';
@@ -23,7 +23,7 @@ import {
   type Aff, type RoleKey,
 } from './symbols';
 import {
-  GRAPHIC_TYPES, WORK_GRAPHICS, PlanStore, isArea, maxPoints, minPoints, emptyPlan, uid, validatePlan,
+  GRAPHIC_TYPES, WORK_GRAPHICS, PlanStore, areaTerrain, onArea, isArea, maxPoints, minPoints, emptyPlan, uid, validatePlan,
   type GraphicFeature, type GraphicType, type LngLat, type Plan, type SymbolFeature,
   type GameArea,
 } from './plan';
@@ -34,7 +34,7 @@ import {
 import { ownScope, renderShowMenus } from './showmenu';
 import { foeArrows, toggleFoeStart, type FoeStart } from './foestart';
 import { battleRow, emptyMenu, graphicMenu, groupRow, matesRow, planGroupMenu, stageRow, planUnitMenu, playUnitMenu, unitMenuFrame, type MenuTab } from './unitmenu';
-import { areaHandles, areaSize, boxOf, outside, stretch, tooSmall, type AreaHandle } from './areabox';
+import { areaHandles, areaLine, areaSize, boxOf, dragArea, edgeAt, outside, settleArea, tooSmall, type AreaHandle, type Shape } from './areabox';
 import { canBend, canDrop, graphicHandles, mergesWith } from './bend';
 import { tagNear } from './unittag';
 import { renderCompass, type CompassInfo } from './compass';
@@ -75,6 +75,7 @@ import { baseOf, getBases, freeName, markSaved, planNameOf, renamed, retitle, ne
 import { estimateHtml, estimated, foeAff, foeReal, ownAff, realHtml } from './estimate';
 import { givenNow, canChange, canEdit, canPlace, canSetUp, concealed, sideNow, canSaveOp, composeOp, listOps, openOp, ownerOf, publishOp, saveSide, sidePayload, type OpenGame, type OpMeta } from './ops';
 import type { OpLink } from './plan';
+import { boardHtml } from './board';
 import { columnFeatures, forceFeatures, forcePick, forcesHtml, seatsText, type SavedTemplate } from './forces';
 import { SAMPLE_BBOX, clampPos, leftNow, samplePlan, tomSectionHtml, tomSettingsHtml, tomWaitHtml } from './tom';
 import { eyeHtml, fixHtml, snapHtml, snapsHtml, visionHtml, visionSelect, type Snap } from './admin';
@@ -97,6 +98,7 @@ import { morph } from './morph';
 import { damageHtml, reportLevel, reportText } from './reports';
 import { COLORS, EST_COLORS, bboxRing, graphicToGeoJSON, isArrow } from './geometry';
 import { hardCanvas } from './hardground';
+import { moverOf, passCanvas, passProbe, renderPassBox, type PassArea, type PassState } from './passability';
 import { isObstacle } from './plan';
 import { applyBasemap, circle, createMap, ensureImage, miniMap, setData, setLight } from './mapview';
 import type { MiniData } from './mapview';
@@ -127,7 +129,7 @@ const map = createMap($('map'), settings);
 /** Uuendab MGRS-võrku pärast sisse/välja lülitamist (määratakse kaardi laadimisel). */
 let refreshGrid = () => {};
 const layerPicker = new LayerPicker(() => settings, (v) => {
-  settings.bases = v.bases; settings.overlays = v.overlays; settings.opacity = v.opacity; settings.mgrs = v.mgrs; const more = v.analysis.some((k) => k.startsWith('foe') && !settings.analysis.includes(k)); settings.analysis = v.analysis; settings.showTerrain = v.showTerrain; refreshGrid();
+  settings.bases = v.bases; settings.overlays = v.overlays; settings.opacity = v.opacity; settings.mgrs = v.mgrs; const more = v.analysis.some((k) => k.startsWith('foe') && !settings.analysis.includes(k)); settings.analysis = v.analysis; settings.showTerrain = v.showTerrain; settings.pass = v.pass; refreshGrid();
   saveSettings(settings); applyBasemap(map, settings); renderPlanMap(); renderGame(); renderTerrainOverlay();
   layerPicker.render();
   if (more && !situation()?.foes.length) toast(t('an_noFoe'));
@@ -191,7 +193,7 @@ let cursor: LngLat | null = null;
 /** Pooleli mänguala joonistamine: kas valitud struktuuriüksused lähevad kaardile ja mis avaneb pärast. */
 let areaDraw: { place: boolean; back?: () => void } = { place: false };
 /** Kas mänguala käepidemed on näha, ja venitatav või alles loetav ala, mis pole veel plaanis. */
-let areaSel = false, areaBox: BBox | null = null, areaDrag: { h: AreaHandle; moved: boolean } | null = null;
+let areaSel = false, areaBox: Shape | null = null, areaDrag: { h: AreaHandle; moved: boolean; start: Shape; from: LngLat; px: { x: number; y: number } } | null = null;
 let busy = '';
 /** Avab menüü osa (ka alammenüü korral tuleb nimetada mõlemad). */
 function openSec(...ids: string[]) { for (const id of ids) if (!ui.open.includes(id)) ui.open.push(id); }
@@ -571,7 +573,7 @@ function planSections(col?: Side): Section[] {
   const foeArrows = (lab: Key) => ENEMY_ARROWS.map(([g, k]) => `<button data-foe="${g}" data-lab="${esc(t(lab))}" class="${tool === `g:${g}` && drawFoe && drawLabel === t(lab) ? 'on' : ''}">${arrowIcon(g, own, true)}<span>${esc(t(k))}</span></button>`).join('');
   const ownArrows = OWN_ARROWS.map((g) => btn('g_' + g, t(('g_' + g) as Key), tool === `g:${g}` && !drawFoe, arrowIcon(g, own, false))).join('');
   const layer = (k: 'foeLikely' | 'foeDanger') => `<label class="chk"><input type="checkbox" data-an="${k}" ${settings.analysis.includes(k) ? 'checked' : ''}> ${esc(t('an_title'))}: ${esc(t(`an_${k}`))}</label>`;
-  const passable = `<label class="chk"><input type="checkbox" data-ter ${settings.showTerrain ? 'checked' : ''}> ${esc(t('trafic'))}</label>`;
+  const passable = `<label class="chk"><input type="checkbox" data-pass ${settings.pass.on ? 'checked' : ''}> ${esc(t('trafic'))}${info('pass')}</label>`;
   const add = (side: Side, label: Key) => { const aff = side === 'b' ? 'F' : 'H'; return `<button data-add="${aff}" class="${tool === 'symbol' && gal.aff === aff ? 'on' : ''}">${symbolSvg(sidcFor('inf', aff, '-'), 12)}<span>${esc(t(label))}</span></button>`; };
   const kid = (id: string, title: Key, body: string, tools = '', layer = ''): Section => ({ id, title: t(title), body, drop: drop(tools, layer) });
   const sign = (g: GraphicType, label: Key, lab: Key, extra = '') => `<button data-draw="${g}" data-lab="${esc(t(lab) + extra)}" class="${tool === `g:${g}` && !drawFoe && drawLabel === t(lab) + extra ? 'on' : ''}"><span>${esc(t(label))}${label === 'g_firepos' ? esc(extra) : ''}</span></button>`;
@@ -699,7 +701,7 @@ $('left').addEventListener('change', (e) => {
   if (k) settings.analysis = x.checked ? [...settings.analysis, k] : settings.analysis.filter((y) => y !== k);
   else if (x.dataset.upfoe !== undefined) { settings.estMap = x.checked; saveSettings(settings); renderPlanMap(); return renderLeft(); }
   else if (x.dataset.hard !== undefined) { settings.showHard = x.checked; saveSettings(settings); renderPlanMap(); renderTerrainOverlay(); if (session) renderGame(); return renderLeft(); }
-  else if (x.dataset.ter !== undefined) settings.showTerrain = x.checked; else return;
+  else if (x.dataset.pass !== undefined) return setPass({ ...settings.pass, on: x.checked }); else return;
   saveSettings(settings); drawAnalysis(); renderTerrainOverlay(); layerPicker.render();
 });
 
@@ -1201,7 +1203,7 @@ function fillUnitMenu() {
   if (!el) return;
   if (mode === 'play') {
     const units = selectedUnits();
-    const over = !!state?.view.over, top = stageRow(t(stage()), esc) + (over ? '' : matesHtml() + battleRow(orderContext(), esc));
+    const over = !!state?.view.over, top = stageRow(t(stage()), esc) + (over ? '' : matesHtml() + battleRow(orderContext(), esc) + (units.length === 1 && UNITS[units[0].type].seats ? boardOf(units[0]) : ''));
     if (!units.length) el.innerHTML = emptyMenu(t(stage()), over ? [] : [['all', 'selectAll'], ['pick', 'pickArea'], ['look', 'look'], ...(canPause() ? [['pause', state?.paused ? 'resume' : 'pause'] as [string, Key]] : [])], esc);
     else el.innerHTML = unitMenuFrame(units.length > 1 ? t('selectedN').replace('{n}', String(units.length)) : units[0].name, over ? 'admin' : menuTab, playUnitMenu(over ? 'admin' : menuTab, orderContext(), esc, !!menuTo), esc, top);
   } else {
@@ -1268,6 +1270,7 @@ function unitMenuClick(b: HTMLButtonElement) {
     return fillUnitMenu();
   }
   closeUnitMenu();
+  if (d.board) return boardClick(b);
   if (d.o) return runOrder(d.o);
   if (d.ms !== undefined) return menuTo ? missionHere(d.ms, menuTo) : pickMission(d.ms);
   if (d.g) return groupAct(d.g);
@@ -1312,7 +1315,7 @@ function orderContext(): OrderContext {
 /** Lühike seisund üksuste nimekirjas ja omadustes. */
 function unitStatus(u: UnitView): string {
   const moving = (u.path?.length ?? 0) > 0;
-  const what = (u.supp ?? 0) >= PINNED ? 'st_pinned' : u.fire ? 'st_mission' : u.firing ? 'st_fire' : moving ? 'st_moving' : u.shelter ? 'st_shelter' : (u.dug ?? 0) >= 100 ? (UNITS[u.type].dismounted ? 'st_dug' : 'st_hull') : 'st_idle';
+  const what = (u.supp ?? 0) >= PINNED ? 'st_pinned' : u.fire ? 'st_mission' : u.firing ? 'st_fire' : moving ? 'st_moving' : u.shelter ? 'st_shelter' : u.ring ? 'st_ring' : (u.dug ?? 0) >= 100 ? (UNITS[u.type].dismounted ? 'st_dug' : 'st_hull') : 'st_idle';
   return t(what) + (u.auto ? ` · ${t('st_auto')}` : '');
 }
 
@@ -1513,6 +1516,7 @@ function playMenuClick(e: Event) {
   if (b.dataset.sp) return session.control({ speed: +b.dataset.sp });
   if (b.dataset.jx) return session.control(b.dataset.jx === 'stop' ? { paused: true } : { jumpStop: !!state?.jumpThrough });
   if (b.dataset.jp) return session.control({ jump: +b.dataset.jp });
+  if (b.dataset.board) return boardClick(b);
   if (b.dataset.fire) return session.order({ kind: 'fireTask', unitId: b.dataset.unit!, task: b.dataset.fire });
   if (b.id === 'uAll') return selectUnits(commandedUnits().map((u) => u.id), false);
   if (b.id === 'uMulti') { multiSelect = !multiSelect; return renderLeft(); }
@@ -1823,8 +1827,8 @@ const halLink = openLink(async (m) => {
 
 /** Kolonn kaardile. Sama poole varasem kolonn asendatakse ja leht läheb mänguga koopiana kaasa. */
 function placeColumn(ll: LngLat) {
-  const { tactic, side } = tacticPick!, p0 = store.plan, b = p0.area?.bbox;
-  if (!b || ll[0] < b[0] || ll[0] > b[2] || ll[1] < b[1] || ll[1] > b[3]) return toast(t('tacOutside'));
+  const { tactic, side } = tacticPick!, p0 = store.plan;
+  if (!p0.area || !onArea(p0.area, ll)) return toast(t('tacOutside'));
   const aff = side === 'b' ? 'F' : 'H', r = columnFeatures(p0, tactic, side, ll, p0.activeLayer), goal = p0.features.some((f) => f.kind === 'graphic' && f.gtype === 'objective');
   store.change((p) => {
     p.features = [...p.features.filter((f) => !(f.kind === 'symbol' && f.el && f.aff === aff && canEdit(p, f.layer))), ...r.features];
@@ -2000,6 +2004,7 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
         <select id="pDig">${([1, 2, 3] as DigLevel[]).map((k) => `<option value="${k}" ${k === (f.dig ?? 1) ? 'selected' : ''}>${esc(t(`dig_${k}`))}</option>`).join('')}</select>
         <label class="chk"><input type="checkbox" id="pDug" ${f.dugIn ? 'checked' : ''}> ${esc(t('digReady'))}</label>
         <p class="small">${esc(digPlanText(f))}</p>` : ''}
+        ${canBag(game) ? `<label class="chk"><input type="checkbox" id="pBags" ${f.bags ? 'checked' : ''}> ${esc(t('bags'))}</label>` : ''}
         <h3>${esc(t('drones'))}</h3>
         <div class="row"><div><label>${esc(t('nFpv'))}</label><input type="number" id="pFpv" min="0" max="${MAX_DRONES}" value="${f.drones?.fpv ?? 0}"></div>
         <div><label>${esc(t('nIsr'))}</label><input type="number" id="pIsr" min="0" max="${MAX_DRONES}" value="${f.drones?.isr ?? 0}"></div></div>` : ''}
@@ -2031,6 +2036,7 @@ function fillProps(body: HTMLElement, f: SymbolFeature | GraphicFeature, upd: (f
       $<HTMLSelectElement>('pRoe').onchange = (ev) => upd((x: SymbolFeature) => (x.roe = (ev.target as HTMLSelectElement).value as Roe));
       document.getElementById('pDig')?.addEventListener('change', (ev) => upd((x: SymbolFeature) => { x.dig = +(ev.target as HTMLSelectElement).value as DigLevel; }));
       document.getElementById('pDug')?.addEventListener('change', (ev) => upd((x: SymbolFeature) => { if ((ev.target as HTMLInputElement).checked) x.dugIn = true; else delete x.dugIn; }));
+      document.getElementById('pBags')?.addEventListener('change', (ev) => upd((x: SymbolFeature) => { if ((ev.target as HTMLInputElement).checked) x.bags = true; else delete x.bags; }));
       for (const id of ['pFpv', 'pIsr']) $(id).onchange = () => upd((x: SymbolFeature) => {
         const d = parseDrones({ fpv: $<HTMLInputElement>('pFpv').value, isr: $<HTMLInputElement>('pIsr').value });
         if (d) x.drones = d; else delete x.drones;
@@ -2146,15 +2152,16 @@ function renderArea(body: HTMLElement) {
   body.innerHTML = `<p class="small">${esc(t('areaHelp'))}</p>
     <button id="gArea" class="wide" ${busy || lock ? 'disabled' : ''}>${esc(t('setArea'))}</button>
     <button id="gArea2" class="wide${tool === 'area' ? ' on' : ''}" ${busy || lock ? 'disabled' : ''}>${esc(t('setArea2'))}</button>
-    ${p.area ? `<button id="gAreaEdit" class="wide${areaSel && !selected ? ' on' : ''}" ${busy || lock ? 'disabled' : ''}>${esc(t('areaEdit'))}</button><p class="small">${esc(t('areaEditH'))}</p>${areaOutHtml()}<button id="gScan" class="wide" ${busy || lock ? 'disabled' : ''}>${esc(t('rescan'))}</button><p class="small">${esc(t('rescanHelp'))}</p>` : ''}
-    <p class="small">${p.area ? `✓ ${esc(t('areaReady'))} · ${esc(areaSize(p.area.bbox))} · ${n.filter((x) => x.f.aff === 'F').length} / ${n.filter((x) => x.f.aff === 'H').length}` : esc(t('needArea'))}</p>
+    ${p.area ? `<button id="gAreaEdit" class="wide${areaSel && !selected ? ' on' : ''}" ${busy || lock ? 'disabled' : ''}>${esc(t('areaEdit'))}</button><p class="small">${esc(t('areaEditH'))}</p>${p.area.ring ? `<button id="gAreaRect" class="wide" ${busy || lock ? 'disabled' : ''}>${esc(t('areaRect'))}</button>` : ''}${areaOutHtml()}<button id="gScan" class="wide" ${busy || lock ? 'disabled' : ''}>${esc(t('rescan'))}</button><p class="small">${esc(t('rescanHelp'))}</p>` : ''}
+    <p class="small">${p.area ? `✓ ${esc(t('areaReady'))} · ${esc(areaSize(p.area))} · ${n.filter((x) => x.f.aff === 'F').length} / ${n.filter((x) => x.f.aff === 'H').length}` : esc(t('needArea'))}</p>
     <div class="row"><div><label for="gStart">${esc(t('startTime'))}</label><input type="time" id="gStart" ${dis} value="${hhmm(p.startMin)}"></div>
     <div><label for="gDate">${esc(t('gameDate'))}</label><input type="date" id="gDate" min="1900-01-01" max="2099-12-31" ${dis} value="${gameDate(p)}"></div></div>
     <label for="gDur">${esc(t('duration'))}</label><input type="number" id="gDur" min="1" max="1440" ${dis} value="${p.durationMin}"><p class="small">${esc(t('durationH'))}</p>`;
   $('gArea').onclick = () => void setArea();
   $('gArea2').onclick = () => (tool === 'area' ? setTool('select') : drawArea());
   document.getElementById('gAreaEdit')?.addEventListener('click', () => editArea(!areaSel || !!selected));
-  document.getElementById('gScan')?.addEventListener('click', () => void readArea(store.plan.area!.bbox));
+  document.getElementById('gScan')?.addEventListener('click', () => void readArea(store.plan.area!));
+  document.getElementById('gAreaRect')?.addEventListener('click', () => { if (canArea()) void saveArea({ bbox: store.plan.area!.bbox }); });
   $<HTMLInputElement>('gDur').onchange = (e) => store.change((pl) => (pl.durationMin = Math.max(1, Math.min(1440, +(e.target as HTMLInputElement).value || 30))));
   $<HTMLInputElement>('gStart').onchange = (e) => {
     const [h, m] = (e.target as HTMLInputElement).value.split(':').map(Number);
@@ -2400,6 +2407,12 @@ function digPlanText(f: SymbolFeature): string {
   return t('digAfter').replace('{h}', hoursText(min)).replace('{t}', clock);
 }
 
+/** Masina kohad ja pealeminek: käske saab anda ainult see, kes masinat ja jagu juhib. */
+const boardOf = (u: UnitView) => (session!.cmd.has(u.id) && !state!.view.over && !(session instanceof ReplaySession) ? boardHtml(u, commandedUnits(), (x) => lookOf(x).slots, esc) : `<p class="small">${esc(seatsText(u))}</p>`);
+function boardClick(b: HTMLButtonElement) {
+  const d = b.dataset;
+  session!.order({ kind: 'mount', unitId: d.board!, on: d.car!, ...(d.slots ? { slots: d.slots.split(',').map(Number) } : {}) });
+}
 function renderUnitInfo(body: HTMLElement) {
   const v = state?.view;
   const u = v?.units.find((x) => x.id === gameSel);
@@ -2409,7 +2422,7 @@ function renderUnitInfo(body: HTMLElement) {
   // valitud võitleja relv ja sõiduk struktuuri järgi (jao masinal on oma meeskond)
   const who = own && man?.id === u.id && spec.dismounted ? crewOf(orgNodes(), lookOf(u).org)[man.slot] : undefined;
   // jao tuli võitlejate relvade järgi, praeguste kaotustega
-  const plan0 = own ? session.scenario.units.find((x) => x.id === (u.part?.of ?? u.id)) : undefined, armed = plan0?.guns ? { guns: plan0.guns, type: u.type, hp: u.hp, part: u.part } : undefined;
+  const plan0 = own ? session.scenario.units.find((x) => x.id === (u.part?.of ?? u.id)) : undefined, armed = plan0?.guns ? { guns: plan0.guns, type: u.type, hp: u.hp, part: u.part, drivers: u.drivers } : undefined;
   const meter = (label: string, val: number, cls: string) => `<div class="meter"><span>${esc(label)}</span><b>${Math.round(val)}%</b><i class="${cls}" style="width:${Math.max(0, Math.min(100, val))}%"></i></div>`;
   morph(body, `
     <div style="text-align:center">${symbolSvg(lookSidc(u), 40)}</div>
@@ -2422,7 +2435,7 @@ function renderUnitInfo(body: HTMLElement) {
       ${meter(t('ammo'), u.ammo ?? 0, 'am')}${u.dos10 === undefined ? '' : `<p class="small">${supplyLines(supplyOf(session.scenario, u)).map(esc).join('<br>')}</p>`}${meter(t('supp'), u.supp ?? 0, 'su')}${spec.dismounted ? meter(t('dug'), digDone(u), 'du') : ''}
       <p class="small">${esc(t('task'))}: ${esc(unitStatus(u))}</p>
       ${spec.dismounted ? `<p class="small">${esc(digText(u))}</p>` : spec.armored && u.type !== 'boat' && (u.dug ?? 0) < 100 ? `<p class="small">${esc(t('hullHelp'))}</p>` : ''}
-      ${spec.seats ? `<p class="small">${esc(seatsText(u))}</p>` : ''}${u.drones ? `<p class="small">${esc(droneText(u))}</p>` : ''}
+      ${u.drivers ? `<p class="small">${esc(t('driverIn').replace('{n}', String(u.drivers.length)))}</p>` : ''}${spec.seats ? boardOf(u) : ''}${u.drones ? `<p class="small">${esc(droneText(u))}</p>` : ''}
       <p class="small">${esc(t(`roe_${u.roe!}`))} · ${esc(t(`pace_${u.pace!}`))} · ${esc(t(`mode_${u.mode!}`))} · ${esc(t('smoke'))}: ${u.smoke}</p>` : ''}
     <p class="small">${esc(t('range'))}: ${spec.minRange ? `${spec.minRange}–` : ''}${spec.range} m${own ? ` · ${esc(t('vision'))}: ${Math.round(seeRange(spec.vision, lightAt(session.scenario, v.t), v.weather) / 10) * 10} m` : ''}</p>`);
 }
@@ -2593,8 +2606,8 @@ function renderPlanMap() {
     ...s.route.map((r) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: r }, properties: { color: affColor(s.aff) } })),
   ])]);
   setData(map, 'watch', symbols.filter((s) => s.watch !== undefined).flatMap((s) => watchArrow(s.pos, s.watch!, map.getZoom(), sizeFor(settings, tierOf(s.echelon)) * 0.9, 45)));
-  const frame = areaBox ?? p.area?.bbox;
-  setData(map, 'area', frame ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: bboxRing(frame) }, properties: {} }] : []);
+  const frame = areaBox ?? p.area;
+  setData(map, 'area', frame ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: areaLine(frame) }, properties: {} }] : []);
   const found = store.find(selected), sel = found && !concealed(p, found) ? found : null;
   // TOM: kui kaugele valitud üksust algkohast nihutada tohib
   const from = tomFrom(sel?.id), lim = session?.tom?.set.moveM;
@@ -2607,6 +2620,7 @@ function renderPlanMap() {
   renderLook();
   drawCompass();
   drawAnalysis();
+  renderPass();
 }
 
 /** Tuletoetuse sihtkohad kaardil. */
@@ -2634,15 +2648,50 @@ function renderDraft() {
 
 let terrainShown: string | null = null;
 let hardShown: string | null = null;
+// --- Läbitavus (passability.ts): kiht kaardil ja selle aken ---
+let passShown = '';
+/** Mänguala ja maastik koos selles plaanis või mängus muudetud läbivusega. */
+function passArea(): PassArea | null {
+  if (mode === 'play' && session) { const s = session.scenario; return { bbox: s.bbox, grid: s.terrain, key: s.id + JSON.stringify(s.go ?? '') }; }
+  const a = store.plan.area;
+  return a ? { bbox: a.bbox, ...planTerrain(a) } : null;
+}
+/** Kaardil valitud üksuse liik: selle järgi saab läbitavust vaadata. */
+function pickedType(): UnitType | null {
+  if (mode === 'play') return state?.view.units.find((u) => u.id === gameSel)?.type ?? null;
+  const f = store.find(selected);
+  return f?.kind === 'symbol' ? gameTypeOf(f) : null;
+}
+function setPass(s: PassState) {
+  settings.pass = s; saveSettings(settings);
+  renderPass(); renderLeft(); layerPicker.render();
+}
+/** Kutsutakse ka iga kaardi joonistamisega (valitud üksus võis muutuda): kui midagi ei muutunud, ei tehta midagi. */
+function renderPass() {
+  const s = settings.pass;
+  if (!s.on && !passShown) return renderPassBox($('map'), { state: s, area: null, picked: null, esc, change: setPass });
+  const area = passArea(), picked = pickedType(), type = moverOf(s, picked), want = s.on && area ? [area.key, type, s.kinds.join()].join('|') : '';
+  renderPassBox($('map'), { state: s, area, picked, esc, change: setPass });
+  if (want === passShown || !map.getLayer('area-line')) return;
+  if (map.getLayer('pass')) map.removeLayer('pass');
+  if (map.getSource('pass')) map.removeSource('pass');
+  passShown = want;
+  if (!want || !area) return;
+  const b = area.bbox;
+  map.addSource('pass', { type: 'canvas', canvas: passCanvas(area.grid, type, s.kinds), coordinates: [[b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]], animate: false });
+  map.addLayer({ id: 'pass', type: 'raster', source: 'pass', paint: { 'raster-resampling': ['step', ['zoom'], 'linear', 13, 'nearest'], 'raster-fade-duration': 0 } }, 'area-line');
+}
+for (const ev of ['mousemove', 'click'] as const) map.on(ev, (e) => { if (settings.pass.on) passProbe([e.lngLat.lng, e.lngLat.lat]); });
+
 function renderHardOverlay() {
-  const area = mode === 'play' && session ? { bbox: session.scenario.bbox, key: session.scenario.id } : store.plan.area ? { bbox: store.plan.area.bbox, key: store.plan.area.terrain.rle.slice(0, 40) + store.plan.area.bbox.join() } : null;
+  const area = mode === 'play' && session ? { bbox: session.scenario.bbox, key: session.scenario.id } : store.plan.area ? { bbox: store.plan.area.bbox, key: store.plan.area.terrain.rle.slice(0, 40) + store.plan.area.bbox.join() + (store.plan.area.ring?.join() ?? '') } : null;
   const want = settings.showHard && area ? area.key : null;
   if (want === hardShown) return;
   if (map.getLayer('hard')) map.removeLayer('hard');
   if (map.getSource('hard')) map.removeSource('hard');
   hardShown = want;
   if (!want || !area) return;
-  const b = area.bbox, grid = mode === 'play' && session ? session.scenario.terrain : decodeTerrain(store.plan.area!.terrain);
+  const b = area.bbox, grid = mode === 'play' && session ? session.scenario.terrain : areaTerrain(store.plan.area!);
   map.addSource('hard', { type: 'canvas', canvas: hardCanvas(grid), coordinates: [[b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]], animate: false });
   map.addLayer({ id: 'hard', type: 'raster', source: 'hard', paint: { 'raster-resampling': 'nearest' } }, 'area-line');
 }
@@ -2650,14 +2699,15 @@ function renderHardOverlay() {
 function renderTerrainOverlay() {
   if (!map.getLayer('area-line')) return;
   renderHardOverlay();
-  const area = mode === 'play' && session ? { bbox: session.scenario.bbox, key: session.scenario.id } : store.plan.area ? { bbox: store.plan.area.bbox, key: store.plan.area.terrain.rle.slice(0, 40) + store.plan.area.bbox.join() } : null;
+  renderPass();
+  const area = mode === 'play' && session ? { bbox: session.scenario.bbox, key: session.scenario.id } : store.plan.area ? { bbox: store.plan.area.bbox, key: store.plan.area.terrain.rle.slice(0, 40) + store.plan.area.bbox.join() + (store.plan.area.ring?.join() ?? '') } : null;
   const want = settings.showTerrain && area ? area.key : null;
   if (want === terrainShown) return;
   if (map.getLayer('terrain')) map.removeLayer('terrain');
   if (map.getSource('terrain')) map.removeSource('terrain');
   terrainShown = want;
   if (!want || !area) return;
-  const grid = mode === 'play' && session ? session.scenario.terrain : decodeTerrain(store.plan.area!.terrain);
+  const grid = mode === 'play' && session ? session.scenario.terrain : areaTerrain(store.plan.area!);
   const b = area.bbox;
   map.addSource('terrain', { type: 'canvas', canvas: terrainCanvas(grid), coordinates: [[b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]], animate: false });
   map.addLayer({ id: 'terrain', type: 'raster', source: 'terrain', paint: { 'raster-opacity': 0.8, 'raster-resampling': 'nearest' } }, 'area-line');
@@ -2694,7 +2744,7 @@ let drag: null | { kind: 'sym' | 'vertex' | 'route' | 'fire'; fid: string; idx: 
 let suppressClick = false;
 
 /** Kas kaardil vedamine ja klõpsud tühjal kohal valivad praegu üksusi. Joonistamise ja muude tööriistade ajal ei vali. */
-const canPick = () => !lookPicking && !missionAim && (mode === 'play' ? !!session && !!state && !state.view.over && !(session instanceof ReplaySession) && !canFix() && (aim === 'move' || aim === 'waypoint')
+const canPick = () => !lookPicking && !missionAim && (mode === 'play' ? !!session && !!state && !state.view.over && !(session instanceof ReplaySession) && !canFix() && (aim === 'move' || aim === 'waypoint' || aim === 'dropoff')
   : tool === 'select' && !store.locked && !sitPut && !dirAim && !placing);
 /** Valimine alaga (picker.ts): aktiivseks saavad ainult üksused, keda kasutaja juhib, Ctrl või „Vali mitu“ jätab varem aktiivsed alles. */
 const picker = new Picker(map, {
@@ -2702,7 +2752,7 @@ const picker = new Picker(map, {
   can: () => canPick() && (mode === 'play' ? commandedUnits() : movable()).length > 0,
   empty: (at, touch) => {
     const fid = hit({ point: at }, ['sym']);
-    if (map.queryRenderedFeatures([[at.x - 6, at.y - 6], [at.x + 6, at.y + 6]], { layers: ['handles'] }).length) return false;
+    if (map.queryRenderedFeatures([[at.x - 6, at.y - 6], [at.x + 6, at.y + 6]], { layers: areaSel && mode === 'plan' ? ['handles', 'area-line'] : ['handles'] }).length) return false;
     // tuleülesande sihtmärki lohistatakse, mitte ei joonistata
     if (fireHit({ point: at }, touch ? 20 : 14)) return false;
     // mängus märke ei lohistata: hiirega võib kontuur alata ka ikoonilt, sõrmega avab ikoonil hoidmine menüü
@@ -2753,7 +2803,7 @@ function ringState(): RingState | null {
 function ringOrder(kind: RingKind, ll: LngLat, add: boolean) {
   const sel = selectedUnits(), to = toLocal(session!.scenario.bbox, ll[0], ll[1]);
   if (!sel.length) return;
-  if (kind === 'move') { for (const [u, p] of keepShape(sel, to, session!.scenario)) give({ kind: 'move', unitId: u.id, to: p, append: add || aim === 'waypoint' }); return; }
+  if (kind === 'move') return moveAll(sel, to, add);
   for (const [u, p] of keepShape(sel, to)) session!.order({ kind: 'look', unitId: u.id, to: p });
 }
 /** Planeerimisel: marsruut sama paigutusega või vaatlussuund. */
@@ -2762,7 +2812,8 @@ function ringPlan(kind: RingKind, ll: LngLat, add: boolean) {
   const ids = new Set(activeIds()), b = store.plan.area?.bbox, o = b ?? [0, 0, 0, 0];
   const list = movable().filter((f) => ids.has(f.id)).map((f) => ({ id: f.id, x: f.pos[0] - o[0], y: f.pos[1] - o[1] }));
   if (!list.length) return;
-  const ends = new Map(keepShape(list, [ll[0] - o[0], ll[1] - o[1]], b && { width: b[2] - b[0], height: b[3] - b[1] }).map(([u, p]) => [u.id, [p[0] + o[0], p[1] + o[1]] as LngLat]));
+  const ring = store.plan.area?.ring?.map((c): Pt => [c[0] - o[0], c[1] - o[1]]);
+  const ends = new Map(keepShape(list, [ll[0] - o[0], ll[1] - o[1]], b && { width: b[2] - b[0], height: b[3] - b[1], ring }).map(([u, p]) => [u.id, [p[0] + o[0], p[1] + o[1]] as LngLat]));
   store.change((p) => { for (const f of p.features) if (f.kind === 'symbol' && ends.has(f.id)) f.route = [...(add ? f.route : []), ends.get(f.id)!]; });
 }
 
@@ -2786,10 +2837,13 @@ function startDrag(e: MapMouseEvent | MapTouchEvent, touch = false) {
   const hs = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ['handles'] });
   const h = hs.find((x) => x.properties!.mi === undefined) ?? hs[0];
   let target: Omit<NonNullable<typeof drag>, 'px'> | null = null;
-  if (h?.properties!.ah) {
+  // täppide vahelt haarates liigub ala terve serv; seal olev märk on enne
+  const side = !h && areaSel && canArea() && !hit(e as MapMouseEvent, ['sym']) ? edgeAt(store.plan.area!, e.point, (c) => map.project(c), r) : null;
+  if (h?.properties!.ah || side) {
     if (!canArea()) return;
     e.preventDefault();
-    areaDrag = { h: h.properties!.ah as AreaHandle, moved: false };
+    const { bbox, ring } = store.plan.area!;
+    areaDrag = { h: side ?? (h.properties!.ah as AreaHandle), moved: false, start: { bbox, ring }, from: at, px: { x: e.point.x, y: e.point.y } };
     return map.dragPan.disable() as unknown as void;
   }
   if (h) {
@@ -2824,7 +2878,13 @@ function startDrag(e: MapMouseEvent | MapTouchEvent, touch = false) {
 }
 function moveDrag(e: MapMouseEvent | MapTouchEvent) {
   cursor = [e.lngLat.lng, e.lngLat.lat];
-  if (areaDrag) { areaDrag.moved = true; areaBox = stretch(areaBox ?? store.plan.area!.bbox, areaDrag.h, cursor); return renderPlanMap(); }
+  if (areaDrag) {
+    const a = areaDrag;
+    if (!a.moved && !farEnough(a.px, e.point)) return;
+    a.moved = true;
+    areaBox = dragArea(a.start, a.h, a.from, cursor) ?? areaBox;
+    return renderPlanMap();
+  }
   if (drag) {
     const d = drag;
     if (!d.moved) { if (!farEnough(d.px, e.point)) return; store.checkpoint(); d.moved = true; }
@@ -2837,7 +2897,8 @@ function moveDrag(e: MapMouseEvent | MapTouchEvent) {
       // terve rühm liigub korraga ja jääb mängualale: serva jõudnud üksus peatab ka teised
       const b = store.plan.area?.bbox, from = [...d.group.values()], lim = (i: 0 | 1, v: number) => (!b ? v : Math.max(Math.min(0, b[i] - Math.min(...from.map((c) => c[i]))), Math.min(Math.max(0, b[i + 2] - Math.max(...from.map((c) => c[i]))), v)));
       const dx = lim(0, cursor[0] - d.start[0]), dy = lim(1, cursor[1] - d.start[1]);
-      store.live((p) => { for (const x of p.features) { const o = x.kind === 'symbol' && d.group!.get(x.id); if (o) (x as SymbolFeature).pos = tomClamp(x.id, [o[0] + dx, o[1] + dy]); } });
+      const by = slide(store.plan.area?.ring, from, dx, dy);
+      store.live((p) => { for (const x of p.features) { const o = x.kind === 'symbol' && d.group!.get(x.id); if (o) (x as SymbolFeature).pos = tomClamp(x.id, [o[0] + by[0], o[1] + by[1]]); } });
       return;
     }
     store.live((p) => {
@@ -2853,10 +2914,11 @@ function moveDrag(e: MapMouseEvent | MapTouchEvent) {
 }
 function endDrag() {
   if (areaDrag) {
-    const { moved } = areaDrag;
+    const { moved, h } = areaDrag;
     areaDrag = null; map.dragPan.enable();
+    if (moved) { suppressClick = true; setTimeout(() => (suppressClick = false), 300); }
     // maastik loetakse uuesti alles siis, kui serv on paigas
-    if (moved && areaBox) { suppressClick = true; setTimeout(() => (suppressClick = false), 300); void saveArea(areaBox); }
+    if (moved && areaBox) void saveArea(settleArea(areaBox, h, (c) => map.project(c)));
     return;
   }
   if (!drag) return;
@@ -3775,7 +3837,7 @@ async function setArea(place = false) {
   const w = (bbox[2] - bbox[0]) * 111320 * Math.cos((((bbox[1] + bbox[3]) / 2) * Math.PI) / 180), h = (bbox[3] - bbox[1]) * 110540;
   if (w > MAX_AREA_M || h > MAX_AREA_M) { areaNote = t('areaTooBig'); renderRight(); return toast(areaNote); }
   areaNote = '';
-  await readArea(bbox, place);
+  await readArea({ bbox }, place);
 }
 
 // --- Mänguala kahe klõpsuga ja selle muutmine kaardil (kuju: areabox.ts) ---
@@ -3797,13 +3859,18 @@ async function areaClick(ll: LngLat) {
   if (tooSmall(box)) return toast(t('areaTooSmall'));
   setTool('select');
   areaNote = '';
-  await saveArea(box, place);
+  await saveArea({ bbox: box }, place);
   back?.();
 }
 /** Uus või muudetud ala: raam jääb maastiku lugemise ajaks näha; välja jäänud üksuste kohta tuleb teade. */
-async function saveArea(box: BBox, place = false) {
+async function saveArea(box: Shape, place = false) {
   areaBox = box; areaSel = true;
-  try { await readArea(box, place); } finally { areaBox = null; }
+  const old = store.plan.area;
+  // ümbritsev ristkülik jäi samaks: maastik on juba loetud, muutub ainult kuju
+  if (old && old.bbox.join() === box.bbox.join()) {
+    areaBox = null;
+    if ((old.ring ?? []).join() !== (box.ring ?? []).join()) store.change((p) => (p.area = areaOf(box, old.terrain)));
+  } else try { await readArea(box, place); } finally { areaBox = null; }
   renderPlanMap(); renderRight();
   const n = outside(store.plan).length;
   if (n) toast(t('areaOut').replace('{n}', String(n)));
@@ -3832,12 +3899,13 @@ function renderAreaHint() {
 }
 
 /** Loeb ala maastiku, teed ja kõrgused; üksused ja joonised jäävad alles. */
-async function readArea(bbox: [number, number, number, number], place = false) {
+const areaOf = ({ bbox, ring }: Shape, terrain: GameArea['terrain']): GameArea => ({ bbox, ...(ring ? { ring } : {}), terrain });
+async function readArea(shape: Shape, place = false) {
   busy = t('scanning'); renderTop(); renderRight();
-  const res = await scanTerrain(bbox);
+  const res = await scanTerrain(shape.bbox);
   busy = ''; renderTop();
   const first = !store.plan.area;
-  store.change((p) => (p.area = { bbox, terrain: res.encoded }));
+  store.change((p) => (p.area = areaOf(shape, res.encoded)));
   toast(!res.ok ? t('scanFailed') : res.elevOk ? t('areaReady') : t('noElev'));
   // enne mänguala määramist valitud struktuuriüksused lähevad nüüd kaardi serva
   if (first) for (const s of ['b', 'r'] as Side[]) if (store.plan.structure?.[s] && (place || !movable(s).length)) pickStructure(s, store.plan.structure[s]!);
@@ -4555,7 +4623,13 @@ function playClick(e: MapMouseEvent, ll: LngLat) {
   if (!sel.length) return canPick() && commandedUnits().length ? picker.click(ll, e.point, add) : undefined;
   if (man) return postMan(to);
   // mitu üksust liigub sama paigutust hoides
-  for (const [u, p] of keepShape(sel, to, session.scenario)) give({ kind: 'move', unitId: u.id, to: p, append: aim === 'waypoint' || oe.shiftKey });
+  moveAll(sel, to, oe.shiftKey);
+}
+/** Liikumiskäsk valitud üksustele. „Sõida siia ja jalastu“ kehtib ühe klõpsu ja nende masinate kohta, kelle peal on mehi. */
+function moveAll(sel: UnitView[], to: Pt, add: boolean) {
+  const drop = aim === 'dropoff';
+  for (const [u, p] of keepShape(sel, to, session!.scenario)) give({ kind: 'move', unitId: u.id, to: p, append: aim === 'waypoint' || add, ...(drop && u.cargo?.length ? { drop: true } : {}) });
+  if (drop) { aim = 'move'; renderLeft(); renderGame(); }
 }
 
 /** Saadab droonid valitud kohta. Mitme üksuse korral läheb teele üks: lähim, kes ulatub. */
@@ -4593,10 +4667,12 @@ function lookOf(u: UnitView) {
   // meeskond kasutab oma jao märki ja koosseisu vastavat osa
   const plan = session!.scenario.units.find((x) => x.id === (u.part?.of ?? u.id));
   const full = u.side === state!.view.side || !!state!.view.all;
+  // hävinud masinast pääsenud juht on üksikvõitleja
+  if (u.part?.crew) return { key: 'inf', app6: undefined, echelon: '-', hq: false, designation: full ? u.name : '', org: session!.scenario.units.find((x) => x.id === u.id.replace(/~juht$/, ''))?.org, roster: ['driver' as RoleKey], slots: [0] };
   const look = full ? plan?.look : undefined;
   const key = look?.key ?? GAME_KEY[u.type];
   const crew = ((full && plan?.roster?.length ? plan.roster : entry(GAME_KEY[u.type]).roster ?? []) as RoleKey[]);
-  const seats = (u.part?.slots ?? crew.map((_, i) => i)).filter((i) => crew[i] in ROLES);
+  const seats = (u.part?.slots ?? crew.map((_, i) => i).filter((i) => !u.drivers?.includes(i))).filter((i) => crew[i] in ROLES);
   const known = look?.app6 || CATALOG.some((c) => c.key === key);
   return {
     key: known ? key : GAME_KEY[u.type], app6: look?.app6, echelon: u.part ? 'A' : look?.echelon ?? entry(GAME_KEY[u.type]).echelon ?? 'B', hq: false,
@@ -4697,11 +4773,12 @@ function renderGame() {
   const mine: Side[] = v.all && session.role.kind === 'admin' ? ['b', 'r'] : [v.side];
   const targets = settings.show.tasks ? fireMarks(mine.flatMap((x) => firesOf(scn, x)).filter((x) => !v.fired.includes(x.id)).map((x) => ({ name: x.name, to: ll(x.to[0], x.to[1]) }))) : [];
   setData(map, 'graphics', [...drawings, ...objs, ...targets, ...(settings.show.tasks ? missionMarks(v.units.flatMap((u) => (u.mission && !u.mission.done ? [{ kind: u.mission.kind, to: ll(...u.mission.to) }] : []))) : [])]);
-  setData(map, 'area', [{ type: 'Feature', geometry: { type: 'LineString', coordinates: bboxRing(b) }, properties: {} }]);
+  setData(map, 'area', [{ type: 'Feature', geometry: { type: 'LineString', coordinates: areaLine({ bbox: b, ring: scn.ring?.map((p) => toLngLat(b, p[0], p[1])) }) }, properties: {} }]);
   drawFog(light);
   renderLook();
   drawCompass();
   drawAnalysis();
+  renderPass();
   renderHud(light);
   renderRadio();
   renderTimeline();
@@ -4755,8 +4832,8 @@ let lookDir = 0, lookKey = '', lookImgKey = '', lookShare = 0;
 /** Plaani maastik lahti pakituna, et seda iga joonistamisega uuesti ei loetaks. */
 let planGrid: { key: string; grid: TerrainGrid } | null = null;
 function planTerrain(a: GameArea) {
-  const key = a.terrain.rle.length + a.terrain.rle.slice(0, 60) + (a.terrain.elev?.length ?? 0) + a.bbox.join() + JSON.stringify(store.plan.go ?? '');
-  if (planGrid?.key !== key) planGrid = { key, grid: withGo(decodeTerrain(a.terrain), store.plan.go) };
+  const key = a.terrain.rle.length + a.terrain.rle.slice(0, 60) + (a.terrain.elev?.length ?? 0) + a.bbox.join() + (a.ring?.join() ?? '') + JSON.stringify(store.plan.go ?? '');
+  if (planGrid?.key !== key) planGrid = { key, grid: withGo(areaTerrain(a), store.plan.go) };
   return planGrid;
 }
 /** Mängualad, mille puuduvaid kõrgusi on juba proovitud laadida. */
@@ -4779,8 +4856,8 @@ function openLook() {
   startLook({ unit: id });
 }
 function lookFrom(ll: LngLat) {
-  const b = mode === 'play' ? session?.scenario.bbox : store.plan.area?.bbox;
-  if (!b || ll[0] < b[0] || ll[0] > b[2] || ll[1] < b[1] || ll[1] > b[3]) return toast(t('lookOutside'));
+  const sc = mode === 'play' ? session?.scenario : null, a = mode === 'play' ? sc && { bbox: sc.bbox, ring: sc.ring?.map((p) => toLngLat(sc.bbox, p[0], p[1])) } : store.plan.area;
+  if (!a || !onArea(a, ll)) return toast(t('lookOutside'));
   lookPicking = false;
   startLook({ pt: ll });
 }
@@ -4840,7 +4917,7 @@ function lookout(): (Lookout & { bbox: [number, number, number, number]; aim?: P
   const p = store.plan, f = look.unit ? store.find(look.unit) : null;
   if (!p.area || (look.unit && f?.kind !== 'symbol')) return null;
   const bbox = p.area.bbox, pos = f?.kind === 'symbol' ? f.pos : look.pt!, type = f?.kind === 'symbol' ? gameTypeOf(f) : null;
-  if (pos[0] < bbox[0] || pos[0] > bbox[2] || pos[1] < bbox[1] || pos[1] > bbox[3]) return null;
+  if (!onArea(p.area, pos)) return null;
   const at = (ll: LngLat) => { const [x, y] = toLocal(bbox, ll[0], ll[1]); return { x, y }; };
   const { x, y } = at(pos);
   const vis = p.features.filter((k) => layerVisible(k.layer) && !concealed(p, k) && !(k.kind === 'symbol' && k.reserve));
@@ -5001,7 +5078,7 @@ async function ownMaps() {
 
 // kursori kuju
 map.on('mousemove', (e) => {
-  if (mode === 'plan' && tool === 'select') map.getCanvas().style.cursor = hit(e, ['sym', 'handles']) || (areaSel && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['handles'] }).length) ? 'move' : '';
+  if (mode === 'plan' && tool === 'select') map.getCanvas().style.cursor = hit(e, ['sym', 'handles']) || (areaSel && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['handles', 'area-line'] }).length) ? 'move' : '';
   else map.getCanvas().style.cursor = 'crosshair';
 });
 

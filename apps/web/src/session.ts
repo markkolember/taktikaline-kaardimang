@@ -1,10 +1,11 @@
 import {
-  TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, decodeTerrain, encodeTerrain, withGo, endGame, fixUnit, jump, otherSide, parseScenario, presentStarts, serializeScenario, step, toLngLat, toLocal, viewAll, viewFor,
+  canBag,
+  TICK, UNITS, advise, allUnits, applyOrder, attachUnit, commandNode, bboxSize, commandSets, createGame, encodeTerrain, endGame, fixUnit, jump, otherSide, parseScenario, presentStarts, serializeScenario, step, toLngLat, toLocal, viewAll, viewFor,
   type Advice, type OrderEntry, type Attach, type Eye, type Fix, type GameState, type Order, type OrgNode, type Pt, type Role, type Scenario, type ScenarioFile, type Side, type SideView, type UnitType, type Vision,
 } from '@tkm/engine';
 import { ruleCommand, sheetCommand, withAiMode, type AiLevel, type Odds, type TomPhase, type TomSettings } from '@tkm/engine';
 import type { OrderQuery } from './orderlog';
-import { emptyPlan, uid, type GraphicFeature, type LngLat, type Plan, type SymbolFeature } from './plan';
+import { emptyPlan, localRing, onArea, planTerrain, uid, type GraphicFeature, type LngLat, type Plan, type SymbolFeature } from './plan';
 import { t } from './i18n';
 import { entry } from './symbols';
 
@@ -71,18 +72,18 @@ const APP6_GAME: [RegExp, UnitType][] = [
 export const app6GameType = (code: string) => APP6_GAME.find(([re]) => re.test(code))?.[1];
 /** Koosseis märgile, millel seda plaanis pole: vaikimisi koosseis mänguüksuse järgi. */
 export const GAME_KEY: Record<UnitType, string> = { inf: 'inf', mech: 'mechinf', rec: 'recon', mor: 'mortar', boat: 'patrol',
-  pasi: 'pasi', cv90: 'cv90', sisu: 'sisu', mtlb: 'mtlb', bmd2: 'bmd2', brdm: 'brdm', nona: 'nona', spg: 'spg', mlrs: 'mlrs', tank: 'armor', eng: 'engineer', mor81: 'mortar81', ags: 'ags' };
+  pasi: 'pasi', cv90: 'cv90', sisu: 'sisu', man: 'man', mtlb: 'mtlb', bmd2: 'bmd2', brdm: 'brdm', nona: 'nona', spg: 'spg', mlrs: 'mlrs', tank: 'armor', eng: 'engineer', mor81: 'mortar81', ags: 'ags' };
 
 /** Mängus osalevad plaani tingmärgid: oma ja vastase lahinguüksused mängualal. `reserve` annab nende asemel reservi pandud. */
 export function gameUnits(plan: Plan, reserve = false): { f: SymbolFeature; type: UnitType }[] {
-  const b = plan.area?.bbox;
-  if (!b) return [];
+  const { area } = plan;
+  if (!area) return [];
   const out: { f: SymbolFeature; type: UnitType }[] = [];
   for (const f of plan.features) {
     if (f.kind !== 'symbol' || (f.aff !== 'F' && f.aff !== 'H')) continue;
     const type = gameTypeOf(f);
     if (!type || !!f.reserve !== reserve) continue;
-    if (!reserve && (f.pos[0] < b[0] || f.pos[0] > b[2] || f.pos[1] < b[1] || f.pos[1] > b[3])) continue;
+    if (!reserve && !onArea(area, f.pos)) continue;
     out.push({ f, type });
   }
   return out;
@@ -110,7 +111,7 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     return {
       id: f.id, side: (f.aff === 'F' ? 'b' : 'r') as Side, type, name: label.slice(0, 60), x, y, ...(f.el ? { el: f.el } : {}),
       route: f.route.map((p) => toLocal(bbox, p[0], p[1])), roe: f.roe,
-      ...(f.dig ? { dig: f.dig } : {}), ...(f.task ? { task: f.task } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.drones ? { drones: f.drones } : {}),
+      ...(f.dig ? { dig: f.dig } : {}), ...(f.task ? { task: f.task } : {}), ...(f.dugIn ? { dugIn: true } : {}), ...(f.bags && canBag(type) ? { bags: true as const } : {}), ...(f.drones ? { drones: f.drones } : {}),
       strength: roster.length || undefined, org: f.org, ...(f.att ? { att: f.att } : {}), roster, ...(f.guns && f.guns.men.length === roster.length ? { guns: f.guns } : {}), ...(f.watch !== undefined ? { watch: f.watch } : {}), ...(f.front !== undefined ? { front: f.front } : {}),
       look: { key: f.key, app6: f.app6, echelon: f.echelon, designation: f.designation },
     };
@@ -129,8 +130,8 @@ export function scenarioFromPlan(plan: Plan, partial = false): Scenario {
     .filter((f): f is GraphicFeature => f.kind === 'graphic' && (f.gtype !== 'objective' || !!f.up))
     .map((g) => ({ id: g.id, gtype: g.gtype, color: g.color, ...(g.est ? { est: g.est } : {}), ...(g.up ? { up: true as const } : {}), ...(g.by ? { by: g.by } : {}), ...(g.resp ? { resp: g.resp } : {}), ...(g.outer ? { outer: g.outer } : {}), ...(g.sched ? { sched: g.sched } : {}), ...(g.when ? { when: g.when } : {}), label: g.label, pts: g.coords.map((p) => toLocal(bbox, p[0], p[1])) }));
   return {
-    id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height,
-    terrain: withGo(decodeTerrain(plan.area.terrain), plan.go), ...(plan.go ? { go: plan.go } : {}), ...(plan.enemy ? { enemy: plan.enemy } : {}), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin, ...(plan.arms ? { arms: plan.arms } : {}), ...(plan.odds ? { odds: plan.odds } : {}),
+    id: Math.random().toString(36).slice(2), name: plan.name, bbox, width, height, ...(plan.area.ring ? { ring: localRing(plan.area) } : {}),
+    terrain: planTerrain(plan)!, ...(plan.go ? { go: plan.go } : {}), ...(plan.enemy ? { enemy: plan.enemy } : {}), units, ...(reserve.length ? { reserve } : {}), objectives, graphics, durationMin: plan.durationMin, digMin: plan.digMin, ...(plan.arms ? { arms: plan.arms } : {}), ...(plan.odds ? { odds: plan.odds } : {}),
     startMin: plan.startMin, month: plan.month, date: plan.date, aiLevel: plan.aiLevel, ...(plan.aiMode ? { aiMode: plan.aiMode } : {}), doctrine: plan.doctrine, tactics: plan.tactics, friendlyAi: plan.friendlyAi, defaultMode: plan.defaultMode,
     vision: plan.vision, weatherMode: plan.weatherMode, weather: plan.weather,
     briefs: Object.fromEntries(Object.entries(plan.briefs).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: toLocal(bbox, f.to[0], f.to[1]) })) }])),
@@ -148,7 +149,7 @@ export function planFromScenario(sc: Scenario, me: Side | null): Plan {
   const unit = (u: Scenario['units'][number], reserve: boolean): SymbolFeature => ({
     id: u.id, kind: 'symbol', layer: layer(u.side), key: u.look?.key || GAME_KEY[u.type], ...(u.look?.app6 ? { app6: u.look.app6 } : {}), aff: u.side === 'b' ? 'F' : 'H', echelon: u.look?.echelon ?? '-', hq: false,
     pos: ll([u.x, u.y]), designation: u.look?.designation ?? '', higher: '', info: '', roster: [...(u.roster ?? [])] as SymbolFeature['roster'], ...(u.guns ? { guns: structuredClone(u.guns) } : {}), route: u.route.map(ll), roe: u.roe ?? 'free', game: u.type,
-    ...(u.task ? { task: u.task } : {}), ...(u.dig ? { dig: u.dig } : {}), ...(u.dugIn ? { dugIn: true } : {}), ...(u.drones ? { drones: u.drones } : {}), ...(u.org ? { org: u.org } : {}), ...(u.att ? { att: u.att } : {}),
+    ...(u.task ? { task: u.task } : {}), ...(u.dig ? { dig: u.dig } : {}), ...(u.dugIn ? { dugIn: true } : {}), ...(u.bags ? { bags: true as const } : {}), ...(u.drones ? { drones: u.drones } : {}), ...(u.org ? { org: u.org } : {}), ...(u.att ? { att: u.att } : {}),
     ...(u.watch !== undefined ? { watch: u.watch } : {}), ...(u.front !== undefined ? { front: u.front } : {}), ...(u.el ? { el: u.el } : {}), ...(reserve ? { reserve: true } : {}),
   });
   // stsenaarium teab eesmärgi keskpunkti, kaardil on see ala
@@ -156,7 +157,7 @@ export function planFromScenario(sc: Scenario, me: Side | null): Plan {
   const drawn = (sc.graphics ?? []).filter((g) => !g.est || !me || g.est === me).map(({ pts, label, ...g }) => ({ ...g, kind: 'graphic', layer: layer(g.est ?? (g.color === 'r' ? 'r' : 'b')), label: label ?? '', coords: pts.map(ll) }) as GraphicFeature);
   const keep = <K extends keyof Scenario & keyof Plan>(...ks: K[]) => Object.fromEntries(ks.filter((k) => sc[k] !== undefined).map((k) => [k, structuredClone(sc[k])]));
   return {
-    ...base, layers, activeLayer: layers[0].id, name: sc.name, area: { bbox, terrain: encodeTerrain(sc.terrain) },
+    ...base, layers, activeLayer: layers[0].id, name: sc.name, area: { bbox, ...(sc.ring ? { ring: sc.ring.map(ll) } : {}), terrain: encodeTerrain(sc.terrain) },
     ...keep('durationMin', 'digMin', 'odds', 'arms', 'go', 'enemy', 'startMin', 'month', 'date', 'aiLevel', 'aiMode', 'doctrine', 'tactics', 'friendlyAi', 'defaultMode', 'vision', 'weatherMode', 'weather'),
     features: [...goals, ...drawn, ...sc.units.map((u) => unit(u, false)), ...(sc.reserve ?? []).map((u) => unit(u, true))],
     briefs: Object.fromEntries(Object.entries(sc.briefs ?? {}).map(([k, b]) => [k, { ...b, fires: b.fires.map((f) => ({ ...f, to: ll(f.to) })) }])),
@@ -204,6 +205,7 @@ export class LocalSession implements Session {
     const now = performance.now();
     const dt = Math.min(0.5, (now - this.last) / 1000);
     this.last = now;
+    const crew = () => this.g.units.filter((u) => u.part?.crew).length, had = crew();
     if (this.jumpTo !== null) {
       if (jump(this.g, this.jumpTo, [this.side], undefined, undefined, this.jumpStop)) { this.jumpTo = null; this.paused = true; }
     } else if (!this.paused && !this.g.over) {
@@ -211,6 +213,8 @@ export class LocalSession implements Session {
       let k = 0;
       while (this.acc >= TICK && k++ < 200) { step(this.g, TICK); this.acc -= TICK; }
     }
+    // hävinud masinast pääsenud juht on uus üksus
+    if (crew() !== had) this.cmd = this.rights();
     if (this.n++ % 2 === 0) this.emit();
   }
 

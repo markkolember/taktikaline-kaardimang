@@ -143,6 +143,7 @@ export const FIELDS: Record<string, FieldHelp> = {
   '#pRoe': ['Kas üksus avab mängus tule ise, ainult vastuseks või üldse mitte.', 'Whether the unit opens fire by itself, only in reply or not at all.'],
   '#pDig': ['Mida üksus kaevab, kui saab käsu kaevuda. Tugevam varje võtab kauem aega.', 'What the unit digs when ordered to. Better cover takes longer.'],
   '#pDug': ['Linnukesega on varje mängu alguses juba valmis.', 'When ticked, the cover is ready at the start.'],
+  '#pBags': 'bags',
   '#pFpv': ['Mitu FPV-drooni üksusel mängu alguses on.', 'How many FPV drones the unit has at the start.'],
   '#pIsr': ['Mitu luuredrooni üksusel mängu alguses on.', 'How many reconnaissance drones the unit has at the start.'],
   'data-ri+': ['Iga rida on üks mees ja tema roll. Ridade arv on üksuse isikkoosseis.', 'Each row is one soldier and the role. The number of rows is the strength.'],
@@ -212,6 +213,9 @@ export const FIELDS: Record<string, FieldHelp> = {
   'data-kop+': ['Kile läbipaistvus: 0% katab kaardi, suurema arvuga paistab kaart läbi.', 'Transparency: 0% covers the map, a larger number lets it show through.'],
   'data-kkeep+': ['Linnukesega jääb kile alles ainult sinu enda arvutisse. Serverisse ega teistele mängijatele seda ei saadeta.', 'When ticked, the overlay is kept on your own computer only. It is not sent to the server or other players.'],
   'data-kpage': ['Milline PDF-i lehekülg kaardile pannakse.', 'Which page of the PDF is put on the map.'],
+  // --- maastiku läbitavus (passability.ts)
+  '#lpPass': 'pass', 'data-pass': 'pass', 'data-pakind+': 'pass',
+  'data-paother': ['Vali mõni muu masin või üksus. Kaart värvitakse siis selle järgi, kust tema läbi pääseb.', 'Pick another vehicle or unit. The map is then coloured by where it can get through.'],
   // --- järelarutelu
   'data-aar=plan': ['Katkendjoon näitab, kust üksused plaani järgi liikuma pidid.', 'Dashed lines show where the units were meant to go.'],
   'data-aar=trail': ['Näitab, kust üksused mängus tegelikult liikusid.', 'Shows where the units really went.'],
@@ -222,6 +226,8 @@ export const FIELDS: Record<string, FieldHelp> = {
   '#fcSize': ['Kas kaardile läheb rühm või terve kompanii koos toetusega.', 'Whether a platoon or a whole company with support is placed.'],
   '#fcCoy': ['Mitmes kompanii see on. Number tuleb üksuste nimedesse.', 'Which company it is. The number goes into the unit names.'],
   '#fcScheme': ['Kuidas üksused kaardil paiknevad, näiteks kaitses või rännakul. Ilma skeemita tulevad nad rivisse.', 'How the units are arranged, for example in defence or on the march. Without one they form a line.'],
+  'data-nm': OLD_NAME, 'data-times': 'bldCopy', 'data-same': 'bldSame', 'data-orgtext': 'bldText',
+  'data-putkit': ['Vali kataloogist masin või relv: see lisatakse kohe üksuse ühisesse varustusse, üks korraga.', 'Pick a vehicle or weapon from the catalogue: one is added to the unit’s shared equipment at once.'],
   '#oeName': OLD_NAME, '#oeLead': 'lead', '#oePair': 'pair', '#oeCount': 'oeCount', '#oeParent': 'oeUnder', '#oeTpl': 'tpl', '#halName': 'tpl',
   '#halFor': ['Kumma poole heaks seda struktuuri või taktikat kasutatakse, kui vajutad kõrval olevat nuppu.', 'The side that gets this structure or tactics when you press the button beside it.'],
   'data-kit.name': ['Masina või relva nimi, nagu see nimekirjas ja kaardil on.', 'Name of the vehicle or weapon as shown in lists.'],

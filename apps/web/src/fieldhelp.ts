@@ -12,7 +12,7 @@ import { sectionCode } from './labels';
 const CHOICES = ['pm', 'am', 'ngpub', 'road', 'use', 'style'];
 const QUERY = ['input:not([type=file]):not([type=hidden])', 'select', 'textarea', ...CHOICES.map((x) => `button[data-${x}]`)].join(',');
 /** Piir, mille sees on ühine i kõigil sama selgitusega väljadel. */
-const BOX = '.card, .sec, details, .layerpop, #mapshow, fieldset, dialog, section, form, body';
+const BOX = '.card, .sec, details, .layerpop, #mapshow, #passbox, fieldset, dialog, section, form, body';
 
 /** Välja võimalikud tunnused täpsemast üldisemani; `star` on väärtus, mis läheb help.ts-i võtmes tärni asemele. */
 export function signs(id: string, data: [name: string, value: string][]): { sign: string; star: string }[] {

@@ -36,7 +36,7 @@ export const stageRow = (stage: string, esc: Esc) => `<small class="stage">${esc
 export const groupRow = (n: number, esc: Esc) => (n ? tools(esc(t('mqGroup')), ([...(n > 1 ? [['line', 'grpLine'], ['march', 'grpMarch']] : []), ['watch', 'grpWatch'], ['front', 'grpFront'], ['reserve', 'sitToRes'], ['none', 'grpNone']] as [string, Key][])
   .map(([id, k]) => `<button data-g="${id}"><span>${esc(t(k))}</span></button>`).join('')) : '');
 /** Lahingus kõige sagedasemad käsud: liikumine, vaatlus ja tuli. */
-const BATTLE = ['waypoint', 'look', 'stop', 'roe-free', 'roe-return', 'roe-hold', 'fire-he', 'fire-smoke', 'smoke'];
+const BATTLE = ['dropoff', 'stayon', 'waypoint', 'look', 'stop', 'roe-free', 'roe-return', 'roe-hold', 'fire-he', 'fire-smoke', 'smoke'];
 export const battleRow = (c: OrderContext, esc: Esc) => tools(esc(t('mqBattle')), BATTLE.flatMap((id) => ORDERS.filter((o) => o.id === id && (o.visible?.(c) ?? true))).map((o) =>
   `<button data-o="${o.id}" class="${o.active?.(c) ? 'on' : ''}" title="${esc(keyLabel(o.key))}" ${orderEnabled(o, c) ? '' : 'disabled'}><span>${esc(o.label(c))}</span></button>`).join(''));
 /** Mitu aktiivset üksust planeerimisel. */

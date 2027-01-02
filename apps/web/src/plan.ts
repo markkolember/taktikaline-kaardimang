@@ -1,4 +1,4 @@
-import { parseGuns, parseSched, type AreaSched, type SquadGuns } from '@tkm/engine';
+import { parseGuns, parseSched, inside, parseRing, toLocal, withRing, type AreaSched, type SquadGuns } from '@tkm/engine';
 import {
   CLEAR, AI_MODES, MODES, TOM_DEFAULTS, UNITS, VISIONS, WEATHER_MODES, parseBrief, parseBriefs, parseDate, parseTom, parseWeather,
   parseDoctrine, parseMils, parseTactics, type Scenario,
@@ -38,6 +38,8 @@ export interface SymbolFeature {
   /** Kaevumise tase (puudub = ainult kerge vari), kas positsioon on alguses valmis, ja droonid. */
   dig?: DigLevel;
   dugIn?: boolean;
+  /** Veoauto kindlustus: liivakotid. */
+  bags?: true;
   drones?: DroneKit;
   /** Struktuurisõlm, mille alla üksus mängus kuulub (määrab, kes seda käsutab). */
   org?: string;
@@ -141,7 +143,10 @@ export interface OpLink { id: number; name: string; as: 'a' | Side; rev: number 
   boss?: string }
 
 export interface GameArea {
+  /** Ala ümbritsev ristkülik: selle järgi loetakse maastik. */
   bbox: BBox;
+  /** Ala nurgad, kui see ei ole enam ristkülik. Puudub vanades plaanides ja tavalisel ristkülikul. */
+  ring?: LngLat[];
   terrain: TerrainFile;
 }
 
@@ -348,7 +353,7 @@ export function validatePlan(raw: any): Plan {
         ...(parseGuns(f.guns, f.roster?.length) ? { guns: parseGuns(f.guns, f.roster.length) } : {}),
         route: Array.isArray(f.route) ? f.route.filter(isLL).slice(0, 50) : [],
         roe: ['free', 'return', 'hold'].includes(f.roe) ? f.roe : 'free',
-        ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}),
+        ...(f.dig === 2 || f.dig === 3 ? { dig: f.dig as DigLevel } : {}), ...(f.dugIn === true ? { dugIn: true } : {}), ...(f.bags === true ? { bags: true as const } : {}),
         ...(parseDrones(f.drones) ? { drones: parseDrones(f.drones) } : {}),
         ...(parseMission(f.task) ? { task: parseMission(f.task) } : {}),
         ...(parseMils(f.watch) !== undefined ? { watch: parseMils(f.watch) } : {}), ...(parseMils(f.front) !== undefined ? { front: parseMils(f.front) } : {}),
@@ -371,7 +376,7 @@ export function validatePlan(raw: any): Plan {
   return {
     version: 1, name: String(raw.name ?? 'Plaan').slice(0, 80), layers,
     activeLayer: ids.has(raw.activeLayer) ? raw.activeLayer : layers[0].id, features,
-    area: raw.area && Array.isArray(raw.area.bbox) && raw.area.terrain ? raw.area : null,
+    area: raw.area && Array.isArray(raw.area.bbox) && raw.area.terrain ? parseArea(raw.area) : null,
     durationMin: Number.isFinite(raw.durationMin) ? raw.durationMin : 30,
     digMin: parseDigMin(raw.digMin), ...(raw.odds ? { odds: parseOdds(raw.odds) } : {}), ...(parseArms(raw.arms) ? { arms: parseArms(raw.arms) } : {}),
     ...(raw.structure && typeof raw.structure === 'object' ? { structure: Object.fromEntries((['b', 'r'] as Side[]).flatMap((s) => (typeof raw.structure[s] === 'string' && raw.structure[s] ? [[s, raw.structure[s].slice(0, 64)]] : []))) } : {}),
@@ -390,4 +395,15 @@ export function validatePlan(raw: any): Plan {
 }
 
 /** Plaani maastik koos plaanis muudetud läbivusega; tühi, kui mänguala pole valitud. */
-export const planTerrain = (p: Pick<Plan, 'area' | 'go'>): TerrainGrid | null => (p.area ? withGo(decodeTerrain(p.area.terrain), p.go) : null);
+export const planTerrain = (p: Pick<Plan, 'area' | 'go'>): TerrainGrid | null => (p.area ? withGo(areaTerrain(p.area), p.go) : null);
+/** Vigane kuju jääb ära ja ala on siis terve ristkülik. */
+function parseArea({ ring: raw, ...a }: GameArea): GameArea {
+  const ring = raw && parseRing(raw, a.bbox);
+  return ring ? { ...a, ring } : a;
+}
+/** Ala nurgad mänguala meetrites. */
+export const localRing = (a: GameArea) => a.ring?.map((c) => toLocal(a.bbox, c[0], c[1]));
+/** Mänguala maastik: väljaspool ala kuju ei pääse keegi. */
+export const areaTerrain = (a: GameArea): TerrainGrid => withRing(decodeTerrain(a.terrain), localRing(a));
+/** Kas koht on mängualal. */
+export const onArea = (a: Pick<GameArea, 'bbox' | 'ring'>, [x, y]: LngLat) => { const b = a.bbox; return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && (!a.ring || inside(x, y, a.ring)); };

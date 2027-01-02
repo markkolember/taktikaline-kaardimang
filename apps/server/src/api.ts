@@ -214,7 +214,7 @@ export class Api {
       if (!u.admin) sides = sides.filter((s) => !h.hide?.includes(s));
     }
     const ll = (x: number, y: number) => toLngLat(scenario.bbox, x, y).map((v) => +v.toFixed(5));
-    return { bbox: scenario.bbox, sides, units: scenario.units.filter((x) => sides.includes(x.side)).map((x) => [x.side, ...ll(x.x, x.y)]) };
+    return { bbox: scenario.bbox, ...(scenario.ring ? { ring: scenario.ring.map((p) => ll(p[0], p[1])) } : {}), sides, units: scenario.units.filter((x) => sides.includes(x.side)).map((x) => [x.side, ...ll(x.x, x.y)]) };
   }
   /** Sama salvestis uue mängu alustamiseks (rooms.ts); null, kui seda pole või kasutaja seda avada ei tohi. */
   replayFor(u: { id: number; admin: boolean }, code: string): Replay | null {

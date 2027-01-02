@@ -30,9 +30,9 @@ export interface OrgNode {
 /** Kelle rollis mängija mängu tuleb. Admin näeb ja juhib kõiki. */
 export type Role = { kind: 'admin' } | { kind: 'side'; side: Side; node: string };
 
-/** Milline tase võib millise all olla. */
+/** Milline tase võib millise all olla. Rühm ja meeskond võivad olla ka otse pataljoni või kompanii all (droonirühm, tagamismeeskond). */
 export const CHILD_KINDS: Record<OrgKind, OrgKind[]> = {
-  bde: ['bn', 'coy', 'pos'], bn: ['coy', 'pos'], coy: ['plt', 'pos'], plt: ['sqd', 'pos'], sqd: ['half', 'pos'], half: ['pos'], pos: [],
+  bde: ['bn', 'coy', 'plt', 'sqd', 'pos'], bn: ['coy', 'plt', 'sqd', 'pos'], coy: ['plt', 'sqd', 'pos'], plt: ['sqd', 'pos'], sqd: ['half', 'pos'], half: ['pos'], pos: [],
 };
 
 /**

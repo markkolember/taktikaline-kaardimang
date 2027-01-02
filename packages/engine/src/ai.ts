@@ -9,7 +9,7 @@ import { commitSecond, followPoint, holdPosts, linePoint, ride, staffFor, wingPo
 import { sheetOf } from './enemy.js';
 import { SPACING, freeSpot } from './spacing.js';
 import { ahead, courseOf, flankPoint, holdPoint } from './commander.js';
-import { CONCEAL, Terrain, terrainAt } from './terrain.js';
+import { CONCEAL, Terrain, landAt, terrainAt } from './terrain.js';
 
 /**
  * Mängusisene arvuti: juhib vastast ja neid oma poole üksusi, mida ükski mängija ei juhi.
@@ -71,6 +71,8 @@ export function runAI(g: GameState, side: Side, units: Unit[], visible: Set<stri
     const busy = u.path.length > 0 || u.route.length > 0;
     const home = { x: u.home[0], y: u.home[1] };
     const recentFire = g.t - u.hitAt < 15;
+    // hävinud masinast pääsenud juht läheb algkohta tagasi, lahingusse teda ei saadeta
+    if (u.part?.crew) { if (!busy && dist(u, home) > 100) order({ kind: 'move', unitId: u.id, to: u.home }); continue; }
     // ootele jäetud üksus (tuli keelatud) hakkab end kaitsma, kui teda tabatakse
     if (u.roe === 'hold' && recentFire) order({ kind: 'roe', unitId: u.id, roe: 'free' });
 
@@ -277,7 +279,7 @@ function assignGoals(g: GameState, side: Side, units: Unit[], known: Contact[], 
   const out = new Map<string, Objective>();
   const objs = g.scenario.objectives;
   if (!objs.length) return out;
-  const ground = units.filter((u) => { const r = UNITS[u.type].role; return r === 'inf' || r === 'afv' || (r === 'truck' && !!u.cargo?.length); });
+  const ground = units.filter((u) => { const r = UNITS[u.type].role; return !u.part?.crew && (r === 'inf' || r === 'afv' || (r === 'truck' && !!u.cargo?.length)); });
   const free = new Set(ground);
   const wanted = objs.filter((o) => g.control[o.id] !== side);
 
@@ -297,7 +299,7 @@ function assignGoals(g: GameState, side: Side, units: Unit[], known: Contact[], 
     for (const u of free) out.set(u.id, nearest(u, objs)!);
   }
   for (const u of units) {
-    if (out.has(u.id)) continue;
+    if (out.has(u.id) || u.part?.crew) continue;
     // luure vaatab ette järgmist eesmärki, toetus järgneb lähimale
     const pool = (wanted.length ? wanted : objs).slice().sort((a, b) => dist(u, a) - dist(u, b));
     out.set(u.id, UNITS[u.type].role === 'rec' && pool.length > 1 ? pool[1] : pool[0]);
@@ -328,7 +330,7 @@ function coverNear(g: GameState, u: Unit, x: number, y: number, r: number): Pt {
   for (let i = 0; i <= 12; i++) {
     // esimesena proovitakse punkti ennast
     const a = i ? random(g) * Math.PI * 2 : 0, d = i ? random(g) * r : 0;
-    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d, c = CONCEAL[terrainAt(ter, px, py)] ?? 1;
+    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d, c = CONCEAL[landAt(ter, px, py)] ?? 1;
     if (c < bc && passable(g, u, px, py) && gapTo(taken, px, py) >= SPACING) { bc = c; best = [px, py]; }
   }
   return best ?? freeSpot(g, u, [x, y]) ?? [x, y];

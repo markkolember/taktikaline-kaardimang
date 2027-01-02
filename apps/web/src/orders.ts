@@ -4,9 +4,9 @@ import type { Key } from './i18n';
 import { t } from './i18n';
 
 /** Mida järgmine klõps kaardil teeb. */
-export type Aim = 'move' | 'waypoint' | 'look' | 'fpv' | 'isr' | Shell;
+export type Aim = 'move' | 'waypoint' | 'dropoff' | 'look' | 'fpv' | 'isr' | Shell;
 /** Sihtimine, mis kehtib ainult ühe klõpsu ja sobivate üksuste kohta. */
-export const isFireAim = (a: Aim): a is 'fpv' | 'isr' | Shell => a !== 'move' && a !== 'waypoint' && a !== 'look';
+export const isFireAim = (a: Aim): a is 'fpv' | 'isr' | Shell => a !== 'move' && a !== 'waypoint' && a !== 'dropoff' && a !== 'look';
 
 export interface OrderContext {
   /** Valitud üksused, mida mängija võib käsutada. */
@@ -70,6 +70,8 @@ const drone = (k: 'fpv' | 'isr', label: Key, key: string): OrderDef => aimOrder(
   label: (c) => `${t(label)} (${c.units.reduce((n, u) => n + (u.drones?.[k] ?? 0), 0)})`,
   visible: (c) => c.units.some((u) => u.drones), enabled: (c) => c.units.some((u) => canAim(u, k)),
 });
+/** Mõni valitud masin veab mehi. */
+const hasRiders = (c: OrderContext) => c.units.some((u) => u.cargo?.length);
 const indirect = (shell: Shell): Partial<OrderDef> => ({
   visible: (c) => c.units.some((u) => canFireAt(u, shell)), enabled: (c) => c.units.some((u) => canFireAt(u, shell) && (u.ammo ?? 0) > 0),
 });
@@ -82,8 +84,12 @@ export const ORDERS: OrderDef[] = [
   // jalavägi masina peale ja maha
   {
     id: 'mount', group: 'ride', key: 'KeyG', label: () => t('mount'), visible: (c) => c.units.some((u) => UNITS[u.type].dismounted),
-    run: (c) => { for (const u of c.units) if (UNITS[u.type].dismounted) c.send({ kind: 'mount', unitId: u.id }); },
+    // koos jalaväega valitud masin: minnakse just selle juurde, ka kaugemalt
+    run: (c) => { const v = c.units.filter((u) => UNITS[u.type].seats > 0), on = v.length === 1 ? { on: v[0].id } : {}; for (const u of c.units) if (UNITS[u.type].dismounted) c.send({ kind: 'mount', unitId: u.id, ...on }); },
   },
+  // koos masinaga edasi: kas sihtkohas maha või jäädakse peale
+  aimOrder('dropoff', 'dropoff', 'dropoff', 'KeyA', 'ride', { visible: hasRiders }),
+  aimOrder('stayon', 'move', 'stayOn', 'KeyC', 'ride', { visible: hasRiders, run: (c) => c.setAim('move') }),
   {
     id: 'dismount', group: 'ride', key: 'KeyN', label: () => t('dismount'), visible: (c) => c.units.some((u) => UNITS[u.type].seats > 0), enabled: (c) => c.units.some((u) => u.cargo?.length),
     run: (c) => { for (const u of c.units) if (u.cargo?.length) c.send({ kind: 'dismount', unitId: u.id }); },

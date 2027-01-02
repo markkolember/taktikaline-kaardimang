@@ -19,7 +19,7 @@ export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNo
   if (start === goal) return [to];
   // läbimatule maastikule (näiteks metsa) paigutatud sõiduk tohib seda mööda ainult välja sõita
   const stuck = ok(start) ? -1 : g.data[start];
-  const speedAt = (i: number) => Math.max(0.05, spd[g.data[i]]);
+  const speedAt = (i: number) => Math.max(0.05, spd[g.data[i]] || 0);
 
   const N = g.w * g.h;
   const cost = new Float32Array(N).fill(Infinity);
@@ -67,9 +67,9 @@ export function findPath(g: TerrainGrid, type: UnitType, from: Pt, to: Pt, maxNo
 /**
  * Jalaväe teevalik: lage maa ja avatud tee on "kallimad" kui varjatud maastik, nii et jagu läheb lagendikust pigem metsa kaudu mööda,
  * kui ring on kuni umbes kaks korda pikem. Kiirel liikumisel loeb aeg rohkem ja ring tehakse ainult siis, kui see on lühike.
- * Järjekord on sama mis maastikuklassidel: lage, mets, soo, vesi, asula, suur tee, väike tee, kruusatee, metsarada.
+ * Järjekord on sama mis maastikuklassidel: lage, mets, soo, vesi, asula, suur tee, väike tee, kruusatee, metsarada, raba.
  */
-const FOOT = { careful: [3, 1, 1.8, 1, 1, 3.3, 3.3, 3, 1.3], fast: [1.8, 1, 1.4, 1, 1, 1.9, 1.9, 1.8, 1.1] } as const;
+const FOOT = { careful: [3, 1, 1.8, 1, 1, 3.3, 3.3, 3, 1.3, 1.8], fast: [1.8, 1, 1.4, 1, 1, 1.9, 1.9, 1.8, 1.1, 1.4] } as const;
 const footCache = new WeakMap<object, Partial<Record<keyof typeof FOOT, Float32Array>>>();
 /** Lahtrite lisakulu jalaväele. `base` on vastase lehe enda teevalik (enemy.ts phaseCost): siis kehtivad mõlemad koos. */
 export function footCost(g: TerrainGrid, fast: boolean, base?: Float32Array): Float32Array {
@@ -77,6 +77,15 @@ export function footCost(g: TerrainGrid, fast: boolean, base?: Float32Array): Fl
   let by = footCache.get(key);
   if (!by) footCache.set(key, (by = {}));
   return (by[k] ??= Float32Array.from(g.data, (c, i) => (FOOT[k][c] ?? FOOT[k][Terrain.open]) * (base ? base[i] : 1)));
+}
+
+const wetCache = new WeakMap<object, Float32Array>();
+/** Teevalik, kui metsarada on masinale peaaegu läbimatu: muu tee on parem ka siis, kui see on mitu korda pikem. */
+export function wetTrackCost(g: TerrainGrid, base?: Float32Array): Float32Array {
+  const key = base ?? g.data;
+  let out = wetCache.get(key);
+  if (!out) wetCache.set(key, (out = Float32Array.from(g.data, (c, i) => (c === Terrain.track ? 1 / 0.15 : 1) * (base ? base[i] : 1))));
+  return out;
 }
 
 /** Jätab vahele punktid, kuhu saab otse minna sama maastikku mööda, et teekond poleks saehammas. */

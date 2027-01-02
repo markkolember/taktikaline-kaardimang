@@ -25,7 +25,7 @@ const fireOf = (i: KitItem) => FIRE[i.key ?? ''] ?? 1, antiOf = (i: KitItem) => 
 /** Mis ametikohal nime järgi tavaliselt on: [tuleosa, kas tankitõrje]. */
 function usual(name: string): [number, boolean] {
   const s = name.toLowerCase();
-  if (s.includes('abi')) return [1, false];
+  if (/(?<!sta)abi/.test(s)) return [1, false];
   return s.includes('kuulipild') ? [4, false] : s.includes('täpsus') || s.includes('snaiper') ? [1.5, false] : [1, s.includes('granaadi') || s.includes('tankitõrj')];
 }
 /** Võitleja kirje: kui tal on mitu relva, laseb ta korraga ühest, elavjõu vastu kõige tugevamast. Relvata mees loetakse tavalise relvaga. */
@@ -54,10 +54,10 @@ export function parseGuns(raw: unknown, count: number): SquadGuns | undefined {
 
 // --- Mängu ajal ---
 
-type Armed = Pick<UnitPlan, 'guns' | 'strength' | 'type'> & { hp: number; part?: TeamPart };
+type Armed = Pick<UnitPlan, 'guns' | 'strength' | 'type'> & { hp: number; part?: TeamPart; drivers?: number[] };
 /** Võitluses olevate meeste relvad. Kaotused võetakse koosseisu lõpust, samad mehed kaovad ka kaardilt (settings.ts splitUnit). */
 function alive(u: Armed): Gun[] {
-  const all = u.guns!.men, slots = u.part?.slots ?? all.map((_, i) => i);
+  const all = u.guns!.men, slots = u.part?.slots ?? all.map((_, i) => i).filter((i) => !u.drivers?.includes(i));
   return slots.slice(0, Math.max(0, Math.ceil((slots.length * u.hp) / 100))).flatMap((i) => all[i] ?? []);
 }
 const has = (u: Armed): boolean => !!u.guns && usesGuns(u.type);

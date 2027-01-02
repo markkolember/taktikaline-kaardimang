@@ -9,8 +9,8 @@ export type Side = 'b' | 'r';
 export const otherSide = (s: Side): Side => (s === 'b' ? 'r' : 'b');
 
 export type UnitType = 'inf' | 'mech' | 'rec' | 'mor' | 'boat'
-  // soomustehnika ja veokid: meie poole Pasi, CV90 ja Sisu, vastase MT-LB, BMD-2 ja BRDM-2
-  | 'pasi' | 'cv90' | 'sisu' | 'mtlb' | 'bmd2' | 'brdm'
+  // soomustehnika ja veokid: meie poole Pasi, CV90, Sisu ja MAN, vastase MT-LB, BMD-2 ja BRDM-2
+  | 'pasi' | 'cv90' | 'sisu' | 'man' | 'mtlb' | 'bmd2' | 'brdm'
   // iseliikuv kaudtuli: 120 mm 2S9 Nona, 152/155 mm haubits ja reaktiivsuurtükk
   | 'nona' | 'spg' | 'mlrs'
   // tank, pioneerid ja kerge (81 mm) miinipilduja
@@ -119,6 +119,8 @@ export interface UnitPlan {
   roster?: string[];
   /** Võitlejate relvad koosseisu järjekorras (guns.ts). Puudub = jagu laseb nagu oma liigi tavaline üksus. */
   guns?: SquadGuns;
+  /** Veoauto kindlustus: liivakotid vähendavad peal olijate kaotusi varitsuses (drill.ts). */
+  bags?: true;
 }
 
 /** Ühe võitleja relv: tuleosa (automaat = 1), tema ametikoha tavaline osa, relva optimaalne kaugus ja tankitõrje kaugus (0 = ei ole), meetrites.
@@ -168,6 +170,9 @@ export interface TerrainGrid {
   cell: number;
   /** Maastikuklass iga raku kohta (vt Terrain). */
   data: Uint8Array;
+  /** Mänguala kuju meetrites ja päris maastik selle all (area.ts withRing). Puudub, kui ala on terve ristkülik. Maastiku faili ei salvestata. */
+  ring?: Pt[];
+  land?: Uint8Array;
   /** Maapinna kõrgus meetrites hõredamal ruudustikul (vt elevation.ts). Puudub vanemates plaanides: siis on maa tasane. */
   elev?: Float32Array;
   /** Selles mängus muudetud kiiruse kordajad maastikuklassi järgi (enemy.ts withGo). Faili ei salvestata. */
@@ -281,6 +286,8 @@ export interface Scenario {
   /** Ala laius ja kõrgus meetrites. */
   width: number;
   height: number;
+  /** Mänguala kuju meetrites, kui see ei ole terve ristkülik. Reeglid loevad seda maastiku küljest (area.ts). */
+  ring?: Pt[];
   terrain: TerrainGrid;
   units: UnitPlan[];
   /** Reserv: need üksused on olemas, aga ei ole kaardil ega osale mängus. */
@@ -335,6 +342,8 @@ export interface TeamPart {
   slots: number[];
   /** Mitu võitlejat oli terves jaos. */
   whole: number;
+  /** Hävinud masinast pääsenud juht, kes tegutseb jalgsi edasi (transport.ts). Jao osa ta ei ole. */
+  crew?: true;
 }
 
 export interface Unit extends UnitPlan {
@@ -350,6 +359,19 @@ export interface Unit extends UnitPlan {
   fight?: { x: number; y: number; from: number; last: number };
   /** Soomuki või veoki peal olevad üksused. Neid pole mängu üldises nimekirjas enne, kui nad maha tulevad. */
   cargo?: Unit[];
+  /** Jao võitlejad (kohad koosseisus), kes juhivad jao masinat: nad on masina meeskonnas ja jao koosseisus neid ei loeta. */
+  drivers?: number[];
+  /** Masin, mille peale üksus on teel. */
+  boardTo?: string;
+  /** Sihtkohas tulevad peal olijad ise maha. */
+  drop?: true;
+  /** Ringkaitse: paigal olles on võitlejad ringis näoga väljapoole. */
+  ring?: true;
+  /** Millal üksus viimati kontakti peale ise tegutses (drill.ts) ja mis ajani ta mängija käsu tõttu ise ei reageeri. */
+  drillAt?: number;
+  /** Millal masin viimati varitsusse sattus. */
+  ambushAt?: number;
+  calm?: number;
   /** Kuhu soomuki esikülg vaatab (radiaanides): külje ja tagaosa soomus on nõrgem. */
   face?: number;
   roe: Roe;
@@ -489,7 +511,7 @@ export interface Contact {
 /** Ettekande liik. Teksti teeb veebiäpp (i18n võti ev_<kood>), nii et iga mängija näeb seda oma keeles. */
 export type EventCode =
   | 'contact' | 'arrived' | 'underFire' | 'pinned' | 'losses' | 'vehicleHit' | 'ammoLow' | 'ammoOut' | 'resupplied' | 'noRoute'
-  | 'missionDone' | 'fixed' | 'fixedOut' | 'attached' | 'detached' | 'mount' | 'mountNone' | 'dismount' | 'bailOut'
+  | 'missionDone' | 'fixed' | 'fixedOut' | 'attached' | 'detached' | 'mount' | 'mountNone' | 'dismount' | 'bailOut' | 'drill' | 'ambush'
   | 'firePlan' | 'firePlanFail' | 'split' | 'merge' | 'mergeFar' | 'dugIn'
   | 'droneUp' | 'noFly' | 'droneDown' | 'droneLost' | 'droneBack' | 'fpvMiss' | 'dropMiss' | 'dropNone'
   /** Oma kahju ning hinnang vastase kahjule (bda). */
@@ -607,11 +629,12 @@ export type Order = OrderBody & { slots?: number[] };
 export type OrderBody =
   /** Missioon: üksus läheb kohale ja tegutseb seal ise (mission.ts). */
   | { kind: 'mission'; unitId: string; mission: MissionKind; to: Pt }
-  /** Jalgsi üksus läheb lähima vaba kohaga oma masina peale. */
-  | { kind: 'mount'; unitId: string }
+  /** Jalgsi üksus läheb lähima vaba kohaga oma masina peale; `on` on kindel masin, kaugemalt minnakse selle juurde jalgsi. */
+  | { kind: 'mount'; unitId: string; on?: string }
   /** Masinast tulevad kõik maha. */
   | { kind: 'dismount'; unitId: string }
-  | { kind: 'move'; unitId: string; to: Pt; append?: boolean }
+  /** `drop`: masina peal olijad tulevad sihtkohas ise maha. */
+  | { kind: 'move'; unitId: string; to: Pt; append?: boolean; drop?: boolean }
   | { kind: 'stop'; unitId: string }
   /** Üks võitleja (koht koosseisus) läheb seisva jao ümbruses uuele kohale. */
   | { kind: 'post'; unitId: string; slot: number; to: Pt }

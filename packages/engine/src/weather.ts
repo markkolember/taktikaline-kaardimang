@@ -1,4 +1,4 @@
-import type { Scenario, Weather, WeatherMode } from './types.js';
+import type { Scenario, UnitType, Weather, WeatherMode } from './types.js';
 import { DEFAULT_MONTH, visionFactor } from './light.js';
 
 // --- Ilma andmemudel: vaikeväärtus ja välisandmete kontroll ---
@@ -68,6 +68,9 @@ export function weatherMove(w: Weather, onRoad: boolean): number {
   const snow = 1 - 0.45 * Math.min(1, w.snow / 60);
   return onRoad ? 1 - (1 - wet * snow) * 0.4 : wet * snow;
 }
+
+/** MAN-i kiiruse kordaja metsarajal: vihmaga vajub raske veok pehmesse rajapinda. Teistele masinatele ja kuival ajal 1. */
+export const trackMove = (w: Weather, type: UnitType) => (type === 'man' && w.precip === 'rain' && w.intensity > 0 ? 0.15 : 1);
 
 /** Suitsu kestuse kordaja: tuul hajutab, tuulevaikuses püsib kauem. */
 export const smokeFactor = (w: Weather) => Math.max(0.35, 1.25 - w.wind / 14);

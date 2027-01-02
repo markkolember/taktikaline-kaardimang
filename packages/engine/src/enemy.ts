@@ -52,6 +52,8 @@ export const STRUCTURE_LIMITS: Record<keyof EnemyStructure, [number, number]> = 
 /** Maastik väljaspool teid. */
 export const LANDS = ['open', 'forest', 'swamp', 'water', 'town'] as const;
 export type Land = (typeof LANDS)[number];
+/** Lehe maastik klassi järgi: raba käib soo väärtuste järgi. Teedel oma väärtust siin ei ole. */
+const landOf = (cls: number): Land | undefined => LANDS[cls === Terrain.bog ? Terrain.swamp : cls];
 /** Teede ja maastiku eelistus: 0 = väldi, 1 = sobib, 2 = eelista. */
 export interface PhaseRoute extends RoutePref { land: Record<Land, RoadUse> }
 /** Rännak: kõrvuti kolonnid, masinate vahe, rühmade vahe ja luure kaugus ees (m). */
@@ -119,7 +121,7 @@ export const defaultEnemy = (key: SheetKey): EnemySheet => structuredClone(DEFAU
 /** Üksuse liigid, mida selle lehe järgi kaardile tuleb: neid näidatakse relvastuse juures. */
 export function enemyTypes(key: SheetKey, s: EnemyStructure): UnitType[] {
   // omade näidispataljoni üksused (forces.ts)
-  if (key === 'own') return ['inf', 'cv90', 'pasi', 'sisu', 'rec', 'mor', 'spg'];
+  if (key === 'own') return ['inf', 'cv90', 'pasi', 'sisu', 'man', 'rec', 'mor', 'spg'];
   const cal = (c: 81 | 120): UnitType => (c === 81 ? 'mor81' : 'mor');
   return [...new Set<UnitType>(['inf', key === 'motor' ? 'mtlb' : 'bmd2', ...(s.ags ? ['ags' as const] : []), ...(s.tanks || s.tankCoy ? ['tank' as const] : []), ...(s.coyTubes ? [cal(s.coyCal)] : []),
     ...(s.bnMor ? [cal(s.bnCal)] : []), ...(s.guns ? (key === 'motor' ? ['spg', 'mlrs'] as const : ['nona'] as const) : []), ...(s.recon ? ['brdm' as const] : [])])];
@@ -168,7 +170,9 @@ export function withGo(g: TerrainGrid, go: GoSet | undefined): TerrainGrid {
   if (!go) return g;
   return { ...g, go: Object.fromEntries(Object.entries(go).map(([type, own]) => {
     const base = UNITS[type as UnitType].terrainSpeed;
-    return [type, base.map((v, i) => { const n = own?.[LANDS[i]]; return n === undefined ? v : n / 100; })];
+    return [type, base.map((v, i) => { const land = landOf(i), n = land && own?.[land]; if (n === undefined) return v;
+      // raba muutub soo väärtusega samas suhtes: jalgsi jääb raba soost aeglasemaks
+      return i === Terrain.bog && base[Terrain.swamp] > 0 ? (v * n) / 100 / base[Terrain.swamp] : n / 100; })];
   })) };
 }
 
@@ -207,7 +211,7 @@ export function phaseCost(g: TerrainGrid, p: PhaseRoute): Float32Array {
   let out = by.get(p);
   if (!out) {
     const base = routeCost(g, p);
-    by.set(p, (out = base.map((v, i) => { const c = g.data[i]; return isRoad(c) ? v : Math.max(1, v * LAND_COST[p.land[LANDS[c] ?? 'open']]); })));
+    by.set(p, (out = base.map((v, i) => { const c = g.data[i]; return isRoad(c) ? v : Math.max(1, v * LAND_COST[p.land[landOf(c) ?? 'open']]); })));
   }
   return out;
 }

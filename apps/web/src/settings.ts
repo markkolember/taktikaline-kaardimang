@@ -1,3 +1,4 @@
+import { PASS_DEFAULT, parsePass, type PassState } from './passability';
 import { ANALYSIS_KEYS, type AnalysisKey } from './analysis';
 import type { Key } from './i18n';
 import { partSlots, soldiers, type OrgNode, type Stance, type UnitType } from '@tkm/engine';
@@ -49,6 +50,8 @@ export interface Settings {
   showTerrain: boolean;
   /** Raskesti läbitava maastiku kiht (D0.6). */
   showHard: boolean;
+  /** Läbitavuse kiht ja selle aken (passability.ts). */
+  pass: PassState;
   /** Kas planeerimisel näidatakse oma vastase analüüsi kilet (menüüd D1.1b ja D1.1c). */
   estMap: boolean;
   /** 3D-vaade: maapind kõrguste järgi ja kui mitu korda kõrgusi võimendatakse. */
@@ -89,6 +92,7 @@ export const DEFAULT_SETTINGS: Settings = {
   analysis: [],
   showTerrain: false,
   showHard: false,
+  pass: PASS_DEFAULT,
   estMap: true,
   relief: false,
   exag: 2,
@@ -143,7 +147,7 @@ export function parseSettings(s: any): Settings {
       const ui: Settings['ui'] = {
         open: u.news === UI_NEWS ? strs(u.open, d.ui.open) : d.ui.open, news: UI_NEWS, pins: u.news === UI_NEWS ? strs(u.pins, d.ui.pins) : [], timeline: u.timeline !== false, tlOpen: u.tlOpen === true, hidden: strs(u.hidden, d.ui.hidden), quick: u.quick === false || u.quick === 0 ? 0 : u.quick === 2 ? 2 : 1, log: u.log !== false, logBox: u.logBox && Number.isFinite(u.logBox.w) && Number.isFinite(u.logBox.h) ? { w: Math.max(220, Math.min(3000, u.logBox.w)), h: Math.max(96, Math.min(3000, u.logBox.h)) } : null, assist: u.assist === true,
       };
-      return { ...d, ...s, overlays, analysis: ANALYSIS_KEYS.filter((k) => Array.isArray(s.analysis) && s.analysis.includes(k)), bases: bases.length ? bases : d.bases, levels, from, rel, show, showE, who, used: parseUsed(s.used), ui };
+      return { ...d, ...s, pass: parsePass(s.pass), overlays, analysis: ANALYSIS_KEYS.filter((k) => Array.isArray(s.analysis) && s.analysis.includes(k)), bases: bases.length ? bases : d.bases, levels, from, rel, show, showE, who, used: parseUsed(s.used), ui };
     }
   } catch { /* */ }
   return structuredClone(DEFAULT_SETTINGS);
@@ -169,7 +173,7 @@ export const manSize = (s: Settings, lat: number, zoom: number) => {
 /** Tingmärgi suurus pikslites antud liigi jaoks. */
 export const sizeFor = (s: Settings, k: RelKey | UnitTier) => Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX * 2, s.symbolSize * s.rel[k])));
 
-const VEHICLES: UnitType[] = ['pasi', 'cv90', 'sisu', 'mtlb', 'bmd2', 'brdm', 'nona', 'spg', 'mlrs', 'tank'];
+const VEHICLES: UnitType[] = ['pasi', 'cv90', 'sisu', 'man', 'mtlb', 'bmd2', 'brdm', 'nona', 'spg', 'mlrs', 'tank'];
 
 export interface DisplaySymbol {
   pos: LngLat;
