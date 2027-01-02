@@ -404,7 +404,7 @@ function renderTop() {
 // --- Mängujuhend küsimärgi taga (guide.ts). Küsimärk on ülariba kõrval omaette, et see oleks alati näha ega kataks midagi ---
 const guideCtx = (): GuideCtx => ({
   at: session instanceof ReplaySession ? 'replay' : inTom() ? (session!.tom!.phase === 'wait' ? 'wait' : 'tom') : session ? 'play' : 'plan',
-  guest: !!currentUser()?.guest, areaLock: rulesLock(),
+  guest: !!currentUser()?.guest, admin: canSwitchLive(), areaLock: rulesLock(),
 });
 /** Viimati näidatud samm: juhendit uuesti avades jätkub lugemine sealt. */
 let guideAt = '';
@@ -432,8 +432,8 @@ $('helpBtn').onclick = openGuide;
 /** Avab menüüs õige koha ja tõstab selle hetkeks esile. Esiletõst on eraldi stiilireeglina, sest menüüd joonistatakse mängu ajal pidevalt uuesti. */
 function showPlace(w: Where) {
   openSec(...w.open);
-  if (w.side !== 'quick') togglePanel(w.side, true); else ui.quick ||= 1;
-  if (w.side === 'quick') renderQuick();
+  if (w.side === 'left' || w.side === 'right') togglePanel(w.side, true);
+  if (w.side === 'quick') { ui.quick ||= 1; renderQuick(); }
   else if (w.side === 'left') { if (twoMenus() && colShut('b') && colShut('r')) toggleCol('b'); renderLeft(); } else renderRight();
   // menüü liugub enne kohale
   setTimeout(() => {
@@ -1405,12 +1405,14 @@ async function changeRole(what: 'side' | 'post' | 'unit', value: string) {
     setRole(next);
   } finally { roleBusy = false; }
 }
+/** Käivas mängus vahetab rolli ainult admini konto, kes on ise mängija (mitte vaatleja). */
+function canSwitchLive() { return !!currentUser()?.admin && session instanceof NetSession && !session.observer; }
 /**
  * Silt „Oled: …“ ülaribal: siit saab rollist välja. Planeerimisel on vahetus vaba. Käimasolevas mängus saab seda teha ainult admini konto,
  * sest mängu juhina näeb mõlemat poolt; mängijal jääb pool lukku.
  */
 function openRoles() {
-  const live = !!session, admin = !!currentUser()?.admin, can = !live || (admin && session instanceof NetSession && !session.observer), cur = session?.role ?? currentRole();
+  const live = !!session, admin = !!currentUser()?.admin, can = !live || canSwitchLive(), cur = session?.role ?? currentRole();
   const now = session?.observer ? 'watch' : cur?.kind === 'side' ? cur.side : cur ? 'admin' : '';
   const b = (v: string, label: Key) => `<button data-to="${v}" class="p-${v}${v === now ? ' on' : ''}" ${can && v !== now ? '' : 'disabled'}>${esc(t(label))}</button>`;
   const dlg = dialog(`<h2>${esc(t('youAre'))}: ${esc(session?.observer ? t('roleWatch') : roleName(cur))}</h2><p>${esc(t(session?.observer ? 'rolesWatch' : !can ? 'rolesLocked' : live ? 'rolesLive' : admin ? 'rolesPlan' : 'rolesPlanP'))}</p>

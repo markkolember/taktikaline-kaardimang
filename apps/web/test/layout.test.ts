@@ -241,7 +241,7 @@ describe.skipIf(!chromium)('menüüde kujundus', () => {
     await page.locator('[data-pm="hh"]').click(); await page.click('#ngGo');
     const code = (await page.locator('dialog.codebox .code').textContent())!;
     await page.locator('dialog.codebox [data-x]').click(); await page.waitForSelector('#gQuit', { state: 'attached' });
-    await walk(page, ['pick', 'order', 'battle']);
+    await walk(page, ['side', 'pick', 'order', 'battle']);
     await page.click('#helpBtn');
     expect(await page.locator('dialog.guide li.now').getAttribute('data-step')).toBe('battle');
 
